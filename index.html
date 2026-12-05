@@ -376,6 +376,7 @@ button{cursor:pointer}
 #spd small{font-size:14px;color:var(--mut);margin-left:6px}
 #carhp{width:140px;margin-left:auto;margin-top:4px}
 #carhp i{background:linear-gradient(90deg,#d65a2a,#ffc83d)}
+#fuel{width:140px;margin-left:auto;margin-top:4px;position:relative}#fuel::before{content:'⛽';position:absolute;left:-20px;top:-6px;font-size:13px}#fuel i{background:linear-gradient(90deg,#3aa0ff,#7fe3ff)}#fuel.low i{background:#ff4d3d}
 #radio{font-size:13px;color:var(--mut);letter-spacing:.1em;margin-top:3px}
 #prompt{left:50%;bottom:124px;transform:translateX(-50%);background:rgba(0,0,0,.6);border:1px solid var(--line);padding:7px 16px;font-size:18px;letter-spacing:.04em;white-space:nowrap}
 #prompt b{background:var(--gold);color:#1a1200;padding:0 8px;margin-right:8px;font-family:var(--font-d);border-radius:2px}
@@ -777,7 +778,7 @@ button{cursor:pointer}
     <div id="online"></div>
     <div id="chatlog"></div>
     <div id="weap"><div id="wname">MUSHT</div><div id="wammo"></div></div>
-    <div id="carp" hidden><div id="spd">0<small>KM/H</small></div><div class="bar" id="carhp"><i></i></div><div id="radio"></div></div>
+    <div id="carp" hidden><div id="spd">0<small>KM/H</small></div><div class="bar" id="carhp"><i></i></div><div class="bar" id="fuel" title="Benzin"><i></i></div><div id="radio"></div></div>
     <div id="prog" class="bar" hidden><i style="background:var(--gold)"></i></div>
     <div id="prompt" hidden></div>
     <div id="voice" hidden><span id="vdot"></span><b>V</b><span id="vtxt">Mikrofon: V (yoqish / o‘chirish)</span></div>
@@ -1663,6 +1664,8 @@ const SPECIALS=[
   {k:'spray',name:'AVTO-YUVISH',bx:4,bz:6,la:0,lb:0,bg:'#c9302c',fg:'#ffffff',h:10}
 ];
 const SKEY=new Set(SPECIALS.map(s=>[s.bx,s.bz,s.la,s.lb].join()));
+/* three corner lots are left empty for the petrol stations (ZAPRAVKA) */
+const GAS_LOTS=[[3,8,0,0],[8,3,1,1],[8,8,1,0]];GAS_LOTS.forEach(a=>SKEY.add(a.join()));
 function lotRect(b,la,lb){const x0=b.x0+4+la*34,z0=b.z0+4+lb*34;return{x0,z0,x1:x0+30,z1:z0+30};}
 const ROOFUV=[127/512,1-10/512];
 const RAMPS=[];
@@ -1797,8 +1800,202 @@ function guestSend(n){
     else toast(o&&o.err==='bad'?'Bu ismni yozib bo‘lmaydi, boshqasini yozing':'Server javob bermadi, keyinroq urinib ko‘ring');
   }).catch(()=>toast('Server bilan aloqa yo‘q, keyinroq urinib ko‘ring'));
 }
+/* ====================== SHAHAR HAYOTI: zapravka, ovqat, qutqarish, o'g'ri ======================
+   Everything here is built from a handful of boxes and the people already in the city, so it costs
+   almost nothing to draw: 3 petrol stations, 8 food stalls, and two side missions that come and go. */
+const GTAX={gas:[],food:[],vend:[],lowWarn:false};
+function gtaBox(w,h,d,col,x,y,z,parent,opts){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial(Object.assign({color:col,roughness:.7},opts||{})));m.position.set(x,y,z);(parent||world).add(m);return m;}
+function buildGTAX(){
+  /* petrol stations */
+  for(const [bx,bz,la,lb] of GAS_LOTS){
+    const b=blockAt(bx,bz),L=lotRect(b,la,lb),face=la===0?-1:1;
+    const cx=face<0?L.x0+9:L.x1-9,cz=(L.z0+L.z1)/2,y0=hAt(cx,cz);
+    const g=new THREE.Group();g.position.set(0,y0,0);world.add(g);
+    const fl=new THREE.Mesh(new THREE.PlaneGeometry(30,30),new THREE.MeshStandardMaterial({color:0x4a4d52,roughness:.95}));fl.rotation.x=-Math.PI/2;fl.position.set((L.x0+L.x1)/2,.06,cz);g.add(fl);
+    /* canopy on four pillars, lit underneath */
+    gtaBox(13,.7,15,0xf4f4f4,cx,5.4,cz,g);gtaBox(13.2,.35,15.2,0xe2231a,cx,5.0,cz,g);
+    const lit=new THREE.Mesh(new THREE.PlaneGeometry(11,13),new THREE.MeshBasicMaterial({color:0xfff6d8}));lit.rotation.x=Math.PI/2;lit.position.set(cx,4.8,cz);g.add(lit);
+    for(const [dx,dz] of [[-5,-6],[5,-6],[-5,6],[5,6]]){gtaBox(.45,5,.45,0xd8d8d8,cx+dx,2.5,cz+dz,g);addCol(cx+dx-.3,cz+dz-.3,cx+dx+.3,cz+dz+.3,5);}
+    for(const dz of [-2.6,2.6]){gtaBox(.9,1.7,.6,0xe2231a,cx,.85,cz+dz,g);gtaBox(.7,.5,.62,0x111111,cx,1.3,cz+dz,g,{emissive:0x3388ff,emissiveIntensity:.6});addCol(cx-.5,cz+dz-.35,cx+.5,cz+dz+.35,2);}
+    /* the little shop at the back */
+    const sx=face<0?L.x1-6:L.x0+6;gtaBox(9,4,10,0xeae4d6,sx,2,cz,g);addCol(sx-4.5,cz-5,sx+4.5,cz+5,4);
+    const sg=new THREE.Mesh(new THREE.PlaneGeometry(8,1.4),new THREE.MeshBasicMaterial({map:signTex('ZAPRAVKA · DO‘KON','#e2231a','#ffffff',512,96)}));sg.position.set(sx+face*4.56,3.3,cz);sg.rotation.y=face<0?-Math.PI/2:Math.PI/2;g.add(sg);
+    /* tall price sign by the road */
+    const px=face<0?L.x0+1.5:L.x1-1.5,pz=L.z0+2;gtaBox(.3,7,.3,0x888888,px,3.5,pz,g);
+    const ps=new THREE.Mesh(new THREE.PlaneGeometry(3.2,3.6),new THREE.MeshBasicMaterial({map:signTex('⛽ AI-92','#e2231a','#ffffff',256,288),side:THREE.DoubleSide}));ps.position.set(px,7.6,pz);ps.rotation.y=face<0?-Math.PI/2:Math.PI/2;g.add(ps);
+    const shopDoor={x:sx+face*5.3,z:cz};
+    GTAX.gas.push({cx,cz,shop:shopDoor,cool:0});
+    GTAX.food.push({x:shopDoor.x,z:shopDoor.z,name:'ZAPRAVKA DO‘KONI',gas:true,cool:0});
+  }
+  /* food stalls: one at the street edge of every park */
+  const menuCols=['#c0392b','#e67e22','#16a085','#8e44ad','#d35400'];let n=0;
+  for(const b of BLOCKS){if(b.type!=='park')continue;
+    const x=b.x0+36,z=b.z0+6.5,y0=hAt(x,z),col=menuCols[n%menuCols.length];n++;
+    const g=new THREE.Group();g.position.set(x,y0,z);world.add(g);
+    gtaBox(3.4,1.1,1.2,0x7a4a26,0,.55,-.2,g);gtaBox(3.6,.12,1.4,0xd9c7a3,0,1.15,-.2,g);
+    const aw=gtaBox(3.9,.14,2.4,new THREE.Color(col).getHex(),0,2.75,.1,g);aw.rotation.x=-.18;
+    for(const dx of [-1.75,1.75])gtaBox(.1,2.7,.1,0x555555,dx,1.35,1,g);
+    const sg=new THREE.Mesh(new THREE.PlaneGeometry(3.4,.8),new THREE.MeshBasicMaterial({map:signTex(['SOMSA · OSH','LAG‘MON · CHOY','SHASHLIK','OSH MARKAZI','MANTI · SOMSA'][n%5],col,'#ffffff',384,90),side:THREE.DoubleSide}));sg.position.set(0,3.2,-.7);sg.rotation.y=Math.PI;g.add(sg);
+    addCol(x-1.8,z-.9,x+1.8,z+.5,1.2);
+    /* the cook behind the counter (light rig, animated only when you are near) */
+    GTAX.vend.push({h:null,x,y:y0,z:z+1.1});   /* built the first time you come near */
+    GTAX.food.push({x,z:z-1.9,name:'OVQAT DO‘KONCHASI',cool:0});
+  }
+}
+const FOOD=[
+  {n:'Somsa (+20 sog‘liq)',p:5,hp:20},{n:'Osh (+50 sog‘liq)',p:12,hp:50},{n:'Lag‘mon (+40 sog‘liq)',p:10,hp:40},
+  {n:'Shashlik (+35 sog‘liq)',p:9,hp:35},{n:'Choy (+8 sog‘liq)',p:2,hp:8}
+];
+/* a menu in the same panel as the shops */
+function openMenu(title,items){
+  $('shopt').textContent=title;const box=$('shopi');box.innerHTML='';
+  items.forEach(it=>{const b=document.createElement('button');b.className='item';b.type='button';const sp=document.createElement('span');sp.textContent=it.n;const pr=document.createElement('b');pr.textContent='$'+it.p;b.append(sp,pr);
+    b.onclick=()=>{if(me.money<it.p){toast('Pul yetarli emas');return;}if(it.hp&&me.hp>=100){toast('Qorningiz to‘q, sog‘lig‘ingiz to‘liq');return;}me.money-=it.p;if(it.hp)me.hp=Math.min(100,me.hp+it.hp);if(it.f)it.f();AU.cash();feedMsg('😋 '+it.n.split(' (')[0]);};box.appendChild(b);});
+  $('shop').hidden=false;S.shopOpen=true;if(document.pointerLockElement)document.exitPointerLock();
+}
+function eatAt(F){openMenu(F.name,F.gas?FOOD.filter(f=>f.p<=10).concat([{n:'Kanistr benzin (+40 bak)',p:30,f:()=>{const c=lastCar();if(c){c.fuel=Math.min(100,(c.fuel||0)+40);toast('⛽ Oxirgi mashinangizga benzin quyildi');}else toast('Kanistr: avval mashina oling');}}]):FOOD);VOX.say('food_hi',F.x,1.7,F.z,{far:20,gcd:'food',gcdT:20});}
+function lastCar(){return me.lastCar&&!me.lastCar.dead?me.lastCar:null;}
+function robKiosk(F){
+  if(me.wi===0||me.mag[me.wi]+me.res[me.wi]<=0){toast('Talon uchun qurol kerak');return;}
+  if(S.t<F.cool){toast('Kassa bo‘sh, keyinroq keling');return;}
+  F.cool=S.t+200;const amt=Math.floor(F.gas?rnd(180,420):rnd(60,180));me.money+=amt;AU.cash();feedMsg('Talon: +$'+amt);toast('Pul olindi! Qoching!',2.5);
+  scare(F.x,F.z,30);crime(F.gas?2:1,F.gas?'Zapravkani taloning':'Do‘konchani taloning');
+}
+function gtaFootPrompt(){
+  for(const F of GTAX.food){if(Math.hypot(me.x-F.x,me.z-F.z)<2.6)return{h:'<b>E</b>'+(F.gas?'Do‘kon: ovqat, benzin':'Ovqat sotib olish')+'   <b>F</b>Talon',fn:()=>eatAt(F),lbl:'OVQAT',robOk:true,robFn:()=>robKiosk(F)};}
+  if(RESC.p&&RESC.phase==='goto'&&Math.hypot(me.x-RESC.p.x,me.z-RESC.p.z)<4)return{h:'🚑 Yaradorni olib ketish uchun mashina bilan keling',fn:null};
+  return null;
+}
+function gasNear(c){for(const G of GTAX.gas)if(Math.abs(c.x-G.cx)<7&&Math.abs(c.z-G.cz)<8.5)return G;return null;}
+function refuel(){
+  const c=me.car;if(!c)return;const G=gasNear(c);if(!G)return;
+  const need=100-(c.fuel||0),cost=Math.max(3,Math.ceil(need*.6));
+  if(me.money<cost){toast('Benzin uchun $'+cost+' kerak');return;}
+  me.money-=cost;c.fuel=100;AU.cash();feedMsg('⛽ Bak to‘ldirildi: −$'+cost);GTAX.lowWarn=false;
+  VOX.say('gas_ok',G.cx,1.6,G.cz,{open:true,far:25,gcd:'gas',gcdT:8});
+}
+function gtaCarPrompt(c){
+  if(RESC.phase==='goto'&&RESC.p&&c.spd<5&&Math.hypot(c.x-RESC.p.x,c.z-RESC.p.z)<7)return{h:'<b>E</b>Yaradorni mashinaga olish',fn:rescuePick,lbl:'OLISH'};
+  if(c.spd<3&&gasNear(c)){const f=c.fuel===undefined?100:c.fuel;if(f<97)return{h:'<b>E</b>Benzin quyish ($'+Math.max(3,Math.ceil((100-f)*.6))+')',fn:refuel,lbl:'BENZIN'};}
+  return null;
+}
+function updFuel(dt){
+  const c=me.car;if(!c)return;me.lastCar=c;
+  if(c.fuel===undefined)c.fuel=c.kind==='cop'?100:rnd(35,95);
+  if(c.fuel>0){c.fuel=Math.max(0,c.fuel-c.spd*dt*.0095);
+    if(c.fuel<15&&!GTAX.lowWarn){GTAX.lowWarn=true;toast('⛽ Benzin kam qoldi! Zapravka xaritada to‘q sariq kvadrat');}
+    if(c.fuel<=0){toast('⛽ Benzin tugadi! Zapravkaga boring yoki boshqa mashina oling',4);VOX.say('fuel_out',0,0,0,{cabin:true,gcd:'fuel',gcdT:20});}}
+}
+
+/* ---------- RESCUE: an injured person somewhere in the city, drive them to hospital before time runs out ---------- */
+const RESC={phase:'',p:null,car:null,t:0,limit:0,nextT:45,sayT:0,saved:0};
+function hospital(){return SPECIALS.find(q=>q.k==='hospital');}
+function rescueStart(){
+  if(RESC.phase)return false;
+  const pt=taxiPoint(110,330,me.x,me.z);if(!pt)return false;
+  const g=Math.random()<.4?'f':'m',p=makePed('civ',false,g);
+  p.b=pt.b;p.x=pt.x;p.z=pt.z;p.y=hAt(p.x,p.z);p.rot=Math.random()*6.28;p.hurt=true;p.state='hurt';p.hp=60;p.h.g.position.set(p.x,p.y,p.z);
+  PEDS.push(p);RESC.p=p;RESC.phase='goto';RESC.t=0;RESC.car=null;
+  bigMsg('🚑 YORDAM CHAQIRUVI','gold','Yarador odamni kasalxonaga olib boring');setTimeout(()=>bigMsg(''),2600);
+  toast('🚑 '+districtOf(p.x,p.z)+' tumanida odam yarador. Mashinada boring!',4);return true;
+}
+function rescueEnd(ok,msg){
+  const P=RESC.p;
+  if(P&&!P.dead&&RESC.phase==='goto'){P.gone=true;}
+  RESC.phase='';RESC.p=null;RESC.car=null;RESC.nextT=S.t+(ok?rnd(70,120):rnd(50,90));
+  if(msg){bigMsg(ok?'QUTQARILDI!':'MISSIYA BARBOD',ok?'gold':'red',msg);setTimeout(()=>bigMsg(''),2600);}
+}
+function rescuePick(){
+  const c=me.car,P=RESC.p;if(!c||!P)return;
+  P.hurt=false;scene.remove(P.h.g);P.gone=true;RESC.gender=P.gender;
+  const H=hospital(),d=Math.hypot(H.mx-c.x,H.mz-c.z);
+  RESC.phase='deliver';RESC.car=c;RESC.t=0;RESC.limit=Math.round(d/12+28);
+  toast('🚑 Kasalxonaga '+RESC.limit+' soniyada yetkazing!',3.5);feedMsg('Yarador mashinada');
+}
+function updRescue(dt){
+  if(!RESC.phase){
+    if(S.t>RESC.nextT&&!TAXI.on&&me.wanted===0&&!me.interior&&!THF.p){if(!rescueStart())RESC.nextT=S.t+15;}
+    return;
+  }
+  const P=RESC.p;
+  if(RESC.phase==='goto'){
+    RESC.t+=dt;
+    if(!P||P.dead){rescueEnd(false,'Yarador vafot etdi');return;}
+    if(RESC.t>200||me.wanted>=3){rescueEnd(false,me.wanted>=3?'Qidiruvdasiz: chaqiruv boshqa mashinaga berildi':'Chaqiruvga kech qoldingiz');return;}
+    const d=Math.hypot(P.x-me.x,P.z-me.z);
+    if(d<40&&S.t>RESC.sayT){RESC.sayT=S.t+rnd(6,9);VOX.say(P.gender==='f'?'hurt_f':'hurt_m',P.x,P.y+.4,P.z,{far:40});}
+  }else if(RESC.phase==='deliver'){
+    RESC.t+=dt;const c=RESC.car,H=hospital();
+    if(!c||c.dead){rescueEnd(false,'Mashina yo‘q bo‘ldi, yarador qutqarilmadi');return;}
+    if(RESC.t>RESC.limit){rescueEnd(false,'Vaqt tugadi, yarador yo‘lda vafot etdi');return;}
+    if(me.car===c&&c.spd<6&&Math.hypot(c.x-H.mx,c.z-H.mz)<9){
+      const left=Math.max(0,RESC.limit-RESC.t),pay=Math.round(180+left*6+RESC.saved*25);RESC.saved++;
+      me.money+=pay;AU.cash();VOX.say(RESC.gender==='f'?'saved_f':'saved_m',0,0,0,{cabin:true});
+      rescueEnd(true,'+$'+pay+' · qutqarilganlar: '+RESC.saved);
+    }
+  }
+}
+
+/* ---------- THIEF: someone snatches a bag near you; catch him on foot (touch or hit him) ---------- */
+const THF={p:null,victim:null,t:0,nextT:70,lastX:0,lastZ:0,stuckT:0};
+function thiefStart(){
+  if(THF.p)return false;
+  let v=null,bd=1e9;for(const p of PEDS){if(p.kind!=='civ'||p.dead||p.hurt||p.mate||p.state!=='walk')continue;const d=Math.hypot(p.x-me.x,p.z-me.z);if(d>14&&d<40&&d<bd){bd=d;v=p;}}
+  if(!v)return false;
+  const t=makePed('civ',false,'m');t.b=v.b;t.s=v.s;t.x=v.x+.8;t.z=v.z+.6;t.y=hAt(t.x,t.z);t.thief=true;t.state='flee';t.hp=40;t.h.g.position.set(t.x,t.y,t.z);
+  const a=Math.atan2(t.x-me.x,t.z-me.z);t.fx=Math.sin(a);t.fz=Math.cos(a);t.dirT=0;
+  PEDS.push(t);THF.p=t;THF.victim=v;THF.t=0;THF.lastX=t.x;THF.lastZ=t.z;THF.stuckT=0;
+  v.state='talk';v.wait=4;
+  VOX.say(pedGender(v)==='f'?'thief_f':'thief_m',v.x,v.y+1.6,v.z,{far:70,vol:1.3});
+  toast('🏃 O‘G‘RI! Uni quvib yeting va ushlang (urish ham mumkin)',4);return true;
+}
+function thiefMove(p,dt){
+  /* run away from the player; turn when a wall stops him */
+  p.dirT=(p.dirT||0)-dt;
+  if(p.dirT<=0){p.dirT=rnd(.9,1.6);const a=Math.atan2(p.x-me.x,p.z-me.z)+rnd(-.6,.6);p.fx=Math.sin(a);p.fz=Math.cos(a);}
+  const spd=Math.hypot(p.x-me.x,p.z-me.z)<6?5.9:5.2;
+  p.x+=p.fx*spd*dt;p.z+=p.fz*spd*dt;p.rot=Math.atan2(p.fx,p.fz);
+  return spd;
+}
+function thiefCaught(p){
+  if(!p.thief)return;p.thief=false;p.stun=2.5;p.state='flee';p.t=4;
+  const amt=Math.floor(rnd(140,280));PICKS.push(makePick(p.x+.6,p.z+.4,amt));
+  VOX.say('thief_caught',p.x,p.y+1.6,p.z,{far:30});
+  bigMsg('O‘G‘RI USHLANDI!','gold','Sumkani oling: $'+amt);setTimeout(()=>bigMsg(''),2400);
+  THF.p=null;THF.nextT=S.t+rnd(90,160);
+}
+function updThief(dt){
+  const p=THF.p;
+  if(!p){if(S.t>THF.nextT&&!me.car&&!me.interior&&me.wanted===0&&RESC.phase!=='deliver'){if(!thiefStart())THF.nextT=S.t+12;}return;}
+  THF.t+=dt;
+  if(p.dead){THF.p=null;THF.nextT=S.t+rnd(90,160);toast('O‘g‘ri to‘xtatildi');return;}
+  const d=Math.hypot(p.x-me.x,p.z-me.z);
+  if(!me.car&&d<1.7){thiefCaught(p);return;}
+  /* stuck against a wall for a moment: pick a sideways way out */
+  THF.stuckT+=dt;if(THF.stuckT>.8){if(Math.hypot(p.x-THF.lastX,p.z-THF.lastZ)<1.2){const a=Math.atan2(p.fx,p.fz)+(Math.random()<.5?1.6:-1.6);p.fx=Math.sin(a);p.fz=Math.cos(a);p.dirT=1.2;}THF.lastX=p.x;THF.lastZ=p.z;THF.stuckT=0;}
+  if(d>120||THF.t>80){p.gone=true;THF.p=null;THF.nextT=S.t+rnd(80,140);toast('O‘g‘ri qochib ketdi...');}
+}
+function gtaTarget(){
+  if(RESC.phase==='goto'&&RESC.p)return{x:RESC.p.x,z:RESC.p.z};
+  if(RESC.phase==='deliver'){const H=hospital();return{x:H.mx,z:H.mz};}
+  if(THF.p)return{x:THF.p.x,z:THF.p.z};
+  return null;
+}
+function gtaLabel(){
+  if(RESC.phase==='goto')return '🚑 Yaradorni oling (mashinada)';
+  if(RESC.phase==='deliver'){const l=Math.max(0,Math.ceil(RESC.limit-RESC.t));return '🚑 Kasalxonaga: '+Math.floor(l/60)+':'+String(l%60).padStart(2,'0');}
+  if(THF.p)return '🏃 O‘g‘rini ushlang';
+  return '';
+}
+function updGTA(dt){
+  updFuel(dt);updRescue(dt);updThief(dt);
+  for(const V of GTAX.vend){const d2=dist2(V.x,V.z,me.x,me.z);
+    if(!V.h){if(d2>130*130)continue;V.h=buildHuman({skin:pick(SKINS),hair:0x15110d,shirt:0xf2f2f2,pants:0x2a3550,light:true,gender:'m'});V.h.g.position.set(V.x,V.y,V.z);V.h.g.rotation.y=Math.PI;scene.add(V.h.g);}
+    V.h.g.visible=d2<140*140&&!me.interior;if(d2<45*45)animHuman(V.h,0,dt,false,0,false,false);}
+}
 function buildAdBanners(){
   try{buildGuestBoard();}catch(e){console.warn('guest board',e);}
+  try{buildGTAX();}catch(e){console.warn('gtax',e);}
   addRoadBanners();
   if(!AD_SPOTS.length)return;
   const A=adAtlas(),R=rng(31337),n=AD_SPOTS.length;
@@ -3241,7 +3438,7 @@ function nearestRing(p){
   for(let s=0;s<272;s+=4){const r=ringPt(b,s,0);const d=dist2(r[0],r[1],p.x,p.z);if(d<bd){bd=d;best=s;}}p.s=best;
 }
 function scare(x,z,r,boldOnly){
-  for(const p of PEDS){if(p.kind!=='civ'||p.dead||p.state==='flee')continue;if(dist2(p.x,p.z,x,z)<r*r){p.state='flee';p.t=0;const a=Math.atan2(p.x-x,p.z-z);p.fx=Math.sin(a);p.fz=Math.cos(a);
+  for(const p of PEDS){if(p.kind!=='civ'||p.dead||p.state==='flee'||p.hurt||p.thief)continue;if(dist2(p.x,p.z,x,z)<r*r){p.state='flee';p.t=0;const a=Math.atan2(p.x-x,p.z-z);p.fx=Math.sin(a);p.fz=Math.cos(a);
     if(dist2(p.x,p.z,me.x,me.z)<24*24)voxSay('civ_flee',p.x,p.y+1.6,p.z,{key:p,gcd:'flee',gcdT:2.2});}}
 }
 function killPed(p,byMe){
@@ -3250,7 +3447,9 @@ function killPed(p,byMe){
   if(p.kind==='cop'&&byMe){me.kills++;crime(Math.max(2,me.wanted),'Politsiyachini o‘ldirdingiz');PICKS.push(makePick(p.x,p.z,Math.floor(rnd(40,160))));}
 }
 function damagePed(p,d,byMe,head){
-  if(p.dead)return;p.hp-=d*(head?2.4:1);
+  if(p.dead)return;
+  if(p.thief&&byMe){thiefCaught(p);return;}   /* stopping a thief is not a crime */
+  if(p.hurt&&byMe){p.hp-=d;if(p.hp<=0)killPed(p,byMe);return;}p.hp-=d*(head?2.4:1);
   if(p.kind==='civ'){
     p.state='flee';p.t=0;const a=Math.atan2(p.x-me.x,p.z-me.z);p.fx=Math.sin(a);p.fz=Math.cos(a);
     if(byMe){voxSay('civ_hit',p.x,p.y+1.6,p.z,{key:p,gcd:'civ-hit',gcdT:2.8,vol:.9});crime(1,'Fuqaroga hujum');}
@@ -3263,6 +3462,7 @@ function updPed(p,dt,dpl){
   if(p.danceT>0&&!p.dead){p.danceT-=dt;if(p.h.real){playRealHumanClip(p.h,'Dance (groove)');p.h.mixer.update(dt);p.rot+=dt*1.2;p.h.g.position.set(p.x,p.y,p.z);p.h.g.rotation.y=p.rot;return;}const ph=S.t*8+(p.dph=p.dph||Math.random()*6);p.h.arms[0].rotation.x=-2.2*Math.abs(Math.sin(ph));p.h.arms[1].rotation.x=-2.2*Math.abs(Math.cos(ph));p.h.legs[0].rotation.x=Math.sin(ph)*.5;p.h.legs[1].rotation.x=-Math.sin(ph)*.5;p.rot+=dt*2.4;p.h.g.position.set(p.x,p.y+Math.abs(Math.sin(ph))*.1,p.z);p.h.g.rotation.set(0,p.rot,0);return;}
   if(p.dead){p.t+=dt;animHuman(p.h,0,dt,false,0,true);g.position.set(p.x,p.y+.12,p.z);g.rotation.y=p.rot;if(p.t>28){p.gone=true;}return;}
   if(p.net){netPedMove(p,dt);return;}
+  if(p.hurt){animHuman(p.h,0,dt,false,0,true);g.position.set(p.x,p.y+.08,p.z);g.rotation.y=p.rot;return;}
   let spd=0,aim=false;
   if(p.stun>0){p.stun-=dt;}
   else if(p.taxi){
@@ -3304,6 +3504,8 @@ function updPed(p,dt,dpl){
         }
       }
     }
+  }else if(p.thief){
+    spd=thiefMove(p,dt);
   }else if(p.state==='flee'){
     p.t+=dt;spd=5.6;p.x+=p.fx*spd*dt;p.z+=p.fz*spd*dt;p.rot=Math.atan2(p.fx,p.fz);
     if(p.t>7){p.state='walk';p.t=0;nearestRing(p);}
@@ -3799,7 +4001,7 @@ function objEvent(e){
   me.money+=o.r;if(o.r){bigMsg('VAZIFA BAJARILDI','gold','+$'+o.r);setTimeout(()=>bigMsg(''),2200);}
   objI=Math.min(objI+1,OBJS.length-1);updateObj();
 }
-function objTarget(){if(TAXI.on&&TAXI.tgt)return TAXI.tgt;const o=OBJS[objI];if(!o)return null;
+function objTarget(){if(TAXI.on&&TAXI.tgt)return TAXI.tgt;{const g=gtaTarget();if(g)return g;}const o=OBJS[objI];if(!o)return null;
   if(o.e==='car'&&!me.car){let b=null,bd=160*160;for(const c of CARS){if(c.dead||c.driver||c.kind==='cop')continue;const d=dist2(c.x,c.z,me.x,me.z);if(d<bd){bd=d;b=c;}}return b?{x:b.x,z:b.z,car:true}:null;}
   if(!o.tgt)return null;const s=SPECIALS.find(q=>q.k===o.tgt);return s?{x:s.mx,z:s.mz}:null;}
 /* GTA-style destination marker: a glowing column and a pulsing ring on the ground at the mission target */
@@ -3812,11 +4014,11 @@ const objMark=(()=>{const g=new THREE.Group();
   g.add(col,ring,arrow);g.visible=false;scene.add(g);return{g,col,ring,arrow,colM,ringM};})();
 function updObjMark(){
   const T=S.state==='play'&&!me.interior?objTarget():null;const M=objMark;
-  if(!T){M.g.visible=false;if(TAXI.on&&S.state==='play')setT('objt',TAXI.label);else if(OBJS[objI]&&S.state==='play')setT('objt',OBJS[objI].t);return;}
+  if(!T){M.g.visible=false;if(TAXI.on&&S.state==='play')setT('objt',TAXI.label);else if(gtaLabel()&&S.state==='play')setT('objt',gtaLabel());else if(OBJS[objI]&&S.state==='play')setT('objt',OBJS[objI].t);return;}
   const d=Math.hypot(T.x-me.x,T.z-me.z);M.g.visible=d>3.5;M.g.position.set(T.x,hAt(T.x,T.z),T.z);
   const p=.5+.5*Math.sin(S.t*5);M.ring.scale.setScalar(1+p*.35);M.ringM.opacity=.45+.45*p;M.colM.opacity=clamp(d/80,.25,.55)*(T.car?.75:1);
   M.col.visible=d>14;M.arrow.position.y=(T.car?2.6:3.2)+Math.sin(S.t*3)*.3;M.arrow.rotation.y+=.04;
-  const o=TAXI.on&&TAXI.tgt?{t:TAXI.label}:OBJS[objI];if(o){const t=o.t+'  ·  '+Math.round(d)+' m';if(hudCache.objDist!==t){hudCache.objDist=t;setT('objt',t);}}
+  const gl_=gtaLabel(),o=TAXI.on&&TAXI.tgt?{t:TAXI.label}:(gl_?{t:gl_}:OBJS[objI]);if(o){const t=o.t+'  ·  '+Math.round(d)+' m';if(hudCache.objDist!==t){hudCache.objDist=t;setT('objt',t);}}
 }
 let updateObj=()=>{};
 
@@ -3929,7 +4131,7 @@ function updFoot(dt){
   if(me.interior){const B=me.interior.bounds;me.x=clamp(me.x,B.x0,B.x1);me.z=clamp(me.z,B.z0,B.z1);}
 }
 const ctlInp={steer:0,thr:0,brk:0,hb:false};
-function playerDriveInput(){const I=inputs();ctlInp.steer=I.steer;ctlInp.thr=I.thr;ctlInp.brk=I.brk;ctlInp.hb=I.hb;return ctlInp;}
+function playerDriveInput(){const I=inputs();ctlInp.steer=I.steer;ctlInp.thr=I.thr;ctlInp.brk=I.brk;ctlInp.hb=I.hb;if(me.car&&me.car.fuel<=0)ctlInp.thr=0;return ctlInp;}
 function updCamera(dt){
   const c=me.car;
   if(S.state==='menu'){
@@ -4370,6 +4572,9 @@ function drawMini(){
   for(const p of PEDS)if(p.kind==='cop'&&!p.dead&&me.wanted>0)dot(p.x,p.z,ph?'#ff3b3b':'#3b78ff',4);
   for(const P of GAI.posts){const r=6/k;mg.fillStyle='#1f5fff';mg.fillRect(P.ox-r,P.oz-r,2*r,2*r);mg.strokeStyle='#fff';mg.lineWidth=1.4/k;mg.strokeRect(P.ox-r,P.oz-r,2*r,2*r);}
   for(const C of GAI.cams)dot(C.px,C.pz,'#f2f2f2',3);
+  for(const G of GTAX.gas){const r=6.5/k;mg.fillStyle='#ff8c1a';mg.fillRect(G.cx-r,G.cz-r,2*r,2*r);mg.strokeStyle='#fff';mg.lineWidth=1.4/k;mg.strokeRect(G.cx-r,G.cz-r,2*r,2*r);}
+  for(const F of GTAX.food){dot(F.x,F.z,'#2fd27a',5.5);}
+  if(RESC.p&&RESC.phase==='goto')dot(RESC.p.x,RESC.p.z,ph?'#ff3030':'#ffffff',7);
   if(me.car)for(const p of HAIL)dot(p.x,p.z,'#ffd21f',4);
   for(const id in REMOTE){const r=REMOTE[id];if(!r.int)dot(r.x,r.z,'#6fe07a',6);if(r.gc)for(const k in r.gc){const g=r.gc[k];dot(g.x,g.z,ph?'#ff3b3b':'#3b78ff',5);}}
   mg.restore();
@@ -4397,7 +4602,8 @@ function computePrompt(){
     }
     return null;
   }
-  if(me.car){const c=me.car;if(c.spd<14)return{h:'<b>E</b>Mashinadan tushish',fn:exitCar};return null;}
+  if(me.car){const c=me.car;const gp=gtaCarPrompt(c);if(gp)return gp;if(c.spd<14)return{h:'<b>E</b>Mashinadan tushish',fn:exitCar};return null;}
+  {const fp=gtaFootPrompt();if(fp)return fp;}
   if(GUEST.pos&&Math.abs(me.x-GUEST.pos.x)<11&&Math.abs(me.z-GUEST.pos.z)<9)return{h:'<b>E</b>Mehmonlar kitobiga yozish',fn:guestWrite,lbl:'YOZISH'};
   for(const s of SPECIALS){if(!s.inter)continue;if(Math.hypot(me.x-s.out.x,me.z-s.out.z)<2.6)return{h:'<b>E</b>'+s.pop+'ga kirish',fn:()=>enterShop(s)};}
   if(netOn){let rb=null,rd=3.8;for(const id in REMOTE){const r=REMOTE[id];if(!r.v||r.hide||Math.abs(r.sp)>9)continue;const d=Math.hypot(me.x-r.x,me.z-r.z);if(d<rd){rd=d;rb=r;}}
@@ -4417,7 +4623,7 @@ function updHUD(dt){
   setH('stars',st);$('stars').classList.toggle('flash',me.wanted>0&&me.search);
   const w=WEAP[me.wi];setT('wname',w.n);setT('wammo',w.spray?(isTouch?'':'Rang: Z, Yozuv: Y'):w.melee?'':(me.mag[me.wi]+' / '+me.res[me.wi]+(me.reloadT>0?'  ...':'')));$('wammo').style.color=w.spray?hex6(S.paintHex):'';
   const car=me.car;$('carp').hidden=!car;
-  if(car){setH('spd',Math.round(car.spd*3.6)+'<small>KM/H</small>');$('carhp').firstElementChild.style.transform='scaleX('+clamp(car.hp/car.T.hp,0,1).toFixed(3)+')';setT('radio',['RADIO: O‘CHIQ','NEON FM','LO-FI SHAHAR','BASS TOSHKENT','QIROL FM ♪'][AU.station]||'');}
+  if(car){setH('spd',Math.round(car.spd*3.6)+'<small>KM/H</small>');$('carhp').firstElementChild.style.transform='scaleX('+clamp(car.hp/car.T.hp,0,1).toFixed(3)+')';{const f=clamp((car.fuel===undefined?100:car.fuel)/100,0,1);$('fuel').firstElementChild.style.transform='scaleX('+f.toFixed(3)+')';$('fuel').classList.toggle('low',f<.18);}setT('radio',['RADIO: O‘CHIQ','NEON FM','LO-FI SHAHAR','BASS TOSHKENT','QIROL FM ♪'][AU.station]||'');}
   $('weap').hidden=!!car;
   $('cross').hidden=!!car||me.dead||(!me.aim&&me.wi===0)||!(ptr.locked||ptr.noLock||isTouch);
   const pr=computePrompt();const pe=$('prompt');
@@ -4716,6 +4922,7 @@ const VOXF={
 };
 /* street dialogues: two friends, four lines each, speakers take turns (A,B,A,B) */
 const DLGS={m:['m1','m2','m3','m4'],f:['f1','f2','f3']};
+Object.assign(VOXF,{hurt_m:['hurt_m'],hurt_f:['hurt_f'],saved_m:['saved_m'],saved_f:['saved_f'],thief_f:['thief_f'],thief_m:['thief_m'],thief_caught:['thief_caught'],food_hi:['food_hi'],gas_ok:['gas_ok'],fuel_out:['fuel_out']});
 for(const g in DLGS)for(const d of DLGS[g])for(let i=1;i<=4;i++)VOXF['dlg_'+d+'_'+i]=['dlg_'+d+'_'+i];
 const VOXTXT={cop_chase_1:'To‘xta! Politsiya! Qo‘lingni ko‘tar!',cop_chase_2:'Mashinani to‘xtat! Hoziroq to‘xtat!',cop_chase_3:'Qurolni tashla! Yerga yot!',cop_chase_4:'Qochib qutula olmaysan! To‘xta!',cop_chase_5:'Hammasi tugadi, taslim bo‘l!',cop_chase_6:'Otish! Gumondor qurollangan!',cop_arrest_1:'Sen hibsga olinding. Qo‘llaringni orqaga qil.',cop_arrest_2:'Jim tur! Qimirlama, aks holda otaman.',
   dispatch_carjack:'Barcha postlarga: mashina o‘g‘irlash holati, gumondor xavfli.',dispatch_shoot:'Diqqat, barcha birliklar: qurolli hujum xabar qilindi.',dispatch_rob:'Talonchilik! Barcha mavjud mashinalar voqea joyiga yetib borsin.',dispatch_seen:'Gumondor ko‘rindi, ta‘qibni davom ettiring.',dispatch_lost:'Gumondor izdan chiqdi. Qidiruv bekor qilindi.',ad_1:'Eng mazali issiq samsa faqat bizda! Bitta yesangiz, yana bitta xohlaysiz!',ad_3:'Shahar xabarlari: oldinda tirbandlik. Yoki umuman uyga bormang, baribir yetib bo‘lmaydi.',joke_1:'Bir kishi shifokorga boribdi: «Doktor, xotirjamlikni yo‘qotdim!» Shifokor: «Qachon?» Odam: «Esimda yo‘q!»',joke_3:'O‘g‘li otasiga aytibdi: «Dada, men imtihondan a‘lo oldim!» Otasi: «Qayerda?» O‘g‘il: «Yo‘q, a‘lo olib qo‘yishdi, baho olmadim!»',ad_2:'Yangi, tandirdan uzilgan nonlar! Issiq-issiq, faqat bizda, shoshiling!',ad_4:'Qirol Shahar radiosi! Eng yaxshi qo‘shiqlar, to‘xtovsiz, kechayu kunduz!',ad_5:'Yangi avtosalon ochildi! Eng zamonaviy mashinalar, eng qulay narxlarda!',joke_2:'Do‘stim yangi mashina oldi: qancha yuradi? Kreditini to‘laguncha yuradi!'};
@@ -5171,6 +5378,7 @@ addEventListener('keydown',e=>{
   if(S.paused||me.dead)return;
   if(e.code==='KeyE'){if(S.shopOpen)closeShop();else act();}
   if(e.code==='KeyF'&&me.interior&&!S.shopOpen)startRob();
+  else if(e.code==='KeyF'&&!me.interior&&!S.shopOpen&&me.prompt&&me.prompt.robFn)me.prompt.robFn();
   if(e.code==='KeyR'&&!me.car)startReload();
   if(e.code.startsWith('Digit')){const n=+e.code.slice(5)-1;if(n>=0&&n<5)selectWeapon(n);}
   if(e.code==='KeyZ'&&me.wi===4&&!me.car){e.preventDefault();openPaint();}
@@ -5222,7 +5430,7 @@ if(isTouch){
   document.querySelectorAll('#touch .tb').forEach(b=>{
     const k=b.dataset.k;
     const on=e=>{e.preventDefault();b.classList.add('on');try{b.setPointerCapture(e.pointerId);}catch(x){}
-      if(k==='emote'){$('emw').hidden=!$('emw').hidden;return;}if(k==='pause'){setPause(true);return;}if(k==='radio'){if(me.car)AU.station=(AU.station+1)%musicStations();return;}if(k==='taxi'){taxiToggle();return;}if(k==='chat'){$('emw').hidden=true;openChat(me.wi===4&&!me.car?'tag':'chat');return;}if(k==='mic'){if(talking)stopTalk();else startTalk();return;}if(k==='paint'){openPaint();return;}if(k==='rob'){if(me.interior&&!S.shopOpen)startRob();return;}if(k==='act')act();else if(k==='weap'){let n=me.wi;for(let t=0;t<5;t++){n=(n+1)%5;if(me.own[n]){selectWeapon(n);break;}}}else if(k==='jump')TC.jump=true;else TC[k==='hand'?'hand':k]=true;};
+      if(k==='emote'){$('emw').hidden=!$('emw').hidden;return;}if(k==='pause'){setPause(true);return;}if(k==='radio'){if(me.car)AU.station=(AU.station+1)%musicStations();return;}if(k==='taxi'){taxiToggle();return;}if(k==='chat'){$('emw').hidden=true;openChat(me.wi===4&&!me.car?'tag':'chat');return;}if(k==='mic'){if(talking)stopTalk();else startTalk();return;}if(k==='paint'){openPaint();return;}if(k==='rob'){if(me.interior&&!S.shopOpen)startRob();else if(me.prompt&&me.prompt.robFn)me.prompt.robFn();return;}if(k==='act')act();else if(k==='weap'){let n=me.wi;for(let t=0;t<5;t++){n=(n+1)%5;if(me.own[n]){selectWeapon(n);break;}}}else if(k==='jump')TC.jump=true;else TC[k==='hand'?'hand':k]=true;};
     const off=e=>{b.classList.remove('on');if(k==='paint'||k==='emote'||k==='pause'||k==='chat'||k==='radio'||k==='taxi'||k==='rob')return;if(k==='mic')return;if(k!=='act'&&k!=='weap'&&k!=='jump')TC[k==='hand'?'hand':k]=false;};
     b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);
   });
@@ -5231,7 +5439,7 @@ if(isTouch){
 function touchActLabel(){const p=me.prompt;if(!p||!p.h||!p.fn)return 'E';if(p.lbl)return p.lbl;const m=/<b>E<\/b>([^<]*)/.exec(p.h);if(!m)return 'E';
   const w=m[1].trim().split(/\s+/);let t=w.length>1&&/(ga|ni|dan|da)$/.test(w[0])?w[w.length-1]:w[0];t=(t||'E').replace(/ish$/,'ISH');return t.toUpperCase().slice(0,9);}
 function updTouchMode(){if(!isTouch)return;{const e=$('tE'),l=touchActLabel();if(e.textContent!==l){e.textContent=l;e.classList.toggle('lbl',l!=='E');}
-  const t=$('tT'),ro=!!(me.prompt&&me.prompt.robOk&&me.interior&&!S.shopOpen);if(t.hidden===ro)t.hidden=!ro;}$('tV').hidden=!((dict||S.p2p)&&S.mic);{const v=$('tV'),on=!!talking;if(v.classList.contains('talk')!==on){v.classList.toggle('talk',on);v.textContent=on?'GAPIRYAPSIZ':'MIKROFON';}}$('tC').hidden=!(me.wi===4&&!me.car);$('tM').hidden=!!me.car;if(me.car)$('emw').hidden=true;const c=!!me.car;['tG','tB','tH','tR','tX'].forEach(i=>$(i).hidden=!c);['tF','tJ','tS','tW'].forEach(i=>$(i).hidden=c);}
+  const t=$('tT'),ro=!!(me.prompt&&me.prompt.robOk&&(me.interior||me.prompt.robFn)&&!S.shopOpen);if(t.hidden===ro)t.hidden=!ro;}$('tV').hidden=!((dict||S.p2p)&&S.mic);{const v=$('tV'),on=!!talking;if(v.classList.contains('talk')!==on){v.classList.toggle('talk',on);v.textContent=on?'GAPIRYAPSIZ':'MIKROFON';}}$('tC').hidden=!(me.wi===4&&!me.car);$('tM').hidden=!!me.car;if(me.car)$('emw').hidden=true;const c=!!me.car;['tG','tB','tH','tR','tX'].forEach(i=>$(i).hidden=!c);['tF','tJ','tS','tW'].forEach(i=>$(i).hidden=c);}
 {const vp=$('voice');vp.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(talking)stopTalk();else startTalk();});}
 /* menu / pause */
 function setPause(p){
@@ -5343,7 +5551,7 @@ function frame(now){
     sun.target.position.set(Math.round(camera.position.x),0,Math.round(camera.position.z));
     const sd=skyU.sunDir.value;sun.position.copy(sun.target.position).addScaledVector(sd,160);moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);moonL.target.updateMatrixWorld();
     hudAcc+=dt;if(play&&hudAcc>=.033){updHUD(hudAcc);hudAcc=0;}
-    flushPaint(dt);VOX.listen();updObjMark();updDyn(dt);updMusic();updOutsideRadio();if(play&&S.state==='play'&&!S.paused){updGAI(dt);updTaxi(dt);updSoftChase(dt);updGuest();}updStreetProps(dt);updFps(dt);if(play)AU.life&&AU.life(dt);if(play){updCoins(dt);updFun(dt);}
+    flushPaint(dt);VOX.listen();updObjMark();updDyn(dt);updMusic();updOutsideRadio();if(play&&S.state==='play'&&!S.paused){updGAI(dt);updTaxi(dt);updSoftChase(dt);updGuest();updGTA(dt);}updStreetProps(dt);updFps(dt);if(play)AU.life&&AU.life(dt);if(play){updCoins(dt);updFun(dt);}
     AU.update(dt,!!me.car,me.car?(EngineAudio.ready&&EngineAudio.playerRpm?EngineAudio.playerRpm:900+((me.car.spd/me.car.T.vmax*5.5)%1)*.75*5600+.25*5600):900,me.car?inputs().thr:0,me.car&&me.car.slip>.2&&me.car.spd>9?me.car.slip*2:0,(()=>{if(me.dead)return 0;let m=1e9;if(me.wanted>0)for(const c of CARS)if(c.kind==='cop'&&c.siren&&!c.dead){const d=Math.hypot(c.x-me.x,c.z-me.z);if(d<m)m=d;}m=Math.min(m,ghostCopDist());return m<1e9?clamp(1-m/160,0,1):0;})(),true);
     EngineAudio.update(dt);updHeadlights();
   }
@@ -5412,7 +5620,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair};
+window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,RESC,THF,rescueStart,thiefStart,refuel,openMenu};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
