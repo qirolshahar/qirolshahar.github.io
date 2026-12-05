@@ -1782,12 +1782,14 @@ function updGuest(){
   if(Math.hypot(me.x-GUEST.pos.x,me.z-GUEST.pos.z)>220&&GUEST.list.length)return;
   GUEST.lastT=S.t;guestRefresh();
 }
-function guestWrite(){
-  let n=null;try{if(document.pointerLockElement)document.exitPointerLock();n=prompt('Mehmonlar kitobi: ismingizni yozing (16 harfgacha)',myName||'');}catch(e){n=null;}
-  if(n===null)return;n=String(n).replace(/[\x00-\x1f<>]/g,'').trim().slice(0,16);if(n.length<2){toast('Ism juda qisqa');return;}
+/* signing uses the game's own text box (a browser prompt() broke mouse control and paused the game) */
+function guestWrite(){openChat('guest');const c=$('chatin');c.maxLength=16;c.value=(myName||'').slice(0,16);try{c.select();}catch(e){}}
+function guestSend(n){
+  n=String(n).replace(/[\x00-\x1f<>]/g,'').trim().slice(0,16);if(n.length<2){toast('Ism juda qisqa');return;}
   fetch(GSRV+'/guest',{method:'POST',body:JSON.stringify({n}),headers:{'Content-Type':'text/plain'}}).then(r=>r.json()).then(o=>{
     if(o&&o.ok){GUEST.list=(o.g||[n]).map(String);drawGuest();toast('✍️ Ismingiz mehmonlar kitobiga yozildi!');feedMsg(n+' mehmonlar kitobiga yozildi');}
-    else toast(o&&o.err==='wait'?'Biroz kutib, keyin yana yozing':'Yozib bo‘lmadi: '+(o&&o.err==='bad'?'bu ism mumkin emas':'server javob bermadi'));
+    else if(o&&o.err==='wait')toast('Ismingiz allaqachon yozilgan ✅ Qayta yozish 2 daqiqadan keyin mumkin');
+    else toast(o&&o.err==='bad'?'Bu ismni yozib bo‘lmaydi, boshqasini yozing':'Server javob bermadi, keyinroq urinib ko‘ring');
   }).catch(()=>toast('Server bilan aloqa yo‘q, keyinroq urinib ko‘ring'));
 }
 function buildAdBanners(){
@@ -5091,11 +5093,13 @@ function onJackOk(m){
   const c=makeCar(d.cs,(d.cc|0)||0x888888,d.cs==='police'?'cop':'civ');placeCar(c,d.x,d.z,d.h);c.y=d.y;c.hp=clamp(+d.hp||c.T.hp,1,c.T.hp);c.stolen=true;CARS.push(c);
   enterCar(c);crime(Math.max(1,me.wanted),'Mashina o‘g‘irlash');
 }
-function openChat(mode){const c=$('chatin');S.chatMode=mode||'chat';c.placeholder=S.chatMode==='tag'?'Devor yoki yerga yozuv (24 belgi) va Enter':'Xabar yozing va Enter bosing';c.style.display='block';S.chat=true;if(document.pointerLockElement)document.exitPointerLock();c.value='';c.focus();}
-function closeChat(){const c=$('chatin');c.style.display='none';S.chat=false;S.chatMode='chat';c.blur();}
+function openChat(mode){const c=$('chatin');S.chatMode=mode||'chat';c.maxLength=120;c.placeholder=S.chatMode==='tag'?'Devor yoki yerga yozuv (24 belgi) va Enter':S.chatMode==='guest'?'Mehmonlar kitobi: ismingiz va Enter':'Xabar yozing va Enter bosing';c.style.display='block';S.chat=true;if(document.pointerLockElement)document.exitPointerLock();c.value='';c.focus();}
+function closeChat(){const c=$('chatin');c.style.display='none';S.chat=false;S.chatMode='chat';c.blur();c.maxLength=120;
+  /* Enter / Escape is a key press, so the browser lets us take the mouse back right away: no extra click, no pause */
+  if(!isTouch&&!ptr.noLock&&S.state==='play'&&!S.paused&&!document.pointerLockElement){try{const r=canvasEl.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}}
 $('chatin').addEventListener('keydown',e=>{
   e.stopPropagation();
-  if(e.key==='Enter'){const t=e.target.value.trim().slice(0,120);if(t){if(S.chatMode==='tag')doTag(t.slice(0,24));else if(netOn)netEmit('chat',{n:myName,t});else addChat(myName,t);}closeChat();}
+  if(e.key==='Enter'){const t=e.target.value.trim().slice(0,120);if(t){if(S.chatMode==='tag')doTag(t.slice(0,24));else if(S.chatMode==='guest')guestSend(t);else if(netOn)netEmit('chat',{n:myName,t});else addChat(myName,t);}closeChat();}
   else if(e.key==='Escape')closeChat();
 });
 addEventListener('keydown',e=>{
