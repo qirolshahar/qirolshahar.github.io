@@ -883,6 +883,7 @@ const V3=THREE.Vector3;
 /* Free, locally hosted, licensed GLB assets. Geometry/textures are shared between cloned NPCs. */
 const REAL_ASSETS={people:[],car:null,ready:false,loading:false,error:null,templatesLoaded:0};
 let REAL_HUMAN_TURN=0;
+const REAL_GENDER={random_7:'f',random_8:'f'};   /* the other loaded bodies are men */
 function realClipName(h,requested){
   if(!h||!h.real||!h.clips)return null;
   const exact=h.clips.find(c=>c.name===requested);
@@ -1062,7 +1063,11 @@ function dressOfficer(g,bones,meshes,scale,gai){
 function officerOpts(p){return {gender:'m',uniform:true,gai:!!(p&&p.gai)};}
 function makeRealHuman(o,preferredIndex){
   if(!REAL_ASSETS.people.length)return null;
-  const index=preferredIndex===undefined?(REAL_HUMAN_TURN++%REAL_ASSETS.people.length):((preferredIndex%REAL_ASSETS.people.length)+REAL_ASSETS.people.length)%REAL_ASSETS.people.length;
+  /* officers, the clerk and anyone without a gender get a man's body; pedestrians ask for theirs */
+  const want=(o&&o.gender)||'m',fit=[];REAL_ASSETS.people.forEach((p,i)=>{if((REAL_GENDER[p.name]||'m')===want)fit.push(i);});
+  let index=preferredIndex===undefined?(fit.length?fit[REAL_HUMAN_TURN++%fit.length]:(REAL_HUMAN_TURN++%REAL_ASSETS.people.length)):((preferredIndex%REAL_ASSETS.people.length)+REAL_ASSETS.people.length)%REAL_ASSETS.people.length;
+  /* two friends side by side should not be twins */
+  if(preferredIndex===undefined&&o&&o.avoid&&fit.length>1&&REAL_ASSETS.people[index].name===o.avoid)index=fit[(fit.indexOf(index)+1)%fit.length];
   const source=REAL_ASSETS.people[index];
   const g=THREE.SkeletonUtils.clone(source.scene);
   const bounds=new THREE.Box3().setFromObject(g),height=Math.max(.5,bounds.max.y-bounds.min.y);
@@ -1115,7 +1120,7 @@ function upgradeLiveHumans(){
   if(!REAL_ASSETS.people.length)return;
   if(me.hum&&!me.hum.real)me.hum=replaceRealHuman(me.hum,me.hum.o||{});
   for(const p of PEDS)if(p.h&&!p.h.real&&dist2(p.x,p.z,me.x,me.z)<42*42){
-    p._fallbackH=p.h;p.h=replaceRealHuman(p.h,p.kind==='cop'?officerOpts(p):{});
+    p._fallbackH=p.h;p.h=replaceRealHuman(p.h,p.kind==='cop'?officerOpts(p):{gender:pedGender(p),avoid:p.mate&&p.mate.h&&p.mate.h.real?p.mate.h.assetName:null});
   }
   if(clerk&&clerk.h&&!clerk.h.real)clerk.h=replaceRealHuman(clerk.h,{});
   for(const id in REMOTE){const r=REMOTE[id];if(r.human&&!r.human.real)r.human=replaceRealHuman(r.human,{});}
@@ -3208,20 +3213,21 @@ function ringPt(b,s,off){
   return[x-dz*off,z+dx*off,dx,dz];
 }
 const HUMAN_POOL=[];
+function pedGender(p){return p.gender||(p.gender=Math.random()<.3?'f':'m');}
 function recycleHuman(p){if(!p||p.kind!=='civ')return;const fb=p.h&&!p.h.real?p.h:p._fallbackH;if(fb&&!fb.real&&HUMAN_POOL.length<24&&HUMAN_POOL.indexOf(fb)<0)HUMAN_POOL.push(fb);}
-function makePed(kind,gai){
+function makePed(kind,gai,gender){
   const officerLook=gai?{skin:pick(SKINS),hair:0x15110d,shirt:0xc8f01e,pants:0x232b37,cap:0xeef1f4,belt:0x000000,accent:0xe8eef2,uniform:true,gai:true}:{skin:pick(SKINS),hair:0x15110d,shirt:0x1f3f7a,pants:0x121a2c,cap:0x162a52,belt:0x000000,uniform:true};
   const archetype=kind==='cop'?'officer':pick(['commuter','commuter','shopper','talker','jogger','tourist']);
   // Keep distant pedestrians on the light procedural rig; promote them to the detailed GLB near the player.
   // Reuse a pooled procedural body when one is free: building a fresh one costs several ms and caused periodic hitches.
-  let h=kind==='cop'?null:HUMAN_POOL.pop();
+  let h=kind==='cop'||gender?null:HUMAN_POOL.pop();
   if(h){setHumanWeapon(h,0);h.g.visible=true;h.g.position.set(0,0,0);h.g.rotation.set(0,0,0);}
-  else h=kind==='cop'?buildHuman({...officerLook,light:true}):buildHuman({skin:pick(SKINS),hair:pick(HAIRS),shirt:pick(SHIRTS),pants:pick(PANTS),light:true});
+  else h=kind==='cop'?buildHuman({...officerLook,light:true}):buildHuman({skin:pick(SKINS),hair:pick(HAIRS),shirt:pick(SHIRTS),pants:pick(PANTS),light:true,gender});
   h.g.traverse(node=>{if(node.isMesh){node.castShadow=false;node.receiveShadow=false;}});
   scene.add(h.g);if(kind==='cop')setHumanWeapon(h,1);
   const walkingSpeed=kind==='cop'?rnd(1.1,1.6)
     :(archetype==='jogger'?rnd(4.8,5.5):(archetype==='tourist'?rnd(.8,1.1):rnd(1.15,1.75)));
-  return{h,_fallbackH:h,kind,archetype,x:0,z:0,y:0,rot:0,hp:kind==='cop'?100:40,state:'walk',t:0,b:null,s:0,dir:Math.random()<.5?1:-1,spd:walkingSpeed,off:rnd(-.8,.8),fireT:rnd(.5,1.5),wait:0,dead:false,fx:0,fz:0,stun:0,stuck:0,gone:false,chatAt:-99,reactAt:0};
+  return{h,_fallbackH:h,kind,archetype,x:0,z:0,y:0,rot:0,hp:kind==='cop'?100:40,state:'walk',t:0,b:null,s:0,dir:Math.random()<.5?1:-1,spd:walkingSpeed,off:rnd(-.8,.8),fireT:rnd(.5,1.5),wait:0,dead:false,fx:0,fz:0,stun:0,stuck:0,gone:false,chatAt:-99,reactAt:0,gender};
 }
 function placePedRing(p){
   // Keep a lively pedestrian population in nearby districts while preserving city-wide variety.
@@ -3301,8 +3307,17 @@ function updPed(p,dt,dpl){
   }else if(p.state==='flee'){
     p.t+=dt;spd=5.6;p.x+=p.fx*spd*dt;p.z+=p.fz*spd*dt;p.rot=Math.atan2(p.fx,p.fz);
     if(p.t>7){p.state='walk';p.t=0;nearestRing(p);}
+  }else if(p.state==='talk'){
+    const m=p.mate;if(m)p.rot=dampAng(p.rot,Math.atan2(m.x-p.x,m.z-p.z),5,dt);
   }else{
-    if(p.wait>0){p.wait-=dt;}
+    const L=p.lead;
+    if(L&&L.state==='walk'&&!L.dead){
+      /* walking next to a friend: same pace, same pauses, half a step to the side */
+      p.dir=L.dir;p.wait=L.wait;p.s=L.s;
+      if(p.wait>0){p.rot=dampAng(p.rot,Math.atan2(L.x-p.x,L.z-p.z),4,dt);}
+      else{spd=L.spd;const r=ringPt(p.b,p.s,p.off);p.x=damp(p.x,r[0],8,dt);p.z=damp(p.z,r[1],8,dt);p.rot=dampAng(p.rot,Math.atan2(r[2]*p.dir,r[3]*p.dir),6,dt);}
+    }
+    else if(p.wait>0){p.wait-=dt;}
     else{
       p.s+=p.dir*p.spd*dt;spd=p.spd;const r=ringPt(p.b,p.s,p.off);const tx=r[2]*p.dir,tz=r[3]*p.dir;
       p.x=damp(p.x,r[0],8,dt);p.z=damp(p.z,r[1],8,dt);p.rot=dampAng(p.rot,Math.atan2(tx,tz),6,dt);
@@ -4049,6 +4064,58 @@ function updCars(dt){carBuildBudget=1;
   me.tSpawn=(me.tSpawn||0)-dt;
   if(ai<trafficTarget&&me.tSpawn<=0&&!me.interior){me.tSpawn=.6;const sp=spawnTraffic();if(sp){const cop=Math.random()<.07;const c=cop?makeCar('police',0xf2f2f2,'cop'):randCivCar();c.driver='ai';c.ai={d:sp.d,next:null,speed:rnd(10,14),node:-1,route:null,rt:0,reverse:0};placeCar(c,sp.x,sp.z,Math.atan2(sp.d[0],sp.d[1]));CARS.push(c);}}
 }
+/* ====================== KO'CHA SUHBATLARI: jo'ralar va dugonalar ======================
+   A pair of friends (two men or two women) walks side by side or stands face to face on the pavement and
+   talks. You only hear them when you walk past (about 13 m), never from a car; at most two pairs exist. */
+const DLG={pairs:[],spawnT:3,q:{m:[],f:[]}};
+function dlgNext(g){const q=DLG.q[g];if(!q.length){q.push(...DLGS[g]);for(let i=q.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[q[i],q[j]]=[q[j],q[i]];}}return q.pop();}
+function spawnPair(){
+  const near=BLOCKS.filter(b=>dist2(b.x0+36,b.z0+36,me.x,me.z)<110*110);if(!near.length)return false;
+  let fx=camDir.x,fz=camDir.z;const fl=Math.hypot(fx,fz)||1;fx/=fl;fz/=fl;
+  for(let t=0;t<24;t++){
+    const b=pick(near),s0=Math.random()*272,r=ringPt(b,s0,0),dx=r[0]-me.x,dz=r[1]-me.z,d=Math.hypot(dx,dz);
+    /* ahead of the player, far enough not to pop up under their nose */
+    if(d<34||d>62||(dx*fx+dz*fz)/d<(t<16?.45:.1)||streetOwner(r[0],r[1]))continue;
+    const g=Math.random()<.5?'f':'m',walk=Math.random()<.55;
+    const A=makePed('civ',false,g),B=makePed('civ',false,g);
+    for(const P of [A,B]){P.b=b;P.archetype='talker';P.hp=40;P.t=0;P.stun=0;P.chatAt=S.t;}
+    if(walk){
+      A.s=B.s=s0;A.off=-.45;B.off=.35;A.dir=B.dir=(Math.random()<.5?1:-1);A.spd=B.spd=rnd(1,1.25);A.state=B.state='walk';B.lead=A;
+    }else{
+      B.s=s0+1.15;A.off=B.off=0;A.state=B.state='talk';
+    }
+    for(const P of [A,B]){const q=ringPt(b,P.s,P.off);P.x=q[0];P.z=q[1];P.y=hAt(P.x,P.z);P.rot=Math.atan2(q[2]*P.dir,q[3]*P.dir);P.h.g.position.set(P.x,P.y,P.z);}
+    A.mate=B;B.mate=A;PEDS.push(A,B);
+    DLG.pairs.push({a:A,b:B,g,d:dlgNext(g),i:0,nextT:0,doneT:0});
+    return true;
+  }
+  return false;
+}
+function endPair(P){
+  for(const x of [P.a,P.b]){x.mate=null;x.lead=null;if(x.state==='talk'){x.state='walk';x.wait=0;}}
+  /* the friend who walked beside keeps a ring position of its own */
+  P.b.dir=P.a.dir;
+}
+function updDlg(dt){
+  const onFoot=!me.car&&!me.interior&&!me.dead&&S.state==='play';
+  for(let k=DLG.pairs.length-1;k>=0;k--){
+    const P=DLG.pairs[k],A=P.a,B=P.b;
+    const mx=(A.x+B.x)/2,mz=(A.z+B.z)/2,dd=Math.hypot(mx-me.x,mz-me.z);
+    const broken=A.dead||A.gone||B.dead||B.gone||A.state==='flee'||B.state==='flee'||PEDS.indexOf(A)<0||PEDS.indexOf(B)<0;
+    if(broken||dd>120||(P.doneT&&S.t>P.doneT)){endPair(P);DLG.pairs.splice(k,1);continue;}
+    if(P.i>=4){if(!P.doneT)P.doneT=S.t+rnd(5,9);continue;}
+    if(!onFoot||dd>13||S.t<P.nextT)continue;
+    const sp=P.i%2?B:A,rate=P.g==='f'?(P.i%2?1.08:.97):1;   /* one female voice, two pitches: two different girls */
+    if(VOX.say('dlg_'+P.d+'_'+(P.i+1),sp.x,(sp.y||0)+1.6,sp.z,{far:16,vol:1,rate})){P.i++;P.nextT=S.t+VOX.lastDur+rnd(.25,.6);if(sp.wait>0)sp.wait+=VOX.lastDur;}
+    else P.nextT=S.t+.35;
+  }
+  DLG.spawnT-=dt;
+  if(DLG.spawnT<=0){
+    DLG.spawnT=rnd(4,7);
+    const busy=DLG.pairs.some(P=>P.i<4&&dist2(P.a.x,P.a.z,me.x,me.z)<70*70);
+    if(onFoot&&DLG.pairs.length<2&&!busy&&me.spd>.5)spawnPair();
+  }
+}
 let humanBudget=1;
 function updPeds(dt){
   let civ=0;humanBudget=1;
@@ -4060,7 +4127,7 @@ function updPeds(dt){
     if(REAL_ASSETS.people.length){
       if(!p.h.real&&d2<42*42){
         if(p._realH){const old=p.h,next=p._realH;next.g.position.copy(old.g.position);next.g.rotation.copy(old.g.rotation);next.g.visible=old.g.visible;if(old.wi!==undefined)setHumanWeapon(next,old.wi);scene.remove(old.g);scene.add(next.g);p._fallbackH=old;p.h=next;}
-        else if(humanBudget>0){humanBudget--;p._fallbackH=p.h;p.h=replaceRealHuman(p.h,p.kind==='cop'?officerOpts(p):{});}
+        else if(humanBudget>0){humanBudget--;p._fallbackH=p.h;p.h=replaceRealHuman(p.h,p.kind==='cop'?officerOpts(p):{gender:pedGender(p),avoid:p.mate&&p.mate.h&&p.mate.h.real?p.mate.h.assetName:null});}
       }else if(p.h.real&&d2>58*58&&p._fallbackH){
         const old=p.h,next=p._fallbackH;
         next.g.position.copy(old.g.position);next.g.rotation.copy(old.g.rotation);next.g.visible=old.g.visible;
@@ -4074,18 +4141,7 @@ function updPeds(dt){
     if(d2>130*130&&!p.dead){p.h.g.visible=false;continue;}p.h.g.visible=!me.interior;
     updPed(p,dt,d2);
   }
-  /* ko'cha suhbatlari */
-  me.chatT=(me.chatT||rnd(2,4))-dt;
-  if(me.chatT<=0&&!me.interior&&S.state==='play'){me.chatT=rnd(3.2,5.8);let best=null,bd=1e9;for(const p of PEDS){if(p.dead||p.gone||p.kind!=='civ'||p.state!=='walk')continue;const dd=Math.hypot(p.x-me.x,p.z-me.z),score=dd-(p.archetype==='talker'?3:0);if(dd>3&&dd<21&&score<bd&&S.t-(p.chatAt||-99)>35){bd=score;best=p;}}if(best){
-      best.chatAt=S.t;const jk=Math.random()<.22;
-      voxSay(jk?'joke':'chat',best.x,best.y+1.6,best.z,{key:best,gcd:'street-chat',gcdT:2.4,vol:.82});
-      // A nearby passer-by sometimes answers, laughs or reacts to the first speaker.
-      const reply=PEDS.find(p=>p!==best&&!p.dead&&!p.gone&&p.kind==='civ'&&p.state==='walk'&&dist2(p.x,p.z,best.x,best.z)<9&&(S.t-(p.chatAt||-99)>18));
-      if(reply&&Math.random()<.58){
-        reply.chatAt=S.t+1.5;
-        setTimeout(()=>{if(S.state==='play'&&!S.paused&&!reply.dead&&!reply.gone&&dist2(reply.x,reply.z,me.x,me.z)<55*55&&dist2(reply.x,reply.z,best.x,best.z)<36)voxSay(jk?'laugh':'chat',reply.x,reply.y+1.6,reply.z,{key:reply,gcd:'street-reply',gcdT:2.8,vol:.72});},900+rnd(300,1100));
-      }
-    }}
+  updDlg(dt);
   me.pSpawn=(me.pSpawn||0)-dt;
   if(civ<(SMOKE_TEST_MODE?8:pedCap)&&me.pSpawn<=0){me.pSpawn=.45;const p=makePed('civ');placePedRing(p);if(dist2(p.x,p.z,me.x,me.z)<70*70||streetOwner(p.x,p.z)){scene.remove(p.h.g);recycleHuman(p);}else PEDS.push(p);}
 }
@@ -4658,6 +4714,9 @@ const VOXF={
   react_tag:['tag_1','tag_2','tag_3'],react_stunt:['rstunt_1','rstunt_2','rstunt_3'],stunt_ann:['stunt_ann_1','stunt_ann_2'],
   coin:['coin_1','coin_2'],coin_all:['coin_all'],dance:['dance_1','dance_2'],taunt_m:['taunt_m'],taunt_f:['taunt_f'],hello_m:['hello_m'],hello_f:['hello_f'],sad_m:['sad_m'],sad_f:['sad_f'],cheer_m:['rstunt_2'],cheer_f:['rstunt_3'],ad:['ad_1','ad_2','ad_3','ad_4','ad_5'],ad_samsa:['ad_1'],gai_stop:['gai_stop_1','gai_stop_2'],gai_catch:['gai_catch_1','gai_catch_2','gai_catch_3','gai_catch_4','gai_catch_5'],gai_chase:['gai_chase_1','gai_chase_2','gai_chase_3'],gai_vandal:['gai_vandal_1','gai_vandal_2'],taxi_hello:['taxi_hello_1','taxi_hello_2'],taxi_hello_f:['taxi_hello_f'],taxi_fast:['taxi_fast_1','taxi_fast_2'],taxi_crash:['taxi_crash_1'],taxi_pay:['taxi_pay_1','taxi_pay_2'],taxi_pay_f:['taxi_pay_f'],taxi_late:['taxi_late_1'],taxi_hurry:['taxi_hurry_1'],gai_docs:['gai_docs_1','gai_docs_2'],gai_red:['gai_red_1','gai_red_2'],gai_speed:['gai_speed_1','gai_speed_2'],gai_fine:['gai_fine_1','gai_fine_2'],gai_ok:['gai_ok_1','gai_ok_2'],gai_warn:['gai_warn_1','gai_warn_2'],gai_nosorry:['gai_nosorry_1'],gai_stolen:['gai_stolen_1','gai_stolen_2'],gai_flee:['gai_flee_1','gai_flee_2'],gai_radar:['gai_radar_1'],ad_non:['ad_2'],ad_radio:['ad_3','ad_4'],ad_auto:['ad_5']
 };
+/* street dialogues: two friends, four lines each, speakers take turns (A,B,A,B) */
+const DLGS={m:['m1','m2','m3','m4'],f:['f1','f2','f3']};
+for(const g in DLGS)for(const d of DLGS[g])for(let i=1;i<=4;i++)VOXF['dlg_'+d+'_'+i]=['dlg_'+d+'_'+i];
 const VOXTXT={cop_chase_1:'To‘xta! Politsiya! Qo‘lingni ko‘tar!',cop_chase_2:'Mashinani to‘xtat! Hoziroq to‘xtat!',cop_chase_3:'Qurolni tashla! Yerga yot!',cop_chase_4:'Qochib qutula olmaysan! To‘xta!',cop_chase_5:'Hammasi tugadi, taslim bo‘l!',cop_chase_6:'Otish! Gumondor qurollangan!',cop_arrest_1:'Sen hibsga olinding. Qo‘llaringni orqaga qil.',cop_arrest_2:'Jim tur! Qimirlama, aks holda otaman.',
   dispatch_carjack:'Barcha postlarga: mashina o‘g‘irlash holati, gumondor xavfli.',dispatch_shoot:'Diqqat, barcha birliklar: qurolli hujum xabar qilindi.',dispatch_rob:'Talonchilik! Barcha mavjud mashinalar voqea joyiga yetib borsin.',dispatch_seen:'Gumondor ko‘rindi, ta‘qibni davom ettiring.',dispatch_lost:'Gumondor izdan chiqdi. Qidiruv bekor qilindi.',ad_1:'Eng mazali issiq samsa faqat bizda! Bitta yesangiz, yana bitta xohlaysiz!',ad_3:'Shahar xabarlari: oldinda tirbandlik. Yoki umuman uyga bormang, baribir yetib bo‘lmaydi.',joke_1:'Bir kishi shifokorga boribdi: «Doktor, xotirjamlikni yo‘qotdim!» Shifokor: «Qachon?» Odam: «Esimda yo‘q!»',joke_3:'O‘g‘li otasiga aytibdi: «Dada, men imtihondan a‘lo oldim!» Otasi: «Qayerda?» O‘g‘il: «Yo‘q, a‘lo olib qo‘yishdi, baho olmadim!»',ad_2:'Yangi, tandirdan uzilgan nonlar! Issiq-issiq, faqat bizda, shoshiling!',ad_4:'Qirol Shahar radiosi! Eng yaxshi qo‘shiqlar, to‘xtovsiz, kechayu kunduz!',ad_5:'Yangi avtosalon ochildi! Eng zamonaviy mashinalar, eng qulay narxlarda!',joke_2:'Do‘stim yangi mashina oldi: qancha yuradi? Kreditini to‘laguncha yuradi!'};
 function nearestCop(){let b=null,m=1e9;const px=me.x,pz=me.z;
@@ -4681,9 +4740,9 @@ const VOX={bufs:{},loading:false,active:0,last:{},cd:{},loaded:0,lp:{x:0,y:0,z:0
     else if(o.global)mode='narr';
     else{const dd=Math.hypot(x-this.lp.x,y-this.lp.y,z-this.lp.z);if(dd>(o.far||38))return false;}
     let n=list[Math.floor(Math.random()*list.length)];if(list.length>1&&n===this.last[cat])n=list[(list.indexOf(n)+1)%list.length];this.last[cat]=n;
-    const buf=this.bufs[n];const dur=buf.duration;
+    const buf=this.bufs[n];const rate=o.rate||1,dur=buf.duration/rate;
     if(mode!=='text'){
-      const src=ctx.createBufferSource();src.buffer=buf;const g=ctx.createGain();g.gain.value=o.vol||1;
+      const src=ctx.createBufferSource();src.buffer=buf;if(rate!==1)src.playbackRate.value=rate;const g=ctx.createGain();g.gain.value=o.vol||1;
       if(mode==='narr'){src.connect(g);g.connect(AU.master);}
       else if(mode==='cabin'){
         const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=320;const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3400;
@@ -5329,7 +5388,7 @@ async function loadFreeRealAssets(){
   if(!THREE.GLTFLoader||!THREE.SkeletonUtils||!THREE.SkeletonUtils.clone)throw new Error('GLTFLoader or SkeletonUtils failed to load.');
   const loader=new THREE.GLTFLoader();
   const load=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
-  const peopleFiles=['random_1','random_2','random_4'];
+  const peopleFiles=['random_1','random_2','random_4','random_7'];
   const [loaded,carAsset]=await Promise.all([
     Promise.all(peopleFiles.map(async name=>{
       try{return{name,...await load('assets/people/'+name+'.glb')};}
@@ -5342,6 +5401,8 @@ async function loadFreeRealAssets(){
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
   REAL_ASSETS.car=carAsset;
   upgradeLiveHumans();
+  /* a second woman's body arrives in the background so the start is not slower */
+  load('assets/people/random_8.glb').then(gl=>{REAL_ASSETS.people.push({name:'random_8',...gl});}).catch(e=>console.warn('random_8',e));
   loadStreetProps();
   for(const c of CARS)updateCarAssetLod(c,dist2(c.x,c.z,me.x,me.z));
   try{warmShaders();}catch(e){console.warn('warm-up',e);}
@@ -5351,7 +5412,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite};
+window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
