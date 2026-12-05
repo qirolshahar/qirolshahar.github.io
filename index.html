@@ -1149,6 +1149,9 @@ const VLOW=GFX==='vlow';
 const IS_MOBILE=GFX==='high'?false:(GFX==='low'||VLOW||MOBILE_UA||IGPU);
 window.__gpu={name:GPU_NAME,low:IS_MOBILE};
 const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:!IS_MOBILE,powerPreference:'high-performance'});
+/* a phone that runs out of graphics memory drops the 3D picture: bring the game back instead of a black screen */
+glc.addEventListener('webglcontextlost',e=>{e.preventDefault();try{toast('Grafika qayta yuklanmoqda...',3);}catch(_){} },false);
+glc.addEventListener('webglcontextrestored',()=>{try{sessionStorage.setItem('qs_restore','1');}catch(_){}location.reload();},false);
 const MAX_DPR=Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?1.0:.85):1.2));const DPR_FLOOR=VLOW?.5:.7;let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
@@ -1988,6 +1991,7 @@ function gtaLabel(){
   return '';
 }
 function updGTA(dt){
+  if(!GTAX.pre&&S.t>20){GTAX.pre=true;['hurt_m','hurt_f','saved_m','saved_f','thief_f','thief_m','thief_caught','food_hi','gas_ok','fuel_out'].forEach(n=>VOX.need(n));}
   updFuel(dt);updRescue(dt);updThief(dt);
   for(const V of GTAX.vend){const d2=dist2(V.x,V.z,me.x,me.z);
     if(!V.h){if(d2>130*130)continue;V.h=buildHuman({skin:pick(SKINS),hair:0x15110d,shirt:0xf2f2f2,pants:0x2a3550,light:true,gender:'m'});V.h.g.position.set(V.x,V.y,V.z);V.h.g.rotation.y=Math.PI;scene.add(V.h.g);}
@@ -4288,12 +4292,14 @@ function spawnPair(){
     }
     for(const P of [A,B]){const q=ringPt(b,P.s,P.off);P.x=q[0];P.z=q[1];P.y=hAt(P.x,P.z);P.rot=Math.atan2(q[2]*P.dir,q[3]*P.dir);P.h.g.position.set(P.x,P.y,P.z);}
     A.mate=B;B.mate=A;PEDS.push(A,B);
-    DLG.pairs.push({a:A,b:B,g,d:dlgNext(g),i:0,nextT:0,doneT:0});
+    const dk=dlgNext(g);for(let i=1;i<=4;i++)VOX.need('dlg_'+dk+'_'+i);
+    DLG.pairs.push({a:A,b:B,g,d:dk,i:0,nextT:0,doneT:0});
     return true;
   }
   return false;
 }
 function endPair(P){
+  if(!DLG.pairs.some(Q=>Q!==P&&Q.d===P.d))for(let i=1;i<=4;i++)VOX.drop('dlg_'+P.d+'_'+i);
   for(const x of [P.a,P.b]){x.mate=null;x.lead=null;if(x.state==='talk'){x.state='walk';x.wait=0;}}
   /* the friend who walked beside keeps a ring position of its own */
   P.b.dir=P.a.dir;
@@ -4343,7 +4349,7 @@ function updPeds(dt){
     if(d2>130*130&&!p.dead){p.h.g.visible=false;continue;}p.h.g.visible=!me.interior;
     updPed(p,dt,d2);
   }
-  updDlg(dt);
+  try{updDlg(dt);}catch(e){if(!DLG.err){DLG.err=1;console.warn('dlg',e);}}
   me.pSpawn=(me.pSpawn||0)-dt;
   if(civ<(SMOKE_TEST_MODE?8:pedCap)&&me.pSpawn<=0){me.pSpawn=.45;const p=makePed('civ');placePedRing(p);if(dist2(p.x,p.z,me.x,me.z)<70*70||streetOwner(p.x,p.z)){scene.remove(p.h.g);recycleHuman(p);}else PEDS.push(p);}
 }
@@ -4930,15 +4936,19 @@ function nearestCop(){let b=null,m=1e9;const px=me.x,pz=me.z;
   for(const p of PEDS){if(p.kind!=='cop'||p.dead||p.hp<=0)continue;const d=Math.hypot(p.x-px,p.z-pz);if(d<m){m=d;b={x:p.x,y:(p.y||0)+1.6,z:p.z,d};}}
   for(const c of CARS){if(c.kind!=='cop'||c.dead)continue;const d=Math.hypot(c.x-px,c.z-pz);if(d<m){m=d;b={x:c.x,y:(c.y||0)+1.3,z:c.z,d};}}
   return b;}
-const VOX={bufs:{},loading:false,active:0,last:{},cd:{},loaded:0,lp:{x:0,y:0,z:0},lastMode:'',
+const VOX_LAZY=/^(dlg_|hurt_|saved_|thief_|food_hi|gas_ok|fuel_out)/;
+const VOX={bufs:{},pend:{},loading:false,active:0,last:{},cd:{},loaded:0,lp:{x:0,y:0,z:0},lastMode:'',
   async load(){
     if(this.loading||!AU.ctx)return;this.loading=true;
-    const names=[...new Set(Object.values(VOXF).flat())];
+    /* dialogue and mission lines are fetched only when needed, so phones keep their memory */
+    const names=[...new Set(Object.values(VOXF).flat())].filter(n=>!VOX_LAZY.test(n));
     await Promise.all(names.map(async n=>{try{const r=await fetch('vox/'+n+'.mp3');if(!r.ok)return;const ab=await r.arrayBuffer();this.bufs[n]=await new Promise((res,rej)=>AU.ctx.decodeAudioData(ab,res,rej));this.loaded++;}catch(e){}}));
   },
+  need(n){if(this.bufs[n]||this.pend[n]||!AU.ctx)return;this.pend[n]=1;fetch('vox/'+n+'.mp3').then(r=>r.ok?r.arrayBuffer():null).then(ab=>ab?new Promise((res,rej)=>AU.ctx.decodeAudioData(ab,res,rej)):null).then(b=>{if(b)this.bufs[n]=b;delete this.pend[n];}).catch(()=>{delete this.pend[n];});},
+  drop(n){delete this.bufs[n];},
   say(cat,x,y,z,o){
     o=o||{};const ctx=AU.ctx;if(!ctx||!S.sound||!S.voices||ctx.state!=='running'||S.paused)return false;
-    const list=(VOXF[cat]||[]).filter(n=>this.bufs[n]);if(!list.length||this.active>=3)return false;
+    const list=(VOXF[cat]||[]).filter(n=>this.bufs[n]);if(!list.length){(VOXF[cat]||[]).forEach(n=>{if(VOX_LAZY.test(n))this.need(n);});return false;}if(this.active>=3)return false;
     const now=S.t;if(o.gcd){if((this.cd[o.gcd]||0)>now)return false;}
     if(o.key){if(!o.key._vc)o.key._vc=0;if(o.key._vc>now)return false;}
     const inCar=!!me.car;let mode='world';
@@ -5551,7 +5561,7 @@ function frame(now){
     sun.target.position.set(Math.round(camera.position.x),0,Math.round(camera.position.z));
     const sd=skyU.sunDir.value;sun.position.copy(sun.target.position).addScaledVector(sd,160);moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);moonL.target.updateMatrixWorld();
     hudAcc+=dt;if(play&&hudAcc>=.033){updHUD(hudAcc);hudAcc=0;}
-    flushPaint(dt);VOX.listen();updObjMark();updDyn(dt);updMusic();updOutsideRadio();if(play&&S.state==='play'&&!S.paused){updGAI(dt);updTaxi(dt);updSoftChase(dt);updGuest();updGTA(dt);}updStreetProps(dt);updFps(dt);if(play)AU.life&&AU.life(dt);if(play){updCoins(dt);updFun(dt);}
+    flushPaint(dt);VOX.listen();updObjMark();updDyn(dt);updMusic();updOutsideRadio();if(play&&S.state==='play'&&!S.paused){updGAI(dt);updTaxi(dt);updSoftChase(dt);updGuest();try{updGTA(dt);}catch(e){if(!GTAX.err){GTAX.err=1;console.warn('gta',e);}}}updStreetProps(dt);updFps(dt);if(play)AU.life&&AU.life(dt);if(play){updCoins(dt);updFun(dt);}
     AU.update(dt,!!me.car,me.car?(EngineAudio.ready&&EngineAudio.playerRpm?EngineAudio.playerRpm:900+((me.car.spd/me.car.T.vmax*5.5)%1)*.75*5600+.25*5600):900,me.car?inputs().thr:0,me.car&&me.car.slip>.2&&me.car.spd>9?me.car.slip*2:0,(()=>{if(me.dead)return 0;let m=1e9;if(me.wanted>0)for(const c of CARS)if(c.kind==='cop'&&c.siren&&!c.dead){const d=Math.hypot(c.x-me.x,c.z-me.z);if(d<m)m=d;}m=Math.min(m,ghostCopDist());return m<1e9?clamp(1-m/160,0,1):0;})(),true);
     EngineAudio.update(dt);updHeadlights();
   }
@@ -5596,7 +5606,7 @@ async function loadFreeRealAssets(){
   if(!THREE.GLTFLoader||!THREE.SkeletonUtils||!THREE.SkeletonUtils.clone)throw new Error('GLTFLoader or SkeletonUtils failed to load.');
   const loader=new THREE.GLTFLoader();
   const load=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
-  const peopleFiles=['random_1','random_2','random_4','random_7'];
+  const peopleFiles=['random_1','random_2','random_4'];
   const [loaded,carAsset]=await Promise.all([
     Promise.all(peopleFiles.map(async name=>{
       try{return{name,...await load('assets/people/'+name+'.glb')};}
@@ -5610,7 +5620,7 @@ async function loadFreeRealAssets(){
   REAL_ASSETS.car=carAsset;
   upgradeLiveHumans();
   /* a second woman's body arrives in the background so the start is not slower */
-  load('assets/people/random_8.glb').then(gl=>{REAL_ASSETS.people.push({name:'random_8',...gl});}).catch(e=>console.warn('random_8',e));
+  (isTouch?['random_7']:['random_7','random_8']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
   loadStreetProps();
   for(const c of CARS)updateCarAssetLod(c,dist2(c.x,c.z,me.x,me.z));
   try{warmShaders();}catch(e){console.warn('warm-up',e);}
