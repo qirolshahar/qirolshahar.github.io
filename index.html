@@ -925,6 +925,7 @@ button{cursor:pointer}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/geometries/DecalGeometry.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
 <script>
 (() => {
@@ -3394,7 +3395,8 @@ const VEH_POOL={
   van:['fiat_ducato_2014','generic_van_1992','iveco_daily_1982','iveco_daily_2019','mercedes_sprinter_2006','mitsubishi_delica_1986','mazda_titan_1992','shacman_x6000_2019'],
   sport:['spectral','audi_tt_2014_roadster','mercedes_sl65amg_2008_black','nissan_350z_2003','nissan_skyline_gtr_1989'],
   police:['toyota_corolla_2014','tesla_model3_2017','hyundai_tucson_2015','generic_sedan_2003'],
-  taxi:['toyota_corolla_2014','generic_sedan_2003','generic_sedan_1999','hyundai_ioniq_5_2022']
+  taxi:['toyota_corolla_2014','generic_sedan_2003','generic_sedan_1999','hyundai_ioniq_5_2022'],
+  vanbox:['mercedes_sprinter_2006','fiat_ducato_2014','iveco_daily_2019']
 };
 const VEH={},VEH_PAINT=new Map(),VEH_LAMPS=[];let VEH_LOADER=null;
 function vehLoader(){
@@ -3419,12 +3421,49 @@ function vehMaster(id){
       if(mt.isMeshStandardMaterial&&mt._ei===undefined){mt._ei=.9;ENVMATS.push(mt);}});
     model.updateMatrixWorld(true);
     const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3());
-    Object.assign(v,{ready:true,model,size,minY:box.min.y,order:steers.map(s=>s.steer.name)});
+    const paintMeshes=[];model.traverse(n=>{if(n.isMesh&&n.userData.paint)paintMeshes.push(n);});
+    Object.assign(v,{ready:true,model,size,box,paintMeshes,dec:{},minY:box.min.y,order:steers.map(s=>s.steer.name)});
   },undefined,e=>{v.fail=true;console.warn('vehicle',id,e);});
   return null;
 }
-function pickVehicle(style,taxi){const pool=VEH_POOL[taxi?'taxi':style]||VEH_POOL.sedan;return pool[(Math.random()*pool.length)|0];}
-function buildOpenXCar(id,style,color,taxi){
+function pickVehicle(style,car){const pool=VEH_POOL[car&&car.taxi?'taxi':car&&(car.amb||car.ad)?'vanbox':style]||VEH_POOL.sedan;return pool[(Math.random()*pool.length)|0];}
+/* ---- liveries: ChatGPT-made decals (assets/decals) projected onto the painted body with DecalGeometry, cached per model */
+const DECALS={taxi_side:4.6,taxi_roof:0,police_side:2.2,police_hood:0,amb_side:3.7,ad_nonvoy:1.85,ad_tezkor:2.77,ad_muzbek:1.75};
+const DEC_MAT={};
+function decalMat(name){
+  if(DEC_MAT[name])return DEC_MAT[name];
+  const t=new THREE.TextureLoader().load('assets/decals/'+name+'.webp');t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;
+  const m=new THREE.MeshStandardMaterial({map:t,transparent:true,alphaTest:.04,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:.38,metalness:.15});
+  m._ei=.9;ENVMATS.push(m);return DEC_MAT[name]=m;
+}
+const AD_COLORS={ad_nonvoy:0xf3ead2,ad_tezkor:0x1f9a3e,ad_muzbek:0x23285e};
+function vehDecal(M,key,name,place){
+  if(M.dec[key])return M.dec[key];
+  const out=[];
+  if(THREE.DecalGeometry){
+    const {box,size}=M,cx=(box.min.x+box.max.x)/2,cz=(box.min.z+box.max.z)/2;
+    for(const pr of place(box,size,cx,cz)){
+      for(const pm of M.paintMeshes){const g=new THREE.DecalGeometry(pm,pr.p,pr.r,pr.s);if(g.attributes.position.count)out.push({g,name});else g.dispose();}
+    }
+  }
+  return M.dec[key]=out;
+}
+function sidePlace(fy,fl,dz,aspect,maxH){
+  return (box,size,cx,cz)=>{let w=size.z*fl,h=w/aspect;if(h>size.y*maxH){h=size.y*maxH;w=h*aspect;}
+    const y=box.min.y+size.y*fy,z=cz+size.z*dz,d=size.x*.5;
+    return [1,-1].map(sd=>({p:new THREE.Vector3(cx+sd*size.x*.38,y,z),r:new THREE.Euler(0,sd*Math.PI/2,0),s:new THREE.Vector3(w,h,d)}));};
+}
+function applyLivery(M,id,car,group){
+  if(!car)return;
+  const add=list=>{for(const d of list){const m=new THREE.Mesh(d.g,decalMat(d.name));m.position.y=-M.minY;m.renderOrder=2;group.add(m);}};
+  if(car.taxi)add(vehDecal(M,'taxi','taxi_side',sidePlace(.36,.78,0,DECALS.taxi_side,.3)));
+  else if(car.style==='police'){
+    add(vehDecal(M,'pol','police_side',sidePlace(.4,.86,0,DECALS.police_side,.55)));
+    add(vehDecal(M,'polh','police_hood',(box,size,cx)=>[{p:new THREE.Vector3(cx,box.max.y,box.max.z-size.z*.17),r:new THREE.Euler(-Math.PI/2,0,0),s:new THREE.Vector3(.75,.58,size.y*1.2)}]));
+  }else if(car.amb)add(vehDecal(M,'amb','amb_side',sidePlace(.55,.6,-.08,DECALS.amb_side,.32)));
+  else if(car.ad)add(vehDecal(M,car.ad,car.ad,sidePlace(.56,.58,-.1,DECALS[car.ad],.46)));
+}
+function buildOpenXCar(id,style,color,taxi,car){
   const M=vehMaster(id);if(!M)return null;
   const T=CST[style]||CST.sedan,model=M.model.clone(true);
   model.position.y=-M.minY;
@@ -3440,7 +3479,11 @@ function buildOpenXCar(id,style,color,taxi){
     const red=new THREE.Mesh(new THREE.BoxGeometry(.48,.11,.22),redMat),blue=new THREE.Mesh(new THREE.BoxGeometry(.48,.11,.22),blueMat);
     red.position.set(-.27,top+.11,-.15);blue.position.set(.27,top+.11,-.15);group.add(base,red,blue);bar={r:red,b:blue};
   }
-  if(taxi){const s=new THREE.Mesh(new THREE.BoxGeometry(.62,.2,.26),TAXI_SIGN_MAT());s.position.set(0,top+.1,-.2);group.add(s);}
+  if(taxi){const s=new THREE.Mesh(new THREE.BoxGeometry(.58,.28,.2),TAXI_SIGN_MAT());s.position.set(0,top+.14,-.2);group.add(s);}
+  if(car&&car.amb){const redMat=new THREE.MeshBasicMaterial({color:0xff2020}),blueMat=new THREE.MeshBasicMaterial({color:0x2060ff});
+    const red=new THREE.Mesh(new THREE.BoxGeometry(.5,.12,.24),redMat),blue=new THREE.Mesh(new THREE.BoxGeometry(.5,.12,.24),blueMat);
+    const fz=M.box.max.z-M.size.z*.3;red.position.set(-.3,top+.06,fz);blue.position.set(.3,top+.06,fz);group.add(red,blue);bar={r:red,b:blue};}
+  try{applyLivery(M,id,car,group);}catch(e){console.warn('livery',e);}
   return{group,detail:[],body:model,wheels,wheelAxis:'z',spinSign:-1,tailMat:null,bar,T,style,beam,paint:color,real:true,mixer:null,clips:[],vehId:id};
 }
 let _taxiSign=null;
@@ -3448,12 +3491,16 @@ function TAXI_SIGN_MAT(){
   if(_taxiSign)return _taxiSign;
   const c=document.createElement('canvas');c.width=128;c.height=48;const x=c.getContext('2d');
   x.fillStyle='#ffd21a';x.fillRect(0,0,128,48);x.fillStyle='#111';x.font='bold 34px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText('TAXI',64,26);
-  const t=new THREE.CanvasTexture(c);_taxiSign=new THREE.MeshStandardMaterial({map:t,emissive:0xffffff,emissiveMap:t,emissiveIntensity:.35,roughness:.5});return _taxiSign;
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;
+  new THREE.TextureLoader().load('assets/decals/taxi_roof.webp',img=>{img.encoding=THREE.sRGBEncoding;face.map=face.emissiveMap=img;face.needsUpdate=true;});
+  const face=new THREE.MeshStandardMaterial({map:t,emissive:0xffffff,emissiveMap:t,emissiveIntensity:.35,roughness:.5,transparent:true,alphaTest:.3});
+  const side=new THREE.MeshStandardMaterial({color:0xffc400,emissive:0xffb000,emissiveIntensity:.2,roughness:.5});
+  _taxiSign=[side,side,side,side,face,face];return _taxiSign;
 }
 function buildRealCarModel(style,color,car){
   if(car){
-    if(!car._vm)car._vm=pickVehicle(style,car.taxi);
-    if(car._vm!=='spectral'){const m=buildOpenXCar(car._vm,style,color,car.taxi);if(m||!VEH[car._vm]||!VEH[car._vm].fail)return m;car._vm='spectral';}
+    if(!car._vm)car._vm=pickVehicle(style,car);
+    if(car._vm!=='spectral'){const m=buildOpenXCar(car._vm,style,color,car.taxi,car);if(m||!VEH[car._vm]||!VEH[car._vm].fail)return m;car._vm='spectral';}
   }
   if(!REAL_ASSETS.car)return null;
   const T=CST[style]||CST.sport,M=realCarMaster();
@@ -4013,7 +4060,7 @@ function updPed(p,dt,dpl){
 /* ====================== CARS ====================== */
 function makeCar(style,color,kind,opts){
   const m=buildCar(style,color,opts);const T=CST[style];
-  const c={m,style,T,color:color||0x78838b,kind:kind||'civ',x:0,z:0,y:0,h:0,vx:0,vz:0,steer:0,spin:0,hp:T.hp,driver:null,dead:false,burn:0,wreckT:0,brake:false,rad:T.W/2+.12,cir:[-(T.L/2-1),0,T.L/2-1],ai:null,stuck:0,smokeT:0,life:0,remote:false,taxi:!!(opts&&opts.taxi),sirenT:0,spd:0,fwd:0,hornT:0,_fallbackM:m,_realM:null,_farM:null};
+  const c={m,style,T,color:color||0x78838b,kind:kind||'civ',x:0,z:0,y:0,h:0,vx:0,vz:0,steer:0,spin:0,hp:T.hp,driver:null,dead:false,burn:0,wreckT:0,brake:false,rad:T.W/2+.12,cir:[-(T.L/2-1),0,T.L/2-1],ai:null,stuck:0,smokeT:0,life:0,remote:false,taxi:!!(opts&&opts.taxi),amb:!!(opts&&opts.amb),ad:opts&&opts.ad||null,sirenT:0,spd:0,fwd:0,hornT:0,_fallbackM:m,_realM:null,_farM:null};
   setRealCarShadow(c,false);
   scene.add(m.group);return c;
 }
@@ -4022,6 +4069,7 @@ function randCivCar(){
   if(r<.12)style='hatch';else if(r<.3)style='suv';else if(r<.38)style='van';else if(r<.46)style='sport';
   let color=pick(CARCOL);
   if(style==='sedan'&&Math.random()<.12){color=0xe6b800;opts={taxi:true};}
+  if(style==='van'){const q=Math.random();if(q<.16){color=0xf4f4f2;opts={amb:true};}else if(q<.75){const ad=pick(['ad_nonvoy','ad_tezkor','ad_muzbek']);color=AD_COLORS[ad];opts={ad};}}
   return makeCar(style,color,'civ',opts);
 }
 function placeCar(c,x,z,h){c.x=x;c.z=z;c.h=h;c.y=hAt(x,z);c.vx=c.vz=0;c.m.group.position.set(x,c.y,z);c.m.group.rotation.y=h;}
@@ -4680,6 +4728,7 @@ function carVisual(c,dt){
     if(i<2)w.steer.rotation.y=-c.steer*(c.m.real?.36:.4);
   });
   if(c.m.tailMat)c.m.tailMat.color.setHex(c.brake?0xff3040:0x8a1018);
+  if(c.m.bar&&c.amb&&!c.dead){const ph=Math.floor(S.t*3)%2;c.m.bar.r.material.color.setHex(ph?0xff2020:0x300808);c.m.bar.b.material.color.setHex(ph?0x081030:0x2a6bff);}
   if(c.m.bar&&c.gai&&!c.siren&&!c.dead){const ph=Math.floor(S.t*1.6)%2;c.m.bar.r.material.color.setHex(0x300808);c.m.bar.b.material.color.setHex(ph?0x2a6bff:0x081030);}
   else if(c.m.bar){const on=c.siren&&!c.dead,ph=Math.floor(S.t*6)%2;c.m.bar.r.material.color.setHex(on&&ph?0xff2020:0x300808);c.m.bar.b.material.color.setHex(on&&!ph?0x2a6bff:0x081030);}
   if(c.m.beam)c.m.beam.visible=(c.driver!==null&&!c.dead)&&NIGHT.v>.2;
