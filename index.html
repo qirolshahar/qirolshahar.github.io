@@ -946,7 +946,7 @@ const V3=THREE.Vector3;
 const REAL_ASSETS={people:[],car:null,ready:false,loading:false,error:null,templatesLoaded:0};
 let REAL_HUMAN_TURN=0;
 /* random_* are Ara 3D Gen bodies (kept for police uniforms); rb_* are Microsoft Rocketbox townspeople (MIT) */
-const REAL_GENDER=new Proxy({},{get:(t,k)=>t[k]||(/^rb_f/.test(k)?'f':'m')});
+const REAL_GENDER=new Proxy({rb_s2:'f'},{get:(t,k)=>t[k]||(/^rb_f/.test(k)?'f':'m')});
 const isAraBody=n=>/^random_/.test(n);
 function realClipName(h,requested){
   if(!h||!h.real||!h.clips)return null;
@@ -1174,7 +1174,8 @@ function dressOfficer(g,bones,meshes,scale,gai){
     head.add(cap);
   }
 }
-function officerOpts(p){return {gender:'m',uniform:true,gai:!!(p&&p.gai)};}
+/* from three wanted stars the officers who step out are the special unit (OMON) in helmets and body armour */
+function officerOpts(p){if(p&&p.swat===undefined)p.swat=!p.gai&&typeof me!=='undefined'&&me.wanted>=3;return {gender:'m',uniform:true,gai:!!(p&&p.gai),swat:!!(p&&p.swat)};}
 /* ====================== FACES ======================
    Rocketbox heads carry ARKit-style blendshapes and visemes. A small controller drives them from what the body is
    doing: blinks, a smile while laughing or cheering, a frown while crying, fear while fleeing, a set jaw while aiming,
@@ -1248,16 +1249,19 @@ function makeRealHuman(o,preferredIndex){
   if(!REAL_ASSETS.people.length)return null;
   /* officers, the clerk and anyone without a gender get a man's body; pedestrians ask for theirs */
   const want=(o&&o.gender)||'m',fit=[],uni=!!(o&&o.uniform);
-  /* police wear a uniform painted onto the Ara body; everyone else prefers a Rocketbox townsperson */
-  const kindOk=p=>uni?isAraBody(p.name):!isAraBody(p.name);
-  REAL_ASSETS.people.forEach((p,i)=>{if(REAL_GENDER[p.name]===want&&kindOk(p))fit.push(i);});
+  /* police are Rocketbox officers (rb_p*); GAI keep the Ara body with the painted lime vest; everyone else is a townsperson */
+  const gaiUni=uni&&!!(o&&o.gai),swat=uni&&!gaiUni&&!!(o&&o.swat),isCop=n=>/^rb_[ps]/.test(n);
+  const kindOk=p=>gaiUni?isAraBody(p.name):swat?/^rb_s/.test(p.name):uni?/^rb_p/.test(p.name):(!isAraBody(p.name)&&!isCop(p.name));
+  REAL_ASSETS.people.forEach((p,i)=>{if((swat||REAL_GENDER[p.name]===want)&&kindOk(p))fit.push(i);});
+  if(swat&&!fit.length)REAL_ASSETS.people.forEach((p,i)=>{if(/^rb_p/.test(p.name))fit.push(i);});
   if(!fit.length)REAL_ASSETS.people.forEach((p,i)=>{if(REAL_GENDER[p.name]===want)fit.push(i);});
-  if(uni&&preferredIndex!==undefined&&!isAraBody((REAL_ASSETS.people[preferredIndex%REAL_ASSETS.people.length]||{}).name||'')){const a=REAL_ASSETS.people.findIndex(p=>isAraBody(p.name));if(a>=0)preferredIndex=a;}
+  if(uni&&preferredIndex!==undefined&&!kindOk(REAL_ASSETS.people[preferredIndex%REAL_ASSETS.people.length]||{name:''})){const a=REAL_ASSETS.people.findIndex(kindOk);if(a>=0)preferredIndex=a;}
   let index=preferredIndex===undefined?(fit.length?fit[REAL_HUMAN_TURN++%fit.length]:(REAL_HUMAN_TURN++%REAL_ASSETS.people.length)):((preferredIndex%REAL_ASSETS.people.length)+REAL_ASSETS.people.length)%REAL_ASSETS.people.length;
   /* two friends side by side should not be twins */
   if(preferredIndex===undefined&&o&&o.avoid&&fit.length>1&&REAL_ASSETS.people[index].name===o.avoid)index=fit[(fit.indexOf(index)+1)%fit.length];
   const source=REAL_ASSETS.people[index];
   const g=THREE.SkeletonUtils.clone(source.scene);
+  const painted=uni&&isAraBody(source.name);         /* only the Ara body takes the painted uniform */
   const bounds=new THREE.Box3().setFromObject(g),height=Math.max(.5,bounds.max.y-bounds.min.y);
   /* townspeople get their own height: men about 1.70-1.84 m, women 1.58-1.70 m */
   const tall=uni||isAraBody(source.name)?1.78:(REAL_GENDER[source.name]==='f'?1.58+Math.random()*.12:1.70+Math.random()*.14);
@@ -1268,13 +1272,13 @@ function makeRealHuman(o,preferredIndex){
     if(node.isBone)bones[node.name]=node;
     if(node.isMesh){
       node.castShadow=!!(o&&o.castShadow);node.receiveShadow=false;node.frustumCulled=true;
-      if(o&&o.uniform){
+      if(painted){
         if(/^(hat)$/i.test(node.material&&node.material.name||''))node.visible=false; /* the officer's own cap replaces any hat */
         else uniMats.push(node);
       }
     }
   });
-  if(o&&o.uniform)dressOfficer(g,bones,uniMats,scale,!!o.gai);
+  if(painted)dressOfficer(g,bones,uniMats,scale,!!o.gai);
   const arms=[bones.LeftArm||bones.LeftShoulder,bones.RightArm||bones.RightShoulder];
   const legs=[bones.LeftUpLeg||bones.LeftLeg,bones.RightUpLeg||bones.RightLeg];
   if(!arms[0]||!arms[1]||!legs[0]||!legs[1])throw new Error('The imported GLB does not contain the expected game skeleton.');
@@ -6360,8 +6364,8 @@ async function loadFreeRealAssets(){
   if(!THREE.GLTFLoader||!THREE.SkeletonUtils||!THREE.SkeletonUtils.clone)throw new Error('GLTFLoader or SkeletonUtils failed to load.');
   const loader=new THREE.GLTFLoader();
   const load=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
-  /* random_1 wears the police uniform; the rb_* townspeople are Microsoft Rocketbox avatars with face blendshapes */
-  const peopleFiles=['random_1','rb_m07','rb_f05','rb_m03'];
+  /* rb_p* are the police, random_1 (Ara) wears the painted GAI uniform; the other rb_* are Rocketbox townspeople with face blendshapes */
+  const peopleFiles=['rb_p01','random_1','rb_m07','rb_f05','rb_m03'];
   const [loaded,carAsset]=await Promise.all([
     Promise.all(peopleFiles.map(async name=>{
       try{return{name,...await load('assets/people/'+name+'.glb')};}
@@ -6375,7 +6379,7 @@ async function loadFreeRealAssets(){
   REAL_ASSETS.car=carAsset;
   upgradeLiveHumans();
   /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
-  (isTouch?['rb_f06','rb_m15','rb_f02','rb_m10']:['rb_f06','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','random_2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
+  (isTouch?['rb_f06','rb_m15','rb_s1','rb_f02','rb_m10','rb_p03']:['rb_f06','rb_s1','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','rb_p03','rb_s2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
   loadStreetProps();
   /* warm the vehicle library in the background, most common classes first, one file every ~1.2 s */
   {const ids=[...new Set([...VEH_POOL.sedan,...VEH_POOL.hatch,...VEH_POOL.suv,...VEH_POOL.taxi,...VEH_POOL.police,...VEH_POOL.van,...VEH_POOL.sport])].filter(i=>i!=='spectral');
