@@ -1645,7 +1645,13 @@ const matStore=(()=>{
   /* soffit line on top so the floor above sits on something */
   g.fillStyle='rgba(0,0,0,.35)';g.fillRect(0,0,W,6);
   const mk=cc=>{const t=new THREE.CanvasTexture(cc);t.encoding=THREE.sRGBEncoding;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=MAXANI;return t;};
-  return stdMat({map:mk(c),roughness:.35,metalness:.2,emissive:0xffffff,emissiveMap:mk(e),emissiveIntensity:0},.9);})();
+  /* final strip: [0,1536) holds the photo shop row (shop0_*.jpg, loaded later), [1536,4096) the drawn shops; 4096 px = 33.6 m */
+  const F=cv(4096*k,H*k),FE=cv(4096*k,H*k),fg=F.getContext('2d'),fq=FE.getContext('2d');
+  for(const [dst,src] of [[fg,c],[fq,e]]){dst.drawImage(src,0,0,src.width,src.height,1536*k,0,2560*k,H*k);dst.drawImage(src,0,0,src.width*.6,src.height,0,0,1536*k,H*k);}
+  const mt=mk(F),me=mk(FE);
+  const mat=stdMat({map:mt,roughness:.35,metalness:.2,emissive:0xffffff,emissiveMap:me,emissiveIntensity:0},.9);
+  mat.userData.photo=(ci,ei)=>{fg.drawImage(ci,0,0,1536*k,H*k);fq.drawImage(ei,0,0,1536*k,H*k);mt.needsUpdate=true;me.needsUpdate=true;};
+  return mat;})();
 WIN_MATS.push(matStore);
 const matTrim=stdMat({color:0xd8d2c6,vertexColors:true,roughness:.85,metalness:0},.2);
 const ROOFS=[],STREET_PROPS=[],LAMPS=[];
@@ -1798,6 +1804,8 @@ new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGB
     if(i===2){mat.roughness=.12;mat.metalness=.82;mat.color.setScalar(2.1);mat._ei=1.9;}else if(i===4||i===7){mat.roughness=.08;mat.metalness=.55;mat.color.setScalar(1.25);mat._ei=1.6;if(n)mat.normalScale.set(.35,.35);}else if(i>=8){mat.roughness=.8;mat.metalness=0;mat.color.setScalar(1.05);mat._ei=.45;if(n)mat.normalScale.set(.6,.6);}else if(i>4){mat.roughness=.7;mat.metalness=.05;mat.color.setScalar(1.1);mat._ei=.5;if(n)mat.normalScale.set(.8,.8);}else if(uz){mat.roughness=.86;mat.metalness=0;mat.color.setScalar(1.05);if(n)mat.normalScale.set(.6,.6);}else{mat.roughness=.78;mat.metalness=.04;mat.color.setScalar(i===1?2.6:2.2);}
     mat.needsUpdate=true;
   })));
+  /* photo shop row into the shopfront strip */
+  jobs.push(Promise.all([ld('shop0_c.jpg',true),ld('shop0_e.jpg',true)]).then(([c,e])=>matStore.userData.photo(c.image,e.image)));
   /* asphalt with painted markings */
   jobs.push(Promise.all([ld('asphalt_c.jpg',true),IS_MOBILE?null:ld('asphalt_n.jpg')]).then(([c,n])=>{
     const mk=mark=>{const cc=tile2(c.image,.38),g=cc.getContext('2d'),k=4;
@@ -2302,7 +2310,7 @@ let AD_MAT=null;
       }else bMB[st].box(cx,h/2,cz,w,h,d,0,tint,uv,true,ROOFUV);
       if(R()<.7){const ax=cx+(R()-.5)*w*.4,az=cz+(R()-.5)*d*.4;bMB[st].box(ax,h+.6,az,3.2,1.2,2.4,0,[.7,.7,.7],{su:.1,sv:.1},true,ROOFUV);}
       /* street level: shop windows, a stone cornice band above them, roof parapet, rooftop machinery */
-      storeMB.box(cx,2.1,cz,w+.12,4.2,d+.12,0,[1,1,1],{su:1/24,sv:1/4.2,ou:R(),ov:0},false,[.02,.02]);
+      storeMB.box(cx,2.1,cz,w+.12,4.2,d+.12,0,[1,1,1],{su:1/33.6,sv:1/4.2,ou:R(),ov:0},false,[.02,.02]);
       const ct=[.78*tint[0],.76*tint[1],.72*tint[2]];
       trimMB.box(cx,4.35,cz,w+.7,.3,d+.7,0,ct,{su:.25,sv:.25},true);
       if(!FAC_GLASS.includes(st))for(const [ox,oz,sx,sz] of [[0,-1,w,.3],[0,1,w,.3],[-1,0,.3,d],[1,0,.3,d]]){const th=h>65?h*.52:h;trimMB.box(cx+ox*(w/2-.15),th+.45,cz+oz*(d/2-.15),sx,.9,sz,0,ct,{su:.25,sv:.25},true);}
