@@ -2,9 +2,17 @@
 
 Qirol Shahar uses the following genuine, downloadable 3D assets. The models are bundled with this game; they are not remote preview images.
 
-## People — Ara 3D Gen
+## Townspeople — Microsoft Rocketbox Avatar Library
 
-- Generator: [Ara 3D Gen](https://github.com/olatunde85/3d-gen), version 0.22.0.
+- Source: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, MIT licence (full text in `assets/people/LICENSES/Rocketbox-MIT.txt`).
+- Files: `assets/people/rb_*.glb` — Male_Adult_02, 03, 05, 07, 10, 14, 15, 17 and Female_Adult_02, 05, 06, 07, 09, 11.
+- Changes for the game: converted from FBX to GLB, textures resized to 1024 px WebP, the facial blendshapes trimmed to 22 (visemes and ARKit-style expressions), bones renamed to the game rig, and the Ara 3D Gen motion clips listed below retargeted onto the Rocketbox skeleton.
+- Microsoft does not endorse this game.
+
+## People — Ara 3D Gen (police bodies and the motion clips)
+
+
+- Generator: [Ara 3D Gen](https://github.com/olatunde85/3d-gen), versions 0.22.0 (the `random_*` bodies) and 0.24.0 (the motion clips retargeted onto the townspeople).
 - Base human source data: MakeHuman, dedicated to the public domain under CC0 1.0.
 - Rig and motion clips: the Ara 3D Gen source project documents its built-in motion-capture sources and clip export.
 - Generated format: GLB, with a game rig and selected locomotion, shooter and emote animations.

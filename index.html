@@ -945,7 +945,9 @@ const V3=THREE.Vector3;
 /* Free, locally hosted, licensed GLB assets. Geometry/textures are shared between cloned NPCs. */
 const REAL_ASSETS={people:[],car:null,ready:false,loading:false,error:null,templatesLoaded:0};
 let REAL_HUMAN_TURN=0;
-const REAL_GENDER={random_7:'f',random_8:'f'};   /* the other loaded bodies are men */
+/* random_* are Ara 3D Gen bodies (kept for police uniforms); rb_* are Microsoft Rocketbox townspeople (MIT) */
+const REAL_GENDER=new Proxy({},{get:(t,k)=>t[k]||(/^rb_f/.test(k)?'f':'m')});
+const isAraBody=n=>/^random_/.test(n);
 function realClipName(h,requested){
   if(!h||!h.real||!h.clips)return null;
   const exact=h.clips.find(c=>c.name===requested);
@@ -1173,17 +1175,93 @@ function dressOfficer(g,bones,meshes,scale,gai){
   }
 }
 function officerOpts(p){return {gender:'m',uniform:true,gai:!!(p&&p.gai)};}
+/* ====================== FACES ======================
+   Rocketbox heads carry ARKit-style blendshapes and visemes. A small controller drives them from what the body is
+   doing: blinks, a smile while laughing or cheering, a frown while crying, fear while fleeing, a set jaw while aiming,
+   mouth shapes while talking. Nearby people also turn their head toward the player. */
+const FACE_KEYS=['viseme_PP','viseme_FF','viseme_aa','viseme_E','viseme_I','viseme_O','viseme_U','EyeBlinkLeft','EyeBlinkRight','BrowInnerUp','BrowDownLeft','BrowDownRight','JawOpen','MouthSmileLeft','MouthSmileRight','MouthFrownLeft','MouthFrownRight','EyeWideLeft','EyeWideRight','EyeSquintLeft','EyeSquintRight','MouthPucker'];
+function makeFace(g){
+  const meshes=[];g.traverse(n=>{if(n.isMesh&&n.morphTargetDictionary&&n.morphTargetInfluences&&n.morphTargetInfluences.length)meshes.push(n);});
+  if(!meshes.length)return null;
+  const slots=meshes.map(m=>FACE_KEYS.map(k=>m.morphTargetDictionary[k]===undefined?-1:m.morphTargetDictionary[k]));
+  return{meshes,slots,v:new Float32Array(FACE_KEYS.length),blinkT:1+Math.random()*3,blink:0,talkP:Math.random()*9,look:0,lookYaw:0,lookPitch:0};
+}
+const FACE_MOOD={
+  happy:{MouthSmileLeft:.85,MouthSmileRight:.85,EyeSquintLeft:.35,EyeSquintRight:.35,BrowInnerUp:.1},
+  sad:{MouthFrownLeft:.8,MouthFrownRight:.8,BrowInnerUp:.9,EyeSquintLeft:.3,EyeSquintRight:.3},
+  fear:{EyeWideLeft:.9,EyeWideRight:.9,BrowInnerUp:1,JawOpen:.35,MouthFrownLeft:.3,MouthFrownRight:.3},
+  angry:{BrowDownLeft:.85,BrowDownRight:.85,EyeSquintLeft:.45,EyeSquintRight:.45,MouthFrownLeft:.25,MouthFrownRight:.25},
+  pain:{EyeSquintLeft:.9,EyeSquintRight:.9,BrowDownLeft:.6,BrowDownRight:.6,JawOpen:.3,MouthFrownLeft:.5,MouthFrownRight:.5},
+  dead:{EyeBlinkLeft:.85,EyeBlinkRight:.85,JawOpen:.25}
+};
+function clipMood(c){
+  if(!c)return null;
+  if(/Laugh|Cheer|Dance|Wave|Thumbs|Clap|Bow/.test(c))return'happy';
+  if(/Cry/.test(c))return'sad';
+  if(/death/i.test(c))return'dead';
+  if(/hit/i.test(c))return'pain';
+  if(/Pistol|Rifle|Crouch|Cover|Throw|Point/.test(c))return'angry';
+  return null;
+}
+const _fT=new Map();FACE_KEYS.forEach((k,i)=>_fT.set(k,i));
+const _fTarget=new Float32Array(FACE_KEYS.length),_lkA=new THREE.Vector3(),_lkQ=new THREE.Quaternion(),_lkQ2=new THREE.Quaternion(),_lkE=new THREE.Euler(0,0,0,'YXZ');
+function faceTick(h,dt){
+  dt=Math.min(dt,.1);
+  const F=h.face,c=h.activeClip||'';
+  if(F&&h.g.visible){
+    _fTarget.fill(0);
+    const mood=(h.mood&&S.t<(h.moodUntil||1e9))?h.mood:clipMood(c);
+    const M=mood&&FACE_MOOD[mood];if(M)for(const k in M)_fTarget[_fT.get(k)]=M[k];
+    /* talking: a cheap babble of mouth shapes with a moving jaw */
+    if(/Talk|Laugh/.test(c)&&mood!=='dead'){F.talkP+=dt*(9+Math.sin(F.talkP*.37)*3);const ph=F.talkP,o=.5+.5*Math.sin(ph);
+      const vis=['viseme_aa','viseme_O','viseme_E','viseme_PP','viseme_I','viseme_U','viseme_FF'][Math.floor(ph/2.1)%7];
+      _fTarget[_fT.get(vis)]=Math.max(_fTarget[_fT.get(vis)],.25+.55*o);_fTarget[_fT.get('JawOpen')]+=.1*o;
+      if(Math.sin(ph*.13)>.85)_fTarget.fill(0,0,7);}                      /* short pauses between phrases */
+    else if(/Run|sprint/.test(c))_fTarget[_fT.get('JawOpen')]+=.18+.08*Math.sin(S.t*7);
+    /* blinks every few seconds (not while the eyes are already shut) */
+    F.blinkT-=dt;if(F.blinkT<=0){F.blink=.16;F.blinkT=1.8+Math.random()*4.2;}
+    if(F.blink>0){F.blink-=dt;const b=Math.sin(Math.max(0,F.blink)/.16*Math.PI);_fTarget[7]=Math.max(_fTarget[7],b);_fTarget[8]=Math.max(_fTarget[8],b);}
+    const k=1-Math.exp(-dt*14);
+    for(let i=0;i<FACE_KEYS.length;i++)F.v[i]+=(Math.min(1,_fTarget[i])-F.v[i])*(i>=7&&i<=8?.85:k);
+    for(let m=0;m<F.meshes.length;m++){const inf=F.meshes[m].morphTargetInfluences,sl=F.slots[m];for(let i=0;i<sl.length;i++)if(sl[i]>=0)inf[sl[i]]=F.v[i];}
+  }
+  /* look at the player: head (and a little of the neck) turn toward them when close and calm */
+  const head=h.bones&&h.bones.Head;
+  if(head&&typeof me!=='undefined'&&h!==me.hum&&h.g.parent){
+    const p=h.g.position,dx=me.x-p.x,dz=me.z-p.z,d2=dx*dx+dz*dz;
+    let want=0,yaw=0,pitch=0;
+    if(d2<9*9&&d2>.25&&!/death|hit|Run|Rifle|Pistol|Dance|Crouch|Cover/i.test(c)&&h.mood!=='fear'){
+      yaw=Math.atan2(dx,dz)-h.g.rotation.y;yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));
+      if(Math.abs(yaw)<1.75){want=1;yaw=clamp(yaw,-1.05,1.05);pitch=clamp(Math.atan2((me.y||0)+1.6-(p.y+1.6),Math.sqrt(d2)),-.4,.4);}
+    }
+    const F2=F||(h._look=h._look||{look:0,lookYaw:0,lookPitch:0});
+    const kk=1-Math.exp(-dt*4);F2.look+=(want-F2.look)*kk;if(want){F2.lookYaw+=(yaw-F2.lookYaw)*kk;F2.lookPitch+=(pitch-F2.lookPitch)*kk;}
+    if(F2.look>.01){
+      const turn=(bone,w)=>{if(!bone)return;_lkE.set(-F2.lookPitch*w*F2.look,F2.lookYaw*w*F2.look,0);_lkQ.setFromEuler(_lkE);
+        _lkQ2.setFromAxisAngle(_up,h.g.rotation.y);_lkQ.premultiply(_lkQ2);_lkQ2.invert();_lkQ.multiply(_lkQ2);   /* rotation about the body's own axes, in world space */
+        bone.getWorldQuaternion(_pQ2);_pQ2.premultiply(_lkQ);bone.parent.getWorldQuaternion(_pQ3);_pQ3.invert();bone.quaternion.copy(_pQ3.multiply(_pQ2));bone.updateMatrixWorld(true);};
+      h.g.updateMatrixWorld(true);turn(h.bones.Neck,.35);turn(head,.65);
+    }
+  }
+}
 function makeRealHuman(o,preferredIndex){
   if(!REAL_ASSETS.people.length)return null;
   /* officers, the clerk and anyone without a gender get a man's body; pedestrians ask for theirs */
-  const want=(o&&o.gender)||'m',fit=[];REAL_ASSETS.people.forEach((p,i)=>{if((REAL_GENDER[p.name]||'m')===want)fit.push(i);});
+  const want=(o&&o.gender)||'m',fit=[],uni=!!(o&&o.uniform);
+  /* police wear a uniform painted onto the Ara body; everyone else prefers a Rocketbox townsperson */
+  const kindOk=p=>uni?isAraBody(p.name):!isAraBody(p.name);
+  REAL_ASSETS.people.forEach((p,i)=>{if(REAL_GENDER[p.name]===want&&kindOk(p))fit.push(i);});
+  if(!fit.length)REAL_ASSETS.people.forEach((p,i)=>{if(REAL_GENDER[p.name]===want)fit.push(i);});
+  if(uni&&preferredIndex!==undefined&&!isAraBody((REAL_ASSETS.people[preferredIndex%REAL_ASSETS.people.length]||{}).name||'')){const a=REAL_ASSETS.people.findIndex(p=>isAraBody(p.name));if(a>=0)preferredIndex=a;}
   let index=preferredIndex===undefined?(fit.length?fit[REAL_HUMAN_TURN++%fit.length]:(REAL_HUMAN_TURN++%REAL_ASSETS.people.length)):((preferredIndex%REAL_ASSETS.people.length)+REAL_ASSETS.people.length)%REAL_ASSETS.people.length;
   /* two friends side by side should not be twins */
   if(preferredIndex===undefined&&o&&o.avoid&&fit.length>1&&REAL_ASSETS.people[index].name===o.avoid)index=fit[(fit.indexOf(index)+1)%fit.length];
   const source=REAL_ASSETS.people[index];
   const g=THREE.SkeletonUtils.clone(source.scene);
   const bounds=new THREE.Box3().setFromObject(g),height=Math.max(.5,bounds.max.y-bounds.min.y);
-  const scale=1.78/height;
+  /* townspeople get their own height: men about 1.70-1.84 m, women 1.58-1.70 m */
+  const tall=uni||isAraBody(source.name)?1.78:(REAL_GENDER[source.name]==='f'?1.58+Math.random()*.12:1.70+Math.random()*.14);
+  const scale=tall/height;
   g.scale.setScalar(scale);g.position.y=-bounds.min.y*scale;
   const bones={},uniMats=[];
   g.traverse(node=>{
@@ -1205,17 +1283,27 @@ function makeRealHuman(o,preferredIndex){
   hand.add(gunG);
   /* Seat the weapon in the palm: barrel along the hand (wrist->knuckles, +Y), top of the gun toward the
      thumb/index side (+Z), grip across the palm. Positions use the rig's finger bones when present. */
-  {const idx=bones.RightHandIndex1,pk=bones.RightHandPinky1||bones.RightHandRing1;
-   const palm=new THREE.Vector3(-.03,.072,-.004);
-   if(idx&&pk){palm.set((idx.position.x+pk.position.x)/2-.03,(idx.position.y+pk.position.y)/2-.022,(idx.position.z+pk.position.z)/2);}
+  {const idx=bones.RightHandIndex1,pk=bones.RightHandPinky1||bones.RightHandRing1,mid=bones.RightHandMiddle1||idx;
+   g.updateMatrixWorld(true);const ws=new THREE.Vector3();hand.getWorldScale(ws);const u=1/Math.max(1e-6,ws.x);   /* metres -> hand units */
+   /* barrel along the hand (wrist -> knuckles), top of the gun toward the index side, grip across the palm.
+      Worked out from the finger bones, so it fits rigs whose hand bones are oriented differently. */
+   const along=mid?mid.position.clone().normalize():new THREE.Vector3(0,1,0);
+   const top=idx&&pk?idx.position.clone().sub(pk.position):new THREE.Vector3(0,0,1);top.addScaledVector(along,-top.dot(along)).normalize();
+   const side=new THREE.Vector3().crossVectors(top,along).normalize();
+   const palm=new THREE.Vector3();
+   if(idx&&pk)palm.copy(idx.position).add(pk.position).multiplyScalar(.5).addScaledVector(along,-.022*u).addScaledVector(side,.03*u);
+   else palm.copy(along).multiplyScalar(.072*u);
    gunG.position.copy(palm);
-   gunG.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,1,0)));
-   g.updateMatrixWorld(true);const ws=new THREE.Vector3();hand.getWorldScale(ws);gunG.scale.setScalar(1/Math.max(.01,ws.x/scale*scale));
+   gunG.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side,top,along));
+   gunG.scale.setScalar(u);
    gunG.userData.inPalm=true;}
   const guns=[null,null,null,null,null];
   const makeGun=kind=>{const q=realGun(kind);const gp=GUNLIB.grip[kind]||[0,-.07,0];q.position.set(-gp[0],-gp[1],-gp[2]);q.visible=false;gunG.add(q);return q;};
   const mixer=new THREE.AnimationMixer(g);
-  const h={g,legs,arms,bones,gunG,guns,makeGun,phase:0,wi:0,o:o||{},mixer,clips:source.animations||[],activeAction:null,activeClip:null,real:true,assetName:source.name,realism:{textured:true,rigged:true,animations:(source.animations||[]).length,meshes:source.meshes||0}};
+  const face=makeFace(g);
+  const h={face,g,legs,arms,bones,gunG,guns,makeGun,phase:0,wi:0,o:o||{},mixer,clips:source.animations||[],activeAction:null,activeClip:null,real:true,assetName:source.name,realism:{textured:true,rigged:true,animations:(source.animations||[]).length,meshes:source.meshes||0}};
+  /* every caller ticks the mixer; the face, the blinks and the look-at ride along after the body pose */
+  if(face||bones.Head){const mu=mixer.update.bind(mixer);mixer.update=dt=>{mu(dt);faceTick(h,dt);return mixer;};}
   playRealHumanClip(h,'Talk');
   return h;
 }
@@ -3120,6 +3208,7 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
       clip=speed>4.7?(pistol?'Pistol run':'Rifle run'):(speed>.25?(pistol?'Pistol walk':'Rifle walk (aiming)'):(pistol?'Pistol aim':'Rifle aim idle'));
     }else if(speed>4.7)clip='Run';
     else if(speed>.25)clip='Walk';
+    else{const ic=h.idleClip||'Idle';clip=realClipName(h,ic)?ic:'Talk';}
     playRealHumanClip(h,clip,repeat);
     if(h.mixer)h.mixer.update(dt);
     return;
@@ -4001,6 +4090,7 @@ function damagePed(p,d,byMe,head){
   if(p.dead)return;
   if(p.thief&&byMe){thiefCaught(p);return;}   /* stopping a thief is not a crime */
   if(p.hurt&&byMe){p.hp-=d;if(p.hp<=0)killPed(p,byMe);return;}p.hp-=d*(head?2.4:1);
+  if(p.h&&p.h.real&&p.hp>0&&realClipName(p.h,'Hit from front')){p.h.forceClip='Hit from front';p.h.forceUntil=S.t+.55;p.h.mood='pain';}
   if(p.kind==='civ'){
     p.state='flee';p.t=0;const a=Math.atan2(p.x-me.x,p.z-me.z);p.fx=Math.sin(a);p.fz=Math.cos(a);
     if(byMe){const fist=me.wi===0&&!me.car;voxSay(me.car?'civ_hit':(fist?(pedGender(p)==='f'?'civ_punch_f':'civ_punch_m'):'civ_flee'),p.x,p.y+1.6,p.z,{key:p,gcd:'civ-hit',gcdT:2.8,vol:.95});crime(1,'Fuqaroga hujum');}
@@ -4008,8 +4098,22 @@ function damagePed(p,d,byMe,head){
   if(p.kind==='cop'&&byMe)crime(Math.max(2,me.wanted),'Politsiyaga hujum');
   if(p.hp<=0)killPed(p,byMe);
 }
+/* what a standing pedestrian does: friends chat with their hands, tourists photograph and look around,
+   others wait, check their phone or make a call. The choice is kept for the whole pause. */
+const IDLE_SOLO=['Idle','Idle','Phone call','Texting','Look around','Idle'];
+function pedIdleClip(p){
+  if(p.kind==='cop')return'Idle';
+  if(p.state==='talk')return p._talkClip||(p._talkClip=Math.random()<.6?'Talk with gestures':'Talk');
+  if(p.taxi)return'Idle';
+  if(p.wait>0||p.lead&&p.lead.wait>0){
+    if(!p._idleClip||p._idleFor!==p.s){p._idleFor=p.s;p._idleClip=p.archetype==='tourist'?(Math.random()<.5?'Take a picture':'Look around'):(p.lead?'Talk with gestures':pick(IDLE_SOLO));}
+    return p._idleClip;
+  }
+  return p._standClip||(p._standClip=pick(IDLE_SOLO));
+}
 function updPed(p,dt,dpl){
   const g=p.h.g;
+  if(p.h.real)p.h.mood=p.dead?'dead':p.state==='flee'?'fear':p.hurt?'pain':p.danceT>0?'happy':null;
   if(p.danceT>0&&!p.dead){p.danceT-=dt;if(p.h.real){playRealHumanClip(p.h,'Dance (groove)');p.h.mixer.update(dt);p.rot+=dt*1.2;p.h.g.position.set(p.x,p.y,p.z);p.h.g.rotation.y=p.rot;return;}const ph=S.t*8+(p.dph=p.dph||Math.random()*6);p.h.arms[0].rotation.x=-2.2*Math.abs(Math.sin(ph));p.h.arms[1].rotation.x=-2.2*Math.abs(Math.cos(ph));p.h.legs[0].rotation.x=Math.sin(ph)*.5;p.h.legs[1].rotation.x=-Math.sin(ph)*.5;p.rot+=dt*2.4;p.h.g.position.set(p.x,p.y+Math.abs(Math.sin(ph))*.1,p.z);p.h.g.rotation.set(0,p.rot,0);return;}
   if(p.dead){p.t+=dt;animHuman(p.h,0,dt,false,0,true);g.position.set(p.x,p.y+.12,p.z);g.rotation.y=p.rot;if(p.t>28){p.gone=true;}return;}
   if(p.net){netPedMove(p,dt);return;}
@@ -4095,6 +4199,7 @@ function updPed(p,dt,dpl){
     if(p._animAccum<.05)return;
     animDt=p._animAccum;p._animAccum=0;
   }
+  if(p.h.real)p.h.idleClip=pedIdleClip(p);
   p._v=spd<0?-spd:spd;animHuman(p.h,p._v,animDt,aim,0,false,false);if(p.taxi&&p.h.emoteName&&!p.h.real)applyEmote(p.h,'hello',S.t);
 }
 
@@ -6255,7 +6360,8 @@ async function loadFreeRealAssets(){
   if(!THREE.GLTFLoader||!THREE.SkeletonUtils||!THREE.SkeletonUtils.clone)throw new Error('GLTFLoader or SkeletonUtils failed to load.');
   const loader=new THREE.GLTFLoader();
   const load=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
-  const peopleFiles=['random_1','random_2','random_4'];
+  /* random_1 wears the police uniform; the rb_* townspeople are Microsoft Rocketbox avatars with face blendshapes */
+  const peopleFiles=['random_1','rb_m07','rb_f05','rb_m03'];
   const [loaded,carAsset]=await Promise.all([
     Promise.all(peopleFiles.map(async name=>{
       try{return{name,...await load('assets/people/'+name+'.glb')};}
@@ -6268,8 +6374,8 @@ async function loadFreeRealAssets(){
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
   REAL_ASSETS.car=carAsset;
   upgradeLiveHumans();
-  /* a second woman's body arrives in the background so the start is not slower */
-  (isTouch?['random_7']:['random_7','random_8']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
+  /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
+  (isTouch?['rb_f06','rb_m15','rb_f02','rb_m10']:['rb_f06','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','random_2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
   loadStreetProps();
   /* warm the vehicle library in the background, most common classes first, one file every ~1.2 s */
   {const ids=[...new Set([...VEH_POOL.sedan,...VEH_POOL.hatch,...VEH_POOL.suv,...VEH_POOL.taxi,...VEH_POOL.police,...VEH_POOL.van,...VEH_POOL.sport])].filter(i=>i!=='spectral');
@@ -6282,7 +6388,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
