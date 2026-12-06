@@ -945,7 +945,7 @@ const V3=THREE.Vector3;
 /* Free, locally hosted, licensed GLB assets. Geometry/textures are shared between cloned NPCs. */
 const REAL_ASSETS={people:[],car:null,ready:false,loading:false,error:null,templatesLoaded:0};
 let REAL_HUMAN_TURN=0;
-/* random_* are Ara 3D Gen bodies (kept for police uniforms); rb_* are Microsoft Rocketbox townspeople (MIT) */
+/* rb_* are Microsoft Rocketbox people (MIT); random_* (Ara 3D Gen) bodies are no longer shipped but still recognised */
 const REAL_GENDER=new Proxy({rb_s2:'f'},{get:(t,k)=>t[k]||(/^rb_f/.test(k)?'f':'m')});
 const isAraBody=n=>/^random_/.test(n);
 function realClipName(h,requested){
@@ -1249,9 +1249,9 @@ function makeRealHuman(o,preferredIndex){
   if(!REAL_ASSETS.people.length)return null;
   /* officers, the clerk and anyone without a gender get a man's body; pedestrians ask for theirs */
   const want=(o&&o.gender)||'m',fit=[],uni=!!(o&&o.uniform);
-  /* police are Rocketbox officers (rb_p*); GAI keep the Ara body with the painted lime vest; everyone else is a townsperson */
-  const gaiUni=uni&&!!(o&&o.gai),swat=uni&&!gaiUni&&!!(o&&o.swat),isCop=n=>/^rb_[ps]/.test(n);
-  const kindOk=p=>gaiUni?isAraBody(p.name):swat?/^rb_s/.test(p.name):uni?/^rb_p/.test(p.name):(!isAraBody(p.name)&&!isCop(p.name));
+  /* police (rb_p*), GAI (rb_g*) and the special unit (rb_s*) are Rocketbox officers; everyone else is a townsperson */
+  const gaiUni=uni&&!!(o&&o.gai),swat=uni&&!gaiUni&&!!(o&&o.swat),isCop=n=>/^rb_[psg]/.test(n);
+  const kindOk=p=>gaiUni?/^rb_g/.test(p.name):swat?/^rb_s/.test(p.name):uni?/^rb_p/.test(p.name):(!isAraBody(p.name)&&!isCop(p.name));
   REAL_ASSETS.people.forEach((p,i)=>{if((swat||REAL_GENDER[p.name]===want)&&kindOk(p))fit.push(i);});
   if(swat&&!fit.length)REAL_ASSETS.people.forEach((p,i)=>{if(/^rb_p/.test(p.name))fit.push(i);});
   if(!fit.length)REAL_ASSETS.people.forEach((p,i)=>{if(REAL_GENDER[p.name]===want)fit.push(i);});
@@ -6364,8 +6364,8 @@ async function loadFreeRealAssets(){
   if(!THREE.GLTFLoader||!THREE.SkeletonUtils||!THREE.SkeletonUtils.clone)throw new Error('GLTFLoader or SkeletonUtils failed to load.');
   const loader=new THREE.GLTFLoader();
   const load=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
-  /* rb_p* are the police, random_1 (Ara) wears the painted GAI uniform; the other rb_* are Rocketbox townspeople with face blendshapes */
-  const peopleFiles=['rb_p01','random_1','rb_m07','rb_f05','rb_m03'];
+  /* rb_p* police, rb_g* GAI in the lime vest, rb_s* the special unit; the other rb_* are Rocketbox townspeople with face blendshapes */
+  const peopleFiles=['rb_p02','rb_g1','rb_m07','rb_f05','rb_m03'];
   const [loaded,carAsset]=await Promise.all([
     Promise.all(peopleFiles.map(async name=>{
       try{return{name,...await load('assets/people/'+name+'.glb')};}
