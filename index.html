@@ -1108,7 +1108,21 @@ const GUNLIB=(()=>{
     }
     return cache[kind]=out;
   };
-  return{grip:[null,[0,-.072,-.016],[0,-.092,.002],[0,-.085,-.06],[0,0,.1]],make(kind){const q=new THREE.Group();for(const [g,m] of built(kind)){const me_=new THREE.Mesh(g,m);me_.castShadow=true;q.add(me_);}return q;},M};
+  /* real models (CC0, see assets/ASSET-CREDITS.md): a Glock service pistol and an AK-47, already in this frame with the grip at the same point.
+     Guns made before the files arrive show the built-in shape and are swapped in place once loaded. */
+  const REAL={pistol:'glock',rifle:'ak47'},real={},live={pistol:[],rifle:[]};
+  const fill=(q,kind)=>{while(q.children.length)q.remove(q.children[0]);
+    if(real[kind]){for(const [g,m] of real[kind]){const me_=new THREE.Mesh(g,m);me_.castShadow=true;q.add(me_);}return;}
+    for(const [g,m] of built(kind)){const me_=new THREE.Mesh(g,m);me_.castShadow=true;q.add(me_);}};
+  const load=()=>{if(!THREE.GLTFLoader)return;const L=new THREE.GLTFLoader();
+    if(THREE.DRACOLoader){const d=new THREE.DRACOLoader();d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/');L.setDRACOLoader(d);}
+    for(const kind in REAL)L.load('assets/weapons/'+REAL[kind]+'.glb',gl=>{const out=[];
+      gl.scene.traverse(n=>{if(n.isMesh)out.push([n.geometry,M[n.material.name]||M.steel]);});
+      if(!out.length)return;real[kind]=out;
+      for(const r of live[kind]){const q=r.deref&&r.deref();if(q)fill(q,kind);}live[kind]=[];},undefined,e=>console.warn('gun',kind,e));};
+  setTimeout(load,0);
+  return{grip:[null,[0,-.072,-.016],[0,-.092,.002],[0,-.085,-.06],[0,0,.1]],make(kind){const q=new THREE.Group();fill(q,kind);
+    if(REAL[kind]&&!real[kind]&&typeof WeakRef!=='undefined')live[kind].push(new WeakRef(q));return q;},M};
 })();
 function realGun(index){return GUNLIB.make(index===1?'pistol':(index===2?'rifle':(index===3?'shotgun':(index===4?'spray':'pistol'))));}
 
@@ -3193,6 +3207,26 @@ function buildHuman(o){
   const makeSelectedGun=index=>makeGun(index);
   return{g,legs,arms,gunG,guns,makeGun:makeSelectedGun,phase:0,o,wi:0,realism:{headFeatures:11,articulatedLimbs:4,layeredClothing:true,meshGroups:4}};
 }
+/* a rifle is held with both hands: the right hand on the pistol grip, the barrel laid toward the left hand on the handguard
+   (the clips put the support hand there), so the gun points where the arms point instead of along one wrist */
+const _rq=new THREE.Quaternion(),_rq2=new THREE.Quaternion(),_rv=new THREE.Vector3(),_rv2=new THREE.Vector3(),_rv3=new THREE.Vector3(),_rm=new THREE.Matrix4();
+function rifleTwoHand(h,on){
+  const G=h.gunG;if(!G||!G.userData.inPalm)return;
+  if(G.userData.q0===undefined)G.userData.q0=G.quaternion.clone();
+  const gun=h.guns&&h.guns[2],L=h.bones&&(h.bones.LeftHandMiddle1||h.bones.LeftHand);
+  let w=G.userData.tw||0;const want=on&&h.wi===2&&gun&&gun.visible&&L?1:0;
+  w+=(want-w)*Math.min(1,(1/60)*10);G.userData.tw=w;
+  G.quaternion.copy(G.userData.q0);if(w<.01)return;
+  h.g.updateMatrixWorld(true);
+  const gp=G.getWorldPosition(_rv),lp=L.getWorldPosition(_rv2),dir=_rv3.copy(lp).sub(gp);const d=dir.length();
+  if(d<.12||d>.75){return;}
+  dir.divideScalar(d);
+  const up=new THREE.Vector3(0,1,0);up.addScaledVector(dir,-up.dot(dir));if(up.lengthSq()<1e-4)return;up.normalize();
+  const x=new THREE.Vector3().crossVectors(up,dir).normalize();
+  _rm.makeBasis(x,up,dir);_rq.setFromRotationMatrix(_rm);
+  G.parent.getWorldQuaternion(_rq2).invert();_rq.premultiply(_rq2);
+  G.quaternion.slerp(_rq,w);
+}
 function setHumanWeapon(h,w){
   const index=clamp(w|0,0,h.guns.length-1);
   if(index>0&&!h.guns[index]&&h.makeGun)h.guns[index]=h.makeGun(index);
@@ -3229,6 +3263,7 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     playRealHumanClip(h,clip,repeat);
     if(h.activeAction&&h.activeAction.timeScale!==0)h.activeAction.timeScale=ts;
     if(h.mixer)h.mixer.update(dt);
+    rifleTwoHand(h,aim&&!dead&&!activeEmote&&!(h.forceClip&&S.t<h.forceUntil));
     return;
   }
   if(dead){h.g.rotation.x=damp(h.g.rotation.x,-Math.PI/2,10,dt);h.g.position.y=.14;return;}
@@ -3248,6 +3283,7 @@ const CST={
   hatch:{W:1.75,L:3.9,low:.6,y0:.3,cab:.62,cw:.88,cl:2.5,ct:2.0,cz:-.1,wr:.31,wz:1.2,vmax:40,acc:11,turn:2.4,grip:7.5,hp:90},
   suv:{W:2.0,L:4.8,low:.78,y0:.4,cab:.7,cw:.9,cl:3.2,ct:2.7,cz:-.25,wr:.42,wz:1.5,vmax:42,acc:10,turn:1.85,grip:7,hp:140},
   van:{W:2.0,L:5.4,low:1.5,y0:.4,cab:.4,cw:.9,cl:1.9,ct:1.6,cz:1.35,wr:.38,wz:1.7,vmax:36,acc:8,turn:1.6,grip:6.5,hp:130},
+  omon:{W:2.0,L:5.6,low:1.5,y0:.4,cab:.4,cw:.9,cl:1.9,ct:1.6,cz:1.35,wr:.38,wz:1.8,vmax:46,acc:10.5,turn:1.65,grip:7,hp:240},
   police:{W:1.88,L:4.7,low:.62,y0:.3,cab:.52,cw:.86,cl:2.5,ct:1.5,cz:-.25,wr:.35,wz:1.4,vmax:54,acc:13.5,turn:2.1,grip:8.2,hp:130}
 };
 const beamGeo=new THREE.PlaneGeometry(5,16);beamGeo.rotateX(-Math.PI/2);beamGeo.translate(0,.07,10);
@@ -3263,7 +3299,8 @@ const VEH_POOL={
   sport:['audi_tt_2014_roadster','mercedes_sl65amg_2008_black','nissan_350z_2003','nissan_skyline_gtr_1989'],
   police:['toyota_corolla_2014','tesla_model3_2017','hyundai_tucson_2015','generic_sedan_2003'],
   taxi:['toyota_corolla_2014','generic_sedan_2003','generic_sedan_1999','hyundai_ioniq_5_2022'],
-  vanbox:['mercedes_sprinter_2006','fiat_ducato_2014','iveco_daily_2019']
+  vanbox:['mercedes_sprinter_2006','fiat_ducato_2014','iveco_daily_2019'],
+  omon:['mercedes_sprinter_2006','iveco_daily_2019']
 };
 const VEH={},VEH_PAINT=new Map(),VEH_LAMPS=[];let VEH_LOADER=null;
 function vehLoader(){
@@ -3343,7 +3380,7 @@ function vehMaster(id){
 }
 function pickVehicle(style,car){const pool=VEH_POOL[car&&car.taxi?'taxi':car&&(car.amb||car.ad)?'vanbox':style]||VEH_POOL.sedan;return pool[(Math.random()*pool.length)|0];}
 /* ---- liveries: ChatGPT-made decals (assets/decals) projected onto the painted body with DecalGeometry, cached per model */
-const DECALS={taxi_side:4.6,taxi_roof:0,police_side:2.2,police_hood:0,amb_side:3.7,ad_nonvoy:1.85,ad_tezkor:2.77,ad_muzbek:1.75};
+const DECALS={omon_side:3.41,taxi_side:4.6,taxi_roof:0,police_side:2.2,police_hood:0,amb_side:3.7,ad_nonvoy:1.85,ad_tezkor:2.77,ad_muzbek:1.75};
 const DEC_MAT={};
 function decalMat(name){
   if(DEC_MAT[name])return DEC_MAT[name];
@@ -3433,16 +3470,18 @@ function applyLivery(M,id,car,group){
   else if(car.style==='police'){
     add(vehDecal(M,'pol','police_side',sidePlace(.4,.86,0,DECALS.police_side,.55)));
     add(vehDecal(M,'polh','police_hood',(box,size,cx)=>[{p:new THREE.Vector3(cx,box.max.y,box.max.z-size.z*.17),r:new THREE.Euler(-Math.PI/2,0,0),s:new THREE.Vector3(.75,.58,size.y*1.2)}]));
-  }else if(car.amb)add(vehDecal(M,'amb','amb_side',sidePlace(.55,.6,-.08,DECALS.amb_side,.32)));
+  }else if(car.style==='omon')add(vehDecal(M,'omon','omon_side',sidePlace(.52,.6,-.1,DECALS.omon_side,.36)));
+  else if(car.amb)add(vehDecal(M,'amb','amb_side',sidePlace(.55,.6,-.08,DECALS.amb_side,.32)));
   else if(car.ad)add(vehDecal(M,car.ad,car.ad,sidePlace(.56,.58,-.1,DECALS[car.ad],.46)));
 }
 function addRoofKit(group,style,taxi,car,top,box){
   let bar=null;
-  if(style==='police'){
+  if(style==='police'||style==='omon'){
+    const bz=style==='omon'?box.max.z-(box.max.z-box.min.z)*.2:-.15;
     const redMat=new THREE.MeshBasicMaterial({color:0xff2020}),blueMat=new THREE.MeshBasicMaterial({color:0x2060ff});
-    const base=new THREE.Mesh(new THREE.BoxGeometry(1.1,.07,.26),new THREE.MeshStandardMaterial({color:0x15181c,roughness:.5}));base.position.set(0,top+.03,-.15);
-    const red=new THREE.Mesh(new THREE.BoxGeometry(.48,.11,.22),redMat),blue=new THREE.Mesh(new THREE.BoxGeometry(.48,.11,.22),blueMat);
-    red.position.set(-.27,top+.11,-.15);blue.position.set(.27,top+.11,-.15);group.add(base,red,blue);bar={r:red,b:blue};
+    const base=new THREE.Mesh(new THREE.BoxGeometry(1.1,.07,.26),new THREE.MeshStandardMaterial({color:0x15181c,roughness:.5}));base.position.set(0,top+.03,bz);
+    const red=new THREE.Mesh(new THREE.BoxGeometry(.48,.11,.22),redMat),blue=new THREE.Mesh(new THREE.BoxGeometry(.48,.11,.22),style==='omon'?redMat.clone().setValues({color:0x2060ff}):blueMat);
+    red.position.set(-.27,top+.11,bz);blue.position.set(.27,top+.11,bz);group.add(base,red,blue);bar={r:red,b:blue};
   }
   if(taxi){const s=new THREE.Mesh(new THREE.BoxGeometry(.58,.28,.2),TAXI_SIGN_MAT());s.position.set(0,top+.14,-.2);group.add(s);}
   if(car&&car.amb){const redMat=new THREE.MeshBasicMaterial({color:0xff2020}),blueMat=new THREE.MeshBasicMaterial({color:0x2060ff});
@@ -3986,7 +4025,7 @@ function updPed(p,dt,dpl){
   if(p.holdT){
     if(S.t<p.holdT&&me.dead){
       p.rot=dampAng(p.rot,Math.atan2(me.x-p.x,me.z-p.z),10,dt);p.y=hAt(p.x,p.z);g.position.set(p.x,p.y,p.z);g.rotation.y=p.rot;
-      if(p.holdGun&&p.h.wi!==1)setHumanWeapon(p.h,1);
+      if(p.holdGun&&!p.h.wi)setHumanWeapon(p.h,p.swat?2:1);
       if(p.h.real&&!p.holdGun){playRealHumanClip(p.h,'Point');p.h.mixer.update(dt);}else animHuman(p.h,0,dt,!!p.holdGun,0,false,false);
       return;}
     p.holdT=0;
@@ -4024,11 +4063,11 @@ function updPed(p,dt,dpl){
       /* fire only when the officer is really there for you: close, roughly in view (or very close), and not at a car already speeding away */
       const inView=d<14||(-(dx*camDir.x+dz*camDir.z))/d>.4;
       if(p.fireT<=0&&d<34&&!me.interior&&inView&&!(me.car&&me.car.spd>12)){
-        p.fireT=rnd(.8,1.6);const eye=1.5;
+        if(p.swat){p.burst=(p.burst||0)+1;p.fireT=p.burst%3?.11:rnd(1,1.8);}else p.fireT=rnd(.8,1.6);const eye=1.5;
         const ox=p.x,oy=p.y+eye,oz=p.z,tx=me.x,ty=me.y+1.2,tz=me.z;const L=Math.hypot(tx-ox,ty-oy,tz-oz),dd=[(tx-ox)/L,(ty-oy)/L,(tz-oz)/L];
         if(rayCols(ox,oy,oz,dd[0],dd[1],dd[2],L)>=L-.1){
-          addTracer(ox+Math.sin(p.rot)*.5,oy-.1,oz+Math.cos(p.rot)*.5,tx,ty,tz,.95);AU.shot(1,{x:ox,y:oy,z:oz});
-          if(Math.random()<clamp(.55-d/110,.12,.5))hurtMe(rnd(5,9)*(me.car?.6:1),p);
+          addTracer(ox+Math.sin(p.rot)*.5,oy-.1,oz+Math.cos(p.rot)*.5,tx,ty,tz,.95);AU.shot(p.swat?2:1,{x:ox,y:oy,z:oz});
+          if(Math.random()<clamp(.55-d/110,.12,.5)*(p.swat?.7:1))hurtMe(rnd(5,9)*(me.car?.6:1)*(p.swat?.75:1),p);
         }
       }
     }
@@ -4279,8 +4318,13 @@ function copCar(c,dt,inp){
   const losOK=d<50&&rayCols(c.x,1.2,c.z,dx/d,0,dz/d,d)>=d-1;
   if(!losOK){a.speed=26;c.cops=false;return aiCar(c,dt,inp);}
   /* close and visible: dismount near an on-foot player, otherwise ram */
-  if(d<28&&(!me.car||me.car.spd<3)&&c.spd<4.5&&!c.cops){c.cops=true;for(let k=0;k<2;k++){const p=makePed('cop');p.x=c.x+Math.cos(c.h)*2.3*(k?-1:1);p.z=c.z-Math.sin(c.h)*2.3*(k?-1:1);p.y=hAt(p.x,p.z);p.state='chase';PEDS.push(p);
-          const sd=k?'R':'L';if(carHasDoors(c)&&c.m.doors[sd]&&p.h)startCarAct(p,c,'out',sd,{noClose:true,fast:1.2+k*.15});}}
+  if(d<28&&(!me.car||me.car.spd<3)&&c.spd<4.5&&!c.cops){c.cops=true;
+    /* a patrol car brings two officers with pistols; the OMON van four in armour with rifles - two from the cab, two from the back doors */
+    const n=c.omon?4:2,ch=Math.cos(c.h),sh=Math.sin(c.h);
+    for(let k=0;k<n;k++){const p=makePed('cop');p.swat=!!c.omon;setHumanWeapon(p.h,p.swat?2:1);p.state='chase';PEDS.push(p);
+      if(k<2){p.x=c.x+ch*2.3*(k?-1:1);p.z=c.z-sh*2.3*(k?-1:1);p.y=hAt(p.x,p.z);
+        const sd=k?'R':'L';if(carHasDoors(c)&&c.m.doors[sd]&&p.h)startCarAct(p,c,'out',sd,{noClose:true,fast:1.2+k*.15});}
+      else{const back=c.T.L/2+.35+(k-2)*.25,lat=k===2?.5:-.5;p.x=c.x-sh*back+ch*lat;p.z=c.z-ch*back-sh*lat;p.y=hAt(p.x,p.z);p.rot=c.h+Math.PI;p.wait=(k-2)*.35+.25;}}}
   let tx=me.x,tz=me.z;if(me.car){tx+=me.car.vx*.5;tz+=me.car.vz*.5;}
   const tspd=me.car?(d<14?clamp(me.car.fwd+6,5,28):(d<30?20:24)):(d<18?0:(d<30?9:22));
   inp.steer=steerTo(c,tx,tz);
@@ -4585,7 +4629,8 @@ function updWanted(dt){
   me.spawnT=(me.spawnT||0)-dt;
   if(have<target&&me.spawnT<=0&&!me.interior){
     me.spawnT=2.8;const sp=spawnTraffic();
-    if(sp){const c=makeCar('police',0xf2f2f2,'cop');c.driver='ai';c.ai={d:sp.d,next:null,speed:22,node:-1,route:null,rt:0,reverse:0};placeCar(c,sp.x,sp.z,Math.atan2(sp.d[0],sp.d[1]));c.siren=true;CARS.push(c);}
+    const wantOmon=W>=3&&!CARS.some(o=>o.omon&&!o.dead&&!o.cops);
+    if(sp){const c=wantOmon?makeCar('omon',0x0c0d0f,'cop'):makeCar('police',0xf2f2f2,'cop');if(wantOmon)c.omon=true;c.driver='ai';c.ai={d:sp.d,next:null,speed:22,node:-1,route:null,rt:0,reverse:0};placeCar(c,sp.x,sp.z,Math.atan2(sp.d[0],sp.d[1]));c.siren=true;CARS.push(c);}
   }
   for(const c of CARS)if(c.kind==='cop'&&c.driver==='ai')c.siren=true;
   /* helicopter */

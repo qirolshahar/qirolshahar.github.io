@@ -21,6 +21,13 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 
 - Required CMU acknowledgement for the bundled motion-capture clips: “The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.”
 
+## Weapons — Glock pistol and AK-47
+
+- Pistol: "High poly Glock 18 (no textures)" on OpenGameArt (https://opengameart.org/content/high-poly-glock-18-no-textures). Licence: CC0 1.0.
+- Rifle: "High poly AK-47" on OpenGameArt (https://opengameart.org/content/high-poly-ak-47). Licence: CC0 1.0.
+- Files: `assets/weapons/glock.glb`, `assets/weapons/ak47.glb`. Modified here: converted from OBJ, oriented and scaled to real size, parts split into steel / polymer / wood / magazine materials, simplified to about 6k triangles and Draco-compressed.
+- The OMON side livery (`assets/decals/omon_side.webp`) was drawn for this game.
+
 ## Vehicle audio — six RPM engine loops
 
 - Source: [OpenGameArt — racing car engine sound loops](https://opengameart.org/content/racing-car-engine-sound-loops).
