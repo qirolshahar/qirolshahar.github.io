@@ -360,7 +360,7 @@ button{cursor:pointer}
 #obj small{display:block;font-size:11px;letter-spacing:.24em;color:var(--gold)}
 #obj span{font-size:clamp(16px,2.4vw,20px)}
 #feed{left:var(--gl);top:84px;display:flex;flex-direction:column;gap:2px;font-size:15px;max-width:min(380px,70vw)}
-#feed div{background:rgba(0,0,0,.5);padding:2px 10px;border-left:3px solid var(--gold);animation:fo 8s forwards}
+#feed div{padding:2px 10px}
 @keyframes fo{0%,85%{opacity:1}100%{opacity:0}}
 #weap{right:var(--gr);bottom:16px;text-align:right}
 #wname{font-family:var(--font-d);font-size:clamp(18px,2.6vw,24px);letter-spacing:.06em}
@@ -683,7 +683,7 @@ button{cursor:pointer}
 #bars .bar{height:9px;border-radius:99px;background:rgba(0,0,0,.55)}
 #bars .bar i{border-radius:99px;box-shadow:0 0 8px rgba(255,255,255,.12);}
 #bars{filter:drop-shadow(0 3px 7px rgba(0,0,0,.45))}
-#feed div,#chatlog div{
+#chatlog div{
   border-radius:0 5px 5px 0;
   background:rgba(5,12,22,.72);
   backdrop-filter:blur(7px);
@@ -761,6 +761,64 @@ button{cursor:pointer}
   .panel .btn{padding:10px 14px;font-size:15px}
   #netst{font-size:12px}
 }
+
+/* ================= NOTIFICATIONS, BANNER, PHONE ================= */
+#feed{gap:6px!important}
+#feed .nt{display:flex;align-items:center;gap:9px;padding:6px 12px 6px 7px;border-radius:10px;border:1px solid rgba(255,255,255,.08);border-left:0;
+  background:linear-gradient(100deg,rgba(8,14,24,.9),rgba(14,22,34,.72));box-shadow:0 6px 18px rgba(0,0,0,.35);font-family:var(--font-b);font-weight:600;
+  line-height:1.2;animation:ntIn .28s cubic-bezier(.2,.9,.3,1.2) both;transition:opacity .35s,transform .35s}
+#feed .nt.out{opacity:0;transform:translateX(-18px)}
+#feed .nt i{flex:0 0 26px;height:26px;border-radius:8px;display:grid;place-items:center;font-style:normal;font-size:15px;background:rgba(255,180,0,.16);box-shadow:inset 0 0 0 1px rgba(255,180,0,.35)}
+#feed .nt b.mo{color:#7ee787;font-weight:700}
+@keyframes ntIn{from{opacity:0;transform:translateX(-22px) scale(.96)}to{opacity:1;transform:none}}
+#big{top:24%!important;font-size:clamp(22px,3.4vw,38px)!important;letter-spacing:.22em!important;padding:12px 16px!important;
+  background:linear-gradient(90deg,transparent,rgba(4,8,14,.62) 22%,rgba(4,8,14,.62) 78%,transparent);text-shadow:0 2px 12px rgba(0,0,0,.8)!important;
+  transform:scale(.94);transition:opacity .3s,transform .3s!important}
+#big.on{transform:none}
+#big::before,#big::after{content:'';display:block;height:1px;margin:0 auto;width:min(420px,60%);background:linear-gradient(90deg,transparent,currentColor,transparent);opacity:.6}
+#big::before{margin-bottom:8px}#big::after{margin-top:8px}
+#bigsub{font-family:var(--font-b);font-size:max(13px,.42em)!important;letter-spacing:.14em!important;margin-top:4px!important;color:#eee!important}
+#phone{position:absolute;right:var(--gr);top:150px;width:178px;height:340px;pointer-events:auto;z-index:6;
+  --s:1;transform:translateX(calc(100% + 40px)) scale(var(--s)) rotate(6deg);transform-origin:top right;transition:transform .45s cubic-bezier(.2,.9,.25,1.1)}
+#phone.on{transform:translateX(0) scale(var(--s))}
+#phone.ring .pb{animation:phShake .5s infinite}
+@keyframes phShake{0%,40%,100%{transform:none}5%,15%,25%{transform:rotate(-4deg) translateX(-2px)}10%,20%,30%{transform:rotate(4deg) translateX(2px)}}
+#phone .pb{position:absolute;inset:0;border-radius:28px;background:#0b0d12;padding:7px;box-shadow:0 0 0 2px #3a3f48,0 0 0 4px #15181d,0 18px 40px rgba(0,0,0,.6)}
+#phone .sc{position:relative;width:100%;height:100%;border-radius:22px;overflow:hidden;background:linear-gradient(170deg,#1d2b3f,#0e1420 60%,#120d18);color:#f3efe8;font-family:var(--font-b)}
+#phone .nb{position:absolute;top:6px;left:50%;width:56px;height:15px;margin-left:-28px;border-radius:10px;background:#000;z-index:3}
+#phone .st{display:flex;justify-content:space-between;padding:6px 14px 0;font-size:10px;font-weight:700;opacity:.9}
+#phone .v{position:absolute;inset:26px 0 0;display:none;flex-direction:column;align-items:center}
+#phone.vc .vcall,#phone.vs .vsms{display:flex}
+#phone .av{margin-top:26px;width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font:700 26px var(--font-d);background:linear-gradient(135deg,#c9302c,#6d1414);box-shadow:0 0 0 6px rgba(255,255,255,.06)}
+#phone.ring .av{animation:phPulse 1s infinite}
+@keyframes phPulse{0%{box-shadow:0 0 0 0 rgba(255,255,255,.35)}100%{box-shadow:0 0 0 18px rgba(255,255,255,0)}}
+#phone .nm{margin-top:12px;font:600 18px var(--font-d);letter-spacing:.04em}
+#phone .ss{margin-top:3px;font-size:12px;opacity:.7}
+#phone .wv{display:flex;gap:3px;height:22px;align-items:center;margin-top:16px;opacity:0}
+#phone.talk .wv{opacity:1}
+#phone .wv span{width:3px;border-radius:2px;background:#7ee787;animation:phWv .7s infinite ease-in-out alternate}
+@keyframes phWv{from{height:4px}to{height:20px}}
+#phone .bt{position:absolute;bottom:20px;left:0;right:0;display:flex;justify-content:space-around}
+#phone .bt b{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:17px}
+#phone .bt .no{background:#e5484d}#phone .bt .ok{background:#30a46c}
+#phone.talk .bt .ok,#phone.end .bt .ok{display:none}
+#phone .hd{width:100%;padding:8px 12px 8px;display:flex;align-items:center;gap:8px;border-bottom:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.25)}
+#phone .hd .av{margin:0;width:28px;height:28px;font-size:13px;box-shadow:none}
+#phone .hd div{font:600 14px var(--font-d)}
+#phone .ms{flex:1;width:100%;padding:10px 9px;display:flex;flex-direction:column;gap:6px;justify-content:flex-end;overflow:hidden}
+#phone .bu{align-self:flex-start;max-width:88%;padding:6px 9px;border-radius:14px 14px 14px 4px;background:#2a3446;font-size:12.5px;font-weight:600;line-height:1.25;animation:buIn .3s ease both}
+#phone .bu.ty{color:#9aa;letter-spacing:2px}
+#phone .bu small{display:block;font-size:9px;opacity:.55;margin-top:2px;text-align:right}
+@keyframes buIn{from{opacity:0;transform:translateY(8px) scale(.9)}to{opacity:1;transform:none}}
+#phone.bank .av{background:linear-gradient(135deg,#1f9d55,#0b4f2a)}
+#phone.bank .bu{background:#14332a}
+@media (max-height:620px){#phone{--s:.8;top:120px}}
+@media (max-height:460px){#phone{--s:.6;top:96px}}
+@media (pointer:coarse) and (max-height:500px){
+  #phone{--s:.56;right:calc(var(--gr) + 178px);top:calc(env(safe-area-inset-top,0px) + 68px)}
+  #big{top:auto!important;bottom:24%;font-size:20px!important}
+  #feed .nt{padding:4px 9px 4px 5px;font-size:12px}#feed .nt i{flex-basis:20px;height:20px;font-size:12px}
+}
 </style>
 
 <div id="app">
@@ -786,6 +844,7 @@ button{cursor:pointer}
   </div>
   <input id="chatin" maxlength="120" enterkeyhint="send" placeholder="Xabar yozing va Enter bosing" autocomplete="off">
   <div id="big"></div>
+  <div id="phone" aria-live="polite"><div class="pb"><div class="sc"><div class="nb"></div><div class="st"><span class="ck">12:00</span><span>▮▮▮ 4G ▭</span></div><div class="v vcall"><div class="av"></div><div class="nm"></div><div class="ss"></div><div class="wv"><span></span><span style="animation-delay:.15s"></span><span style="animation-delay:.3s"></span><span style="animation-delay:.1s"></span><span style="animation-delay:.25s"></span><span style="animation-delay:.05s"></span></div><div class="bt"><b class="no">✆</b><b class="ok">✆</b></div></div><div class="v vsms"><div class="hd"><span class="av"></span><div></div></div><div class="ms"></div></div></div></div></div>
 
   <div id="touch" hidden>
     <div id="look"></div>
@@ -1961,14 +2020,13 @@ function orderStart(){
   const r2=kerbPt(pt.b);placeCar(c,r2[0],r2[1],Math.atan2(r2[2],r2[3]));
   c.order=true;c.touched=true;c.fuel=90;CARS.push(c);
   ORD.car=c;ORD.name=o.n;ORD.phase='steal';ORD.t=0;ORD.hp0=c.hp;
-  VOX.say('boss_order',0,0,0,{cabin:true,vol:1.1});
-  bigMsg('📞 BUYURTMA','gold','Xo‘jayin '+o.n+' so‘rayapti');setTimeout(()=>bigMsg(''),2800);
-  toast('📞 '+districtOf(c.x,c.z)+' tumanida turgan '+o.n+'ni o‘g‘irlab, garajga olib keling',4.5);return true;
+  phoneCall('Xo‘jayin','X','boss_order',[o.n[0].toUpperCase()+o.n.slice(1)+'. '+districtOf(c.x,c.z)+' tumani, ko‘cha chetida turibdi 📍','Ol, garajga olib kel. Tirnalmasin! 🔑']);
+  return true;
 }
 function orderEnd(ok,msg){
   if(ORD.car&&!ok&&ORD.car!==me.car)ORD.car.order=false;
   ORD.phase='';ORD.car=null;ORD.drop=null;if(ORD.mark)ORD.mark.visible=false;ORD.nextT=S.t+(ok?rnd(80,140):rnd(60,100));
-  if(msg){bigMsg(ok?'BUYURTMA BAJARILDI':'BUYURTMA BEKOR',ok?'gold':'red',msg);setTimeout(()=>bigMsg(''),2800);}
+  if(msg&&!ok)phoneSms('Xo‘jayin','X',[msg+'. Buyurtma bekor ✖']);
 }
 function updOrder(dt){
   if(!ORD.phase){
@@ -1984,19 +2042,19 @@ function updOrder(dt){
       const pt=taxiPoint(280,560,c.x,c.z)||taxiPoint(150,700,c.x,c.z);
       const q=pt?kerbPt(pt.b):[c.x+200,c.z,1,0];
       ORD.drop={x:q[0],z:q[1]};const M=orderMark();M.position.set(q[0],hAt(q[0],q[1]),q[1]);M.rotation.y=Math.atan2(q[2],q[3])+Math.PI/2;M.visible=true;
-      crime(2,'Mashina o‘g‘irlandi');
-      toast('🔑 Mashina sizda! Garajga olib boring. Politsiyani olib bormang!',4);
+      crime(2,'Mashina o‘g‘irlandi');ORD.copCall=false;
+      phoneSms('Xo‘jayin','X',['Garaj manzili xaritada 🏁','Dumingga politsiya ilashtirib kelma.']);
     }
   }else if(ORD.phase==='deliver'){
     const D=ORD.drop,d=Math.hypot(c.x-D.x,c.z-D.z);
     if(ORD.mark)ORD.mark.visible=d<260;
     if(me.car===c&&d<7){
-      if(me.wanted>0){if(S.t>ORD.sayT){ORD.sayT=S.t+9;VOX.say('boss_cops',0,0,0,{cabin:true});toast('🚓 Avval politsiyadan qutuling, keyin garajga keling',3);}}
+      if(me.wanted>0){if(S.t>ORD.sayT){ORD.sayT=S.t+12;if(!ORD.copCall){ORD.copCall=true;phoneCall('Xo‘jayin','X','boss_cops',['Avval politsiyadan qutul, keyin kel 🚓']);}else toast('🚓 Avval politsiyadan qutuling');}}
       else if(c.spd<4){
         const k=clamp(c.hp/ORD.hp0,.25,1),pay=Math.round((700+Math.random()*500)*k+ORD.done*60);ORD.done++;
-        me.money+=pay;AU.cash();VOX.say('boss_paid',0,0,0,{cabin:true});
+        me.money+=pay;AU.cash();phoneCall('Xo‘jayin','X','boss_paid',null);bankSms(pay,'Buyurtma'+(k<.95?' (shikast uchun ushlab qolindi)':''));
         exitCar();const i=CARS.indexOf(c);if(i>=0)CARS.splice(i,1);scene.remove(c.m.group);
-        orderEnd(true,'+$'+pay+(k<.95?' (shikast uchun ushlab qolindi)':'')+' · buyurtmalar: '+ORD.done);
+        orderEnd(true,null);
       }
     }
   }
@@ -2027,7 +2085,7 @@ function thiefCaught(p){
   if(!p.thief)return;p.thief=false;p.stun=2.5;p.state='flee';p.t=4;
   const amt=Math.floor(rnd(140,280));PICKS.push(makePick(p.x+.6,p.z+.4,amt));
   VOX.say('thief_caught',p.x,p.y+1.6,p.z,{far:30});
-  bigMsg('O‘G‘RI USHLANDI!','gold','Sumkani oling: $'+amt);setTimeout(()=>bigMsg(''),2400);
+  toast('👜 O‘g‘ri ushlandi! Sumkani oling: $'+amt);
   THF.p=null;THF.nextT=S.t+rnd(90,160);
 }
 function updThief(dt){
@@ -4077,7 +4135,7 @@ function payNSpray(){
   const c=me.car;if(!c||S.t<(me.cd.spray||0))return;
   if(me.money<100){toast('Avto-yuvish: $100 kerak');me.cd.spray=S.t+4;return;}
   me.cd.spray=S.t+12;me.money-=100;
-  fadeTo(1,()=>{c.hp=c.T.hp;c.burn=0;me.wanted=0;me.wT=0;fadeTo(0);bigMsg('QIDIRUV TO‘XTATILDI','gold','Mashina ta‘mirlandi');setTimeout(()=>bigMsg(''),2200);objEvent('spray');objEvent('clear');});
+  fadeTo(1,()=>{c.hp=c.T.hp;c.burn=0;me.wanted=0;me.wT=0;fadeTo(0);toast('🎨 Mashina bo‘yaldi va ta’mirlandi · qidiruv to‘xtadi');objEvent('spray');objEvent('clear');});
 }
 
 /* ====================== MISSIONS ====================== */
@@ -4094,7 +4152,7 @@ let objI=0;
 function objEvent(e){
   const o=OBJS[objI];if(!o||o.e!==e)return;
   if(e==='clear'&&me.wanted>0)return;
-  me.money+=o.r;if(o.r){bigMsg('VAZIFA BAJARILDI','gold','+$'+o.r);setTimeout(()=>bigMsg(''),2200);}
+  me.money+=o.r;if(o.r){bigMsg('VAZIFA BAJARILDI','gold','+$'+o.r);}
   objI=Math.min(objI+1,OBJS.length-1);updateObj();
 }
 function objTarget(){if(TAXI.on&&TAXI.tgt)return TAXI.tgt;{const g=gtaTarget();if(g)return g;}const o=OBJS[objI];if(!o)return null;
@@ -4429,6 +4487,60 @@ function updDlg(dt){
     if(onFoot&&DLG.pairs.length<2&&!busy&&me.spd>.5)spawnPair();
   }
 }
+/* ====================== TELEFON: calls and SMS at the edge of the screen ======================
+   The boss and the bank do not shout across the screen any more: the phone slides in, rings (and vibrates),
+   the call is heard through a phone-line filter, then the details arrive as SMS bubbles. Tap it to put it away. */
+const PHONE={q:[],busy:false,el:null,tm:[]};
+function phEl(){if(!PHONE.el){PHONE.el=$('phone');PHONE.el.addEventListener('pointerdown',e=>{e.stopPropagation();phHide(true);});}return PHONE.el;}
+function phWait(ms){return new Promise(res=>{PHONE.tm.push(setTimeout(res,ms));});}
+function phHide(skip){const P=phEl();P.className='';if(skip){PHONE.tm.forEach(clearTimeout);PHONE.tm=[];PHONE.skip=true;}}
+function phRing(){
+  try{const c=AU.ctx;if(!c||!S.sound)return;const t0=c.currentTime;
+    [0,.16,.32,.7,.86,1.02].forEach((dt,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=[1318,1568,2093][i%3];
+      g.gain.setValueAtTime(0,t0+dt);g.gain.linearRampToValueAtTime(.16,t0+dt+.01);g.gain.exponentialRampToValueAtTime(.001,t0+dt+.22);o.connect(g);g.connect(AU.master);o.start(t0+dt);o.stop(t0+dt+.25);});
+  }catch(e){}
+  try{navigator.vibrate&&navigator.vibrate([180,90,180]);}catch(e){}
+}
+function phDing(){try{const c=AU.ctx;if(!c||!S.sound)return;const t0=c.currentTime;[0,.11].forEach((dt,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='triangle';o.frequency.value=i?1760:1318;g.gain.setValueAtTime(.14,t0+dt);g.gain.exponentialRampToValueAtTime(.001,t0+dt+.3);o.connect(g);g.connect(AU.master);o.start(t0+dt);o.stop(t0+dt+.32);});}catch(e){}try{navigator.vibrate&&navigator.vibrate(60);}catch(e){}}
+function phClock(){const P=phEl();P.querySelector('.ck').textContent=$('clock').textContent;}
+function phonePush(job){PHONE.q.push(job);if(!PHONE.busy)phRun();}
+async function phRun(){
+  PHONE.busy=true;
+  while(PHONE.q.length){
+    const J=PHONE.q.shift(),P=phEl();PHONE.skip=false;phClock();
+    const cls=J.bank?' bank':'';
+    try{
+      if(J.vox){
+        P.querySelector('.vcall .av').textContent=J.ava||'?';P.querySelector('.vcall .nm').textContent=J.from;P.querySelector('.vcall .ss').textContent='Kiruvchi qo‘ng‘iroq…';
+        P.className='vc ring'+cls;void P.offsetWidth;P.className='on vc ring'+cls;
+        for(let k=0;k<2&&!PHONE.skip;k++){phRing();VOX.need(J.vox);await phWait(1400);}
+        if(PHONE.skip)continue;
+        P.className='on vc talk'+cls;
+        let ok=false;for(let k=0;k<8&&!ok;k++){ok=VOX.say(J.vox,0,0,0,{phone:true,vol:1.15});if(!ok)await phWait(250);}
+        const dur=ok?VOX.lastDur:2.2,t0=performance.now();
+        const tick=setInterval(()=>{const s=Math.floor((performance.now()-t0)/1000);P.querySelector('.vcall .ss').textContent='0:'+String(s).padStart(2,'0');},250);
+        await phWait(dur*1000+350);clearInterval(tick);
+        if(PHONE.skip)continue;
+        P.className='on vc end'+cls;P.querySelector('.vcall .ss').textContent='Qo‘ng‘iroq tugadi';await phWait(650);
+      }
+      if(J.sms&&J.sms.length&&!PHONE.skip){
+        const hd=P.querySelector('.vsms .hd');hd.querySelector('.av').textContent=J.ava||'?';hd.querySelector('div').textContent=J.from;
+        const ms=P.querySelector('.vsms .ms');ms.innerHTML='';
+        P.className=(P.classList.contains('on')?'on ':'')+'vs'+cls;void P.offsetWidth;P.className='on vs'+cls;
+        for(const t of J.sms){if(PHONE.skip)break;
+          const ty=document.createElement('div');ty.className='bu ty';ty.textContent='•••';ms.appendChild(ty);await phWait(550);ty.remove();
+          const b=document.createElement('div');b.className='bu';b.textContent=t;const sm=document.createElement('small');sm.textContent=$('clock').textContent;b.appendChild(sm);ms.appendChild(b);
+          while(ms.children.length>4)ms.removeChild(ms.firstChild);phDing();await phWait(500);}
+        await phWait(J.hold||4200);
+      }
+    }catch(e){console.warn('phone',e);}
+    if(!PHONE.skip){P.classList.remove('on');await phWait(480);}
+  }
+  PHONE.busy=false;
+}
+function phoneCall(from,ava,vox,sms,o){phonePush({from,ava,vox,sms,...(o||{})});}
+function phoneSms(from,ava,sms,o){phonePush({from,ava,sms:Array.isArray(sms)?sms:[sms],...(o||{})});}
+function bankSms(amt,why){phoneSms('Qirol Bank','₿',[(why?why+': ':'')+'+$'+amt+' hisobingizga tushdi. Balans: $'+me.money],{bank:true,hold:3200});}
 let humanBudget=1;
 function updPeds(dt){
   let civ=0;humanBudget=1;
@@ -4664,9 +4776,16 @@ async function initNet(){
 const hudCache={};
 function setT(id,v){if(hudCache[id]!==v){hudCache[id]=v;$(id).textContent=v;}}
 function setH(id,v){if(hudCache[id]!==v){hudCache[id]=v;$(id).innerHTML=v;}}
-toast=(t,dur)=>{const f=$('feed');const d=document.createElement('div');d.textContent=t;f.appendChild(d);while(f.children.length>5)f.removeChild(f.firstChild);setTimeout(()=>{if(d.parentNode)d.parentNode.removeChild(d);},8000);};
+let lastToast='',lastToastT=0;
+toast=(t,dur)=>{t=String(t);const now=performance.now();if(t===lastToast&&now-lastToastT<2500)return;lastToast=t;lastToastT=now;
+  const f=$('feed');const d=document.createElement('div');d.className='nt';
+  const m=t.match(/^(\p{Extended_Pictographic}️?)\s*/u);const ic=document.createElement('i');ic.textContent=m?m[1]:'★';if(m)t=t.slice(m[0].length);d.appendChild(ic);
+  const sp=document.createElement('span');t.split(/([+−-]\$[\d,]+)/).forEach((part,k)=>{if(!part)return;if(k%2){const b=document.createElement('b');b.className='mo';b.textContent=part;sp.appendChild(b);}else sp.appendChild(document.createTextNode(part));});d.appendChild(sp);
+  f.appendChild(d);while(f.children.length>3)f.removeChild(f.firstChild);
+  const life=Math.max(2.6,Math.min(6,(dur||3.2)+t.length*.015))*1000;
+  setTimeout(()=>{d.classList.add('out');setTimeout(()=>{if(d.parentNode)d.parentNode.removeChild(d);},380);},life);};
 feedMsg=toast;
-bigMsg=(t,cls,sub)=>{const b=$('big');if(!t){b.classList.remove('on');return;}b.className='on '+(cls||'');b.innerHTML='';b.appendChild(document.createTextNode(t));if(sub){const s=document.createElement('span');s.id='bigsub';s.textContent=sub;b.appendChild(s);}};
+let bigT=0;bigMsg=(t,cls,sub)=>{const b=$('big');clearTimeout(bigT);if(!t){b.classList.remove('on');return;}bigT=setTimeout(()=>b.classList.remove('on'),3000);b.className='on '+(cls||'');b.innerHTML='';b.appendChild(document.createTextNode(t));if(sub){const s=document.createElement('span');s.id='bigsub';s.textContent=sub;b.appendChild(s);}};
 updateObj=()=>{hudCache.objDist='';setT('objt',OBJS[objI].t);};
 const mm=$('mm'),mg=mm.getContext('2d');
 function drawMini(){
@@ -5058,7 +5177,8 @@ const VOX={bufs:{},pend:{},loading:false,active:0,last:{},cd:{},loaded:0,lp:{x:0
     const now=S.t;if(o.gcd){if((this.cd[o.gcd]||0)>now)return false;}
     if(o.key){if(!o.key._vc)o.key._vc=0;if(o.key._vc>now)return false;}
     const inCar=!!me.car;let mode='world';
-    if(o.cabin)mode='cabin';
+    if(o.phone)mode='phone';
+    else if(o.cabin)mode='cabin';
     else if(o.radio){if(inCar&&me.car.kind==='cop')mode='cabin';else{const c=nearestCop();if(c&&c.d<42){mode='copradio';x=c.x;y=c.y;z=c.z;}else mode='text';}}
     else if(o.global)mode='narr';
     else{const dd=Math.hypot(x-this.lp.x,y-this.lp.y,z-this.lp.z);if(dd>(o.far||38))return false;}
@@ -5067,6 +5187,14 @@ const VOX={bufs:{},pend:{},loading:false,active:0,last:{},cd:{},loaded:0,lp:{x:0
     if(mode!=='text'){
       const src=ctx.createBufferSource();src.buffer=buf;if(rate!==1)src.playbackRate.value=rate;const g=ctx.createGain();g.gain.value=o.vol||1;
       if(mode==='narr'){src.connect(g);g.connect(AU.master);}
+      else if(mode==='phone'){
+        /* a phone line: narrow band, a little grit */
+        const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=480;const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2900;
+        const pk=ctx.createBiquadFilter();pk.type='peaking';pk.frequency.value=1500;pk.gain.value=5;
+        const sh=ctx.createWaveShaper();const cv=new Float32Array(256);for(let i=0;i<256;i++){const x=i/128-1;cv[i]=Math.tanh(x*1.8);}sh.curve=cv;
+        src.connect(hp);hp.connect(pk);pk.connect(sh);sh.connect(lp);lp.connect(g);g.connect(AU.master);g.gain.value=(o.vol||1)*1.05;
+        if(typeof MUSIC!=='undefined')MUSIC.duckT=Math.max(MUSIC.duckT||0,S.t+dur+.5);
+      }
       else if(mode==='cabin'){
         const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=320;const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3400;
         src.connect(hp);hp.connect(lp);lp.connect(g);g.connect(AU.master);g.gain.value=(o.vol||1)*.95;
@@ -5146,7 +5274,7 @@ function playEmote(name){
 onStunt=(c,airT,dist)=>{
   if(c.driver!=='player')return;
   const r=Math.round(100+dist*5+airT*40);me.money+=r;me.stunts=(me.stunts||0)+1;
-  toast('STUNT SAKRASH! +$'+r+' ('+Math.round(dist)+' m, '+airT.toFixed(1)+' s)');bigMsg('STUNT SAKRASH!','gold','+$'+r);setTimeout(()=>bigMsg(''),1700);
+  toast('🏁 Stunt sakrash +$'+r+' · '+Math.round(dist)+' m, '+airT.toFixed(1)+' s');
   VOX.say('stunt_ann',0,0,0,{global:true,gcd:'ann',gcdT:3});confetti(c.x,c.y+2,c.z);AU.cash();
   let k=0;for(const p of PEDS){if(p.dead||p.gone||p.kind!=='civ')continue;const d=Math.hypot(p.x-c.x,p.z-c.z);if(d<32&&k<2){k++;setTimeout(()=>{if(S.state==='play'){voxSay('react_stunt',p.x,p.y+1.6,p.z,{key:p});}},500+k*700);}}
 };
@@ -5175,7 +5303,7 @@ function updCoins(dt){
     if(d<2.2){
       c.got=true;c.m.visible=false;c.bm.visible=false;coinsGot++;me.money+=250;coinSaved.push(c.k);try{localStorage.setItem('qirolcoins',JSON.stringify(coinSaved));}catch(e){}
       AU.cash();confetti(c.x,c.gy+1.2,c.z,28);
-      if(coinsGot>=COINS.length){me.money+=10000;toast('Barcha tangalar topildi! +$10,000');bigMsg('SHAHAR QIROLI!','gold','+$10,000');setTimeout(()=>bigMsg(''),2600);VOX.say('coin_all',0,0,0,{global:true});}
+      if(coinsGot>=COINS.length){me.money+=10000;bigMsg('SHAHAR QIROLI!','gold','+$10,000');setTimeout(()=>bigMsg(''),2600);VOX.say('coin_all',0,0,0,{global:true});}
       else{toast('Yashirin tanga '+coinsGot+'/'+COINS.length+' (+$250)');VOX.say('coin',0,0,0,{global:true,gcd:'ann',gcdT:4});}
     }
   }
@@ -5435,7 +5563,7 @@ function updTaxi(dt){
       TAXI.streak++;if(TAXI.streak>1&&!late)mult+=Math.min(.5,(TAXI.streak-1)*.1);
       fare=Math.max(10,Math.round(fare*mult));me.money+=fare;TAXI.earned+=fare;AU.cash&&AU.cash();
       VOX.say(late?'taxi_late':(TAXI.female?'taxi_pay_f':'taxi_pay'),c.x,c.y+1.3,c.z,{open:true,far:20});
-      bigMsg('TAKSI','gold','+$'+fare+(late?' (kech qoldingiz)':TAXI.streak>1?' · ketma-ket '+TAXI.streak:''));setTimeout(()=>bigMsg(''),2200);
+      toast('🚕 Yo‘lkira +$'+fare+(late?' (kech qoldingiz)':TAXI.streak>1?' · ketma-ket '+TAXI.streak:''));
       if(netOn)netEmit('feed',{t:myName+' taksida $'+fare+' ishladi 🚕'});
       taxiDropPassenger();TAXI.tip=0;TAXI.hurried=false;TAXI.phase='wait';TAXI.t=3;TAXI.tgt=null;TAXI.label='🚕 Yangi mijoz qidirilmoqda...';
     }
@@ -5736,7 +5864,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch};
+window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
