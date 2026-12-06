@@ -3250,248 +3250,8 @@ const CST={
   van:{W:2.0,L:5.4,low:1.5,y0:.4,cab:.4,cw:.9,cl:1.9,ct:1.6,cz:1.35,wr:.38,wz:1.7,vmax:36,acc:8,turn:1.6,grip:6.5,hp:130},
   police:{W:1.88,L:4.7,low:.62,y0:.3,cab:.52,cw:.86,cl:2.5,ct:1.5,cz:-.25,wr:.35,wz:1.4,vmax:54,acc:13.5,turn:2.1,grip:8.2,hp:130}
 };
-function taperedBox(wb,wt,lb,lt,h,zs){
-  const g=new THREE.BoxGeometry(1,1,1),p=g.attributes.position;
-  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),top=y>0;p.setXYZ(i,x*(top?wt:wb),y*h,z*(top?lt:lb)+(top?zs:0));}
-  g.computeVertexNormals();return g;
-}
-const matCar=new THREE.MeshPhysicalMaterial({vertexColors:true,metalness:.72,roughness:.23,clearcoat:.92,clearcoatRoughness:.12});matCar._ei=1.2;ENVMATS.push(matCar);
-const matCarLights=new THREE.MeshBasicMaterial({vertexColors:true});
-const wheelGeos={};
-function wheelGeo(r){
-  const key=r.toFixed(2);if(wheelGeos[key])return wheelGeos[key];
-  const mb=new MB();
-  const tire=new THREE.CylinderGeometry(r,r,.28,24,1);
-  tire.rotateZ(Math.PI/2);
-  mb.addGeo(tire,0,0,0,0,1,1,1,[.045,.05,.06]);
-  const sidewall=new THREE.TorusGeometry(r*.78,.035,8,24);sidewall.rotateY(Math.PI/2);
-  mb.addGeo(sidewall,0,0,0,0,1,1,1,[.16,.18,.2]);
-  const disc=new THREE.CylinderGeometry(r*.61,r*.61,.065,24);disc.rotateZ(Math.PI/2);
-  mb.addGeo(disc,0,0,0,0,1,1,1,[.29,.32,.36]);
-  const rim=new THREE.CylinderGeometry(r*.57,r*.57,.075,24);rim.rotateZ(Math.PI/2);
-  mb.addGeo(rim,0,0,0,0,1,1,1,[.67,.72,.78]);
-  const hub=new THREE.CylinderGeometry(r*.13,r*.13,.09,18);hub.rotateZ(Math.PI/2);
-  mb.addGeo(hub,0,0,0,0,1,1,1,[.88,.9,.92]);
-  const lip=new THREE.TorusGeometry(r*.53,.022,7,28);lip.rotateY(Math.PI/2);
-  mb.addGeo(lip,0,0,0,0,1,1,1,[.8,.84,.9]);
-  // Five alloy spokes, a brake caliper and raised tread blocks.
-  for(let i=0;i<5;i++){
-    const spoke=new THREE.BoxGeometry(.075,r*.88,.075);
-    spoke.rotateX(i*TAU/5);
-    mb.addGeo(spoke,0,0,0,0,1,1,1,[.82,.85,.89]);
-  }
-  const caliper=new THREE.BoxGeometry(.13,.28,.12);
-  mb.addGeo(caliper,0,0,r*.39,0,1,1,1,[.55,.15,.09]);
-  for(let i=0;i<24;i++){
-    const a=i*TAU/24,block=new THREE.BoxGeometry(.19,.035,.04);
-    block.rotateX(a);
-    block.translate(0,Math.cos(a)*r*.96,Math.sin(a)*r*.96);
-    mb.addGeo(block,0,0,0,0,1,1,1,[.09,.1,.12]);
-  }
-  const geo=mb.geometry();geo.computeVertexNormals();
-  return wheelGeos[key]=geo;
-}
 const beamGeo=new THREE.PlaneGeometry(5,16);beamGeo.rotateX(-Math.PI/2);beamGeo.translate(0,.07,10);
 const matBeam=new THREE.MeshBasicMaterial({map:GLOW,color:0xfff0d0,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false});
-const CAR_DETAIL_MAT=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.42,metalness:.48});
-const CAR_GLASS_MAT=new THREE.MeshPhysicalMaterial({vertexColors:true,color:0xffffff,roughness:.12,metalness:.18,clearcoat:1,clearcoatRoughness:.08,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false});
-const CAR_INTERIOR_MAT=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.84,metalness:.08});
-function carRGB(hex){const c=new THREE.Color(hex);return[c.r,c.g,c.b];}
-function buildCar(style,color,opts){
-  opts=opts||{};const T=CST[style];const g=new THREE.Group();
-  const paint=rgb(color),glass=[.025,.055,.085],dark=[.035,.045,.058];
-  const mb=new MB(),lb=new MB(),tb=new MB(),detailMB=new MB(),glassMB=new MB(),insideMB=new MB();
-  const half=T.W/2,cabW=T.W*T.cw,baseY=T.y0+T.low;
-  // Main painted chassis and sculpted cabin.
-  mb.addGeo(taperedBox(T.W,T.W-.12,T.L,T.L-.95,T.low,-.48),0,T.y0+T.low/2,0,0,1,1,1,paint);
-  if(style==='van'){
-    mb.addGeo(taperedBox(T.W-.05,T.W-.15,T.L-.3,T.L-.7,.9,-.05),0,T.y0+T.low+.45,0,0,1,1,1,i=>i>=8&&i<12?paint:glass);
-  }else{
-    mb.addGeo(taperedBox(cabW,cabW-.38,T.cl,T.ct,T.cab,-.22),0,baseY+T.cab/2,T.cz,0,1,1,1,i=>(i>=8&&i<12)?paint:glass);
-  }
-  // Front/rear fascias, hood and boot lid.
-  const addBox=(mb_,w,h,d,x,y,z,hex,ry)=>mb_.box(x,y,z,w,h,d,ry||0,carRGB(hex));
-  addBox(detailMB,T.W*.94,.13,.24,0,T.y0+.12,T.L/2-.05,0x171f28);
-  addBox(detailMB,T.W*.94,.13,.24,0,T.y0+.12,-T.L/2+.04,0x171f28);
-  addBox(detailMB,T.W*.78,.075,T.L*.23,0,baseY-.025,T.L*.28,color);
-  addBox(detailMB,T.W*.7,.055,T.L*.16,0,baseY-.015,-T.L*.34,color);
-  addBox(detailMB,T.W*.74,.035,.07,0,baseY+.04,T.L*.19,0x1e2830);
-  addBox(detailMB,T.W*.74,.035,.07,0,baseY+.04,-T.L*.29,0x202832);
-  // Side skirts, lower door trim, door shut lines and handles.
-  for(const sx of [-1,1]){
-    addBox(detailMB,.045,.11,T.L*.62,sx*(half-.008),T.y0+.22,0,0x151c24);
-    addBox(detailMB,.035,.035,T.L*.56,sx*(half+.005),T.y0+T.low*.48,0,0x6d7b87);
-    for(const z of [-.25,.42]){
-      addBox(detailMB,.018,T.low*.76,.018,sx*(half+.006),T.y0+T.low*.53,z,0x151a20);
-    }
-    addBox(detailMB,.024,.035,.22,sx*(half+.015),baseY-.19,.22,0xc0c5ca);
-    addBox(detailMB,.12,.13,.19,sx*(cabW*.48),baseY+T.cab*.55,T.cz+T.cl*.31,0x263440);
-    addBox(detailMB,.19,.085,.13,sx*(cabW*.52),baseY+T.cab*.57,T.cz+T.cl*.32,0x738e9c);
-    addBox(detailMB,.10,.07,.12,sx*(half-.23),T.y0+T.low*.72,T.L/2-.28,0xc1d4dc);
-    // Side glazing: front and rear panes with a structural B-pillar.
-    for(const zoff of [-.48,.34]){
-      const pane=new THREE.BoxGeometry(.022,T.cab*.49,T.cl*.34);
-      glassMB.addGeo(pane,sx*(cabW*.48),baseY+T.cab*.57,T.cz+zoff,0,1,1,1,carRGB(0x294b61));
-    }
-    addBox(detailMB,.035,T.cab*.58,.055,sx*(cabW*.48),baseY+T.cab*.56,T.cz-.06,0x101a23);
-  }
-  // Sloped front and rear windscreens, roof panel, rear-view mirror and dashboard.
-  const windshield=new THREE.BoxGeometry(cabW*.87,T.cab*.55,.026);
-  windshield.rotateX(-.38);
-  glassMB.addGeo(windshield,0,baseY+T.cab*.52,T.cz+T.cl*.37,0,1,1,1,carRGB(0x3a6074));
-  const rearGlass=new THREE.BoxGeometry(cabW*.84,T.cab*.52,.026);
-  rearGlass.rotateX(.4);
-  glassMB.addGeo(rearGlass,0,baseY+T.cab*.52,T.cz-T.cl*.36,0,1,1,1,carRGB(0x29485b));
-  addBox(detailMB,cabW*.98,.055,T.cl*.67,0,baseY+T.cab*.96,T.cz,0x29343e);
-  addBox(detailMB,.11,.12,.035,0,baseY+T.cab*.81,T.cz+T.cl*.31,0x1a2229);
-  // Cockpit, seats, dashboard, steering wheel and centre console.
-  for(const sx of [-.39,.39]){
-    addBox(insideMB,.43,.12,.48,sx,baseY+.19,T.cz-.05,0x252e38);
-    addBox(insideMB,.41,.52,.14,sx,baseY+.49,T.cz-.38,0x303b47);
-    addBox(insideMB,.23,.22,.09,sx,baseY+.8,T.cz-.42,0x222a33);
-    addBox(insideMB,.44,.035,.025,sx,baseY+.45,T.cz-.29,0x111820);
-  }
-  addBox(insideMB,T.W*.78,.16,.22,0,baseY+.24,T.cz+T.cl*.31,0x161f29);
-  addBox(insideMB,.18,.36,.13,0,baseY+.18,T.cz+.34,0x303c46);
-  const steering=new THREE.TorusGeometry(.17,.018,8,24);
-  steering.rotateX(Math.PI/2);
-  insideMB.addGeo(steering,-.39,baseY+.45,T.cz+.42,0,1,1,1,carRGB(0x111820));
-  addBox(insideMB,.055,.065,.055,-.39,baseY+.45,T.cz+.42,0x8c969d);
-  // Front grille with chrome bars, manufacturer's blank badge and intake mesh.
-  addBox(detailMB,.66,.19,.055,0,T.y0+.39,T.L/2-.06,0x0a1118);
-  for(let k=0;k<6;k++)addBox(detailMB,.58,.014,.012,0,T.y0+.32+k*.026,T.L/2-.095,0x9aa7af);
-  addBox(detailMB,.12,.085,.018,0,T.y0+.39,T.L/2-.105,0xc7a45c);
-  // Front LED headlamps, side indicators, rear LED clusters and reflectors.
-  for(const sx of [-1,1]){
-    lb.box(sx*(half-.31),T.y0+T.low*.7,T.L/2-.18,.44,.13,.08,0,[.96,.98,1]);
-    lb.box(sx*(half-.25),T.y0+T.low*.7,T.L/2-.225,.16,.09,.025,0,[.68,.86,1]);
-    lb.box(sx*(half-.72),T.y0+T.low*.63,T.L/2-.17,.11,.09,.05,0,[1,.56,.18]);
-    tb.box(sx*(half-.28),T.y0+T.low*.72,-T.L/2+.14,.42,.16,.065,0,[.82,.035,.055]);
-    tb.box(sx*(half-.28),T.y0+T.low*.72,-T.L/2+.175,.21,.08,.025,0,[1,.12,.08]);
-    tb.box(sx*(half-.75),T.y0+T.low*.68,-T.L/2+.13,.1,.07,.04,0,[1,.5,.13]);
-    addBox(detailMB,.095,.075,.16,sx*.52,T.y0+.1,-T.L/2-.09,0x8b969d);
-  }
-  const body=mb.mesh(matCar,true,true);g.add(body);
-  const lights=lb.mesh(matCarLights,false,false);g.add(lights);
-  const tailMat=new THREE.MeshBasicMaterial({vertexColors:true,color:0x8a1018});const tail=tb.mesh(tailMat,false,false);g.add(tail);
-  const detail=detailMB.mesh(CAR_DETAIL_MAT,true,true);g.add(detail);
-  const glazing=glassMB.mesh(CAR_GLASS_MAT,false,false);g.add(glazing);
-  const interior=insideMB.mesh(CAR_INTERIOR_MAT,true,true);g.add(interior);
-  let bar=null;
-  if(style==='police'){
-    const r=new THREE.Mesh(BOX,new THREE.MeshBasicMaterial({color:0xff2020}));r.scale.set(.5,.14,.28);r.position.set(-.3,baseY+T.cab+.1,T.cz);
-    const b=new THREE.Mesh(BOX,new THREE.MeshBasicMaterial({color:0x2060ff}));b.scale.set(.5,.14,.28);b.position.set(.3,baseY+T.cab+.1,T.cz);g.add(r,b);bar={r,b};
-  }
-  const wg=wheelGeo(T.wr),wheels=[];
-  for(const [sx,sz] of [[-1,T.wz],[1,T.wz],[-1,-T.wz],[1,-T.wz]]){
-    const st=new THREE.Group(),sp=new THREE.Group();
-    st.position.set(sx*(half-.1),T.wr,sz);
-    const m=new THREE.Mesh(wg,matCar);m.castShadow=false;m.receiveShadow=true;sp.add(m);st.add(sp);g.add(st);wheels.push({steer:st,spin:sp});
-    // Wheel-arch trim is merged into the shared detail mesh to keep draw calls low.
-    const arch=new THREE.TorusGeometry(T.wr*.99,.035,7,28,Math.PI);
-    arch.rotateY(Math.PI/2);
-    detailMB.addGeo(arch,sx*(half-.1),T.wr,sz,0,1,1,1,carRGB(0x18212a));
-  }
-  const beam=new THREE.Mesh(beamGeo,matBeam);beam.visible=false;g.add(beam);
-  return{group:g,body,wheels,wheelAxis:'x',spinSign:1,tailMat,bar,T,style,beam,paint:color,realism:{glazing:true,interior:true,ledLights:true,alloyWheels:true,detailMesh:detail,meshGroups:6}};
-}
-function buildFarCarModel(style,color){
-  const T=CST[style]||CST.sedan,g=new THREE.Group(),mb=new MB(),lb=new MB();
-  const paint=rgb(color||0x78838b),glass=[.035,.09,.13],half=T.W/2,baseY=T.y0+T.low;
-  mb.addGeo(taperedBox(T.W,T.W-.12,T.L,T.L-.95,T.low,-.48),0,T.y0+T.low/2,0,0,1,1,1,paint);
-  mb.addGeo(taperedBox(T.W*T.cw,T.W*T.cw-.38,T.cl,T.ct,T.cab,-.22),0,baseY+T.cab/2,T.cz,0,1,1,1,i=>(i>=8&&i<12)?paint:glass);
-  const tire=new THREE.CylinderGeometry(T.wr,T.wr,.25,10,1);tire.rotateZ(Math.PI/2);
-  for(const [sx,sz] of [[-1,T.wz],[1,T.wz],[-1,-T.wz],[1,-T.wz]])mb.addGeo(tire,sx*(half-.1),T.wr,sz,0,1,1,1,[.035,.04,.05]);
-  for(const sx of [-1,1]){
-    lb.box(sx*(half-.31),T.y0+T.low*.7,T.L/2-.18,.38,.11,.07,0,[.92,.96,1]);
-    lb.box(sx*(half-.28),T.y0+T.low*.72,-T.L/2+.14,.36,.13,.055,0,[.82,.035,.055]);
-  }
-  g.add(mb.mesh(matCar,false,true),lb.mesh(matCarLights,false,false));
-  const beam=new THREE.Mesh(beamGeo,matBeam);beam.visible=false;g.add(beam);
-  let bar=null;
-  if(style==='police'){
-    const r=new THREE.Mesh(BOX,new THREE.MeshBasicMaterial({color:0xff2020}));
-    const b=new THREE.Mesh(BOX,new THREE.MeshBasicMaterial({color:0x2060ff}));
-    r.scale.set(.42,.12,.24);b.scale.set(.42,.12,.24);
-    r.position.set(-.28,baseY+T.cab+.1,T.cz);b.position.set(.28,baseY+T.cab+.1,T.cz);g.add(r,b);bar={r,b};
-  }
-  return{group:g,body:g.children[0],wheels:[],wheelAxis:'x',spinSign:1,tailMat:null,bar,T,style,beam,paint:color,far:true,realism:{lod:'far',drawMeshes:g.children.length}};
-}
-function mergeCarStatic(model,wheels){
-  const spins=new Set(wheels.map(w=>w.spin)),detailMeshes=[];
-  model.updateMatrixWorld(true);
-  const inv=new THREE.Matrix4().copy(model.matrixWorld).invert(),buckets=new Map(),victims=[];
-  model.traverse(n=>{
-    if(!n.isMesh||n.isSkinnedMesh||n.isInstancedMesh||Array.isArray(n.material)||spins.has(n.parent))return;
-    const g=n.geometry;if(!g||!g.attributes.position||!g.attributes.normal)return;
-    if(!g.boundingSphere)g.computeBoundingSphere();
-    const small=g.boundingSphere.radius*n.matrixWorld.getMaxScaleOnAxis()<.12;
-    const key=n.material.uuid+'|'+(small?1:0)+'|'+(g.attributes.uv?1:0)+(g.attributes.color?1:0);
-    let bk=buckets.get(key);if(!bk){bk={mat:n.material,small,list:[]};buckets.set(key,bk);}
-    bk.list.push(n);victims.push(n);
-  });
-  const m4=new THREE.Matrix4(),nm=new THREE.Matrix3(),v=new THREE.Vector3();
-  for(const bk of buckets.values()){
-    let vc=0,ic=0;for(const n of bk.list){const g=n.geometry;vc+=g.attributes.position.count;ic+=g.index?g.index.count:g.attributes.position.count;}
-    const hasUv=!!bk.list[0].geometry.attributes.uv,hasCol=!!bk.list[0].geometry.attributes.color;
-    const pos=new Float32Array(vc*3),nor=new Float32Array(vc*3),uv=hasUv?new Float32Array(vc*2):null,col=hasCol?new Float32Array(vc*3):null,idx=new Uint32Array(ic);
-    let vo=0,io=0;
-    for(const n of bk.list){
-      const g=n.geometry,P=g.attributes.position,N=g.attributes.normal,U=g.attributes.uv,C=g.attributes.color;
-      m4.multiplyMatrices(inv,n.matrixWorld);nm.getNormalMatrix(m4);const flip=m4.determinant()<0;
-      for(let i=0;i<P.count;i++){
-        v.fromBufferAttribute(P,i).applyMatrix4(m4);pos[(vo+i)*3]=v.x;pos[(vo+i)*3+1]=v.y;pos[(vo+i)*3+2]=v.z;
-        v.fromBufferAttribute(N,i).applyMatrix3(nm).normalize();nor[(vo+i)*3]=v.x;nor[(vo+i)*3+1]=v.y;nor[(vo+i)*3+2]=v.z;
-        if(uv){uv[(vo+i)*2]=U.getX(i);uv[(vo+i)*2+1]=U.getY(i);}
-        if(col){col[(vo+i)*3]=C.getX(i);col[(vo+i)*3+1]=C.getY(i);col[(vo+i)*3+2]=C.getZ(i);}
-      }
-      const cnt=g.index?g.index.count:P.count;
-      for(let i=0;i<cnt;i+=3){const a=g.index?g.index.getX(i):i,b=g.index?g.index.getX(i+1):i+1,c=g.index?g.index.getX(i+2):i+2;
-        idx[io++]=vo+a;idx[io++]=vo+(flip?c:b);idx[io++]=vo+(flip?b:c);}
-      vo+=P.count;
-    }
-    const mg=new THREE.BufferGeometry();
-    mg.setAttribute('position',new THREE.BufferAttribute(pos,3));mg.setAttribute('normal',new THREE.BufferAttribute(nor,3));
-    if(uv)mg.setAttribute('uv',new THREE.BufferAttribute(uv,2));if(col)mg.setAttribute('color',new THREE.BufferAttribute(col,3));
-    mg.setIndex(new THREE.BufferAttribute(idx,1));mg.computeBoundingSphere();
-    const mesh=new THREE.Mesh(mg,bk.mat);mesh.castShadow=false;mesh.receiveShadow=false;mesh.name='carMerged';
-    model.add(mesh);if(bk.small)detailMeshes.push(mesh);
-  }
-  for(const n of victims)if(n.parent)n.parent.remove(n);
-  return detailMeshes;
-}
-let REAL_CAR_MASTER=null;const REAL_PAINT=new Map();
-function realCarMaster(){
-  if(REAL_CAR_MASTER)return REAL_CAR_MASTER;
-  const model=REAL_ASSETS.car.scene.clone(true);
-  model.rotation.y=-Math.PI/2;model.updateMatrixWorld(true);
-  const bounds=new THREE.Box3().setFromObject(model),size=bounds.getSize(new THREE.Vector3());
-  model.traverse(node=>{if(node.isMesh){node.castShadow=false;node.receiveShadow=false;node.frustumCulled=true;}});
-  const wheels=[];
-  model.updateMatrixWorld(true);
-  for(const corner of ['Front_Left','Front_Right','Rear_Left','Rear_Right']){
-    const parts=[];
-    model.traverse(node=>{
-      if(node.name&&node.name.startsWith(corner+'_')&&/(Tire$|Tire_Block_|Sidewall_Bead$|Brake_Disc$|Brake_Hat$|Rim_Base$|Spoke_|Hub$|Hub_Cap$)/.test(node.name))parts.push(node);
-    });
-    const tire=parts.find(node=>node.name===corner+'_Tire');
-    if(!tire)continue;
-    const center=tire.getWorldPosition(new THREE.Vector3());
-    const localCenter=model.worldToLocal(center.clone());
-    const steer=new THREE.Group();steer.position.copy(localCenter);model.add(steer);steer.name='whSteer_'+corner;
-    const spin=new THREE.Group();steer.add(spin);spin.name='whSpin_'+corner;
-    // This GLB uses a local Z wheel axle; attach the whole rim/tread assembly.
-    const wheelParts=parts.filter(node=>/(Tire$|Tire_Block_|Sidewall_Bead$|Brake_Disc$|Brake_Hat$|Rim_Base$|Spoke_|Hub$|Hub_Cap$)/.test(node.name));
-    for(const part of wheelParts)spin.attach(part);
-    wheels.push({steer,spin,axis:'z',partCount:wheelParts.length});
-  }
-  /* Batch the static body: merge meshes that share a material into one draw call (258 -> ~25). Wheels stay separate so they can spin/steer.
-     Tiny trim pieces (badges, springs, bolts) go into their own merged meshes that are only drawn up close. */
-  const detail=mergeCarStatic(model,wheels);for(const d of detail)d.userData.carDetail=true;
-  model.traverse(n=>{if(n.isMesh&&!Array.isArray(n.material)&&n.material.name&&n.material.name.indexOf('Spectral Blue')>=0)n.userData.paint=true;});
-  REAL_CAR_MASTER={model,size,minY:bounds.min.y,corners:wheels.map(w=>w.steer.name.slice(8))};
-  return REAL_CAR_MASTER;
-}
 /* ---- OpenX vehicle library (37 real-world-style cars, CC-BY-4.0 / MPL-2.0, see assets/ASSET-CREDITS.md).
    Each GLB = one "Body" mesh + wheel nodes W_<axle>_<side> at wheel centres; loaded lazily the first time a car needs it. */
 const VEH_DIR='assets/vehicles/openx/';
@@ -3500,7 +3260,7 @@ const VEH_POOL={
   hatch:['generic_compact_2007','generic_hatchback_2007','generic_hatchback_2011','mini_countryman_2017','volvo_ex30_2024','hyundai_ioniq_5_2022'],
   suv:['audi_q7_2015','bmw_x4_2014','dacia_duster_2010','hyundai_tucson_2015','mercedes_g_class_2008','gmc_hummer_2021','generic_suv_1965'],
   van:['fiat_ducato_2014','generic_van_1992','iveco_daily_1982','iveco_daily_2019','mercedes_sprinter_2006','mitsubishi_delica_1986','mazda_titan_1992','shacman_x6000_2019'],
-  sport:['spectral','audi_tt_2014_roadster','mercedes_sl65amg_2008_black','nissan_350z_2003','nissan_skyline_gtr_1989'],
+  sport:['audi_tt_2014_roadster','mercedes_sl65amg_2008_black','nissan_350z_2003','nissan_skyline_gtr_1989'],
   police:['toyota_corolla_2014','tesla_model3_2017','hyundai_tucson_2015','generic_sedan_2003'],
   taxi:['toyota_corolla_2014','generic_sedan_2003','generic_sedan_1999','hyundai_ioniq_5_2022'],
   vanbox:['mercedes_sprinter_2006','fiat_ducato_2014','iveco_daily_2019']
@@ -3531,8 +3291,10 @@ function vehPrepDoors(model){
   if(!D.L)return null;
   const bodyMeshes=[];body.traverse(n=>{if(n.isMesh)bodyMeshes.push(n);});
   const closed=new THREE.Group();closed.name='BodyC';
-  const merged=new Map();for(const m of bodyMeshes)merged.set(m.material,{geo:m.geometry,src:m});
-  const extra=[];
+  const merged=new Map(),extra=[];
+  /* several primitives can share one material: join them too (the map used to keep only the last one, leaving holes in the body) */
+  for(const m of bodyMeshes){const e=merged.get(m.material);if(!e){merged.set(m.material,{geo:m.geometry,src:m});continue;}
+    const g=mergeGeoT(e.geo,m.geometry,new THREE.Vector3());if(g)e.geo=g;else{const x=new THREE.Mesh(m.geometry,m.material);x.userData.paint=m.userData.paint;extra.push(x);}}
   for(const s in D){const dn=D[s];dn.traverse(n=>{if(!n.isMesh)return;const e=merged.get(n.material);
     const g=e?mergeGeoT(e.geo,n.geometry,dn.position):null;
     if(g)e.geo=g;else{const m=new THREE.Mesh(n.geometry,n.material);m.position.copy(dn.position);m.userData.paint=n.userData.paint;extra.push(m);}});}
@@ -3674,16 +3436,8 @@ function applyLivery(M,id,car,group){
   }else if(car.amb)add(vehDecal(M,'amb','amb_side',sidePlace(.55,.6,-.08,DECALS.amb_side,.32)));
   else if(car.ad)add(vehDecal(M,car.ad,car.ad,sidePlace(.56,.58,-.1,DECALS[car.ad],.46)));
 }
-function buildOpenXCar(id,style,color,taxi,car){
-  const M=vehMaster(id);if(!M)return null;
-  const T=CST[style]||CST.sedan,model=M.model.clone(true);
-  model.position.y=-M.minY;
-  const hex=(color===undefined||color===null)?0x172b49:color;
-  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.9;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
-  const wheels=[];for(const nm of M.order){const steer=model.getObjectByName(nm);if(steer)wheels.push({steer,spin:steer.children[0],axis:'z'});}
-  const group=new THREE.Group();group.add(model);
-  const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
-  const top=M.size.y;let bar=null;
+function addRoofKit(group,style,taxi,car,top,box){
+  let bar=null;
   if(style==='police'){
     const redMat=new THREE.MeshBasicMaterial({color:0xff2020}),blueMat=new THREE.MeshBasicMaterial({color:0x2060ff});
     const base=new THREE.Mesh(new THREE.BoxGeometry(1.1,.07,.26),new THREE.MeshStandardMaterial({color:0x15181c,roughness:.5}));base.position.set(0,top+.03,-.15);
@@ -3693,7 +3447,58 @@ function buildOpenXCar(id,style,color,taxi,car){
   if(taxi){const s=new THREE.Mesh(new THREE.BoxGeometry(.58,.28,.2),TAXI_SIGN_MAT());s.position.set(0,top+.14,-.2);group.add(s);}
   if(car&&car.amb){const redMat=new THREE.MeshBasicMaterial({color:0xff2020}),blueMat=new THREE.MeshBasicMaterial({color:0x2060ff});
     const red=new THREE.Mesh(new THREE.BoxGeometry(.5,.12,.24),redMat),blue=new THREE.Mesh(new THREE.BoxGeometry(.5,.12,.24),blueMat);
-    const fz=M.box.max.z-M.size.z*.3;red.position.set(-.3,top+.06,fz);blue.position.set(.3,top+.06,fz);group.add(red,blue);bar={r:red,b:blue};}
+    const fz=box.max.z-(box.max.z-box.min.z)*.3;red.position.set(-.3,top+.06,fz);blue.position.set(.3,top+.06,fz);group.add(red,blue);bar={r:red,b:blue};}
+  return bar;
+}
+/* Far LOD: the same car as one ~3-4k-triangle mesh in three draw calls (paint / glass / everything else in vertex colours). */
+const VEH_LOD={};
+function vehLodMaster(id){
+  let v=VEH_LOD[id];if(v)return v.ready?v:null;
+  v=VEH_LOD[id]={ready:false};
+  if(!THREE.DRACOLoader){v.fail=true;return null;}
+  vehLoader().load(VEH_DIR+'lod/'+id+'.glb',gl=>{
+    const model=gl.scene;model.rotation.y=-Math.PI/2;
+    model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
+      if(nm==='Body')n.userData.paint=true;
+      else if(nm==='Body_Glass'){mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.05;mt.metalness=.55;mt._ei=1.5;}
+      else mt.vertexColors=true;
+      if(mt._ei===undefined)mt._ei=.9;ENVMATS.push(mt);});
+    model.updateMatrixWorld(true);
+    const box=new THREE.Box3().setFromObject(model);
+    Object.assign(v,{ready:true,model,box,minY:box.min.y});
+  },undefined,e=>{v.fail=true;console.warn('vehicle lod',id,e);});
+  return null;
+}
+function buildOpenXLod(id,style,color,car){
+  const M=vehLodMaster(id);if(!M)return null;
+  const T=CST[style]||CST.sedan,model=M.model.clone(true);model.position.y=-M.minY;
+  const hex=(color===undefined||color===null)?0x172b49:color;
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=.9;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  const group=new THREE.Group();group.add(model);
+  const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
+  const bar=addRoofKit(group,style,car&&car.taxi,car,M.box.max.y-M.minY,M.box);
+  return{group,detail:[],body:model,wheels:[],wheelAxis:'z',spinSign:-1,tailMat:null,bar,T,style,beam,paint:color,far:true,lod:true,vehId:id};
+}
+/* nothing loaded yet: an empty stand-in (the car keeps its physics, the model appears as soon as its file arrives) */
+function carPlaceholder(style){const g=new THREE.Group(),beam=new THREE.Mesh(beamGeo,matBeam);beam.visible=false;g.add(beam);
+  return{group:g,detail:[],body:g,wheels:[],wheelAxis:'z',spinSign:-1,tailMat:null,bar:null,T:CST[style]||CST.sedan,style,beam,far:true,ph:true};}
+/* a stand-alone car look (remote players, ghost police): same style + colour always gives the same model */
+function simpleCarModel(style,color,opts){
+  const pool=VEH_POOL[opts&&opts.taxi?'taxi':style]||VEH_POOL.sedan,id=pool[((color>>>0)%997)%pool.length];
+  return buildOpenXLod(id,style,color,opts||null)||buildOpenXCar(id,style,color,opts&&opts.taxi,opts||null)||carPlaceholder(style);
+}
+function upgradeSimpleCar(m,style,color,opts){if(!m.ph)return m;const n=simpleCarModel(style,color,opts);if(n.ph)return m;
+  n.group.visible=m.group.visible;if(m.group.parent){m.group.parent.add(n.group);m.group.parent.remove(m.group);}return n;}
+function buildOpenXCar(id,style,color,taxi,car){
+  const M=vehMaster(id);if(!M)return null;
+  const T=CST[style]||CST.sedan,model=M.model.clone(true);
+  model.position.y=-M.minY;
+  const hex=(color===undefined||color===null)?0x172b49:color;
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.9;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  const wheels=[];for(const nm of M.order){const steer=model.getObjectByName(nm);if(steer)wheels.push({steer,spin:steer.children[0],axis:'z'});}
+  const group=new THREE.Group();group.add(model);
+  const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
+  const bar=addRoofKit(group,style,taxi,car,M.size.y,M.box);
   try{applyLivery(M,id,car,group);}catch(e){console.warn('livery',e);}
   let doors=null;
   if(M.doors){doors={open:false,bodyO:model.getObjectByName('Body'),bodyC:model.getObjectByName('BodyC'),decC:group.userData.decC||null,decO:group.userData.decO||null};
@@ -3713,34 +3518,9 @@ function TAXI_SIGN_MAT(){
   _taxiSign=[side,side,side,side,face,face];return _taxiSign;
 }
 function buildRealCarModel(style,color,car){
-  if(car){
-    if(!car._vm)car._vm=pickVehicle(style,car);
-    if(car._vm!=='spectral'){const m=buildOpenXCar(car._vm,style,color,car.taxi,car);if(m||!VEH[car._vm]||!VEH[car._vm].fail)return m;car._vm='spectral';}
-  }
-  if(!REAL_ASSETS.car)return null;
-  const T=CST[style]||CST.sport,M=realCarMaster();
-  const model=M.model.clone(true);
-  const scale=Math.min(T.W/Math.max(M.size.x,.1),T.L/Math.max(M.size.z,.1));
-  model.scale.setScalar(scale);model.position.y=-M.minY*scale;
-  // Preserve the source PBR material properties while changing only the exterior paint tint (one material per colour, shared).
-  const hex=(color===undefined||color===null)?0x172b49:color,detail=[];
-  model.traverse(n=>{
-    if(!n.isMesh)return;
-    if(n.userData.carDetail)detail.push(n);
-    if(n.userData.paint){const k=n.material.uuid+'|'+hex;let m=REAL_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);REAL_PAINT.set(k,m);}n.material=m;}
-  });
-  const wheels=[];
-  for(const corner of M.corners){const steer=model.getObjectByName('whSteer_'+corner);if(!steer)continue;wheels.push({steer,spin:steer.children[0],axis:'z'});}
-  const group=new THREE.Group();group.add(model);
-  const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
-  let bar=null;
-  if(style==='police'){
-    const redMat=new THREE.MeshBasicMaterial({color:0xff2020}),blueMat=new THREE.MeshBasicMaterial({color:0x2060ff});
-    const red=new THREE.Mesh(new THREE.BoxGeometry(.27,.11,.17),redMat),blue=new THREE.Mesh(new THREE.BoxGeometry(.27,.11,.17),blueMat);
-    red.position.set(-.28,1.68,0);blue.position.set(.28,1.68,0);group.add(red,blue);bar={r:red,b:blue};
-  }
-  const mixer=REAL_ASSETS.car.animations?.length?new THREE.AnimationMixer(model):null;
-  return{group,detail,body:model,wheels,wheelAxis:'z',spinSign:-1,tailMat:null,bar,T,style,beam,paint:color,real:true,mixer,clips:REAL_ASSETS.car.animations||[]};
+  if(!car)car={style,taxi:false};
+  if(!car._vm)car._vm=pickVehicle(style,car);
+  return buildOpenXCar(car._vm,style,color,car.taxi,car);
 }
 /* Fixed pair of headlight spots that follow whichever car the player drives (light count never changes). */
 const HEADL=[];
@@ -3764,30 +3544,26 @@ function setRealCarShadow(c,enabled){
 let carBuildBudget=1;
 function updateCarAssetLod(c,d2){
   if(!c||!c.m||c.dead)return;
+  if(!c._vm)c._vm=pickVehicle(c.style,c);
   const pinned=c.driver==='player'||c.doorHold>0||DOOR_CARS.has(c)||(c.heroShowcase&&d2<48*48);
-  if(c.m.real&&c.m.detail){const sh=d2<16*16;if(c.m._det!==sh){c.m._det=sh;for(const n of c.m.detail)n.visible=sh;}}
-  const current=c.m.real?'real':(c.m.far?'far':'full');
-  let target;
-  if(pinned)target=REAL_ASSETS.car?'real':'full';
-  else if(current==='real')target=d2<(VLOW?28:52)**2?'real':(d2<105*105?'full':'far');
-  else if(current==='far')target=d2<82*82?'full':'far';
-  else target=REAL_ASSETS.car&&d2<(VLOW?20:42)**2?'real':(d2>110*110?'far':'full');
+  const current=c.m.real?'real':(c.m.ph?'ph':'lod');
+  let target=(pinned||d2<(current==='real'?(VLOW?32:56):(VLOW?26:48))**2)?'real':'lod';
   if(target===current){if(c.m.real)setRealCarShadow(c,c.driver==='player');return;}
   let next=null;
   if(target==='real'){
-    if(!c._realM&&carBuildBudget>0){carBuildBudget--;c._realM=buildRealCarModel(c.style,c.color,c);}
+    if(!c._realM&&carBuildBudget>0){const m=buildOpenXCar(c._vm,c.style,c.color,c.taxi,c);if(m){carBuildBudget--;c._realM=m;}}
     next=c._realM;
-    if(!next){if(current==='full')return;target='full';}
+    if(!next){if(current==='lod')return;target='lod';}
   }
-  if(target==='full'){next=c._fallbackM||buildCar(c.style,c.color);c._fallbackM=next;}
-  if(target==='far'){c._farM=c._farM||buildFarCarModel(c.style,c.color);next=c._farM;}
-  if(!next)return;
+  if(target==='lod'){c._lodM=c._lodM||buildOpenXLod(c._vm,c.style,c.color,c);next=c._lodM;
+    if(!next&&current==='ph'&&carBuildBudget>0){const m=buildOpenXCar(c._vm,c.style,c.color,c.taxi,c);if(m){carBuildBudget--;c._realM=next=m;}}}
+  if(!next||next===c.m)return;
   scene.remove(c.m.group);c.m=next;scene.add(next.group);
   next.group.position.set(c.x,c.y,c.z);next.group.rotation.y=c.h;c._carShadow=null;
   setRealCarShadow(c,c.driver==='player');
 }
 function updateCarMats(){
-  const n=NIGHT.v;matCarLights.color.setScalar(.5+n*1.1);for(const m of VEH_LAMPS)m.emissiveIntensity=n*2.2;matBeam.opacity=clamp(n*1.4,0,.5);
+  const n=NIGHT.v;for(const m of VEH_LAMPS)m.emissiveIntensity=n*2.2;matBeam.opacity=clamp(n*1.4,0,.5);
 }
 
 /* ====================== PARTICLES ====================== */
@@ -4295,7 +4071,7 @@ function updPed(p,dt,dpl){
 
 /* ====================== CARS ====================== */
 function makeCar(style,color,kind,opts){
-  const m=buildCar(style,color,opts);const T=CST[style];
+  const m=carPlaceholder(style);const T=CST[style];
   const c={m,style,T,color:color||0x78838b,kind:kind||'civ',x:0,z:0,y:0,h:0,vx:0,vz:0,steer:0,spin:0,hp:T.hp,driver:null,dead:false,burn:0,wreckT:0,brake:false,rad:T.W/2+.12,cir:[-(T.L/2-1),0,T.L/2-1],ai:null,stuck:0,smokeT:0,life:0,remote:false,taxi:!!(opts&&opts.taxi),amb:!!(opts&&opts.amb),ad:opts&&opts.ad||null,sirenT:0,spd:0,fwd:0,hornT:0,_fallbackM:m,_realM:null,_farM:null};
   setRealCarShadow(c,false);
   scene.add(m.group);return c;
@@ -4412,6 +4188,14 @@ function damageCar(c,d,byMe){
   if(c.hp<=0){c.hp=0;explodeCar(c,byMe);}
   else if(byMe&&c.driver&&c.driver!=='player'&&d>8){scare(c.x,c.z,12);}
 }
+/* the burnt shell: the car's own model with every surface charred (one shared material) */
+const BURNT_MAT=new THREE.MeshStandardMaterial({color:0x121110,roughness:.95,metalness:.15});
+function burntCarModel(c){
+  if(!c._vm)c._vm=pickVehicle(c.style,c);
+  const w=buildOpenXLod(c._vm,c.style,0x121110,null)||buildOpenXCar(c._vm,c.style,0x121110,false,null)||carPlaceholder(c.style);
+  w.group.traverse(n=>{if(n.isMesh&&n!==w.beam)n.material=BURNT_MAT;});
+  if(w.doors)setDoorsOpenMode(w,false);w.real=false;w.doors=null;w.ph=false;w.burnt=true;return w;
+}
 function explodeCar(c,byMe){
   c.dead=true;c.burn=1;c.wreckT=0;explosion(c.x,c.y,c.z);AU.boom({x:c.x,y:(c.y||0)+1,z:c.z});if(byMe||c===me.car)netEmit('boom',{x:+c.x.toFixed(1),y:+(c.y||0).toFixed(1),z:+c.z.toFixed(1)});shake=Math.max(shake,clamp(1-Math.hypot(c.x-me.x,c.z-me.z)/60,0,.9));
   scare(c.x,c.z,60);
@@ -4423,7 +4207,7 @@ function explodeCar(c,byMe){
   if(wasPlayer){me.car=null;me.hum.g.visible=true;me.x=c.x+1.5;me.z=c.z;me.y=c.y;}
   c.driver=null;
   /* swap to a burnt wreck model */
-  const old=c.m.group;scene.remove(old);c._realM=null;c._fallbackM=null;const w=buildCar(c.style,0x141414);w.beam.visible=false;scene.add(w.group);c.m=w;
+  const old=c.m.group;scene.remove(old);const w=burntCarModel(c);c._realM=null;c._lodM=null;w.beam.visible=false;scene.add(w.group);c.m=w;
   w.group.position.set(c.x,c.y,c.z);w.group.rotation.y=c.h;
   if(byMe&&c.kind==='cop')crime(Math.max(2,me.wanted),'Politsiya mashinasini portlatdingiz');
   c.vx*=.2;c.vz*=.2;
@@ -5461,7 +5245,7 @@ function ensureRemote(peer){
 }
 /* Ghost police: cop cars and the helicopter that chase OTHER players, drawn from what they send, so everyone sees the same chase. */
 const GHOST_POOL=[];
-function ghostCar(){const m=GHOST_POOL.pop()||buildCar('police',0xf2f2f2);m.group.visible=true;if(!m.group.parent)scene.add(m.group);return m;}
+function ghostCar(){const m=GHOST_POOL.pop()||simpleCarModel('police',0xf2f2f2);m.group.visible=true;if(!m.group.parent)scene.add(m.group);return m;}
 function freeGhost(m){m.group.visible=false;GHOST_POOL.push(m);}
 function ghostHeli(){
   const g=new THREE.Group(),dk=new THREE.MeshStandardMaterial({color:0x1d2430,roughness:.5,metalness:.4});
@@ -5480,6 +5264,7 @@ function updGhosts(r,dt){
     const sp=Math.hypot(g.x-px,g.z-pz)/Math.max(dt,1e-3);
     /* one of my own cop cars is already there: don't draw a second car on top of it */
     let dup=false;for(const c of CARS)if(c.kind==='cop'&&!c.dead&&dist2(c.x,c.z,g.x,g.z)<16){dup=true;break;}
+    if(g.m.ph)g.m=upgradeSimpleCar(g.m,'police',0xf2f2f2);
     const m=g.m;m.group.visible=!dup;m.group.position.set(g.x,hAt(g.x,g.z),g.z);m.group.rotation.y=g.h;
     m.wheels.forEach(w=>{w.spin.rotation.x+=sp*dt/.34;});
     if(m.bar){const ph=Math.floor(S.t*6)%2;m.bar.r.material.color.setHex(ph?0xff2020:0x300808);m.bar.b.material.color.setHex(!ph?0x2a6bff:0x081030);}
@@ -5512,7 +5297,7 @@ function syncPeers(peers){
     if(q.n&&q.n!==r.n){r.n=String(q.n).slice(0,14);if(r.tag){scene.remove(r.tag);r.tag=null;}}
     if(r.first){r.x=r.tx;r.y=r.ty;r.z=r.tz;r.h=r.th;r.first=false;}
     const key=(q.cs||'sedan')+':'+(q.cc||0);
-    if(r.v&&r.carKey!==key&&CST[q.cs||'sedan']){if(r.car)scene.remove(r.car.group);r.car=buildCar(q.cs||'sedan',(q.cc|0)||0x888888);r.car.group.visible=false;scene.add(r.car.group);r.carKey=key;}
+    if(r.v&&r.carKey!==key&&CST[q.cs||'sedan']){if(r.car)scene.remove(r.car.group);r.car=simpleCarModel(q.cs||'sedan',(q.cc|0)||0x888888);r.carCol=[q.cs||'sedan',(q.cc|0)||0x888888];r.car.group.visible=false;scene.add(r.car.group);r.carKey=key;}
     r.seen=S.t;
   }
   for(const id in REMOTE)if(!alive.has(id))dropRemote(id);
@@ -5527,7 +5312,7 @@ function updRemotes(dt){
     r.x=damp(r.x,r.tx,12,dt);r.y=damp(r.y,r.ty,12,dt);r.z=damp(r.z,r.tz,12,dt);r.h=dampAng(r.h,r.th,12,dt);
     r.hide=!!r.int!==!!me.interior&&true||(r.int&&me.interior)||dist2(r.x,r.z,me.x,me.z)>400*400&&false;
     if(r.int||me.interior){r.hide=true;}else r.hide=false;
-    const h=r.human.g;h.visible=!r.hide&&!r.v;if(r.car)r.car.group.visible=!r.hide&&!!r.v;
+    const h=r.human.g;h.visible=!r.hide&&!r.v;if(r.car&&r.car.ph)r.car=upgradeSimpleCar(r.car,r.carCol[0],r.carCol[1]);if(r.car)r.car.group.visible=!r.hide&&!!r.v;
     if(r.v&&r.car){const g=r.car.group;g.position.set(r.x,r.y,r.z);g.rotation.y=r.h;r.car.wheels.forEach((w,i)=>{w.spin.rotation.x+=r.sp*dt/.34;if(i<2)w.steer.rotation.y=-r.st*.4;});r.car.beam.visible=NIGHT.v>.2&&!r.hide;}
     else{h.position.set(r.x,r.y,r.z);h.rotation.y=r.h;setHumanWeapon(r.human,r.w|0);const emN=r.em>0&&r.em<EMN.length?EMN[r.em]:null;r.human.emoteName=emN;if(emN&&r.emN!==emN)r.emT0=S.t;r.emN=emN;animHuman(r.human,r.sp,dt,!!r.aim&&r.w>0&&!emN,0,false,false);if(emN&&!r.human.real)applyEmote(r.human,emN,S.t-(r.emT0||0));}
     updGhosts(r,dt);
@@ -6722,23 +6507,21 @@ async function loadFreeRealAssets(){
   const load=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
   /* rb_p* police, rb_g* GAI in the lime vest, rb_s* the special unit; the other rb_* are Rocketbox townspeople with face blendshapes */
   const peopleFiles=['rb_p02','rb_g1','rb_m07','rb_f05','rb_m03'];
-  const [loaded,carAsset]=await Promise.all([
-    Promise.all(peopleFiles.map(async name=>{
+  /* far-LOD cars first (37 small files, ~1 MB): every car on the street gets its real look right away */
+  {const ids=[...new Set(Object.values(VEH_POOL).flat())];ids.forEach(id=>vehLodMaster(id));}
+  const loaded=await Promise.all(peopleFiles.map(async name=>{
       try{return{name,...await load('assets/people/'+name+'.glb')};}
       catch(error){console.warn('Person asset unavailable:',name,error);return null;}
-    })),
-    load('assets/vehicles/spectral_gt_rs.glb')
-  ]);
+    }));
   REAL_ASSETS.people=loaded.filter(Boolean);
   if(REAL_ASSETS.people.length<3)throw new Error('At least three real rigged human GLB files are required.');
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
-  REAL_ASSETS.car=carAsset;
   upgradeLiveHumans();
   /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
   (isTouch?['rb_f06','rb_m15','rb_s1','rb_f02','rb_m10','rb_p03']:['rb_f06','rb_s1','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','rb_p03','rb_s2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
   loadStreetProps();
   /* warm the vehicle library in the background, most common classes first, one file every ~1.2 s */
-  {const ids=[...new Set([...VEH_POOL.sedan,...VEH_POOL.hatch,...VEH_POOL.suv,...VEH_POOL.taxi,...VEH_POOL.police,...VEH_POOL.van,...VEH_POOL.sport])].filter(i=>i!=='spectral');
+  {const ids=[...new Set([...VEH_POOL.sedan,...VEH_POOL.hatch,...VEH_POOL.suv,...VEH_POOL.taxi,...VEH_POOL.police,...VEH_POOL.van,...VEH_POOL.sport,...VEH_POOL.vanbox])];
    ids.forEach((id,i)=>setTimeout(()=>vehMaster(id),3000+i*1200));}
   for(const c of CARS)updateCarAssetLod(c,dist2(c.x,c.z,me.x,me.z));
   try{warmShaders();}catch(e){console.warn('warm-up',e);}
@@ -6748,7 +6531,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
