@@ -46,3 +46,5 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 
 - `vox/gai_*.mp3`, `vox/taxi_*.mp3`: generated with VoiceLab (voicelab.uz) Uzbek text-to-speech, voices "Akmal", "Azizbek" and "Dilzoda", model lison-v2, using the game owner's account.
 - Uzbek facades (assets/tex/uz0_*, uz1_*): generated for this game with ElevenLabs image generation (Seedream), then cropped into seamless 3-bay x 2-floor tiles; night-window and normal maps derived from them.
+- tex/of5_*, tex/of6_* — ambientCG Facade017 and Facade015 (https://ambientcg.com), CC0 1.0. Resized for the web.
+- tex/gl0_* — glass curtain-wall facade generated with AI (ElevenLabs image), cropped to a seamless tile; night-light and normal maps derived procedurally.
