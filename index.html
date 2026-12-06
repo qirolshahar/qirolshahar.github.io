@@ -3241,7 +3241,7 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     const emN=h===me.hum?(me.emote&&S.t-me.emote.t0<=me.emote.dur?me.emote.n:null):h.emoteName;
     const activeEmote=!!emN&&speed<=1.6;
     let ts=1;
-    if(!dead){if(air)h._airT=(h._airT||0)+dt;else{if((h._airT||0)>.32&&speed<4.7&&realClipName(h,'Jump land')){h.forceClip='Jump land';h.forceUntil=S.t+.38;h.activeClip=null;}h._airT=0;}}
+    if(!dead){if(air)h._airT=(h._airT||0)+dt;else{if((h._airT||0)>.32&&speed<4.7&&realClipName(h,'Jump land')){h.forceClip='Jump land';h.forceUntil=S.t+(speed>2?.2:.38);h.activeClip=null;}h._airT=0;}}
     if(dead){clip='Rifle death (fall forward)';repeat=false;}
     else if(h.forceClip&&S.t<h.forceUntil){clip=h.forceClip;repeat=false;}
     else if(air&&h._airT>.06&&realClipName(h,'Jump (in air)')){
