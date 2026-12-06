@@ -3416,7 +3416,7 @@ function vehMaster(id){
     steers.sort((p,q)=>p.a-q.a||p.s-q.s);
     model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
       if(/^Body(_Alt)?$/.test(nm))n.userData.paint=true;
-      if(/Glass/.test(nm)&&!/Mirror/.test(nm)){mt.transparent=true;mt.opacity=Math.min(mt.opacity,.62);mt.depthWrite=false;mt.color.multiplyScalar(.35);}
+      if(/Glass/.test(nm)&&!/Mirror/.test(nm)){/* tinted glass: interiors were removed, so keep it dark with sky reflections */mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.05;mt.metalness=.55;mt._ei=1.5;ENVMATS.push(mt);}
       if(/^Lamp_(White|Red)$/.test(nm)&&mt.emissive&&!mt._lamp){mt._lamp=1;mt.emissive.setHex(nm==='Lamp_Red'?0xff1a10:0xfff0d0);mt.emissiveIntensity=0;VEH_LAMPS.push(mt);}
       if(mt.isMeshStandardMaterial&&mt._ei===undefined){mt._ei=.9;ENVMATS.push(mt);}});
     model.updateMatrixWorld(true);
