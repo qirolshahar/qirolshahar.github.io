@@ -1730,11 +1730,14 @@ new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGB
   const tile2=(img,dark)=>{const c=cv(1024,1024),g=c.getContext('2d');for(let y=0;y<2;y++)for(let x=0;x<2;x++)g.drawImage(img,x*512,y*512,512,512);if(dark){g.fillStyle='rgba(8,10,14,'+dark+')';g.fillRect(0,0,1024,1024);}return c;};
   const jobs=[];
   /* buildings */
-  const FREP=[[.75,.75],[.75,.75],[.9,.57],[.75,.75]];
-  FAC.forEach((mat,i)=>jobs.push(Promise.all([ld('f'+i+'_c.jpg',true),ld('f'+i+'_e.jpg',true),IS_MOBILE?null:ld('f'+i+'_n.jpg')]).then(([c,e,n])=>{
+  /* residential styles 0 and 3 are Uzbek facades (Tashkent balconies, Samarkand majolica): one tile = 3 bays x 2 floors of 3.2 m */
+  const FFILE=['uz0','f1','f2','uz1'];
+  const FREP=[[1.315,2.496],[.75,.75],[.9,.57],[.982,2.5]];
+  FAC.forEach((mat,i)=>jobs.push(Promise.all([ld(FFILE[i]+'_c.jpg',true),ld(FFILE[i]+'_e.jpg',true),IS_MOBILE?null:ld(FFILE[i]+'_n.jpg')]).then(([c,e,n])=>{
     for(const t of [c,e,n])if(t)t.repeat.set(FREP[i][0],FREP[i][1]);
     mat.map=c;mat.emissiveMap=e;if(n){mat.normalMap=n;mat.normalScale.set(.9,.9);}
-    if(i===2){mat.roughness=.12;mat.metalness=.82;mat.color.setScalar(2.1);mat._ei=1.9;}else{mat.roughness=.78;mat.metalness=.04;mat.color.setScalar(i===1?2.6:2.2);}
+    const uz=FFILE[i].startsWith('uz');
+    if(i===2){mat.roughness=.12;mat.metalness=.82;mat.color.setScalar(2.1);mat._ei=1.9;}else if(uz){mat.roughness=.86;mat.metalness=0;mat.color.setScalar(1.05);if(n)mat.normalScale.set(.6,.6);}else{mat.roughness=.78;mat.metalness=.04;mat.color.setScalar(i===1?2.6:2.2);}
     mat.needsUpdate=true;
   })));
   /* asphalt with painted markings */
@@ -5864,7 +5867,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch};
+window.__game={GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
