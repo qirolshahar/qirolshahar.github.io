@@ -924,6 +924,7 @@ button{cursor:pointer}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
 <script>
 (() => {
@@ -3378,7 +3379,77 @@ function realCarMaster(){
   REAL_CAR_MASTER={model,size,minY:bounds.min.y,corners:wheels.map(w=>w.steer.name.slice(8))};
   return REAL_CAR_MASTER;
 }
-function buildRealCarModel(style,color){
+/* ---- OpenX vehicle library (37 real-world-style cars, CC-BY-4.0 / MPL-2.0, see assets/ASSET-CREDITS.md).
+   Each GLB = one "Body" mesh + wheel nodes W_<axle>_<side> at wheel centres; loaded lazily the first time a car needs it. */
+const VEH_DIR='assets/vehicles/openx/';
+const VEH_POOL={
+  sedan:['generic_sedan_1990','generic_sedan_1991','generic_sedan_1994','generic_sedan_1995','generic_sedan_1998','generic_sedan_1999','generic_sedan_2003','toyota_corolla_2014','tesla_model3_2017','honda_prelude_1983','generic_wagon_1980','volvo_v60_polestar_2013'],
+  hatch:['generic_compact_2007','generic_hatchback_2007','generic_hatchback_2011','mini_countryman_2017','volvo_ex30_2024','hyundai_ioniq_5_2022'],
+  suv:['audi_q7_2015','bmw_x4_2014','dacia_duster_2010','hyundai_tucson_2015','mercedes_g_class_2008','gmc_hummer_2021','generic_suv_1965'],
+  van:['fiat_ducato_2014','generic_van_1992','iveco_daily_1982','iveco_daily_2019','mercedes_sprinter_2006','mitsubishi_delica_1986','mazda_titan_1992','shacman_x6000_2019'],
+  sport:['spectral','audi_tt_2014_roadster','mercedes_sl65amg_2008_black','nissan_350z_2003','nissan_skyline_gtr_1989'],
+  police:['toyota_corolla_2014','tesla_model3_2017','hyundai_tucson_2015','generic_sedan_2003'],
+  taxi:['toyota_corolla_2014','generic_sedan_2003','generic_sedan_1999','hyundai_ioniq_5_2022']
+};
+const VEH={},VEH_PAINT=new Map(),VEH_LAMPS=[];let VEH_LOADER=null;
+function vehLoader(){
+  if(VEH_LOADER)return VEH_LOADER;VEH_LOADER=new THREE.GLTFLoader();
+  if(THREE.DRACOLoader){const d=new THREE.DRACOLoader();d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/');VEH_LOADER.setDRACOLoader(d);}
+  return VEH_LOADER;
+}
+function vehMaster(id){
+  let v=VEH[id];if(v)return v.ready?v:null;
+  v=VEH[id]={ready:false};
+  if(!THREE.DRACOLoader){v.fail=true;return null;}
+  vehLoader().load(VEH_DIR+id+'.glb',gl=>{
+    const model=gl.scene;model.rotation.y=-Math.PI/2;
+    const steers=[];
+    for(const n of model.children.slice()){const m=/^W_(\d+)_(\d+)$/.exec(n.name);if(!m)continue;
+      const steer=new THREE.Group();steer.name='vs_'+m[1]+'_'+m[2];steer.position.copy(n.position);model.add(steer);n.position.set(0,0,0);steer.add(n);steers.push({a:+m[1],s:+m[2],steer});}
+    steers.sort((p,q)=>p.a-q.a||p.s-q.s);
+    model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
+      if(/^Body(_Alt)?$/.test(nm))n.userData.paint=true;
+      if(/Glass/.test(nm)&&!/Mirror/.test(nm)){mt.transparent=true;mt.opacity=Math.min(mt.opacity,.62);mt.depthWrite=false;mt.color.multiplyScalar(.35);}
+      if(/^Lamp_(White|Red)$/.test(nm)&&mt.emissive&&!mt._lamp){mt._lamp=1;mt.emissive.setHex(nm==='Lamp_Red'?0xff1a10:0xfff0d0);mt.emissiveIntensity=0;VEH_LAMPS.push(mt);}
+      if(mt.isMeshStandardMaterial&&mt._ei===undefined){mt._ei=.9;ENVMATS.push(mt);}});
+    model.updateMatrixWorld(true);
+    const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3());
+    Object.assign(v,{ready:true,model,size,minY:box.min.y,order:steers.map(s=>s.steer.name)});
+  },undefined,e=>{v.fail=true;console.warn('vehicle',id,e);});
+  return null;
+}
+function pickVehicle(style,taxi){const pool=VEH_POOL[taxi?'taxi':style]||VEH_POOL.sedan;return pool[(Math.random()*pool.length)|0];}
+function buildOpenXCar(id,style,color,taxi){
+  const M=vehMaster(id);if(!M)return null;
+  const T=CST[style]||CST.sedan,model=M.model.clone(true);
+  model.position.y=-M.minY;
+  const hex=(color===undefined||color===null)?0x172b49:color;
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.9;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  const wheels=[];for(const nm of M.order){const steer=model.getObjectByName(nm);if(steer)wheels.push({steer,spin:steer.children[0],axis:'z'});}
+  const group=new THREE.Group();group.add(model);
+  const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
+  const top=M.size.y;let bar=null;
+  if(style==='police'){
+    const redMat=new THREE.MeshBasicMaterial({color:0xff2020}),blueMat=new THREE.MeshBasicMaterial({color:0x2060ff});
+    const base=new THREE.Mesh(new THREE.BoxGeometry(1.1,.07,.26),new THREE.MeshStandardMaterial({color:0x15181c,roughness:.5}));base.position.set(0,top+.03,-.15);
+    const red=new THREE.Mesh(new THREE.BoxGeometry(.48,.11,.22),redMat),blue=new THREE.Mesh(new THREE.BoxGeometry(.48,.11,.22),blueMat);
+    red.position.set(-.27,top+.11,-.15);blue.position.set(.27,top+.11,-.15);group.add(base,red,blue);bar={r:red,b:blue};
+  }
+  if(taxi){const s=new THREE.Mesh(new THREE.BoxGeometry(.62,.2,.26),TAXI_SIGN_MAT());s.position.set(0,top+.1,-.2);group.add(s);}
+  return{group,detail:[],body:model,wheels,wheelAxis:'z',spinSign:-1,tailMat:null,bar,T,style,beam,paint:color,real:true,mixer:null,clips:[],vehId:id};
+}
+let _taxiSign=null;
+function TAXI_SIGN_MAT(){
+  if(_taxiSign)return _taxiSign;
+  const c=document.createElement('canvas');c.width=128;c.height=48;const x=c.getContext('2d');
+  x.fillStyle='#ffd21a';x.fillRect(0,0,128,48);x.fillStyle='#111';x.font='bold 34px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText('TAXI',64,26);
+  const t=new THREE.CanvasTexture(c);_taxiSign=new THREE.MeshStandardMaterial({map:t,emissive:0xffffff,emissiveMap:t,emissiveIntensity:.35,roughness:.5});return _taxiSign;
+}
+function buildRealCarModel(style,color,car){
+  if(car){
+    if(!car._vm)car._vm=pickVehicle(style,car.taxi);
+    if(car._vm!=='spectral'){const m=buildOpenXCar(car._vm,style,color,car.taxi);if(m||!VEH[car._vm]||!VEH[car._vm].fail)return m;car._vm='spectral';}
+  }
   if(!REAL_ASSETS.car)return null;
   const T=CST[style]||CST.sport,M=realCarMaster();
   const model=M.model.clone(true);
@@ -3431,13 +3502,13 @@ function updateCarAssetLod(c,d2){
   const current=c.m.real?'real':(c.m.far?'far':'full');
   let target;
   if(pinned)target=REAL_ASSETS.car?'real':'full';
-  else if(current==='real')target=d2<28*28?'real':(d2<105*105?'full':'far');
+  else if(current==='real')target=d2<(VLOW?28:52)**2?'real':(d2<105*105?'full':'far');
   else if(current==='far')target=d2<82*82?'full':'far';
-  else target=REAL_ASSETS.car&&d2<20*20?'real':(d2>110*110?'far':'full');
+  else target=REAL_ASSETS.car&&d2<(VLOW?20:42)**2?'real':(d2>110*110?'far':'full');
   if(target===current){if(c.m.real)setRealCarShadow(c,c.driver==='player');return;}
   let next=null;
   if(target==='real'){
-    if(!c._realM&&carBuildBudget>0){carBuildBudget--;c._realM=buildRealCarModel(c.style,c.color);}
+    if(!c._realM&&carBuildBudget>0){carBuildBudget--;c._realM=buildRealCarModel(c.style,c.color,c);}
     next=c._realM;
     if(!next){if(current==='full')return;target='full';}
   }
@@ -3449,7 +3520,7 @@ function updateCarAssetLod(c,d2){
   setRealCarShadow(c,c.driver==='player');
 }
 function updateCarMats(){
-  const n=NIGHT.v;matCarLights.color.setScalar(.5+n*1.1);matBeam.opacity=clamp(n*1.4,0,.5);
+  const n=NIGHT.v;matCarLights.color.setScalar(.5+n*1.1);for(const m of VEH_LAMPS)m.emissiveIntensity=n*2.2;matBeam.opacity=clamp(n*1.4,0,.5);
 }
 
 /* ====================== PARTICLES ====================== */
@@ -6105,6 +6176,9 @@ async function loadFreeRealAssets(){
   /* a second woman's body arrives in the background so the start is not slower */
   (isTouch?['random_7']:['random_7','random_8']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
   loadStreetProps();
+  /* warm the vehicle library in the background, most common classes first, one file every ~1.2 s */
+  {const ids=[...new Set([...VEH_POOL.sedan,...VEH_POOL.hatch,...VEH_POOL.suv,...VEH_POOL.taxi,...VEH_POOL.police,...VEH_POOL.van,...VEH_POOL.sport])].filter(i=>i!=='spectral');
+   ids.forEach((id,i)=>setTimeout(()=>vehMaster(id),3000+i*1200));}
   for(const c of CARS)updateCarAssetLod(c,dist2(c.x,c.z,me.x,me.z));
   try{warmShaders();}catch(e){console.warn('warm-up',e);}
   REAL_ASSETS.ready=true;REAL_ASSETS.loading=false;
