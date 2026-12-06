@@ -3457,20 +3457,21 @@ function sidePlace(fy,fl,dz,aspect,maxH){
 const PLATES=[];
 function plateMat(){
   if(PLATES.length<14){
-    const c=document.createElement('canvas');c.width=520;c.height=112;const x=c.getContext('2d');
+    const c=document.createElement('canvas');c.width=1040;c.height=224;const x=c.getContext('2d');x.scale(2,2);
     const L='ABDEKMNOPRSTXYZ',r=()=>L[(Math.random()*L.length)|0],d=()=>(Math.random()*10)|0;
     const reg=['01','10','20','25','30','40','50','60','70','75','80','85','90','95'][PLATES.length];
     x.fillStyle='#fff';x.fillRect(0,0,520,112);x.strokeStyle='#111';x.lineWidth=7;x.strokeRect(5,5,510,102);
     x.lineWidth=4;x.beginPath();x.moveTo(98,8);x.lineTo(98,104);x.moveTo(428,8);x.lineTo(428,104);x.stroke();
-    x.fillStyle='#111';x.textAlign='center';x.textBaseline='middle';
-    const txt=(t,cx,w)=>{x.save();x.translate(cx,60);x.font='bold 82px Arial, sans-serif';const m=x.measureText(t).width;x.scale(Math.min(1,w/m),1);x.fillText(t,0,0);x.restore();};
+    x.fillStyle='#000';x.textAlign='center';x.textBaseline='middle';
+    const txt=(t,cx,w)=>{x.save();x.translate(cx,59);x.font='900 86px "Arial Narrow", Arial, sans-serif';const m=x.measureText(t).width;x.scale(Math.min(1,w/m),1);x.lineWidth=3;x.strokeStyle='#000';x.strokeText(t,0,0);x.fillText(t,0,0);x.restore();};
     txt(reg,52,78);txt(r()+' '+d()+d()+d()+' '+r()+r(),263,315);
     const fx=442,fy=18,fw=62,fh=40;x.fillStyle='#1eb5e0';x.fillRect(fx,fy,fw,fh/3);x.fillStyle='#fff';x.fillRect(fx,fy+fh/3,fw,fh/3);x.fillStyle='#2fae3c';x.fillRect(fx,fy+2*fh/3,fw,fh/3);
     x.fillStyle='#d0262c';x.fillRect(fx,fy+fh/3-1,fw,2);x.fillRect(fx,fy+2*fh/3-1,fw,2);
     x.fillStyle='#fff';x.beginPath();x.arc(fx+9,fy+6.5,4.5,0,7);x.fill();x.fillStyle='#1eb5e0';x.beginPath();x.arc(fx+11,fy+6,4,0,7);x.fill();
     x.fillStyle='#1d4fb0';x.font='bold 34px Arial, sans-serif';x.fillText('UZ',fx+fw/2,86);
     const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;
-    PLATES.push(new THREE.MeshStandardMaterial({map:t,roughness:.45,metalness:.05,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}));
+    t.minFilter=THREE.LinearMipmapLinearFilter;t.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    PLATES.push(new THREE.MeshStandardMaterial({map:t,emissive:0xffffff,emissiveMap:t,emissiveIntensity:.22,roughness:.8,metalness:0,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}));
     return PLATES[PLATES.length-1];
   }
   return PLATES[(Math.random()*PLATES.length)|0];
