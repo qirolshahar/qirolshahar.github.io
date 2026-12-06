@@ -1798,13 +1798,18 @@ new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGB
   /* residential styles 0 and 3 are Uzbek facades (Tashkent balconies, Samarkand majolica): one tile = 3 bays x 2 floors of 3.2 m */
   const FFILE=['uz0','f1','f2','uz1','gl0','of5','of6','gl1','rs0','lf0','rs1','gd0','tc0','bk0','lf1'];
   const FREP=[[1.315,2.496],[.75,.75],[.9,.57],[.982,2.5],[.996,2.5],[.417,.417],[.156,.156],[.748,1.48],[1.046,1.667],[.976,1.905],[1.33,2.5],[1.51,4],[.952,1.616],[1.28,2.22],[1.43,3.56]];
-  FAC.forEach((mat,i)=>jobs.push(Promise.all([ld(FFILE[i]+'_c.jpg',true),ld(FFILE[i]+'_e.jpg',true),IS_MOBILE?null:ld(FFILE[i]+'_n.jpg')]).then(([c,e,n])=>{
+  const facJobs=[];
+  FAC.forEach((mat,i)=>facJobs.push(Promise.all([ld(FFILE[i]+'_c.jpg',true),ld(FFILE[i]+'_e.jpg',true),IS_MOBILE?null:ld(FFILE[i]+'_n.jpg')]).then(([c,e,n])=>{
     for(const t of [c,e,n])if(t)t.repeat.set(FREP[i][0],FREP[i][1]);
     mat.map=c;mat.emissiveMap=e;if(n){mat.normalMap=n;mat.normalScale.set(.9,.9);}
     const uz=FFILE[i].startsWith('uz');
     if(i===2){mat.roughness=.12;mat.metalness=.82;mat.color.setScalar(2.1);mat._ei=1.9;}else if(i===4||i===7||i===11){mat.roughness=.08;mat.metalness=.55;mat.color.setScalar(1.25);mat._ei=1.6;if(n)mat.normalScale.set(.35,.35);}else if(i>=8){mat.roughness=.8;mat.metalness=0;mat.color.setScalar(1.05);mat._ei=.45;if(n)mat.normalScale.set(.6,.6);}else if(i>4){mat.roughness=.7;mat.metalness=.05;mat.color.setScalar(1.1);mat._ei=.5;if(n)mat.normalScale.set(.8,.8);}else if(uz){mat.roughness=.86;mat.metalness=0;mat.color.setScalar(1.05);if(n)mat.normalScale.set(.6,.6);}else{mat.roughness=.78;mat.metalness=.04;mat.color.setScalar(i===1?2.6:2.2);}
     mat.needsUpdate=true;
   })));
+  jobs.push(...facJobs);
+  /* once every facade has its photo, free the procedural canvas textures from GPU memory (they are no longer used by anything) */
+  Promise.allSettled(facJobs).then(()=>{const used=new Set();FAC.forEach(m=>{used.add(m.map);used.add(m.emissiveMap);});
+    for(const pair of FACT)if(pair)for(const t of pair)if(t&&!used.has(t)&&t.dispose)t.dispose();});
   /* photo shop row into the shopfront strip */
   jobs.push(Promise.all([ld('shops_c.jpg',true),ld('shops_e.jpg',true)]).then(([c,e])=>matStore.userData.photo(c.image,e.image)));
   /* asphalt with painted markings */
