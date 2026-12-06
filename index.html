@@ -3598,7 +3598,7 @@ function updateCarAssetLod(c,d2){
     if(!next&&current==='ph'&&carBuildBudget>0){const m=buildOpenXCar(c._vm,c.style,c.color,c.taxi,c);if(m){carBuildBudget--;c._realM=next=m;}}}
   if(!next||next===c.m)return;
   scene.remove(c.m.group);c.m=next;scene.add(next.group);
-  next.group.position.set(c.x,c.y,c.z);next.group.rotation.y=c.h;c._carShadow=null;
+  next.group.position.set(c.x,c.y,c.z);next.group.rotation.y=c.h;c._carShadow=null;syncDents(c);
   setRealCarShadow(c,c.driver==='player');
 }
 function updateCarMats(){
@@ -4162,7 +4162,50 @@ function initTraffic(nTraffic,nParked){
 function pedFromCar(c){
   const p=makePed('civ');p.x=c.x+Math.cos(c.h)*2.3;p.z=c.z-Math.sin(c.h)*2.3;p.y=hAt(p.x,p.z);p.state='flee';p.t=0;p.fx=Math.cos(c.h);p.fz=-Math.sin(c.h);voxSay('civ_carjack',p.x,p.y+1.6,p.z,{key:p});PEDS.push(p);return p;
 }
+/* ---- crash deformation: dents pressed into the body where it was hit, kept per car (the model it switches to gets them too) ---- */
+const _dM=new THREE.Matrix4(),_dI=new THREE.Matrix4(),_dP=new THREE.Vector3(),_dD=new THREE.Vector3(),_dV=new THREE.Vector3();
+function dentTargets(m){
+  const skip=new Set();if(m.beam)skip.add(m.beam);
+  for(const w of m.wheels||[])w.steer.traverse(n=>skip.add(n));
+  if(m.doors){if(m.doors.bodyO)m.doors.bodyO.traverse(n=>skip.add(n));for(const sd of ['L','R'])if(m.doors[sd]&&m.doors[sd].node)m.doors[sd].node.traverse(n=>skip.add(n));}
+  if(m.bar){skip.add(m.bar.r);skip.add(m.bar.b);}
+  const out=[];m.group.traverse(n=>{if(n.isMesh&&!skip.has(n)&&!(n.material&&n.material.name==='LodWheel'))out.push(n);});return out;
+}
+function applyDent(m,d){
+  m.group.updateMatrixWorld(true);_dI.copy(m.group.matrixWorld).invert();
+  for(const mesh of dentTargets(m)){
+    if(!mesh.userData.ownGeo){mesh.geometry=mesh.geometry.clone();mesh.userData.ownGeo=true;}
+    _dM.multiplyMatrices(_dI,mesh.matrixWorld).invert();   /* group space -> mesh space */
+    _dP.set(d.x,d.y,d.z).applyMatrix4(_dM);_dD.set(d.dx,0,d.dz).transformDirection(_dM);
+    const sc=new THREE.Vector3().setFromMatrixScale(_dM).x||1,r=d.r*sc,dep=d.dep*sc;
+    const P=mesh.geometry.attributes.position;let moved=false;
+    for(let i=0;i<P.count;i++){_dV.fromBufferAttribute(P,i);
+      const ex=_dV.x-_dP.x,ey=(_dV.y-_dP.y)*1.35,ez=_dV.z-_dP.z,dist=Math.sqrt(ex*ex+ey*ey+ez*ez);if(dist>=r)continue;
+      const f=1-dist/r,k=dep*f*f*(3-2*f)*(.8+.25*Math.sin(_dV.x*23.1+_dV.z*17.3)+.15*Math.sin(_dV.y*41.7));
+      P.setXYZ(i,_dV.x+_dD.x*k,_dV.y+_dD.y*k-k*.18,_dV.z+_dD.z*k);moved=true;}
+    if(moved){P.needsUpdate=true;mesh.geometry.computeVertexNormals();mesh.geometry.computeBoundingSphere();}
+  }
+}
+function freeDents(c){for(const m of new Set([c.m,c._realM,c._lodM]))if(m&&m.group)m.group.traverse(n=>{if(n.isMesh&&n.userData.ownGeo)n.geometry.dispose();});}
+function syncDents(c){const m=c.m;if(!m||m.ph||!c.dents)return;const n=m._dentN||0;for(let i=n;i<c.dents.length;i++)applyDent(m,c.dents[i]);m._dentN=c.dents.length;}
+/* world hit point + inward direction (world) -> a dent on the body surface in the car's own frame */
+function dentCar(c,wx,wz,inX,inZ,imp){
+  if(!c||c.dead||imp<3.5||!c.m||c.m.ph)return;
+  if(c._dentT&&S.t-c._dentT<.18)return;c._dentT=S.t;
+  const ch=Math.cos(c.h),sh=Math.sin(c.h),dx=wx-c.x,dz=wz-c.z;
+  let lx=dx*ch-dz*sh,lz=dx*sh+dz*ch,ix=inX*ch-inZ*sh,iz=inX*sh+inZ*ch;const il=Math.hypot(ix,iz)||1;ix/=il;iz/=il;
+  const hw=c.T.W/2-.06,hl=c.T.L/2-.08;
+  if(Math.abs(iz)*hw>Math.abs(ix)*hl){lz=-Math.sign(iz)*hl;lx=clamp(lx,-hw,hw);}else{lx=-Math.sign(ix)*hw;lz=clamp(lz,-hl,hl);}
+  const dep=clamp((imp-3)*.03,.03,.34),r=clamp(.45+imp*.04,.55,1.15);
+  c.dents=c.dents||[];
+  /* a fresh hit next to an old dent deepens it instead of stacking up */
+  const near=c.dents.find(q=>Math.hypot(q.x-lx,q.z-lz)<.35);
+  const d={x:lx,y:.62,z:lz,dx:ix,dz:iz,dep:near?dep*.6:dep,r};
+  if(c.dents.length>=14)return;
+  c.dents.push(d);syncDents(c);
+}
 function carCrash(c,imp,nx,nz,px,pz){
+  dentCar(c,c.x-nx*3,c.z-nz*3,nx,nz,imp);
   if(imp>4.5)damageCar(c,imp*imp*(c.kind==='cop'?.02:.032),c.driver==='player');
   if(imp>3){sparks(px,hAt(px,pz)+.5,pz,Math.floor(2+imp),nx,nz);if(imp>6){scare(px,pz,22);}}
   if(c.driver==='player'&&imp>3){shake=Math.max(shake,clamp(imp/18,.1,.9));AU.hit(imp);if(imp>9)flashDmg(.4);}
@@ -4246,7 +4289,7 @@ function explodeCar(c,byMe){
   if(wasPlayer){me.car=null;me.hum.g.visible=true;me.x=c.x+1.5;me.z=c.z;me.y=c.y;}
   c.driver=null;
   /* swap to a burnt wreck model */
-  const old=c.m.group;scene.remove(old);const w=burntCarModel(c);c._realM=null;c._lodM=null;w.beam.visible=false;scene.add(w.group);c.m=w;
+  const old=c.m.group;scene.remove(old);const w=burntCarModel(c);c._realM=null;c._lodM=null;w.beam.visible=false;scene.add(w.group);c.m=w;w.group.position.set(c.x,c.y,c.z);w.group.rotation.y=c.h;syncDents(c);
   w.group.position.set(c.x,c.y,c.z);w.group.rotation.y=c.h;
   if(byMe&&c.kind==='cop')crime(Math.max(2,me.wanted),'Politsiya mashinasini portlatdingiz');
   c.vx*=.2;c.vz*=.2;
@@ -5068,7 +5111,7 @@ function tryExitCar(){
 function updCars(dt){carBuildBudget=1;tickDoors(dt);
   for(let i=CARS.length-1;i>=0;i--){
     const c=CARS[i];const d2=dist2(c.x,c.z,me.x,me.z);updateCarAssetLod(c,d2);const g=c.m.group;
-    const chase=c.siren&&!c.dead;if(c.driver==='ai'&&d2>(chase?340:215)*(chase?340:215)&&!c.dead){scene.remove(g);CARS.splice(i,1);continue;}
+    const chase=c.siren&&!c.dead;if(c.driver==='ai'&&d2>(chase?340:215)*(chase?340:215)&&!c.dead){scene.remove(g);if(c.dents)freeDents(c);CARS.splice(i,1);continue;}
     if(c.dead){c.wreckT+=dt;if((c.wreckT>45&&d2>40*40)||c.wreckT>120){scene.remove(g);CARS.splice(i,1);continue;}}
     const far=d2>170*170;if(far&&!chase){g.visible=false;continue;}g.visible=!far;
     if(!c.dead)carKnock(c,dt);
@@ -5101,7 +5144,7 @@ function updCars(dt){carBuildBudget=1;tickDoors(dt);
           a.x-=ddx*pen*wb/tot;a.z-=ddz*pen*wb/tot;b.x+=ddx*pen*wa/tot;b.z+=ddz*pen*wa/tot;
           const rv=(b.vx-a.vx)*ddx+(b.vz-a.vz)*ddz;
           if(rv<0){const j_=-1.3*rv/2;a.vx-=ddx*j_;a.vz-=ddz*j_;b.vx+=ddx*j_;b.vz+=ddz*j_;const imp=-rv;
-            if(imp>3){const byA=a.driver==='player',byB=b.driver==='player';damageCar(a,imp*imp*.03,byB);damageCar(b,imp*imp*.03,byA);sparks((ax+bx)/2,a.y+.6,(az+bz)/2,Math.floor(2+imp),ddx,ddz);
+            if(imp>3){const byA=a.driver==='player',byB=b.driver==='player';damageCar(a,imp*imp*.03,byB);damageCar(b,imp*imp*.03,byA);dentCar(a,ax+ddx*a.rad,az+ddz*a.rad,-ddx,-ddz,imp);dentCar(b,bx-ddx*b.rad,bz-ddz*b.rad,ddx,ddz,imp);sparks((ax+bx)/2,a.y+.6,(az+bz)/2,Math.floor(2+imp),ddx,ddz);
               if(byA||byB){shake=Math.max(shake,clamp(imp/16,.1,.9));AU.hit(imp);if(imp>8)flashDmg(.3);
                 const o=byA?b:a;if(o.driver==='ai'){o.panic=4;if(o.kind!=='cop')voxSay('civ_hit',o.x,o.y+1.5,o.z,{key:o,gcd:'hit',gcdT:3});if(o.kind==='cop'&&imp>5)crime(Math.max(2,me.wanted),'Politsiya mashinasiga urildingiz');}}
               scare((ax+bx)/2,(az+bz)/2,25);}}
@@ -6576,7 +6619,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={dentCar,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
