@@ -3453,8 +3453,48 @@ function sidePlace(fy,fl,dz,aspect,maxH){
     const y=box.min.y+size.y*fy,z=cz+size.z*dz,d=size.x*.5;
     return [1,-1].map(sd=>({p:new THREE.Vector3(cx+sd*size.x*.38,y,z),r:new THREE.Euler(0,sd*Math.PI/2,0),s:new THREE.Vector3(w,h,d)}));};
 }
+/* number plates: drawn on canvas in the Uzbek layout (region | A 123 BC | flag+UZ), projected onto the model's own plate meshes */
+const PLATES=[];
+function plateMat(){
+  if(PLATES.length<14){
+    const c=document.createElement('canvas');c.width=520;c.height=112;const x=c.getContext('2d');
+    const L='ABDEKMNOPRSTXYZ',r=()=>L[(Math.random()*L.length)|0],d=()=>(Math.random()*10)|0;
+    const reg=['01','10','20','25','30','40','50','60','70','75','80','85','90','95'][PLATES.length];
+    x.fillStyle='#fff';x.fillRect(0,0,520,112);x.strokeStyle='#111';x.lineWidth=7;x.strokeRect(5,5,510,102);
+    x.lineWidth=4;x.beginPath();x.moveTo(98,8);x.lineTo(98,104);x.moveTo(428,8);x.lineTo(428,104);x.stroke();
+    x.fillStyle='#111';x.textAlign='center';x.textBaseline='middle';
+    const txt=(t,cx,w)=>{x.save();x.translate(cx,60);x.font='bold 82px Arial, sans-serif';const m=x.measureText(t).width;x.scale(Math.min(1,w/m),1);x.fillText(t,0,0);x.restore();};
+    txt(reg,52,78);txt(r()+' '+d()+d()+d()+' '+r()+r(),263,315);
+    const fx=442,fy=18,fw=62,fh=40;x.fillStyle='#1eb5e0';x.fillRect(fx,fy,fw,fh/3);x.fillStyle='#fff';x.fillRect(fx,fy+fh/3,fw,fh/3);x.fillStyle='#2fae3c';x.fillRect(fx,fy+2*fh/3,fw,fh/3);
+    x.fillStyle='#d0262c';x.fillRect(fx,fy+fh/3-1,fw,2);x.fillRect(fx,fy+2*fh/3-1,fw,2);
+    x.fillStyle='#fff';x.beginPath();x.arc(fx+9,fy+6.5,4.5,0,7);x.fill();x.fillStyle='#1eb5e0';x.beginPath();x.arc(fx+11,fy+6,4,0,7);x.fill();
+    x.fillStyle='#1d4fb0';x.font='bold 34px Arial, sans-serif';x.fillText('UZ',fx+fw/2,86);
+    const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;
+    PLATES.push(new THREE.MeshStandardMaterial({map:t,roughness:.45,metalness:.05,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}));
+    return PLATES[PLATES.length-1];
+  }
+  return PLATES[(Math.random()*PLATES.length)|0];
+}
+function plateDecals(M){
+  if(M.dec.plates)return M.dec.plates;
+  const out=[];M.dec.plates=out;
+  if(!THREE.DecalGeometry)return out;
+  const meshes=[];M.model.traverse(n=>{if(n.isMesh&&/License_Plate_(White|Blue)/.test(n.material.name||''))meshes.push(n);});
+  if(!meshes.length)return out;
+  const cz=(M.box.min.z+M.box.max.z)/2,v=new THREE.Vector3();
+  for(const front of [true,false]){
+    const b=new THREE.Box3();
+    for(const m of meshes){const P=m.geometry.attributes.position;for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i).applyMatrix4(m.matrixWorld);if((v.z>cz)===front)b.expandByPoint(v);}}
+    if(b.isEmpty())continue;const sz=b.getSize(new THREE.Vector3()),c=b.getCenter(new THREE.Vector3());
+    const w=Math.max(sz.x,.3),h=Math.max(sz.y,.08);
+    c.z+=front?.1:-.1;
+    for(const m of meshes){const g=new THREE.DecalGeometry(m,c,new THREE.Euler(0,front?0:Math.PI,0),new THREE.Vector3(w*1.02,h*1.04,.35));if(g.attributes.position.count)out.push(g);else g.dispose();}
+  }
+  return out;
+}
 function applyLivery(M,id,car,group){
   if(!car)return;
+  {const mat=plateMat();for(const g of plateDecals(M)){const m=new THREE.Mesh(g,mat);m.position.y=-M.minY;group.add(m);}}
   const add=list=>{for(const d of list){const m=new THREE.Mesh(d.g,decalMat(d.name));m.position.y=-M.minY;m.renderOrder=2;group.add(m);}};
   if(car.taxi)add(vehDecal(M,'taxi','taxi_side',sidePlace(.36,.78,0,DECALS.taxi_side,.3)));
   else if(car.style==='police'){
