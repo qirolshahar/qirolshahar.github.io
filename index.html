@@ -3263,6 +3263,7 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     playRealHumanClip(h,clip,repeat);
     if(h.activeAction&&h.activeAction.timeScale!==0)h.activeAction.timeScale=ts;
     if(h.mixer)h.mixer.update(dt);
+    if(h._snap)snapApply(h,dt);
     rifleTwoHand(h,aim&&!dead&&!activeEmote&&!(h.forceClip&&S.t<h.forceUntil));
     return;
   }
@@ -3347,9 +3348,9 @@ function vehPrepDoors(model){
       handle:new THREE.Vector3(bb.min.x+.13*len,bb.min.y+.6*H,outZ+so*.02),
       inner:new THREE.Vector3(bb.min.x+.32*len,bb.min.y+.52*H,outZ-so*.13),
       edge:new THREE.Vector3(bb.min.x+.05*len,bb.min.y+.62*H,outZ+so*.02),
-      seat:new THREE.Vector3(P.x+bb.min.x+.31*len,Math.max(0,P.y+bb.min.y-.2),P.z*.41),
+      seat:new THREE.Vector3(P.x+bb.min.x+.31*len,Math.max(0,P.y+bb.min.y-.2,P.y+bb.max.y-1.38),P.z*.41),/* high enough that the head sits just under the window top (vans used to swallow the driver) */
       door:new THREE.Vector3(P.x+bb.min.x+.35*len,0,P.z+outZ+so*.12),
-      stand:new THREE.Vector3(P.x+bb.min.x-.06,0,P.z+outZ+so*.46),
+      stand:new THREE.Vector3(P.x+bb.min.x+.24*len,0,P.z+outZ+so*.46),/* in the opening, just behind the seat, not back at the pillar */
       high:P.y+bb.min.y>.62};
   }
   return out;
@@ -4933,6 +4934,11 @@ function hipsAt(clip,t){const tr=clip._ht!==undefined?clip._ht:(clip._ht=clip.tr
   const it=tr._it||(tr._it=tr.createInterpolant());return new THREE.Vector3().fromArray(it.evaluate(clamp(t,tr.times[0],tr.times[tr.times.length-1])));}
 function actHard(h,clip,loop){const a=h.mixer.clipAction(clip);h.mixer.stopAllAction();a.reset();a.enabled=true;
   a.setLoop(loop?THREE.LoopRepeat:THREE.LoopOnce,loop?Infinity:1);a.clampWhenFinished=!loop;a.setEffectiveWeight(1);a.timeScale=1;a.play();h.activeAction=a;h.activeClip=clip.name;}
+/* pose hand-over: remember every bone's rotation, then ease from that pose into whatever the new clip plays
+   (a root-motion clip cannot be cross-faded by the mixer: its hips sit a metre and more away from the root) */
+function poseSnap(h,d){if(!h||!h.real)return;const q=[];for(const n in h.bones){const b=h.bones[n];q.push([b,b.quaternion.clone()]);}h._snap={q,t:0,d:d||.35,hp:null};}
+function snapApply(h,dt){const S=h._snap;if(!S)return;S.t+=dt;const w=1-smooth01(0,1,S.t/S.d);if(w<=0){h._snap=null;return;}
+  for(const [b,q] of S.q)b.quaternion.slerp(q,w);if(S.hp&&h.bones.Hips)h.bones.Hips.position.lerp(S.hp,w);}
 function actClip(h,name,t,mir){if(!h||!h.real)return;const clip=actClipObj(h,name,mir);if(!clip)return;
   if(h.activeClip!==clip.name)actHard(h,clip,false);const a=h.activeAction;a.timeScale=0;a.time=clamp(t,0,clip.duration-.03);}
 /* root-motion bookkeeping for a board/alight clip: where the hips are at the start/end when the root sits in the seat,
@@ -4998,6 +5004,11 @@ function actAbort(A,act){
   if(act.ph!=='walk'&&act.c.m&&act.c.m.doors){const s=carW(act.c,actStand(act));A.x=s.x;A.z=s.z;A.y=hAt(s.x,s.z);}
   if(A===me){me.vx=me.vz=0;}
 }
+/* which way the body faces in the world, from the two hip joints (null without a skeleton) */
+const _cdv3=new THREE.Vector3(),_cdv4=new THREE.Vector3();
+function bodyYaw(h){const L=h.bones&&h.bones.LeftUpLeg,R=h.bones&&h.bones.RightUpLeg;if(!L||!R)return null;
+  L.getWorldPosition(_cdv3);R.getWorldPosition(_cdv4);const dx=_cdv3.x-_cdv4.x,dz=_cdv3.z-_cdv4.z;if(dx*dx+dz*dz<1e-6)return null;
+  return Math.atan2(-dz,dx);}
 function nearHandLeft(A,P){const th=actH(A);return (P.x-A.x)*Math.cos(th)-(P.z-A.z)*Math.sin(th)>0;}
 function tickCarAct(A,dt){
   const act=A.cact,c=act.c,h=actHum(A),isMe=A===me;
@@ -5027,19 +5038,27 @@ function tickCarAct(A,dt){
       const P=doorW(c,sd,I.handle),lh=nearHandLeft(A,P),w=smooth01(0,.3,t)*(1-smooth01(.5,.66,t));
       reachTo(h,lh,P,w);curlHand(h,lh,1.05*smooth01(.18,.3,t)*(1-smooth01(.5,.62,t)));
       if(t>.45&&act.o.jack&&!act.jacked){act.jacked=true;act.waitT=act.o.jack(A)||0;}
-      if(t>=T){act.t=0;act.ph=act.waitT?'wait':'board';}
+      if(t>=T){act.t=0;act.ph=act.waitT?'wait':'board';if(h&&h.real){h.g.updateMatrixWorld(true);act.faceY=bodyYaw(h);if(h.bones.Hips)act.hip0=h.bones.Hips.getWorldPosition(new THREE.Vector3());}}
       return;
     }
     if(act.ph==='wait'){th=dampAng(th,faceIn,10,dt);x=stand.x;z=stand.z;y=gY;place();actIdle(h,dt);if(act.t>=act.waitT){act.t=0;act.ph='board';}return;}
     if(act.ph==='board'){
       const T=act.dur,u=clamp(act.t/T,0,1),rm=actRM(act,h,seat,c.h);
-      th=faceIn+wrapPi(c.h-faceIn)*smooth01(0,.24,u);
+      th=c.h;
       if(rm){/* root in the seat, shifted so the clip's start lands on the spot the person stands on */
         const p=rmProg(rm,act.t),dx=stand.x-rm.w0.x,dz=stand.z-rm.w0.z,k=1-p;x=seat.x+dx*k;z=seat.z+dz*k;y=gY+(seat.y-gY)*p;}
       else{const door=carW(c,I.door);if(u<.27){const k=smooth01(0,.27,u);x=stand.x+(door.x-stand.x)*k;z=stand.z+(door.z-stand.z)*k;}
         else{const k=smooth01(.27,.62,u);x=door.x+(seat.x-door.x)*k;z=door.z+(seat.z-door.z)*k;}y=gY+(seat.y-gY)*smooth01(.25,.6,u);}
       place();
-      if(h&&h.real){actClip(h,act.clip,act.t,act.mir);h.mixer.update(dt);}
+      if(h&&h.real){if(h.activeClip!==(actClipObj(h,act.clip,act.mir)||{}).name)poseSnap(h,.3);actClip(h,act.clip,act.t,act.mir);h.mixer.update(dt);
+        /* the clip starts facing along the car, the person stands facing the door: turn the body into the clip
+           over its first part, pivoting about the hips so nothing swings through the door or the roof */
+        if(act.th0===undefined){h.g.updateMatrixWorld(true);const f=bodyYaw(h);act.th0=f===null?c.h:c.h+wrapPi((act.faceY??faceIn)-f);}if(h._snap)snapApply(h,dt);
+        const tw=1-smooth01(0,.42,u);if(tw>0&&h.bones.Hips){h.g.updateMatrixWorld(true);const Hw=h.bones.Hips.getWorldPosition(_cdv3);
+          const a=wrapPi(act.th0-c.h)*tw,ox=Hw.x-x,oz=Hw.z-z,ca=Math.cos(a),sa=Math.sin(a);
+          x=Hw.x-(ox*ca+oz*sa);z=Hw.z-(-ox*sa+oz*ca);th=c.h+a;
+          /* and carry over the few centimetres between where the hips stood and where the clip starts them */
+          if(act.hd===undefined)act.hd=act.hip0?[act.hip0.x-Hw.x,act.hip0.z-Hw.z]:[0,0];const k=1-smooth01(0,.3,u);x+=act.hd[0]*k;z+=act.hd[1]*k;place();}}
       if(act.t>=T){act.t=0;act.ph='close';}
       return;
     }
@@ -5070,12 +5089,19 @@ function tickCarAct(A,dt){
         else{const k=smooth01(.6,.88,u);x=door.x+(stand.x-door.x)*k;z=door.z+(stand.z-door.z)*k;}y=seat.y+(gY-seat.y)*smooth01(.3,.62,u);}
       place();
       if(h&&h.real){actClip(h,act.clip,act.t,act.mir);h.mixer.update(dt);}
-      if(act.t>=T){act.t=0;if(h&&h.real){const ic=actClipObj(h,'Idle');if(ic)actHard(h,ic,true);}if(rm){A.x=stand.x;A.z=stand.z;if(h)h.g.position.set(stand.x,gY,stand.z);}if(act.o.noClose){D.keep=true;endCarAct(A,act);act.o.done&&act.o.done(A);}else act.ph='close';}
+      if(act.t>=T){act.t=0;
+        /* hand over to standing: keep the hips where the clip left them and face the way the body already faces */
+        if(h&&h.real){h.g.updateMatrixWorld(true);const f=bodyYaw(h),Hw=h.bones.Hips?h.bones.Hips.getWorldPosition(_cdv3):null;
+          const H0=Hw?Hw.clone():null;poseSnap(h,.4);
+          if(H0){A.x=H0.x;A.z=H0.z;}else if(rm){A.x=stand.x;A.z=stand.z;}if(f!==null)actSetH(A,f);h.g.position.set(A.x,gY,A.z);h.g.rotation.y=actH(A);
+          h.g.updateMatrixWorld(true);if(H0&&h.bones.Hips)h._snap.hp=h.bones.Hips.parent.worldToLocal(H0);
+          const ic=actClipObj(h,'Idle');if(ic)actHard(h,ic,true);}
+        else if(rm){A.x=stand.x;A.z=stand.z;if(h)h.g.position.set(stand.x,gY,stand.z);}if(act.o.noClose){D.keep=true;endCarAct(A,act);act.o.done&&act.o.done(A);}else act.ph='close';}
       return;
     }
     if(act.ph==='close'){
       const t=act.t,k=smooth01(0,.25,t)*(1-smooth01(.45,.6,t))*.3,fw=carW(c,_cdv2.set(actStand(act).x+1,0,actStand(act).z));
-      th=dampAng(th,faceIn+(sd==='L'?.5:-.5),9,dt);x=stand.x+(fw.x-stand.x)*k;z=stand.z+(fw.z-stand.z)*k;y=gY;place();if(h)animHuman(h,k>.01&&t<.5?.9:0,dt,false,0,false,false);
+      th=dampAng(th,faceIn+(sd==='L'?.5:-.5),5.5,dt);if(!act.cx){act.cx=A.x;act.cz=A.z;}const e=smooth01(0,.3,t),bx=act.cx+(stand.x-act.cx)*e,bz=act.cz+(stand.z-act.cz)*e;x=bx+(fw.x-stand.x)*k;z=bz+(fw.z-stand.z)*k;y=gY;place();if(h)animHuman(h,k>.01&&t<.5?.9:0,dt,false,0,false,false);
       if(isMe){const I_=inputs();if(Math.hypot(I_.f,I_.s)>.35&&t>.3){D.keep=false;endCarAct(A,act);return;}}
       const P0=doorW(c,sd,I.edge),lh=nearHandLeft(A,P0),P=doorGrip(c,sd,h,lh,.8,true,.03,.35),w=smooth01(.04,.2,t)*(1-smooth01(.42,.58,t));
       reachTo(h,lh,P,w);curlHand(h,lh,.35*w);
@@ -5090,7 +5116,7 @@ function tryEnterCar(c){
   if(me.cact||me.car)return;
   if(!carHasDoors(c)||c.spd>2.5||c.driver==='net'||c.remote||me.interior||(c.driver&&c.driver!=='ai'&&c.driver!=='cop')){enterCar(c);return;}
   const lat=(me.x-c.x)*Math.cos(c.h)-(me.z-c.z)*Math.sin(c.h);
-  const sd=(lat<0&&c.m.doors.R&&!c.driver)?'R':'L';
+  const sd=c.m.doors.L?'L':'R';/* always the driver's door: the player walks round the car to it */
   startCarAct(me,c,'in',sd,{shuffle:true,
     jack:()=>{if(c.driver!=='ai'&&c.driver!=='cop')return 0;
       c.touched=true;if(c.stolen===undefined)c.stolen=true;const cop=c.kind==='cop';
@@ -6619,7 +6645,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={dentCar,explodeCar,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
