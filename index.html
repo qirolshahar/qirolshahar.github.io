@@ -3234,6 +3234,32 @@ function setHumanWeapon(h,w){
   h.wi=index;
 }
 function randHuman(){return buildHuman({skin:pick(SKINS),hair:pick(HAIRS),shirt:pick(SHIRTS),pants:pick(PANTS)});}
+/* procedural layer on top of the clips: the body leans into turns (pivoting at the feet, like a runner does),
+   tips forward when speeding up and back when braking, and the head turns toward where the person is looking */
+const _hlQ=new THREE.Quaternion(),_hlP=new THREE.Quaternion(),_hlA=new THREE.Vector3(0,1,0);
+function locoPost(h,speed,dt,off,aim,air){
+  const g=h.g,yaw=g.rotation.y;if(dt<=0)return;
+  if(h._ly===undefined){h._ly=yaw;h._ps=speed;h._yr=0;h._acc=0;h._lean=0;h._tip=0;h._hl=0;}
+  const yr=clamp(wrapPi(yaw-h._ly)/dt,-8,8);h._ly=yaw;h._yr=damp(h._yr,yr,7,dt);
+  const ac=clamp((speed-h._ps)/dt,-25,25);h._ps=speed;h._acc=damp(h._acc,ac,5,dt);
+  const run=smooth01(1.2,3.6,speed);
+  const lean=off||air?0:clamp(-Math.atan(speed*h._yr/9.8)*.6,-.32,.32)*run;
+  const tip=off||air?0:clamp(h._acc*.018,-.07,.1)*smooth01(.3,2,Math.max(speed,Math.abs(h._ps)));
+  h._lean=damp(h._lean,lean,8,dt);h._tip=damp(h._tip,tip,6,dt);
+  g.rotation.order='YXZ';g.rotation.z=h._lean;g.rotation.x=h._tip;
+  /* head: the player's follows the camera, others glance into the turn they are making */
+  let look=0;
+  if(!off&&!aim){
+    if(h===me.hum&&!me.car)look=wrapPi((me.yaw!==undefined?me.yaw:yaw)-yaw);
+    else look=h._yr*.28;/* glancing at the player close by is done in faceTick */
+    if(Math.abs(look)>2.2)look=0;look=clamp(look,-1.05,1.05)*(1-.45*run);}
+  h._hl=damp(h._hl,look,4.5,dt);
+  if(Math.abs(h._hl)>.01&&h.bones.Neck&&h.bones.Head){
+    for(const [b,w] of [[h.bones.Neck,.4],[h.bones.Head,.6]]){
+      b.parent.getWorldQuaternion(_hlP);_hlQ.setFromAxisAngle(_hlA,h._hl*w);
+      b.quaternion.premultiply(_hlP.clone().invert().multiply(_hlQ).multiply(_hlP));}
+  }
+}
 function animHuman(h,speed,dt,aim,pitch,dead,air){
   if(h&&h.real){
     let clip='Talk',repeat=true;
@@ -3241,9 +3267,10 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     const emN=h===me.hum?(me.emote&&S.t-me.emote.t0<=me.emote.dur?me.emote.n:null):h.emoteName;
     const activeEmote=!!emN&&speed<=1.6;
     let ts=1;
-    if(!dead){if(air)h._airT=(h._airT||0)+dt;else{if((h._airT||0)>.32&&speed<4.7&&realClipName(h,'Jump land')){h.forceClip='Jump land';h.forceUntil=S.t+(speed>2?.2:.38);h.activeClip=null;}h._airT=0;}}
+    if(!dead){if(air)h._airT=(h._airT||0)+dt;else{if((h._airT||0)>.32&&speed<4.7&&realClipName(h,'Jump land')){h.forceClip='Jump land';h.forceUntil=S.t+(speed>2?.2:.38);h.activeClip=null;}h._airT=0;h._jumpUp=false;}}
     if(dead){clip='Rifle death (fall forward)';repeat=false;}
     else if(h.forceClip&&S.t<h.forceUntil){clip=h.forceClip;repeat=false;}
+    else if(air&&h._airT<.2&&h._jumpUp&&speed<=4.7&&realClipName(h,'Jump start')){clip='Jump start';repeat=false;}
     else if(air&&h._airT>.06&&realClipName(h,'Jump (in air)')){
       clip=h._airT>1.15?'Fall':(speed>4.7&&h._airT<.9?'Running jump':'Jump (in air)');repeat=clip==='Fall';}
     else if(activeEmote){
@@ -3262,8 +3289,11 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     else{const ic=h.idleClip||'Idle';clip=realClipName(h,ic)?ic:'Talk';}
     playRealHumanClip(h,clip,repeat);
     if(h.activeAction&&h.activeAction.timeScale!==0)h.activeAction.timeScale=ts;
+    if(clip==='Jump start'&&h.activeAction&&!h._jsT){h._jsT=1;h.activeAction.time=.2;}/* takeoff: start at the push, the crouch already happened */
+    if(clip!=='Jump start')h._jsT=0;
     if(h.mixer)h.mixer.update(dt);
     if(h._snap)snapApply(h,dt);
+    locoPost(h,speed,dt,dead||activeEmote||!!(h.forceClip&&S.t<h.forceUntil),aim,air);
     rifleTwoHand(h,aim&&!dead&&!activeEmote&&!(h.forceClip&&S.t<h.forceUntil));
     return;
   }
@@ -4746,7 +4776,7 @@ function updFoot(dt){
     const fx_=Math.sin(c.h),fz_=Math.cos(c.h);
     for(const off of c.cir){const px=c.x+fx_*off,pz=c.z+fz_*off,dx=me.x-px,dz=me.z-pz,d=Math.hypot(dx,dz),rr=c.rad+.38;if(d<rr&&d>.001){me.x=px+dx/d*rr;me.z=pz+dz/d*rr;}}}
   const floor=me.interior?0:hAt(me.x,me.z)+rampH(me.x,me.z);
-  if(!typing&&me.ground&&(K.Space||TC.jump)){me.vy=5.6;me.ground=false;TC.jump=false;}
+  if(!typing&&me.ground&&(K.Space||TC.jump)){me.vy=5.6;me.ground=false;TC.jump=false;me.hum._jumpUp=true;}
   me.vy-=16*dt;me.y+=me.vy*dt;
   if(me.y<=floor){me.y=me.ground?damp(me.y,floor,22,dt):floor;if(me.y<floor)me.y=floor;if(me.vy<0)me.vy=0;me.ground=true;}else if(me.y>floor+.05)me.ground=false;
   if(me.ground&&me.y<floor+.01)me.y=floor;
@@ -5020,7 +5050,7 @@ function tickCarAct(A,dt){
   const gY=hAt(stand.x,stand.z);
   const inn=carW(c,_cdv2.set(actStand(act).x,0,0)),faceIn=Math.atan2(inn.x-stand.x,inn.z-stand.z);
   let x=A.x,z=A.z,y=A.y,th=actH(A);
-  const place=()=>{A.x=x;A.y=y;A.z=z;actSetH(A,th);if(isMe&&act.ph!=='walk')me.spd=0;if(h){h.g.position.set(x,y,z);h.g.rotation.y=th;h.g.visible=true;}};
+  const place=()=>{A.x=x;A.y=y;A.z=z;actSetH(A,th);if(isMe&&act.ph!=='walk')me.spd=0;if(h){h.g.position.set(x,y,z);h.g.rotation.y=th;if(act.ph!=='walk'){h.g.rotation.x=0;h.g.rotation.z=0;h._ly=th;}h.g.visible=true;}};
   if(act.k==='in'){
     if(act.ph==='walk'){
       if(isMe){const I_=inputs();if(Math.hypot(I_.f,I_.s)>.35&&act.t>.15){actAbort(A,act);return;}}
