@@ -6772,6 +6772,11 @@ function goFS(on){const d=document,el=d.documentElement;const cur=d.fullscreenEl
     if(r&&r.then)r.then(lock).catch(()=>{});else lock();}catch(e){}}
 $('go').onclick=()=>{
   goFS(true);
+  /* wait (up to ~75 s) for the real people to arrive, so nobody starts the game among placeholder dolls */
+  if(!REAL_ASSETS.ready&&!REAL_ASSETS.error&&!$('go')._wait){const btn=$('go'),t0=performance.now();btn._wait=true;btn.disabled=true;
+    const tick=()=>{if(REAL_ASSETS.ready||REAL_ASSETS.error||performance.now()-t0>75000){btn.disabled=false;btn.textContent='O‘YINNI BOSHLASH';btn._wait=false;btn._go=true;btn.onclick();return;}
+      btn.textContent='YUKLANMOQDA… '+Math.min(99,Math.round(((REAL_ASSETS.peopleDone||0)/5)*100))+'%';setTimeout(tick,250);};tick();return;}
+  if($('go')._wait)return;
   S.name=($('nick').value.trim()||'').slice(0,14);save();$('voice').hidden=isTouch||!((dict||S.p2p)&&S.mic);if(S.p2p&&S.mic){window.P2PVoice.enable().then(ok=>{if(!ok)toast('Mikrofon ruxsati berilmadi: faqat eshitasiz');});}myName=S.name||myName||('Oyinchi'+(100+Math.floor(Math.random()*900)));
   AU.init();AU.setOn(S.sound);VOX.load();applyQLevel();S.state='play';$('menu').hidden=true;$('hud').hidden=false;$('touch').hidden=!isTouch;cam.snap=true;updateObj();netPresenceDirty=true;
   toast('Xush kelibsiz, '+myName+'!');setTimeout(()=>{try{if(!isTouch&&!ptr.noLock){const r=canvasEl.requestPointerLock();if(r&&r.catch)r.catch(()=>{ptr.noLock=true;});}}catch(e){ptr.noLock=true;}},50);
@@ -6881,18 +6886,20 @@ async function loadFreeRealAssets(){
   REAL_ASSETS.loading=true;window.__realAssetsReady=false;
   if(!THREE.GLTFLoader||!THREE.SkeletonUtils||!THREE.SkeletonUtils.clone)throw new Error('GLTFLoader or SkeletonUtils failed to load.');
   const loader=new THREE.GLTFLoader();
-  const load=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
+  const load1=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
+  /* a slow or flaky connection gets three tries per file before giving up on it */
+  const load=async url=>{let e;for(let k=0;k<3;k++){try{return await load1(url);}catch(err){e=err;await new Promise(r=>setTimeout(r,1500*(k+1)));}}throw e;};
   /* rb_p* police, rb_g* GAI in the lime vest, rb_s* the special unit; the other rb_* are Rocketbox townspeople with face blendshapes */
   const peopleFiles=['rb_p02','rb_g1','rb_m07','rb_f05','rb_m03'];
   /* far-LOD cars first (37 small files, ~1 MB): every car on the street gets its real look right away */
   {const ids=[...new Set(Object.values(VEH_POOL).flat())];ids.forEach(id=>vehLodMaster(id));}
   const loaded=await Promise.all(peopleFiles.map(async name=>{
-      try{return{name,...await load('assets/people/'+name+'.glb')};}
+      try{const g=await load('assets/people/'+name+'.glb');REAL_ASSETS.peopleDone=(REAL_ASSETS.peopleDone||0)+1;return{name,...g};}
       catch(error){console.warn('Person asset unavailable:',name,error);return null;}
     }));
   REAL_ASSETS.people=loaded.filter(Boolean);
   loadMM();
-  if(REAL_ASSETS.people.length<3)throw new Error('At least three real rigged human GLB files are required.');
+  if(REAL_ASSETS.people.length<1)throw new Error('No real rigged human GLB file could be loaded.');
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
   upgradeLiveHumans();
   /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
