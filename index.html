@@ -6889,6 +6889,21 @@ function warmShaders(){
   for(let i=0;i<REAL_ASSETS.people.length;i++){const h=makeRealHuman(i===0?officerOpts():i===1?officerOpts({gai:true}):{},i);if(h){for(let k=1;k<5;k++){const q=h.makeGun(k);q.visible=true;}tmp.add(h.g);}}
   scene.add(tmp);renderer.compile(scene,camera);scene.remove(tmp);
 }
+/* Every Rocketbox body shares one animation set: the clips live only in rb_m07 (men) and rb_f05 (women), the other
+   files carry just the body (half the download). A body without clips borrows them, with the hip translation scaled
+   to its own height so the feet stay on the ground. */
+const HIP_K={rb_f02:0.9038,rb_f05:1,rb_f06:0.9251,rb_f07:0.9081,rb_f09:0.9247,rb_f11:0.9182,rb_g1:0.9779,rb_m02:1.0029,rb_m03:0.9786,rb_m05:0.9959,rb_m07:1,rb_m10:0.9764,rb_m14:0.9741,rb_m15:1.0025,rb_m17:0.9861,rb_p02:0.9786,rb_p03:0.9779,rb_s1:0.8094,rb_s2:0.7966};
+function animSrcOf(name){return /^rb_f/.test(name)?'rb_f05':'rb_m07';}
+function shareAnims(t){
+  if(!t||(t.animations&&t.animations.length))return;
+  const src=REAL_ASSETS.people.find(p=>p.name===animSrcOf(t.name)&&p.animations&&p.animations.length)||REAL_ASSETS.people.find(p=>p.animations&&p.animations.length);
+  if(!src){t._needAnims=true;return;}
+  if(!src.animations._rjFix)fixRunJump(src.animations);
+  const k=src.name===animSrcOf(t.name)?(HIP_K[t.name]||1)/(HIP_K[src.name]||1):1;
+  t.animations=src.animations.map(c=>{const tr=c.tracks.map(x=>{if(x.name!=='Hips.position'||Math.abs(k-1)<.002)return x;const y=x.clone();for(let i=0;i<y.values.length;i++)y.values[i]*=k;return y;});
+    return new THREE.AnimationClip(c.name,c.duration,tr);});
+  t.animations._rjFix=true;t._needAnims=false;
+}
 async function loadFreeRealAssets(){
   if(REAL_ASSETS.loading||REAL_ASSETS.ready)return REAL_ASSETS;
   REAL_ASSETS.loading=true;window.__realAssetsReady=false;
@@ -6906,13 +6921,14 @@ async function loadFreeRealAssets(){
       catch(error){console.warn('Person asset unavailable:',name,error);return null;}
     }));
   REAL_ASSETS.people=loaded.filter(Boolean);
+  REAL_ASSETS.people.forEach(shareAnims);
   loadMM();
   if(REAL_ASSETS.people.length<1)throw new Error('No real rigged human GLB file could be loaded.');
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
   for(const h of PROC_H)procHide(h);PROC_H.clear();
   upgradeLiveHumans();
   /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
-  (isTouch?['rb_f06','rb_m15','rb_s1','rb_f02','rb_m10','rb_p03']:['rb_f06','rb_s1','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','rb_p03','rb_s2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
+  (isTouch?['rb_f06','rb_m15','rb_s1','rb_f02','rb_m10','rb_p03']:['rb_f06','rb_s1','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','rb_p03','rb_s2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});REAL_ASSETS.people.forEach(shareAnims);}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
   loadStreetProps();
   /* warm the vehicle library in the background, most common classes first, one file every ~1.2 s */
   {const ids=[...new Set([...VEH_POOL.sedan,...VEH_POOL.hatch,...VEH_POOL.suv,...VEH_POOL.taxi,...VEH_POOL.police,...VEH_POOL.van,...VEH_POOL.sport,...VEH_POOL.vanbox])];
@@ -6925,7 +6941,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
