@@ -475,6 +475,23 @@ button{cursor:pointer}
 }
 @media (pointer:coarse) and (max-height:460px){#weap{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 92px);right:calc(var(--gr) + 150px)}#topr{transform:scale(.8);transform-origin:top right}}
 @media (pointer:coarse){ #mmw,#mm{width:104px;height:104px;} #mmw{bottom:176px} #bars{left:var(--gl);bottom:150px;width:104px;flex-direction:row;gap:4px}#bars .bar{flex:1} #carp{bottom:240px} #weap{bottom:240px} #prompt{bottom:200px} }
+/* phone controls: a thumb arc in the bottom-right corner, big action in the corner, the rest within reach */
+#touch .tb{opacity:.82;backdrop-filter:blur(2px);box-shadow:0 2px 10px rgba(0,0,0,.35);transition:opacity .15s,transform .08s}
+#touch .tb.on{opacity:1;transform:scale(.93)}
+#tF,#tG{right:calc(var(--gr) + 10px);bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:86px;height:86px;font-size:15px}
+#tJ,#tB{right:calc(var(--gr) + 106px);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:62px;height:62px}
+#tB{width:70px;height:70px;background:rgba(255,74,74,.38);line-height:1.05;flex-direction:column}
+#tB small{font-size:8px;opacity:.75;letter-spacing:.04em;font-weight:600}
+#tE{right:calc(var(--gr) + 18px);bottom:calc(env(safe-area-inset-bottom,0px) + 118px);width:62px;height:62px}
+#tW{right:calc(var(--gr) + 100px);bottom:calc(env(safe-area-inset-bottom,0px) + 96px);width:48px;height:48px;font-size:10px}
+#tR{right:calc(var(--gr) + 96px);bottom:calc(env(safe-area-inset-bottom,0px) + 100px);width:46px;height:46px;font-size:10px}
+#tX{right:calc(var(--gr) + 18px);bottom:calc(env(safe-area-inset-bottom,0px) + 188px);width:50px;height:50px;font-size:10px}
+#tT{right:calc(var(--gr) + 92px);bottom:calc(env(safe-area-inset-bottom,0px) + 160px)}
+#tC{right:calc(var(--gr) + 18px);bottom:calc(env(safe-area-inset-bottom,0px) + 188px);width:48px;height:48px}
+#tM{left:50%!important;margin-left:6px;top:calc(env(safe-area-inset-top,0px) + 44px);bottom:auto!important;width:44px!important;height:44px!important;border-radius:12px;font-size:10px!important}
+#tH,#tS{display:none!important}
+#tV{left:50%!important;margin-left:58px;top:calc(env(safe-area-inset-top,0px) + 44px);bottom:auto!important;width:44px!important;height:44px!important;border-radius:12px;font-size:0!important}
+#tV::before{content:'🎙';font-size:18px}
 @media (prefers-reduced-motion:reduce){ #big,#dmg,#fade{transition:none} }
 
 /* ================= PREMIUM VISUAL UPGRADE ================= */
@@ -787,6 +804,7 @@ button{cursor:pointer}
 #phone{position:absolute;right:var(--gr);top:150px;width:178px;height:340px;pointer-events:auto;z-index:6;
   --s:1;transform:translateX(calc(100% + 40px)) scale(var(--s)) rotate(6deg);transform-origin:top right;transition:transform .45s cubic-bezier(.2,.9,.25,1.1)}
 #phone.on{transform:translateX(0) scale(var(--s))}
+#phone:not(.on){visibility:hidden;pointer-events:none;transition:transform .45s cubic-bezier(.2,.9,.25,1.1),visibility 0s .45s}
 #phone.ring .pb{animation:phShake .5s infinite}
 @keyframes phShake{0%,40%,100%{transform:none}5%,15%,25%{transform:rotate(-4deg) translateX(-2px)}10%,20%,30%{transform:rotate(4deg) translateX(2px)}}
 #phone .pb{position:absolute;inset:0;border-radius:28px;background:#0b0d12;padding:7px;box-shadow:0 0 0 2px #3a3f48,0 0 0 4px #15181d,0 18px 40px rgba(0,0,0,.6)}
@@ -820,6 +838,8 @@ button{cursor:pointer}
 #phone.bank .bu{background:#14332a}
 @media (max-height:620px){#phone{--s:.8;top:120px}}
 @media (max-height:460px){#phone{--s:.6;top:96px}}
+/* on a phone the call screen must never sit on top of the action buttons */
+@media (pointer:coarse){#phone{right:calc(var(--gr) + 176px)}}
 @media (pointer:coarse) and (max-height:500px){
   #phone{--s:.56;right:calc(var(--gr) + 178px);top:calc(env(safe-area-inset-top,0px) + 68px)}
   #big{top:auto!important;bottom:24%;font-size:20px!important}
@@ -868,7 +888,7 @@ button{cursor:pointer}
     <button class="tb" id="tM" data-k="emote">HIS</button>
     <button class="tb" id="tC" data-k="paint" hidden>RANG</button>
     <button class="tb" id="tG" data-k="gas" hidden>GAZ</button>
-    <button class="tb" id="tB" data-k="brake" hidden>TORMOZ</button>
+    <button class="tb" id="tB" data-k="brake" hidden>TORMOZ<small>+ burilsa drift</small></button>
     <button class="tb" id="tH" data-k="hand" hidden>DRIFT</button>
     <button class="tb" id="tR" data-k="radio" hidden>RADIO</button><button class="tb" id="tX" data-k="taxi" hidden>TAKSI</button>
   </div>
@@ -5049,7 +5069,9 @@ function inputs(){
   o.f=(K.KeyW?1:0)-(K.KeyS?1:0)-TC.joyY;o.s=(K.KeyD?1:0)-(K.KeyA?1:0)+TC.joyX;
   o.f=clamp(o.f,-1,1);o.s=clamp(o.s,-1,1);
   o.steer=clamp((K.KeyD?1:0)-(K.KeyA?1:0)+TC.joyX,-1,1);
-  o.thr=(K.KeyW||TC.gas)?1:0;o.brk=(K.KeyS||TC.brake)?1:0;o.hb=!!(K.Space||TC.hand);o.sprint=!!(K.ShiftLeft||K.ShiftRight||TC.sprint||Math.hypot(TC.joyX,TC.joyY)>.94);
+  /* phone: one TORMOZ button - at speed with the wheel turned it pulls the handbrake (a drift), otherwise it brakes / reverses */
+  const tDrift=!!(TC.brake&&me.car&&(me.car.fwd||0)>9&&Math.abs(TC.joyX)>.3);
+  o.thr=(K.KeyW||TC.gas)?1:0;o.brk=(K.KeyS||(TC.brake&&!tDrift))?1:0;o.hb=!!(K.Space||TC.hand||tDrift);o.sprint=!!(K.ShiftLeft||K.ShiftRight||TC.sprint||Math.hypot(TC.joyX,TC.joyY)>.9);
   try{const gp=navigator.getGamepads&&navigator.getGamepads()[0];if(gp){const ax=gp.axes[0]||0,ay=gp.axes[1]||0;if(Math.abs(ax)>.15){o.s=ax;o.steer=ax;}if(Math.abs(ay)>.15)o.f=-ay;const rt=gp.buttons[7]?gp.buttons[7].value:0,lt=gp.buttons[6]?gp.buttons[6].value:0;if(rt>.05)o.thr=rt;if(lt>.05)o.brk=lt;}}catch(e){}
   return o;
 }
@@ -6823,7 +6845,12 @@ if(isTouch){
 function touchActLabel(){const p=me.prompt;if(!p||!p.h||!p.fn)return 'E';if(p.lbl)return p.lbl;const m=/<b>E<\/b>([^<]*)/.exec(p.h);if(!m)return 'E';
   const w=m[1].trim().split(/\s+/);let t=w.length>1&&/(ga|ni|dan|da)$/.test(w[0])?w[w.length-1]:w[0];t=(t||'E').replace(/ish$/,'ISH');return t.toUpperCase().slice(0,9);}
 function updTouchMode(){if(!isTouch)return;{const e=$('tE'),l=touchActLabel();if(e.textContent!==l){e.textContent=l;e.classList.toggle('lbl',l!=='E');}
-  const t=$('tT'),ro=!!(me.prompt&&me.prompt.robOk&&(me.interior||me.prompt.robFn)&&!S.shopOpen);if(t.hidden===ro)t.hidden=!ro;}$('tV').hidden=!((dict||S.p2p)&&S.mic);{const v=$('tV'),on=!!talking;if(v.classList.contains('talk')!==on){v.classList.toggle('talk',on);v.textContent=on?'GAPIRYAPSIZ':'MIKROFON';}}$('tC').hidden=!(me.wi===4&&!me.car);$('tM').hidden=!!me.car;if(me.car)$('emw').hidden=true;const c=!!me.car;['tG','tB','tH','tR','tX'].forEach(i=>$(i).hidden=!c);['tF','tJ','tS','tW'].forEach(i=>$(i).hidden=c);}
+  const t=$('tT'),ro=!!(me.prompt&&me.prompt.robOk&&(me.interior||me.prompt.robFn)&&!S.shopOpen);if(t.hidden===ro)t.hidden=!ro;}$('tV').hidden=!((dict||S.p2p)&&S.mic);{const v=$('tV'),on=!!talking;if(v.classList.contains('talk')!==on){v.classList.toggle('talk',on);v.textContent=on?'GAPIRYAPSIZ':'MIKROFON';}}$('tC').hidden=!(me.wi===4&&!me.car);$('tM').hidden=!!me.car;if(me.car)$('emw').hidden=true;const c=!!me.car;
+  /* only what you can use right now is on screen: E when there is something to do, QUROL once you own a second weapon,
+     TAKSI while standing still (or on a shift); DRIFT and YUG'UR live inside TORMOZ and the stick's edge */
+  const hasAct=!!(me.prompt&&me.prompt.fn);let nW=0;for(let i=0;i<5;i++)if(me.own&&me.own[i])nW++;
+  const vis={tG:c,tB:c,tR:c,tX:c&&(TAXI.on||(me.car.spd||0)<2.5),tH:false,tS:false,tF:!c,tJ:!c,tW:!c&&nW>1,tE:hasAct};
+  for(const i in vis){const e=$(i);if(e.hidden===vis[i])e.hidden=!vis[i];}}
 {const vp=$('voice');vp.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(talking)stopTalk();else startTalk();});}
 /* menu / pause */
 function setPause(p){
