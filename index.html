@@ -1007,6 +1007,16 @@ function posePunch(h,guard,jab,leftJab){
     armTo(h,left,_dU,_dF,guard);}
 }
 const LOCO_RE=/walk|run|strafe|sprint/i;
+/* The stock running-jump clip flings the arms up and around (it reads as the shoulders spinning). Keep its
+   legs and torso, but give the arms the running clip's pumping swing, slowed to the jump's length. */
+function fixRunJump(anims){
+  anims._rjFix=true;
+  const J=anims.find(c=>c.name==='Running jump'),R=anims.find(c=>c.name==='Run');if(!J||!R)return;
+  const k=J.duration/R.duration,re=/^(Left|Right)(Shoulder|Arm|ForeArm|Hand)\./;
+  J.tracks=J.tracks.filter(t=>!re.test(t.name));
+  for(const t of R.tracks)if(re.test(t.name)){const c=t.clone();c.scale(k);J.tracks.push(c);}
+  J.resetDuration();J.duration=Math.max(J.duration,R.duration*k);
+}
 function playRealHumanClip(h,requested,loop){
   if(!h||!h.real||!h.mixer)return;
   const name=realClipName(h,requested)||realClipName(h,'Talk')||realClipName(h,'Walk');
@@ -1014,7 +1024,7 @@ function playRealHumanClip(h,requested,loop){
   if(h.activeClip===name&&h.activeAction)return;
   const clip=h.clips.find(c=>c.name===name);if(!clip)return;
   const action=h.mixer.clipAction(clip);
-  const pa=h.activeAction,sync=pa&&pa!==action&&LOCO_RE.test(h.activeClip||'')&&LOCO_RE.test(name);
+  const pa=h.activeAction,sync=pa&&pa!==action&&LOCO_RE.test(h.activeClip||'')&&LOCO_RE.test(name)&&!/jump/i.test(name+(h.activeClip||''));
   action.reset();action.timeScale=1;
   if(sync)action.time=(pa.time/Math.max(.01,pa.getClip().duration))*clip.duration;
   action.enabled=true;
@@ -1321,6 +1331,7 @@ function makeRealHuman(o,preferredIndex){
   const guns=[null,null,null,null,null];
   const makeGun=kind=>{const q=realGun(kind);const gp=GUNLIB.grip[kind]||[0,-.07,0];q.position.set(-gp[0],-gp[1],-gp[2]);q.visible=false;gunG.add(q);return q;};
   const mixer=new THREE.AnimationMixer(g);
+  if(source.animations&&!source.animations._rjFix)fixRunJump(source.animations);
   const face=makeFace(g);
   const h={face,g,legs,arms,bones,gunG,guns,makeGun,phase:0,wi:0,o:o||{},mixer,clips:source.animations||[],activeAction:null,activeClip:null,real:true,assetName:source.name,realism:{textured:true,rigged:true,animations:(source.animations||[]).length,meshes:source.meshes||0}};
   /* every caller ticks the mixer; the face, the blinks and the look-at ride along after the body pose */
@@ -3253,6 +3264,7 @@ function randHuman(){return buildHuman({skin:pick(SKINS),hair:pick(HAIRS),shirt:
    real people steady their gaze while the torso swings (the neck works against the body's sway), glance around,
    look where they are about to turn, breathe. Body lean in turns is kept very small (a runner tilts a little, a
    walker not at all). */
+const _strA=new THREE.Vector3(),_strB=new THREE.Vector3();
 const _hlQ=new THREE.Quaternion(),_hlP=new THREE.Quaternion(),_hlA=new THREE.Vector3(0,1,0),_hlX=new THREE.Vector3(1,0,0),_hlV=new THREE.Vector3(),_hlE=new THREE.Euler(0,0,0,'YXZ');
 function rotBoneWorld(b,axis,ang){b.parent.getWorldQuaternion(_hlP);_hlQ.setFromAxisAngle(axis,ang);const inv=_hlP.clone().invert();b.quaternion.premultiply(inv.multiply(_hlQ).multiply(_hlP));}
 function locoPost(h,speed,dt,off,aim,air){
@@ -3265,6 +3277,14 @@ function locoPost(h,speed,dt,off,aim,air){
   const tip=off||air?0:clamp(h._acc*.008,-.035,.045)*smooth01(.3,2,speed);
   h._lean=damp(h._lean,lean,6,dt);h._tip=damp(h._tip,tip,5,dt);
   g.rotation.order='YXZ';g.rotation.z=h._lean;g.rotation.x=h._tip;
+  /* longer strides at speed: the run clip has a jogger's stride, so rather than spinning the legs faster and faster
+     the thighs swing further forward and back (a real sprinter covers ground with stride length, not cadence) */
+  h._strK=damp(h._strK||1,off||air?1:(h._stride||1),6,dt);
+  if(h._strK>1.01&&h.bones.LeftUpLeg&&h.bones.LeftLeg){const fx=Math.sin(yaw),fz=Math.cos(yaw);_hlV.set(fz,0,-fx);
+    for(const [u,l] of [[h.bones.LeftUpLeg,h.bones.LeftLeg],[h.bones.RightUpLeg,h.bones.RightLeg]]){if(!u||!l)continue;
+      u.getWorldPosition(_strA);l.getWorldPosition(_strB);_strB.sub(_strA);
+      const th=Math.atan2(_strB.x*fx+_strB.z*fz,-_strB.y);
+      rotBoneWorld(u,_hlV,-(h._strK-1)*clamp(th,-.9,.9));}}
   if(!h.bones.Neck||!h.bones.Head||off)return;
   h._ph+=dt;const t=h._ph;
   /* where the eyes want to go (yaw relative to the body, pitch) */
@@ -3311,22 +3331,25 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
       clip=({laugh:'Laugh',cheer:'Cheer',dance:'Dance (groove)',taunt:'Point',hello:'Wave',sad:'Cry'})[emN]||'Talk';
     }else if(aim){
       const pistol=h.wi===1,va=h.vang||0,back=Math.cos(va)<-.45,side=Math.abs(Math.sin(va))>.72;
-      if(speed>4.7){clip=pistol?'Pistol run':'Rifle run';ts=clamp(speed/3.4,.7,1.65);}
-      else if(speed>.25){ts=clamp(speed/1.45,.55,1.7);
+      if(speed>4.7){clip=pistol?'Pistol run':'Rifle run';ts=clamp(speed/3.3,.7,1.5);}
+      else if(speed>.25){ts=clamp(speed/1.25,.55,1.9);
         if(back)clip=pistol?'Walk backwards':'Rifle walk back (aiming)';
         else if(side)clip=Math.sin(va)>0?(pistol?'Pistol strafe left':'Rifle strafe left (aiming)'):(pistol?'Pistol strafe right':'Rifle strafe right (aiming)');
         else clip=pistol?'Pistol walk':'Rifle walk (aiming)';
         if(!realClipName(h,clip))clip=pistol?'Pistol walk':'Rifle walk (aiming)';}
       else clip=pistol?'Pistol aim':'Rifle aim idle';
-    }else if(speed>2.3){clip='Run';ts=clamp(speed/3.4,.7,1.65);}
-    else if(speed>.25){clip='Walk';ts=clamp(speed/1.45,.55,1.7);}
+    }else if(speed>2.1){clip='Run';ts=clamp(speed/3.3,.75,1.32);h._stride=clamp(speed/3.3/ts,1,1.5);}
+    else if(speed>.25){clip='Walk';ts=clamp(speed/1.25,.55,1.6);}
     else{const ic=h.idleClip||'Idle';clip=realClipName(h,ic)?ic:'Talk';}
+    if(clip!=='Run')h._stride=1;
     playRealHumanClip(h,clip,repeat);
     /* the gun goes away (holstered) while waving, cheering or dancing - a pistol in a waving hand looks wrong */
     if(h.gunG){if(activeEmote&&!h._emG){h._emG=true;h._emV=h.gunG.visible;h.gunG.visible=false;}else if(!activeEmote&&h._emG){h._emG=false;h.gunG.visible=h._emV;}}
     if(h.activeAction&&h.activeAction.timeScale!==0)h.activeAction.timeScale=ts;
     if(clip==='Jump start'&&h.activeAction&&!h._jsT){h._jsT=1;h.activeAction.time=.2;}/* takeoff: start at the push, the crouch already happened */
     if(clip!=='Jump start')h._jsT=0;
+    /* running jump: start at the push-off and stretch the flight so the feet come down when the body lands (~.7 s in the air) */
+    if(clip==='Running jump'&&h.activeAction){if(!h._rjT){h._rjT=1;h.activeAction.time=.2;}h.activeAction.timeScale=.82;}else h._rjT=0;
     if(h.mixer)h.mixer.update(dt);
     if(h._snap)snapApply(h,dt);
     locoPost(h,speed,dt,dead||activeEmote||!!(h.forceClip&&S.t<h.forceUntil),aim,air);
@@ -4859,7 +4882,17 @@ function updFoot(dt){
   const speed=me.aim?2.7:(I.sprint?6.6:3.5);
   const l=Math.hypot(I.f,I.s);let mx=0,mz=0;
   if(l>.05&&!typing){const n=Math.min(1,l);const dx=(Math.sin(me.yaw)*I.f-Math.cos(me.yaw)*I.s)/l,dz=(Math.cos(me.yaw)*I.f+Math.sin(me.yaw)*I.s)/l;mx=dx*speed*n;mz=dz*speed*n;}
-  me.vx=damp(me.vx||0,mx,10,dt);me.vz=damp(me.vz||0,mz,10,dt);
+  if(me.aim||typing){me.vx=damp(me.vx||0,mx,10,dt);me.vz=damp(me.vz||0,mz,10,dt);}
+  else{/* on foot the body carries momentum: speed builds up and bleeds off over a moment, and the direction of travel
+     swings round in an arc (tighter when slow, wider at a sprint) instead of snapping, the way GTA characters move */
+    const s0=Math.hypot(me.vx||0,me.vz||0),tg=Math.hypot(mx,mz);let hd=s0>.05?Math.atan2(me.vx,me.vz):me.h;
+    if(tg>.05){const want=Math.atan2(mx,mz),df=wrapPi(want-hd);
+      if(s0<1.2)hd=want;/* from (almost) standing you just turn and go */
+      else{const mt=lerp(10,4.2,clamp((s0-1.2)/5.4,0,1));hd+=clamp(df,-mt*dt,mt*dt);}
+      const turnLoss=s0>3?1-.5*clamp((Math.abs(df)-.5)/1.8,0,1):1;
+      const ts_=tg*turnLoss,ns=damp(s0,ts_,ts_>s0?(s0<3.6?6:2.6):7,dt);
+      me.vx=Math.sin(hd)*ns;me.vz=Math.cos(hd)*ns;}
+    else{const ns=damp(s0,0,s0>4?6:9,dt);me.vx=Math.sin(hd)*ns;me.vz=Math.cos(hd)*ns;}}
   me.x+=me.vx*dt;me.z+=me.vz*dt;
   const r=propPush(pushOut(me.x,me.z,.38,out1),.34);me.x=r.x;me.z=r.z;
   for(const c of CARS){if(c.dead&&false)continue;if(dist2(c.x,c.z,me.x,me.z)>36)continue;
