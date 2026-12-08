@@ -885,7 +885,6 @@ button{cursor:pointer}
     <div class="sethead"><h2>SOZLAMALAR</h2><button class="btn" id="setx" type="button">TAYYOR</button></div>
     <div class="sec">GRAFIKA</div>
     <div class="opt"><span>Sifat</span><div class="chips" id="oGfx"></div></div>
-    <div class="opt"><span>Soyalar</span><div class="chips" id="oSh"></div></div>
     <div class="opt"><span>Ob-havo</span><div class="chips" id="oRain"></div></div>
     <div class="opt"><span>FPS ko‘rsatish</span><div class="chips" id="oFps"></div></div>
     <div class="sec">OVOZ</div>
@@ -1361,9 +1360,9 @@ function upgradeLiveHumans(){
 const dist2=(ax,az,bx,bz)=>(ax-bx)*(ax-bx)+(az-bz)*(az-bz);
 
 /* ====================== STATE ====================== */
-const S={state:'menu',shadows:true,rain:false,sound:true,name:'',gender:'m',t:0,hour:10.5,paused:false};
-S.fps=true;S.steps=true;try{const sv=JSON.parse(localStorage.getItem('qirolshahar')||'{}');['shadows','rain','sound','name','gender','fps','steps'].forEach(k=>{if(sv[k]!==undefined)S[k]=sv[k];});}catch(e){}
-function save(){try{localStorage.setItem('qirolshahar',JSON.stringify({shadows:S.shadows,rain:S.rain,sound:S.sound,name:S.name,gender:S.gender,gfx:GFX_SAVED_NOW(),fps:S.fps,steps:S.steps}));}catch(e){}}
+const S={state:'menu',shadows:false,rain:false,sound:true,name:'',gender:'m',t:0,hour:10.5,paused:false};
+S.fps=true;S.steps=true;try{const sv=JSON.parse(localStorage.getItem('qirolshahar')||'{}');['rain','sound','name','gender','fps','steps'].forEach(k=>{if(sv[k]!==undefined)S[k]=sv[k];});}catch(e){}
+function save(){try{localStorage.setItem('qirolshahar',JSON.stringify({rain:S.rain,sound:S.sound,name:S.name,gender:S.gender,gfx:GFX_SAVED_NOW(),fps:S.fps,steps:S.steps}));}catch(e){}}
 let _gfxPick=null;const GFX_SAVED_NOW=()=>_gfxPick||(()=>{try{return JSON.parse(localStorage.getItem('qirolshahar')||'{}').gfx||'auto';}catch(e){return 'auto';}})();
 
 /* ====================== RENDERER ====================== */
@@ -1400,14 +1399,14 @@ const MAX_DPR=Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
-renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;let shadowSkip=1,shadowFc=0;
+renderer.shadowMap.enabled=S.shadows; renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;let shadowSkip=1,shadowFc=0;
 const MAXANI=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const scene=new THREE.Scene();
 scene.fog=new THREE.FogExp2(0x9fb4c8,0.0016);
 const camera=new THREE.PerspectiveCamera(62,1,0.3,3000);
 scene.add(camera);
 const hemi=new THREE.HemisphereLight(0xbcd2ff,0x4a4034,0.9); scene.add(hemi);
-const sun=new THREE.DirectionalLight(0xffe2b0,2.2); sun.castShadow=true;
+const sun=new THREE.DirectionalLight(0xffe2b0,2.2); sun.castShadow=S.shadows;
 sun.shadow.mapSize.set(IS_MOBILE?768:1024,IS_MOBILE?768:1024);
 {const c=sun.shadow.camera;c.left=-70;c.right=70;c.top=70;c.bottom=-70;c.near=1;c.far=420;}
 sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.35;
@@ -1493,16 +1492,16 @@ function updateSky(){
   }
   const warm=clamp(sy*2.6,0,1);
   sun.color.setRGB(1,lerp(.5,.93,warm),lerp(.28,.78,warm));
-  sun.intensity=NIGHT.inside?0:3.3*clamp(sy*3.2,0,1)*(S.rain?.55:1);
+  sun.intensity=NIGHT.inside?0:2.6*clamp(sy*3.2,0,1)*(S.rain?.55:1);
   sun.position.copy(sun.target.position).addScaledVector(sd,160);
   moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);
   moonL.intensity=NIGHT.inside?0:.6*(1-day);
   hemi.intensity=NIGHT.inside?.85:(.36+.58*day)*(S.rain?.9:1);
   hemi.color.setRGB(lerp(.12,.74,day),lerp(.16,.82,day),lerp(.34,1,day));
   hemi.groundColor.setRGB(lerp(.05,.34,day),lerp(.05,.27,day),lerp(.07,.2,day));
-  const ei=.15+.85*day; ENVMATS.forEach(m=>m.envMapIntensity=m._ei*ei);
+  const ei=.15+.5*day; ENVMATS.forEach(m=>m.envMapIntensity=m._ei*ei);
   const wi=NIGHT.inside?0:clamp((1-day)*1.5,0,1.2); WIN_MATS.forEach(m=>m.emissiveIntensity=wi);
-  renderer.toneMappingExposure=lerp(1.10,.92,day);
+  renderer.toneMappingExposure=lerp(1.10,.86,day);
 }
 /* env map for reflections */
 (function(){
@@ -1951,7 +1950,7 @@ new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGB
     for(const t of [c,e,n])if(t)t.repeat.set(FREP[i][0],FREP[i][1]);
     mat.map=c;mat.emissiveMap=e;if(n){mat.normalMap=n;mat.normalScale.set(.9,.9);}
     const uz=FFILE[i].startsWith('uz');
-    if(i===2){mat.roughness=.12;mat.metalness=.82;mat.color.setScalar(2.1);mat._ei=1.9;}else if(i===4||i===7||i===11){mat.roughness=.08;mat.metalness=.55;mat.color.setScalar(1.25);mat._ei=1.6;if(n)mat.normalScale.set(.35,.35);}else if(i>=8){mat.roughness=.8;mat.metalness=0;mat.color.setScalar(1.05);mat._ei=.45;if(n)mat.normalScale.set(.6,.6);}else if(i>4){mat.roughness=.7;mat.metalness=.05;mat.color.setScalar(1.1);mat._ei=.5;if(n)mat.normalScale.set(.8,.8);}else if(uz){mat.roughness=.86;mat.metalness=0;mat.color.setScalar(1.05);if(n)mat.normalScale.set(.6,.6);}else{mat.roughness=.78;mat.metalness=.04;mat.color.setScalar(i===1?2.6:2.2);}
+    if(i===2){mat.roughness=.12;mat.metalness=.82;mat.color.setScalar(1.7);mat._ei=1.0;}else if(i===4||i===7||i===11){mat.roughness=.08;mat.metalness=.55;mat.color.setScalar(1.15);mat._ei=.9;if(n)mat.normalScale.set(.35,.35);}else if(i>=8){mat.roughness=.8;mat.metalness=0;mat.color.setScalar(1.05);mat._ei=.45;if(n)mat.normalScale.set(.6,.6);}else if(i>4){mat.roughness=.7;mat.metalness=.05;mat.color.setScalar(1.1);mat._ei=.5;if(n)mat.normalScale.set(.8,.8);}else if(uz){mat.roughness=.86;mat.metalness=0;mat.color.setScalar(1.05);if(n)mat.normalScale.set(.6,.6);}else{mat.roughness=.78;mat.metalness=.04;mat.color.setScalar(i===1?2.6:2.2);}
     mat.needsUpdate=true;
   })));
   jobs.push(...facJobs);
@@ -1970,7 +1969,7 @@ new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGB
         const R=rng(31);g.globalCompositeOperation='destination-out';for(let q=0;q<900;q++){g.fillStyle='rgba(0,0,0,'+(R()*.5)+')';g.fillRect(R()*1024,R()*1024,2+R()*5,2+R()*9);}g.globalCompositeOperation='destination-over';g.drawImage(tile2(c.image,.38),0,0);g.globalCompositeOperation='source-over';}
       return canvasTex(cc,true);};
     const nt=n?canvasTex(tile2(n.image,0),false):null;
-    for(const [m,mark] of [[matRoad,true],[matInter,false]]){m.map=mk(mark);m.color.set(0xb9bcc0);m.roughness=.93;if(nt){m.normalMap=nt;m.normalScale.set(.7,.7);}m.needsUpdate=true;}
+    for(const [m,mark] of [[matRoad,true],[matInter,false]]){m.map=mk(mark);m.color.set(0x8e9297);m.roughness=.97;if(nt){m.normalMap=nt;m.normalScale.set(.7,.7);}m.needsUpdate=true;}
   }));
   /* sidewalks and grass */
   jobs.push(Promise.all([ld('pave_c.jpg',true),IS_MOBILE?null:ld('pave_n.jpg')]).then(([c,n])=>{const old=matSW.map;c.repeat.copy(old.repeat);if(n)n.repeat.copy(old.repeat);matSW.map=c;if(n){matSW.normalMap=n;matSW.normalScale.set(.8,.8);}matSW.color.set(0xd8d4cc);matSW.needsUpdate=true;}));
@@ -3557,9 +3556,9 @@ function vehMaster(id){
     steers.sort((p,q)=>p.a-q.a||p.s-q.s);
     model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
       if(/^Body(_Alt)?$/.test(nm))n.userData.paint=true;
-      if(/Glass/.test(nm)&&!/Mirror/.test(nm)){/* tinted glass: interiors were removed, so keep it dark with sky reflections */mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.05;mt.metalness=.55;mt._ei=1.5;ENVMATS.push(mt);}
+      if(/Glass/.test(nm)&&!/Mirror/.test(nm)){/* tinted glass: interiors were removed, so keep it dark with sky reflections */mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.08;mt.metalness=.45;mt._ei=.9;ENVMATS.push(mt);}
       if(/^Lamp_(White|Red)$/.test(nm)&&mt.emissive&&!mt._lamp){mt._lamp=1;mt.emissive.setHex(nm==='Lamp_Red'?0xff1a10:0xfff0d0);mt.emissiveIntensity=0;VEH_LAMPS.push(mt);}
-      if(mt.isMeshStandardMaterial&&mt._ei===undefined){mt._ei=.9;ENVMATS.push(mt);}});
+      if(mt.isMeshStandardMaterial&&mt._ei===undefined){mt._ei=.6;ENVMATS.push(mt);}});
     model.updateMatrixWorld(true);
     const doors=vehPrepDoors(model);
     const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3());
@@ -3690,9 +3689,9 @@ function vehLodMaster(id){
     const model=gl.scene;model.rotation.y=-Math.PI/2;
     model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
       if(nm==='Body')n.userData.paint=true;
-      else if(nm==='Body_Glass'){mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.05;mt.metalness=.55;mt._ei=1.5;}
+      else if(nm==='Body_Glass'){mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.08;mt.metalness=.45;mt._ei=.9;}
       else mt.vertexColors=true;
-      if(mt._ei===undefined)mt._ei=.9;ENVMATS.push(mt);});
+      if(mt._ei===undefined)mt._ei=.6;ENVMATS.push(mt);});
     model.updateMatrixWorld(true);
     const box=new THREE.Box3().setFromObject(model);
     Object.assign(v,{ready:true,model,box,minY:box.min.y});
@@ -3703,7 +3702,7 @@ function buildOpenXLod(id,style,color,car){
   const M=vehLodMaster(id);if(!M)return null;
   const T=CST[style]||CST.sedan,model=M.model.clone(true);model.position.y=-M.minY;
   const hex=(color===undefined||color===null)?0x172b49:color;
-  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=.9;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=.6;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
   const group=new THREE.Group();group.add(model);
   const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
   const bar=addRoofKit(group,style,car&&car.taxi,car,M.box.max.y-M.minY,M.box);
@@ -3724,7 +3723,7 @@ function buildOpenXCar(id,style,color,taxi,car){
   const T=CST[style]||CST.sedan,model=M.model.clone(true);
   model.position.y=-M.minY;
   const hex=(color===undefined||color===null)?0x172b49:color;
-  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.9;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.6;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
   const wheels=[];for(const nm of M.order){const steer=model.getObjectByName(nm);if(steer)wheels.push({steer,spin:steer.children[0],axis:'z'});}
   const group=new THREE.Group();group.add(model);
   const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
@@ -5282,7 +5281,7 @@ function nearHandLeft(A,P){const th=actH(A);return (P.x-A.x)*Math.cos(th)-(P.z-A
 function tickCarAct(A,dt){
   const act=A.cact,c=act.c,h=actHum(A),isMe=A===me;
   if(isMe&&(me.dead||me.arrested)||!carHasDoors(c)||(act.k==='in'&&act.ph==='walk'&&c.spd>2.5)||c.spd>4){actAbort(A,act);return;}
-  if(act.o.fast)dt*=act.o.fast;
+  if(act.o.fast&&act.ph!=='walk')dt*=act.o.fast;
   act.t+=dt;
   const I=act.I,sd=act.sd,D=c.m.doors[sd];
   const stand=carW(c,actStand(act)),seat=carW(c,act.ph==='shuffle'?act.seatTo||actSeat(act):actSeat(act));
@@ -5386,13 +5385,13 @@ function tryEnterCar(c){
   if(!carHasDoors(c)||c.spd>2.5||c.driver==='net'||c.remote||me.interior||(c.driver&&c.driver!=='ai'&&c.driver!=='cop')){enterCar(c);return;}
   const lat=(me.x-c.x)*Math.cos(c.h)-(me.z-c.z)*Math.sin(c.h);
   const sd=c.m.doors.L?'L':'R';/* always the driver's door: the player walks round the car to it */
-  startCarAct(me,c,'in',sd,{shuffle:true,
+  startCarAct(me,c,'in',sd,{shuffle:true,fast:1.4,
     jack:()=>{if(c.driver!=='ai'&&c.driver!=='cop')return 0;
       c.touched=true;if(c.stolen===undefined)c.stolen=true;const cop=c.kind==='cop';
       const p=pedFromCar(c);c.driver=null;c.ai=null;
       if(cop)crime(Math.max(2,me.wanted),'Politsiya mashinasini o‘g‘irlash');else crime(Math.max(1,me.wanted),'Mashina o‘g‘irlash');
       if(p&&!p.cact&&p.h){startCarAct(p,c,'out','L',{fast:1.65,noClose:true,standOff:-1.15,done:q=>{q.state='flee';q.t=0;}});}
-      return 1.35;},
+      return 1.9;},
     done:()=>{if(!c.dead&&!me.car){enterCar(c);}}});
   me.vx=me.vz=0;
 }
@@ -5400,7 +5399,7 @@ function tryExitCar(){
   const c=me.car;if(!c)return;
   if(!carHasDoors(c)||c.spd>2.5||me.interior){exitCar();return;}
   exitCar();c.vx=c.vz=0;c.spd=0;
-  startCarAct(me,c,'out','L',{done:()=>{me.vx=me.vz=0;}});
+  startCarAct(me,c,'out','L',{fast:1.4,done:()=>{me.vx=me.vz=0;}});
   me.hum.g.visible=true;
 }
 function updCars(dt){carBuildBudget=1;tickDoors(dt);
@@ -6777,7 +6776,7 @@ function applyShadows(){renderer.shadowMap.enabled=S.shadows;sun.castShadow=S.sh
 chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
 chips('oStep',[['Yoqilgan',true],['O‘chiq',false]],()=>S.steps!==false,v=>{S.steps=v;save();});
 chips('oFps',[['Ha',true],['Yo‘q',false]],()=>!!S.fps,v=>{S.fps=v;save();$('fps').hidden=!v;});
-chips('oSh',[['Yoqilgan',true],['O‘chiq',false]],()=>S.shadows,v=>{S.shadows=v;applyShadows();});
+
 chips('oRain',[['Ochiq',false],['Yomg‘ir',true]],()=>S.rain,v=>{S.rain=v;});
 chips('oSnd',[['Yoqilgan',true],['O‘chiq',false]],()=>S.sound,v=>{S.sound=v;AU.setOn(v);});
 chips('oGen',[['Erkak','m'],['Ayol','f']],()=>S.gender,v=>{S.gender=v;});
