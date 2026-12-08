@@ -488,10 +488,37 @@ button{cursor:pointer}
 #tX{right:calc(var(--gr) + 18px);bottom:calc(env(safe-area-inset-bottom,0px) + 188px);width:50px;height:50px;font-size:10px}
 #tT{right:calc(var(--gr) + 92px);bottom:calc(env(safe-area-inset-bottom,0px) + 160px)}
 #tC{right:calc(var(--gr) + 18px);bottom:calc(env(safe-area-inset-bottom,0px) + 188px);width:48px;height:48px}
-#tM{left:50%!important;margin-left:6px;top:calc(env(safe-area-inset-top,0px) + 44px);bottom:auto!important;width:44px!important;height:44px!important;border-radius:12px;font-size:10px!important}
 #tH,#tS{display:none!important}
-#tV{left:50%!important;margin-left:58px;top:calc(env(safe-area-inset-top,0px) + 44px);bottom:auto!important;width:44px!important;height:44px!important;border-radius:12px;font-size:0!important}
-#tV::before{content:'🎙';font-size:18px}
+/* pause, emotes and the mic are small icons on the right edge, out of the picture */
+#tP,#tM,#tV{left:auto!important;right:var(--gr)!important;margin:0!important;bottom:auto!important;width:36px!important;height:36px!important;border-radius:10px!important;font-size:0!important;padding:0;opacity:.6;background:rgba(10,12,16,.45)!important;box-shadow:none}
+#tP{top:calc(env(safe-area-inset-top,0px) + 104px)!important}
+#tM{top:calc(env(safe-area-inset-top,0px) + 146px)!important}
+#tV{top:calc(env(safe-area-inset-top,0px) + 188px)!important}
+#tP::before{content:'❚❚';font-size:13px}#tM::before{content:'😊';font-size:17px}#tV::before{content:'🎙';font-size:16px}
+#tV.talk{opacity:1;background:rgba(255,59,48,.85)!important}
+#emw{left:auto!important;right:calc(var(--gr) + 46px)!important;top:calc(env(safe-area-inset-top,0px) + 104px)!important;bottom:auto!important}
+/* short landscape phones: the icons sit in a column beside the minimap instead, clear of the action buttons */
+@media (pointer:coarse) and (max-height:500px){
+  #tP,#tM,#tV{right:auto!important;left:calc(var(--gl) + 96px)!important}
+  #tP{top:calc(env(safe-area-inset-top,0px) + 74px)!important}
+  #tM{top:calc(env(safe-area-inset-top,0px) + 114px)!important}
+  #tV{top:calc(env(safe-area-inset-top,0px) + 154px)!important}
+  #emw{right:auto!important;left:calc(var(--gl) + 140px)!important;top:calc(env(safe-area-inset-top,0px) + 74px)!important;grid-template-columns:repeat(3,54px)}
+  #emw button{height:52px}
+  /* smaller mission text, minimap and the money / stars panel so the street stays in view */
+  #obj{max-width:min(240px,34vw)!important;padding:3px 8px!important;font-size:10px!important;line-height:1.25}
+  #obj *{font-size:inherit!important}
+  #mmw,#mm{width:72px!important;height:72px!important}
+  #mmw{top:calc(env(safe-area-inset-top,0px) + 56px)!important}
+  #bars{top:calc(env(safe-area-inset-top,0px) + 134px)!important;width:72px!important}
+  #topr{transform:scale(.56)!important}
+  #weap,#carp{transform:scale(.58)!important;right:calc(var(--gr) + 104px)!important}
+  #tP,#tM,#tV{left:calc(var(--gl) + 80px)!important;width:32px!important;height:32px!important}
+  #tP{top:calc(env(safe-area-inset-top,0px) + 56px)!important}
+  #tM{top:calc(env(safe-area-inset-top,0px) + 92px)!important}
+  #tV{top:calc(env(safe-area-inset-top,0px) + 128px)!important}
+  #emw{left:calc(var(--gl) + 120px)!important;top:calc(env(safe-area-inset-top,0px) + 56px)!important}
+}
 @media (prefers-reduced-motion:reduce){ #big,#dmg,#fade{transition:none} }
 
 /* ================= PREMIUM VISUAL UPGRADE ================= */
