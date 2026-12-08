@@ -780,6 +780,10 @@ button{cursor:pointer}
 #big::before,#big::after{content:'';display:block;height:1px;margin:0 auto;width:min(420px,60%);background:linear-gradient(90deg,transparent,currentColor,transparent);opacity:.6}
 #big::before{margin-bottom:8px}#big::after{margin-top:8px}
 #bigsub{font-family:var(--font-b);font-size:max(13px,.42em)!important;letter-spacing:.14em!important;margin-top:4px!important;color:#eee!important}
+/* death / arrest: the picture drains to grey and the title goes big, GTA-style (CSS filter, only while it shows) */
+#gl{transition:filter 1.4s}
+#app.wasted #gl{filter:grayscale(1) contrast(1.15) brightness(.82)}
+#app.wasted #big{font-size:clamp(40px,7vw,84px)!important;letter-spacing:.06em!important;top:38%!important}
 #phone{position:absolute;right:var(--gr);top:150px;width:178px;height:340px;pointer-events:auto;z-index:6;
   --s:1;transform:translateX(calc(100% + 40px)) scale(var(--s)) rotate(6deg);transform-origin:top right;transition:transform .45s cubic-bezier(.2,.9,.25,1.1)}
 #phone.on{transform:translateX(0) scale(var(--s))}
@@ -5108,7 +5112,7 @@ function updCamera(dt){
     const rc=(me.recoil||0);me.recoil=Math.max(0,rc-dt*.8);
     camera.position.copy(cam.pos);camera.position.x+=(Math.random()-.5)*shake*.3;camera.position.y+=(Math.random()-.5)*shake*.3;
     camera.lookAt(camera.position.x+dirv.x*30,camera.position.y+dirv.y*30+rc*3,camera.position.z+dirv.z*30);
-    fov=me.aim?50:62;camPos.copy(camera.position);camDir.copy(dirv);
+    fov=me.aim?50:62+clamp((me.spd-3.6)/3,0,1)*5;camPos.copy(camera.position);camDir.copy(dirv);
   }
   camera.fov=damp(camera.fov,fov,6,dt);camera.updateProjectionMatrix();shake=Math.max(0,shake-dt*2);
 }
@@ -5854,7 +5858,7 @@ toast=(t,dur)=>{t=String(t);const now=performance.now();if(t===lastToast&&now-la
   const life=Math.max(2.6,Math.min(6,(dur||3.2)+t.length*.015))*1000;
   setTimeout(()=>{d.classList.add('out');setTimeout(()=>{if(d.parentNode)d.parentNode.removeChild(d);},380);},life);};
 feedMsg=toast;
-let bigT=0;bigMsg=(t,cls,sub)=>{const b=$('big');clearTimeout(bigT);if(!t){b.classList.remove('on');return;}bigT=setTimeout(()=>b.classList.remove('on'),3000);b.className='on '+(cls||'');b.innerHTML='';b.appendChild(document.createTextNode(t));if(sub){const s=document.createElement('span');s.id='bigsub';s.textContent=sub;b.appendChild(s);}};
+let _wasted=false;let bigT=0;bigMsg=(t,cls,sub)=>{const b=$('big');clearTimeout(bigT);if(!t){b.classList.remove('on');return;}bigT=setTimeout(()=>b.classList.remove('on'),3000);b.className='on '+(cls||'');b.innerHTML='';b.appendChild(document.createTextNode(t));if(sub){const s=document.createElement('span');s.id='bigsub';s.textContent=sub;b.appendChild(s);}};
 updateObj=()=>{hudCache.objDist='';setT('objt',OBJS[objI].t);};
 const mm=$('mm'),mg=mm.getContext('2d');
 function drawMini(){
@@ -6875,6 +6879,7 @@ function frame(now){
     updateRainFx(dt);
     updCamera(dt);updateWorldStreaming(dt);
     sky.position.copy(camera.position);
+    if(!!me.dead!==_wasted){_wasted=!!me.dead;app.classList.toggle('wasted',_wasted);}
     /* shadow follows camera focus */
     sun.target.position.set(Math.round(camera.position.x),0,Math.round(camera.position.z));
     const sd=skyU.sunDir.value;sun.position.copy(sun.target.position).addScaledVector(sd,160);moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);moonL.target.updateMatrixWorld();
