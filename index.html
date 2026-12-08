@@ -1536,7 +1536,7 @@ const sky=new THREE.Mesh(new THREE.SphereGeometry(2500,32,16),new THREE.ShaderMa
   fragmentShader:`varying vec3 vP;uniform vec3 sunDir,hor,zen;uniform float day,dusk,t,aOut;
   float h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
-  float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<3;i++){s+=a*nz(p);p*=2.02;a*=.5;}return s;}
+  float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<${ULTRA?6:3};i++){s+=a*nz(p);p*=2.02;a*=.5;}return s;}
   void main(){
     vec3 d=normalize(vP); float y=max(d.y,0.);
     vec3 c=mix(hor,zen,pow(y,.45));
@@ -1551,7 +1551,11 @@ const sky=new THREE.Mesh(new THREE.SphereGeometry(2500,32,16),new THREE.ShaderMa
     vec2 cp=d.xz/(d.y+.28)*1.1+vec2(t*.004,t*.002);
     float cl=smoothstep(.48,.82,fbm(cp*1.5))*smoothstep(.02,.22,d.y);
     vec3 cc=mix(vec3(.05,.06,.09),vec3(1.),day); cc=mix(cc,vec3(1.,.58,.4),dusk*.65*(.35+sd));
-    c=mix(c,cc,cl*.8);
+${ULTRA?`    /* ultra: clouds with body - a darker belly, a bright rim toward the sun and soft wisps around them */
+    float th=fbm(cp*1.5+vec2(.05,.03));float belly=smoothstep(.55,.95,th);
+    cc*=mix(1.,mix(.72,.9,dusk),belly*day);cc+=vec3(1.,.9,.75)*pow(sd,6.)*(1.-belly)*.35*day;
+    float wisp=smoothstep(.42,.6,fbm(cp*3.1+vec2(t*.006,0.)))*smoothstep(.02,.3,d.y)*.22;cl=max(cl,wisp);
+`:''}    c=mix(c,cc,cl*.8);
     if(d.y<0.)c=hor;
     gl_FragColor=vec4(c,aOut);
   }`
@@ -1995,7 +1999,7 @@ function loadStreetProps(){
     const parts=[];g.scene.updateMatrixWorld(true);
     g.scene.traverse(o=>{if(o.isMesh){const geo=o.geometry.clone();geo.applyMatrix4(o.matrixWorld);parts.push([geo,o.material]);}});
     const box=new THREE.Box3();parts.forEach(([geo])=>{geo.computeBoundingBox();box.union(geo.boundingBox);});
-    const list=STREET_PROPS.filter(p=>p[0]===n),cap=n==='exterior_aircon_unit'?90:(VLOW?60:140);
+    const list=STREET_PROPS.filter(p=>p[0]===n),cap=n==='exterior_aircon_unit'?(ULTRA?140:90):(VLOW?60:ULTRA?240:140);
     const meshes=parts.map(([geo,mat])=>{geo.translate(0,-box.min.y,0);const m=new THREE.InstancedMesh(geo,mat,cap);m.count=0;m.castShadow=n!=='exterior_aircon_unit';m.receiveShadow=true;m.frustumCulled=false;scene.add(m);return m;});
     PROPS.types[n]={list,meshes,cap};res();
   },undefined,()=>res())))).then(()=>{PROPS.ready=true;PROPS.t=0;});
@@ -7028,7 +7032,7 @@ function frame(now){
 const POST={on:false,comp:null,bloom:null,fin:null,w:0,h:0};
 function postRender(){
   const pr=renderer.getPixelRatio(),w=renderer.domElement.width,h=renderer.domElement.height;
-  if(w!==POST.w||h!==POST.h){POST.w=w;POST.h=h;POST.comp.setPixelRatio(pr);POST.comp.setSize(w/pr,h/pr);}
+  if(w!==POST.w||h!==POST.h){POST.w=w;POST.h=h;POST.comp.setPixelRatio(pr);POST.comp.setSize(w/pr,h/pr);POST.fin.uniforms.px.value.set(1/w,1/h);}
   /* glow only after dark: in daylight sunlit walls and roads all cross any threshold and the picture goes milky */
   const n=smooth01(.45,.9,NIGHT.v);POST.bloom.enabled=n>.01;POST.bloom.strength=.7*n;POST.bloom.threshold=lerp(3,.85,n);POST.bloom.radius=.5;
   POST.fin.uniforms.exposure.value=renderer.toneMappingExposure;
@@ -7046,14 +7050,21 @@ function initPost(){
     const bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),.3,.55,2.6);comp.addPass(bloom);
     /* the glow is added to the colour only: alpha keeps marking the sky for the last pass */
     {const m=bloom.materialCopy||bloom.blendMaterial;if(m){m.blending=THREE.CustomBlending;m.blendEquation=THREE.AddEquation;m.blendSrc=THREE.OneFactor;m.blendDst=THREE.OneFactor;m.blendSrcAlpha=THREE.ZeroFactor;m.blendDstAlpha=THREE.OneFactor;}}
-    const fin=new THREE.ShaderPass({uniforms:{tDiffuse:{value:null},exposure:{value:1}},
+    const fin=new THREE.ShaderPass({uniforms:{tDiffuse:{value:null},exposure:{value:1},px:{value:new THREE.Vector2(1/1280,1/720)}},
       vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:`uniform sampler2D tDiffuse;uniform float exposure;varying vec2 vUv;
+      fragmentShader:(ULTRA?'#define ULTRA\n':'')+`uniform sampler2D tDiffuse;uniform float exposure;uniform vec2 px;varying vec2 vUv;
       vec3 fit(vec3 v){vec3 a=v*(v+0.0245786)-0.000090537;vec3 b=v*(0.983729*v+0.4329510)+0.238081;return a/b;}
       vec3 aces(vec3 c){const mat3 I=mat3(vec3(0.59719,0.07600,0.02840),vec3(0.35458,0.90834,0.13383),vec3(0.04823,0.01566,0.83777));
         const mat3 O=mat3(vec3(1.60475,-0.10208,-0.00327),vec3(-0.53108,1.10813,-0.07276),vec3(-0.07367,-0.00605,1.07602));
         return clamp(O*fit(I*(c*exposure/0.6)),0.,1.);}
       void main(){vec4 c=texture2D(tDiffuse,vUv);
+        #ifdef ULTRA
+        /* contrast-adaptive sharpening: brings back fine detail (bricks, signs, paint) without halos */
+        {vec3 n=texture2D(tDiffuse,vUv+vec2(0.,px.y)).rgb,so=texture2D(tDiffuse,vUv-vec2(0.,px.y)).rgb,e=texture2D(tDiffuse,vUv+vec2(px.x,0.)).rgb,w=texture2D(tDiffuse,vUv-vec2(px.x,0.)).rgb;
+         vec3 mn=min(c.rgb,min(min(n,so),min(e,w))),mx=max(c.rgb,max(max(n,so),max(e,w)));
+         vec3 amp=sqrt(clamp(min(mn,2.-mx)/max(mx,1e-4),0.,1.));vec3 wt=-amp/mix(8.,5.,.55);
+         c.rgb=max((c.rgb+(n+so+e+w)*wt)/(1.+4.*wt),0.);}
+        #endif
         vec3 g=pow(aces(c.rgb),vec3(0.4545));float l=dot(g,vec3(0.2126,0.7152,0.0722));
         g=mix(vec3(l),g,1.13);g=(g-0.5)*1.13+0.5;g*=mix(vec3(0.95,1.0,1.05),vec3(1.045,1.0,0.94),smoothstep(0.15,0.85,l));
         g=clamp(g,0.,1.);
