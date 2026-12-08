@@ -333,6 +333,8 @@ if(typeof window.Peer==='function'&&!window.claude){
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-b);font-size:16px;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:none}
 #app{position:relative;width:100%;height:100%;overflow:hidden;background:var(--bg)}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* soft cinematic vignette over the 3D picture: CSS, so it costs the GPU nothing */
+#vign{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 48%,transparent 55%,rgba(0,0,0,.32) 100%)}
 #dmg{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 40%,rgba(200,0,0,.65) 100%);transition:opacity .5s}
 #fade{position:absolute;inset:0;pointer-events:none;opacity:0;background:#000;transition:opacity .45s}
 #grade{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 52%,rgba(14,8,2,.42) 100%),linear-gradient(180deg,rgba(255,176,96,.06),transparent 38%)}
@@ -822,7 +824,7 @@ button{cursor:pointer}
 </style>
 
 <div id="app">
-  <canvas id="gl"></canvas>
+  <canvas id="gl"></canvas><div id="vign"></div>
   <div id="dmg"></div>
   <div id="fade"></div>
   <div id="grade"></div>
@@ -929,6 +931,20 @@ button{cursor:pointer}
 <script>
 (() => {
 'use strict';
+/* Colour grade, GTA-style: done inside the ACES tone-mapping function every lit material already runs,
+   so it costs a handful of shader instructions and no extra render pass (free on phones).
+   In display space: a touch more saturation and contrast, teal in the shadows, warm sun in the highlights. */
+{const C=THREE.ShaderChunk,k='tonemapping_pars_fragment';
+ if(C[k]&&C[k].indexOf('vec3 ACESFilmicToneMapping( vec3 color ) {')>=0){
+  C[k]=C[k].replace('vec3 ACESFilmicToneMapping( vec3 color ) {','vec3 _acesRaw( vec3 color ) {')+`
+vec3 ACESFilmicToneMapping( vec3 color ) {
+	vec3 g = pow( _acesRaw( color ), vec3( 0.4545 ) );
+	float l = dot( g, vec3( 0.2126, 0.7152, 0.0722 ) );
+	g = mix( vec3( l ), g, 1.13 );
+	g = ( g - 0.5 ) * 1.07 + 0.5;
+	g *= mix( vec3( 0.95, 1.0, 1.05 ), vec3( 1.045, 1.0, 0.94 ), smoothstep( 0.15, 0.85, l ) );
+	return pow( saturate( g ), vec3( 2.2 ) );
+}`;}}
 const TAU=Math.PI*2, $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -1483,7 +1499,8 @@ function updateSky(){
   const day=smooth(-.1,.22,sy), dusk=Math.exp(-Math.pow(sy/.24,2))*(sy>-.3?1:0);
   NIGHT.day=day;NIGHT.v=1-day;NIGHT.sunY=sy;
   skyU.sunDir.value.copy(sd);skyU.day.value=day;skyU.dusk.value=dusk;skyU.t.value=S.t;
-  const hor=new THREE.Color().setRGB(lerp(.035,.78,day)+.85*dusk*.62,lerp(.04,.8,day)+.34*dusk*.6,lerp(.08,.84,day)+.1*dusk*.6);
+  /* twilight: the horizon goes violet-blue, the orange glow stays on the sun's side (sky shader) */
+  const hor=new THREE.Color().setRGB(lerp(.035,.78,day)+.34*dusk*(.5+.5*day),lerp(.04,.8,day)+.2*dusk,lerp(.08,.84,day)+.26*dusk*(1.4-day*.6));
   const zen=new THREE.Color().setRGB(lerp(.006,.22,day)+.1*dusk,lerp(.01,.44,day)+.03*dusk,lerp(.03,.82,day)+.06*dusk);
   skyU.hor.value.copy(hor);skyU.zen.value.copy(zen);
   if(!NIGHT.inside){
