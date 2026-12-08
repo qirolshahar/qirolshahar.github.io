@@ -1351,7 +1351,7 @@ function replaceRealHuman(old,opts){
 function upgradeLiveHumans(){
   if(!REAL_ASSETS.people.length)return;
   if(me.hum&&!me.hum.real)me.hum=replaceRealHuman(me.hum,me.hum.o||{});
-  for(const p of PEDS)if(p.h&&!p.h.real&&dist2(p.x,p.z,me.x,me.z)<42*42){
+  for(const p of PEDS)if(p.h&&!p.h.real&&dist2(p.x,p.z,me.x,me.z)<66*66){
     p._fallbackH=p.h;p.h=replaceRealHuman(p.h,p.kind==='cop'?officerOpts(p):{gender:pedGender(p),avoid:p.mate&&p.mate.h&&p.mate.h.real?p.mate.h.assetName:null});
   }
   if(clerk&&clerk.h&&!clerk.h.real)clerk.h=replaceRealHuman(clerk.h,{});
@@ -3107,6 +3107,10 @@ function humanMesh(mb,material,parent){
   mesh.geometry.computeVertexNormals();
   parent.add(mesh);return mesh;
 }
+/* The simple block-built body is only a stand-in for logic (position, weapon, limbs) - once the real people are
+   loaded it is never drawn: it lives on render layer 5, which no camera looks at. */
+const PROC_H=new Set();
+function procHide(h){h._hid=true;h.g.traverse(o=>o.layers.set(5));}
 function buildHuman(o){
   o=o||{};
   if(REAL_ASSETS.people.length&&!o.light){const real=makeRealHuman(o);if(real)return real;}
@@ -3231,7 +3235,9 @@ function buildHuman(o){
   const gripMat=new THREE.MeshStandardMaterial({color:0x111519,roughness:.88});
   const makeGun=(index)=>{const q=realGun(index);q.visible=false;gunG.add(q);return q;};
   const makeSelectedGun=index=>makeGun(index);
-  return{g,legs,arms,gunG,guns,makeGun:makeSelectedGun,phase:0,o,wi:0,realism:{headFeatures:11,articulatedLimbs:4,layeredClothing:true,meshGroups:4}};
+  const ph={g,legs,arms,gunG,guns,makeGun:makeSelectedGun,phase:0,o,wi:0,realism:{headFeatures:11,articulatedLimbs:4,layeredClothing:true,meshGroups:4}};
+  if(REAL_ASSETS.people.length)procHide(ph);else PROC_H.add(ph);
+  return ph;
 }
 /* a rifle is held with both hands: the right hand on the pistol grip, the barrel laid toward the left hand on the handguard
    (the clips put the support hand there), so the gun points where the arms point instead of along one wrist */
@@ -3258,6 +3264,7 @@ function setHumanWeapon(h,w){
   if(index>0&&!h.guns[index]&&h.makeGun)h.guns[index]=h.makeGun(index);
   h.guns.forEach((m,i)=>{if(m)m.visible=(i===index);});
   h.wi=index;
+  if(h._hid)procHide(h);
 }
 function randHuman(){return buildHuman({skin:pick(SKINS),hair:pick(HAIRS),shirt:pick(SHIRTS),pants:pick(PANTS)});}
 /* procedural layer on top of the clips. The mocap clips keep the head locked to the torso, which reads as a doll:
@@ -5573,7 +5580,7 @@ function pedSeparate(){
       const d=Math.sqrt(d2),k=(.55-d)*.5;a.x-=dx/d*k;a.z-=dz/d*k;b.x+=dx/d*k;b.z+=dz/d*k;}}
 }
 function updPeds(dt){
-  let civ=0;humanBudget=1;
+  let civ=0;humanBudget=2;
   pedSeparate();
   for(let i=PEDS.length-1;i>=0;i--){
     const p=PEDS[i];
@@ -5581,10 +5588,10 @@ function updPeds(dt){
     if(p.kind==='civ'&&!p.net)civ++;
     const d2=dist2(p.x,p.z,me.x,me.z);
     if(REAL_ASSETS.people.length){
-      if(!p.h.real&&d2<42*42){
+      if(!p.h.real&&d2<66*66){
         if(p._realH){const old=p.h,next=p._realH;next.g.position.copy(old.g.position);next.g.rotation.copy(old.g.rotation);next.g.visible=old.g.visible;if(old.wi!==undefined)setHumanWeapon(next,old.wi);scene.remove(old.g);scene.add(next.g);p._fallbackH=old;p.h=next;}
         else if(humanBudget>0){humanBudget--;p._fallbackH=p.h;p.h=replaceRealHuman(p.h,p.kind==='cop'?officerOpts(p):{gender:pedGender(p),avoid:p.mate&&p.mate.h&&p.mate.h.real?p.mate.h.assetName:null});}
-      }else if(p.h.real&&d2>58*58&&p._fallbackH){
+      }else if(p.h.real&&d2>82*82&&p._fallbackH){
         const old=p.h,next=p._fallbackH;
         next.g.position.copy(old.g.position);next.g.rotation.copy(old.g.rotation);next.g.visible=old.g.visible;
         scene.remove(old.g);scene.add(next.g);p._realH=old;p.h=next;
@@ -6901,6 +6908,7 @@ async function loadFreeRealAssets(){
   loadMM();
   if(REAL_ASSETS.people.length<1)throw new Error('No real rigged human GLB file could be loaded.');
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
+  for(const h of PROC_H)procHide(h);PROC_H.clear();
   upgradeLiveHumans();
   /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
   (isTouch?['rb_f06','rb_m15','rb_s1','rb_f02','rb_m10','rb_p03']:['rb_f06','rb_s1','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','rb_p03','rb_s2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
