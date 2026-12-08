@@ -1426,7 +1426,7 @@ function replaceRealHuman(old,opts){
 function upgradeLiveHumans(){
   if(!REAL_ASSETS.people.length)return;
   if(me.hum&&!me.hum.real)me.hum=replaceRealHuman(me.hum,me.hum.o||{});
-  for(const p of PEDS)if(p.h&&!p.h.real&&dist2(p.x,p.z,me.x,me.z)<66*66){
+  for(const p of PEDS)if(p.h&&!p.h.real&&dist2(p.x,p.z,me.x,me.z)<(ULTRA?100*100:66*66)){
     p._fallbackH=p.h;p.h=replaceRealHuman(p.h,p.kind==='cop'?officerOpts(p):{gender:pedGender(p),avoid:p.mate&&p.mate.h&&p.mate.h.real?p.mate.h.assetName:null});
   }
   if(clerk&&clerk.h&&!clerk.h.real)clerk.h=replaceRealHuman(clerk.h,{});
@@ -1450,9 +1450,12 @@ const MOBILE_UA=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(w
 const IGPU=/Intel|UHD|Iris|HD Graphics|Vega|Radeon\(TM\) Graphics|Radeon Graphics|Mali|Adreno|PowerVR|SwiftShader|llvmpipe|Microsoft Basic/i.test(GPU_NAME)&&!/RTX|GTX|Radeon RX|Arc\(TM\) A|Arc A/i.test(GPU_NAME);
 const QPARAM=new URLSearchParams(location.search).get('q');
 const GFX_SAVED=(()=>{try{return JSON.parse(localStorage.getItem('qirolshahar')||'{}').gfx||'auto';}catch(e){return 'auto';}})();
-const GFX=['vlow','low','high'].includes(QPARAM)?QPARAM:GFX_SAVED; // auto | vlow | low | high
+const GFX=['vlow','low','high','ultra'].includes(QPARAM)?QPARAM:GFX_SAVED; // auto | vlow | low | high | ultra
 const VLOW=GFX==='vlow';
-const IS_MOBILE=GFX==='high'?false:(GFX==='low'||VLOW||MOBILE_UA||IGPU);
+/* ULTRA: for strong PCs and flagship phones - full resolution up to 2x, smoothing, every texture full size,
+   more people and cars, real people further out, props drawn further */
+const ULTRA=GFX==='ultra';
+const IS_MOBILE=(GFX==='high'||ULTRA)?false:(GFX==='low'||VLOW||MOBILE_UA||IGPU);
 /* Weak phones: a 1024² texture costs ~5 MB of GPU memory once mipmapped, and a person carries five or six of them.
    On phones textures are redrawn at TEX_CAP (a quarter of the memory) before they reach the GPU. */
 /* phones with plenty of memory (6 GB+) keep sharper 1024 px textures */
@@ -1470,12 +1473,12 @@ function shrinkTextures(root){
 }
 window.__gpu={name:GPU_NAME,low:IS_MOBILE};
 /* phone GPUs are tile-based, so 4x MSAA costs them little: smooth edges on phones too (not on the 'very low' profile or weak laptops) */
-const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:!IS_MOBILE||(MOBILE_UA&&!VLOW&&GFX!=='low'),powerPreference:'high-performance'});
+const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:ULTRA||!IS_MOBILE||(MOBILE_UA&&!VLOW&&GFX!=='low'),powerPreference:'high-performance'});
 /* a phone that runs out of graphics memory drops the 3D picture: bring the game back instead of a black screen */
 glc.addEventListener('webglcontextlost',e=>{e.preventDefault();try{toast('Grafika qayta yuklanmoqda...',3);}catch(_){} },false);
 glc.addEventListener('webglcontextrestored',()=>{try{sessionStorage.setItem('qs_restore','1');}catch(_){}location.reload();},false);
 /* phones render sharper (up to 1.5x); the governor below lowers it again if the frame rate drops */
-const MAX_DPR=Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=VLOW?.5:.7;let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
+const MAX_DPR=Math.min(window.devicePixelRatio||1,ULTRA?2:VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=VLOW?.5:ULTRA?.9:.7;let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
@@ -1522,7 +1525,7 @@ function applyQLevel(){
   if(qLevel>=3&&!SMOKE_TEST_MODE)qFloor=3;
   const want=S.shadows&&qLevel<3;if(sun.castShadow!==want){sun.castShadow=want;scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true);}});}
   if(SMOKE_TEST_MODE)return;
-  pedCap=VLOW?22:(IS_MOBILE?[58,56,44,30]:[76,76,56,36])[qLevel];trafficTarget=VLOW?18:(IS_MOBILE?[50,46,34,22]:[72,66,48,28])[qLevel];
+  pedCap=VLOW?22:ULTRA?[100,90,64,40][qLevel]:(IS_MOBILE?[58,56,44,30]:[76,76,56,36])[qLevel];trafficTarget=VLOW?18:ULTRA?[90,80,56,32][qLevel]:(IS_MOBILE?[50,46,34,22]:[72,66,48,28])[qLevel];
 }
 
 /* ====================== SKY / TIME OF DAY ====================== */
@@ -1981,7 +1984,7 @@ function updDyn(dt){
   if(lampDirty){for(const o of DYN.list)if(o.k==='lamp'&&(o.st||o._wasDown)){dynMatrix(o);o._wasDown=!!o.st;}DYN.lampMesh.instanceMatrix.needsUpdate=true;}
 }
 let _fpsN=0,_fpsT=0;
-function updFps(dt){if(!S.fps)return;_fpsN++;_fpsT+=dt;if(_fpsT>=.5){const el=document.getElementById('fps');if(el){el.hidden=false;el.textContent=Math.round(_fpsN/_fpsT)+' FPS · '+(VLOW?'Juda past':GFX==='low'?'Past':IS_MOBILE?'O‘rta':'Yuqori');}_fpsN=0;_fpsT=0;}}
+function updFps(dt){if(!S.fps)return;_fpsN++;_fpsT+=dt;if(_fpsT>=.5){const el=document.getElementById('fps');if(el){el.hidden=false;el.textContent=Math.round(_fpsN/_fpsT)+' FPS · '+(VLOW?'Juda past':GFX==='low'?'Past':IS_MOBILE?'O‘rta':ULTRA?'ULTRA':'Yuqori');}_fpsN=0;_fpsT=0;}}
 /* street furniture + rooftop units: CC0 Poly Haven models, drawn with InstancedMesh and streamed
    so only the copies near the camera are submitted (one draw call per prop type). */
 const PROPS={types:{},ready:false,t:0};
@@ -2000,7 +2003,7 @@ function loadStreetProps(){
 const _pm=new THREE.Matrix4(),_pq=new THREE.Quaternion(),_pv=new THREE.Vector3(),_ps=new THREE.Vector3(1,1,1),_pu=new THREE.Vector3(0,1,0);
 function updStreetProps(dt){
   if(!PROPS.ready||(PROPS.t-=dt)>0)return;PROPS.t=DYN.moving?0:.4;
-  const cx=camera.position.x,cz=camera.position.z,R2=(VLOW?42:IS_MOBILE?70:95)**2,inside=!!me.interior;
+  const cx=camera.position.x,cz=camera.position.z,R2=(VLOW?42:IS_MOBILE?70:ULTRA?140:95)**2,inside=!!me.interior;
   for(const n in PROPS.types){const T=PROPS.types[n];let c=0;
     if(!inside)for(const p of T.list){if(c>=T.cap)break;const dx=p[1]-cx,dz=p[2]-cz;if(dx*dx+dz*dz>R2)continue;
       if(p[6]&&p[6].st)dynCompose(p[6],_pm);else{_pq.setFromAxisAngle(_pu,p[3]);_pv.set(p[1],p[4]||.18,p[2]);_pm.compose(_pv,_pq,_ps);}for(const m of T.meshes)m.setMatrixAt(c,_pm);c++;}
@@ -5734,7 +5737,7 @@ function pedSeparate(){
       const d=Math.sqrt(d2),k=(.55-d)*.5;a.x-=dx/d*k;a.z-=dz/d*k;b.x+=dx/d*k;b.z+=dz/d*k;}}
 }
 function updPeds(dt){
-  let civ=0;humanBudget=2;
+  let civ=0;humanBudget=ULTRA?3:2;
   pedSeparate();
   for(let i=PEDS.length-1;i>=0;i--){
     const p=PEDS[i];
@@ -5742,10 +5745,10 @@ function updPeds(dt){
     if(p.kind==='civ'&&!p.net)civ++;
     const d2=dist2(p.x,p.z,me.x,me.z);
     if(REAL_ASSETS.people.length){
-      if(!p.h.real&&d2<66*66){
+      if(!p.h.real&&d2<(ULTRA?100*100:66*66)){
         if(p._realH){const old=p.h,next=p._realH;next.g.position.copy(old.g.position);next.g.rotation.copy(old.g.rotation);next.g.visible=old.g.visible;if(old.wi!==undefined)setHumanWeapon(next,old.wi);scene.remove(old.g);scene.add(next.g);p._fallbackH=old;p.h=next;}
         else if(humanBudget>0){humanBudget--;p._fallbackH=p.h;p.h=replaceRealHuman(p.h,p.kind==='cop'?officerOpts(p):{gender:pedGender(p),avoid:p.mate&&p.mate.h&&p.mate.h.real?p.mate.h.assetName:null});}
-      }else if(p.h.real&&d2>82*82&&p._fallbackH){
+      }else if(p.h.real&&d2>(ULTRA?118*118:82*82)&&p._fallbackH){
         const old=p.h,next=p._fallbackH;
         next.g.position.copy(old.g.position);next.g.rotation.copy(old.g.rotation);next.g.visible=old.g.visible;
         scene.remove(old.g);scene.add(next.g);p._realH=old;p.h=next;
@@ -6920,7 +6923,7 @@ $('setp').addEventListener('pointerdown',e=>{if(e.target.id==='setp')closeSettin
 $('shopx').onclick=closeShop;
 function chips(id,items,get,set){const el=$(id);const draw=()=>{el.innerHTML='';items.forEach(([lab,val])=>{const b=document.createElement('button');b.type='button';b.className='chip'+(get()===val?' sel':'');b.textContent=lab;b.onclick=()=>{set(val);draw();save();};el.appendChild(b);});};draw();}
 function applyShadows(){renderer.shadowMap.enabled=S.shadows;sun.castShadow=S.shadows;scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true);}});}
-chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
+chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high'],['Ultra','ultra']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
 chips('oStep',[['Yoqilgan',true],['O‘chiq',false]],()=>S.steps!==false,v=>{S.steps=v;save();});
 chips('oFps',[['Ha',true],['Yo‘q',false]],()=>!!S.fps,v=>{S.fps=v;save();$('fps').hidden=!v;});
 
@@ -7077,8 +7080,8 @@ function updateRainFx(dt){
 
 /* ====================== BOOT ====================== */
 const SMOKE_TEST_MODE=new URLSearchParams(location.search).get('smoke')==='1';
-trafficTarget=SMOKE_TEST_MODE?4:(VLOW?18:IS_MOBILE?40:72);
-initPeds(SMOKE_TEST_MODE?8:(VLOW?22:IS_MOBILE?44:64));initTraffic(SMOKE_TEST_MODE?4:(VLOW?16:IS_MOBILE?36:64),SMOKE_TEST_MODE?12:(VLOW?28:IS_MOBILE?48:68));
+trafficTarget=SMOKE_TEST_MODE?4:(VLOW?18:IS_MOBILE?40:ULTRA?90:72);
+initPeds(SMOKE_TEST_MODE?8:(VLOW?22:IS_MOBILE?44:ULTRA?88:64));initTraffic(SMOKE_TEST_MODE?4:(VLOW?16:IS_MOBILE?36:ULTRA?80:64),SMOKE_TEST_MODE?12:(VLOW?28:IS_MOBILE?48:ULTRA?84:68));
 const heroCar=makeCar('sport',0x111b27,'civ');
 placeCar(heroCar,me.x-12,me.z,Math.PI/2);
 heroCar.heroShowcase=true;
