@@ -945,7 +945,7 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
 	vec3 g = pow( _acesRaw( color ), vec3( 0.4545 ) );
 	float l = dot( g, vec3( 0.2126, 0.7152, 0.0722 ) );
 	g = mix( vec3( l ), g, 1.13 );
-	g = ( g - 0.5 ) * 1.07 + 0.5;
+	g = ( g - 0.5 ) * 1.13 + 0.5;
 	g *= mix( vec3( 0.95, 1.0, 1.05 ), vec3( 1.045, 1.0, 0.94 ), smoothstep( 0.15, 0.85, l ) );
 	return pow( saturate( g ), vec3( 2.2 ) );
 }`;}}
@@ -1509,20 +1509,20 @@ function updateSky(){
   skyU.hor.value.copy(hor);skyU.zen.value.copy(zen);
   if(!NIGHT.inside){
     scene.fog.color.copy(hor).multiplyScalar(.95);
-    scene.fog.density=(S.rain?.0032:.0011)*lerp(1.5,1,day)*(VLOW?2.2:1);
+    scene.fog.density=(S.rain?.0032:.0007)*lerp(1.8,1,day)*(VLOW?2.2:1);
   }
   const warm=clamp(sy*2.6,0,1);
   sun.color.setRGB(1,lerp(.5,.93,warm),lerp(.28,.78,warm));
-  sun.intensity=NIGHT.inside?0:2.6*clamp(sy*3.2,0,1)*(S.rain?.55:1);
+  sun.intensity=NIGHT.inside?0:2.3*clamp(sy*3.2,0,1)*(S.rain?.55:1);
   sun.position.copy(sun.target.position).addScaledVector(sd,160);
   moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);
   moonL.intensity=NIGHT.inside?0:.6*(1-day);
-  hemi.intensity=NIGHT.inside?.85:(.36+.5*day)*(S.rain?.9:1);
+  hemi.intensity=NIGHT.inside?.85:(.36+.4*day)*(S.rain?.9:1);
   hemi.color.setRGB(lerp(.12,.74,day),lerp(.16,.82,day),lerp(.34,1,day));
   hemi.groundColor.setRGB(lerp(.05,.34,day),lerp(.05,.27,day),lerp(.07,.2,day));
   const ei=.15+.5*day; ENVMATS.forEach(m=>m.envMapIntensity=m._ei*ei);
   const wi=NIGHT.inside?0:clamp((1-day)*1.5,0,1.2); WIN_MATS.forEach(m=>m.emissiveIntensity=wi);
-  renderer.toneMappingExposure=lerp(1.10,.8,day);
+  renderer.toneMappingExposure=lerp(1.10,.68,day);
 }
 /* env map for reflections */
 (function(){
@@ -2007,7 +2007,7 @@ new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGB
     for(const [m,mark] of [[matRoad,true],[matInter,false]]){m.map=mk(mark);m.color.set(0x8e9297);m.roughness=.97;if(nt){m.normalMap=nt;m.normalScale.set(.7,.7);}m.needsUpdate=true;}
   }));
   /* sidewalks and grass */
-  jobs.push(Promise.all([ld('pave_c.jpg',true),IS_MOBILE?null:ld('pave_n.jpg')]).then(([c,n])=>{const old=matSW.map;c.repeat.copy(old.repeat);if(n)n.repeat.copy(old.repeat);matSW.map=c;if(n){matSW.normalMap=n;matSW.normalScale.set(.8,.8);}matSW.color.set(0xd8d4cc);matSW.needsUpdate=true;}));
+  jobs.push(Promise.all([ld('pave_c.jpg',true),IS_MOBILE?null:ld('pave_n.jpg')]).then(([c,n])=>{const old=matSW.map;c.repeat.copy(old.repeat);if(n)n.repeat.copy(old.repeat);matSW.map=c;if(n){matSW.normalMap=n;matSW.normalScale.set(.8,.8);}matSW.color.set(0xb2aea6);matSW.needsUpdate=true;}));
   jobs.push(ld('grass_c.jpg',true).then(c=>{c.repeat.copy(matGrass.map.repeat).multiplyScalar(2);matGrass.map=c;matGrass.color.set(0xc8d8b0);matGrass.needsUpdate=true;}));
   /* real sky panorama for reflections */
   jobs.push(ld('sky_env.jpg',true).then(t=>{t.mapping=THREE.EquirectangularReflectionMapping;const pm=new THREE.PMREMGenerator(renderer),old=scene.environment;scene.environment=pm.fromEquirectangular(t).texture;pm.dispose();t.dispose();if(old&&old.dispose)old.dispose();}));
@@ -6982,7 +6982,7 @@ function initPost(){
         return clamp(O*fit(I*(c*exposure/0.6)),0.,1.);}
       void main(){vec4 c=texture2D(tDiffuse,vUv);
         vec3 g=pow(aces(c.rgb),vec3(0.4545));float l=dot(g,vec3(0.2126,0.7152,0.0722));
-        g=mix(vec3(l),g,1.13);g=(g-0.5)*1.07+0.5;g*=mix(vec3(0.95,1.0,1.05),vec3(1.045,1.0,0.94),smoothstep(0.15,0.85,l));
+        g=mix(vec3(l),g,1.13);g=(g-0.5)*1.13+0.5;g*=mix(vec3(0.95,1.0,1.05),vec3(1.045,1.0,0.94),smoothstep(0.15,0.85,l));
         g=clamp(g,0.,1.);
         gl_FragColor=vec4(mix(c.rgb,g,clamp(c.a,0.,1.)),1.);}`});
     comp.addPass(fin);
