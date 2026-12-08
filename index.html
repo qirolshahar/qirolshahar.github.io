@@ -4035,7 +4035,7 @@ function scare(x,z,r,boldOnly){
 }
 function killPed(p,byMe){
   if(p.dead)return;p.dead=true;p.state='dead';p.t=0;if(p.net&&netOn)netEmit('wkill',{o:p.netOwner,w:p.netW});
-  if(p.kind==='civ'&&byMe){PICKS.push(makePick(p.x,p.z,Math.floor(rnd(15,90))));me.kills++;}
+  if(p.kind==='civ'&&byMe){PICKS.push(makePick(p.x,p.z,Math.floor(rnd(15,90))));me.kills++;if(!me.interior)crime(Math.max(2,me.wanted),'Odam o‘ldirish');}
   if(p.kind==='cop'&&byMe){me.kills++;crime(Math.max(2,me.wanted),'Politsiyachini o‘ldirdingiz');PICKS.push(makePick(p.x,p.z,Math.floor(rnd(40,160))));}
 }
 function damagePed(p,d,byMe,head){
