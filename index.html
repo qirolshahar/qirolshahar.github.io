@@ -3904,6 +3904,26 @@ const AU={ctx:null,on:false,station:0,
     }catch(e){console.warn('audio',e);this.ctx=null;}
   },
   setOn(v){if(this.ctx)this.master.gain.setTargetAtTime(v?.9:0,this.ctx.currentTime,.05);},
+  /* the city far away, synthesised (no files): a car horn somewhere down the street, now and then a siren
+     crossing the district, crickets on a quiet night. Panned and sent through the street reverb. */
+  farOut(vol){const c=this.ctx,g=c.createGain();g.gain.value=vol;const p=c.createStereoPanner?c.createStereoPanner():null;
+    if(p){p.pan.value=Math.random()*1.8-.9;g.connect(p);p.connect(this.master);if(this.rev)p.connect(this.rev);}else{g.connect(this.master);if(this.rev)g.connect(this.rev);}return g;},
+  distHorn(){const c=this.ctx,t0=c.currentTime,out=this.farOut(.022*(me.car?.6:1)),lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1100+Math.random()*700;lp.connect(out);
+    const f=330+Math.random()*160,beeps=Math.random()<.4?2:1;
+    for(let b=0;b<beeps;b++){const t=t0+b*.32,len=b?.18:.16+Math.random()*.45;
+      for(const k of [1,1.26]){const o=c.createOscillator(),g=c.createGain();o.type='square';o.frequency.value=f*k;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.5,t+.02);g.gain.setValueAtTime(.5,t+len);g.gain.linearRampToValueAtTime(0,t+len+.05);o.connect(g);g.connect(lp);o.start(t);o.stop(t+len+.06);}}},
+  distSiren(){const c=this.ctx,t0=c.currentTime,L=7,out=this.farOut(0),lp=c.createBiquadFilter(),o=c.createOscillator();lp.type='lowpass';lp.frequency.value=800;
+    o.type='sawtooth';o.connect(lp);lp.connect(out);
+    for(let k=0;k<4;k++){o.frequency.setValueAtTime(620,t0+k*1.75);o.frequency.linearRampToValueAtTime(1250,t0+k*1.75+.9);o.frequency.linearRampToValueAtTime(620,t0+k*1.75+1.75);}
+    out.gain.setValueAtTime(0,t0);out.gain.linearRampToValueAtTime(.016,t0+2.5);out.gain.linearRampToValueAtTime(0,t0+L);o.start(t0);o.stop(t0+L+.1);},
+  cricket(){const c=this.ctx,t0=c.currentTime,out=this.farOut(.012),f=4200+Math.random()*700;
+    for(let k=0;k<3;k++){const t=t0+k*.07,o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+.008);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.connect(g);g.connect(out);o.start(t);o.stop(t+.06);}},
+  farCity(dt,day){
+    if(me.interior||me.dead)return;
+    if((this.hornT=(this.hornT===undefined?6:this.hornT)-dt)<=0){this.hornT=6+Math.random()*14*(1.7-day*.7);this.distHorn();}
+    if((this.sirT=(this.sirT===undefined?35:this.sirT)-dt)<=0){this.sirT=50+Math.random()*90;if(!me.wanted)this.distSiren();}
+    if(day<.3&&!S.rain&&!me.car&&(this.crT=(this.crT===undefined?1:this.crT)-dt)<=0){this.crT=.5+Math.random()*1.6;this.cricket();}
+  },
   /* footsteps synced to walking speed, birds in daylight */
   life(dt){
     const c=this.ctx;if(!c||c.state!=='running'||!S.sound||S.paused)return;
@@ -3926,6 +3946,7 @@ const AU={ctx:null,on:false,station:0,
     for(const id in REMOTE){const r=REMOTE[id];if(r.v||r.hide||!(r.sp>.6))continue;if(dist2(r.x,r.z,me.x,me.z)>18*18)continue;
       r._sa=(r._sa||0)+r.sp*dt;const run=r.sp>4.5,st=run?1.5:.74;if(r._sa>=st){r._sa-=st;this.footstep(this.surface(r.x,r.z),run,run?.22:.15,[r.x,(r.y||0)+.05,r.z]);}}
     const day=skyU.day.value;
+    this.farCity(dt,day);
     if(!me.car&&!me.interior&&day>.5&&!S.rain&&(this.birdT-=dt)<=0){
       this.birdT=3+Math.random()*7;const t0=c.currentTime,pan=c.createStereoPanner?c.createStereoPanner():null;
       const out=c.createGain();out.gain.value=.045*day;if(pan){pan.pan.value=Math.random()*1.6-.8;out.connect(pan);pan.connect(this.master);}else out.connect(this.master);
