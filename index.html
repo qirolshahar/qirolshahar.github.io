@@ -1430,7 +1430,7 @@ function applyQLevel(){
   if(qLevel>=3&&!SMOKE_TEST_MODE)qFloor=3;
   const want=S.shadows&&qLevel<3;if(sun.castShadow!==want){sun.castShadow=want;scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true);}});}
   if(SMOKE_TEST_MODE)return;
-  pedCap=VLOW?22:(IS_MOBILE?[48,48,40,30]:[76,76,56,36])[qLevel];trafficTarget=VLOW?12:(IS_MOBILE?[26,26,22,16]:[42,42,30,20])[qLevel];
+  pedCap=VLOW?22:(IS_MOBILE?[48,48,40,30]:[76,76,56,36])[qLevel];trafficTarget=VLOW?18:(IS_MOBILE?[40,38,30,20]:[72,66,48,28])[qLevel];
 }
 
 /* ====================== SKY / TIME OF DAY ====================== */
@@ -4323,14 +4323,15 @@ function laneCoord(d,x,z){ // lane center coordinate for travelling direction d 
   const lx=gl(clamp(Math.round((x-ORG)/PITCH),0,NB));return lx-d[1]*4.5;
 }
 function spawnTraffic(kind){
-  for(let tries=0;tries<12;tries++){
+  for(let tries=0;tries<40;tries++){
     const i=Math.floor(Math.random()*(NB+1)),j=Math.floor(Math.random()*NB);const horiz=Math.random()<.5;
     let x,z,d;const t=rnd(14,76);
     if(horiz){const i2=Math.floor(Math.random()*NB),j2=Math.floor(Math.random()*(NB+1));d=Math.random()<.5?[1,0]:[-1,0];x=gl(i2)+RH+t*(72/72)+0;z=gl(j2)+d[0]*4.5;x=gl(i2)+RH+t;}
     else{d=Math.random()<.5?[0,1]:[0,-1];x=gl(i)-d[1]*4.5;z=gl(j)+RH+t;}
     const dx=x-me.x,dz=z-me.z,dd=dx*dx+dz*dz;
     // Populate the streets around the player's active area instead of hiding most traffic far away.
-    if(dd<40*40||dd>145*145)continue;
+    /* close behind you (out of sight) is fine, in front it must be far enough not to pop in */
+    if(dd>125*125)continue;{const vis=(dx*camDir.x+dz*camDir.z)>0;if(dd<(vis?60:26)*(vis?60:26))continue;}
     if(streetOwner(x,z))continue;
     let free=true;for(const c of CARS){if(!c.dead&&dist2(c.x,c.z,x,z)<64){free=false;break;}}if(!free)continue;
     return{x,z,d};
@@ -5392,7 +5393,7 @@ function tryExitCar(){
 function updCars(dt){carBuildBudget=1;tickDoors(dt);
   for(let i=CARS.length-1;i>=0;i--){
     const c=CARS[i];const d2=dist2(c.x,c.z,me.x,me.z);updateCarAssetLod(c,d2);const g=c.m.group;
-    const chase=c.siren&&!c.dead;if(c.driver==='ai'&&d2>(chase?340:215)*(chase?340:215)&&!c.dead){scene.remove(g);if(c.dents)freeDents(c);CARS.splice(i,1);continue;}
+    const chase=c.siren&&!c.dead;if(c.driver==='ai'&&d2>(chase?340:165)*(chase?340:165)&&!c.dead){scene.remove(g);if(c.dents)freeDents(c);CARS.splice(i,1);continue;}
     if(c.dead){c.wreckT+=dt;if((c.wreckT>45&&d2>40*40)||c.wreckT>120){scene.remove(g);CARS.splice(i,1);continue;}}
     const far=d2>170*170;if(far&&!chase){g.visible=false;continue;}g.visible=!far;
     if(!c.dead)carKnock(c,dt);
@@ -5459,7 +5460,7 @@ function updCars(dt){carBuildBudget=1;tickDoors(dt);
   /* traffic respawn */
   let ai=0;for(const c of CARS)if(c.driver==='ai'&&c.kind!=='cop'||c.driver==='ai')ai++;
   me.tSpawn=(me.tSpawn||0)-dt;
-  if(ai<trafficTarget&&me.tSpawn<=0&&!me.interior){me.tSpawn=.6;const sp=spawnTraffic();if(sp){const cop=Math.random()<.07;const c=cop?makeCar('police',0xf2f2f2,'cop'):randCivCar();c.driver='ai';c.ai={d:sp.d,next:null,speed:rnd(10,14),node:-1,route:null,rt:0,reverse:0};placeCar(c,sp.x,sp.z,Math.atan2(sp.d[0],sp.d[1]));CARS.push(c);}}
+  if(ai<trafficTarget&&me.tSpawn<=0&&!me.interior){me.tSpawn=ai<trafficTarget*.7?.15:.35;const sp=spawnTraffic();if(sp){const cop=Math.random()<.07;const c=cop?makeCar('police',0xf2f2f2,'cop'):randCivCar();c.driver='ai';c.ai={d:sp.d,next:null,speed:rnd(10,14),node:-1,route:null,rt:0,reverse:0};placeCar(c,sp.x,sp.z,Math.atan2(sp.d[0],sp.d[1]));CARS.push(c);}}
 }
 /* ====================== KO'CHA SUHBATLARI: jo'ralar va dugonalar ======================
    A pair of friends (two men or two women) walks side by side or stands face to face on the pavement and
@@ -6872,8 +6873,8 @@ function updateRainFx(dt){
 
 /* ====================== BOOT ====================== */
 const SMOKE_TEST_MODE=new URLSearchParams(location.search).get('smoke')==='1';
-trafficTarget=SMOKE_TEST_MODE?4:(VLOW?12:IS_MOBILE?26:42);
-initPeds(SMOKE_TEST_MODE?8:(VLOW?22:IS_MOBILE?44:64));initTraffic(SMOKE_TEST_MODE?4:(VLOW?12:IS_MOBILE?26:40),SMOKE_TEST_MODE?12:(VLOW?28:IS_MOBILE?48:68));
+trafficTarget=SMOKE_TEST_MODE?4:(VLOW?18:IS_MOBILE?40:72);
+initPeds(SMOKE_TEST_MODE?8:(VLOW?22:IS_MOBILE?44:64));initTraffic(SMOKE_TEST_MODE?4:(VLOW?16:IS_MOBILE?36:64),SMOKE_TEST_MODE?12:(VLOW?28:IS_MOBILE?48:68));
 const heroCar=makeCar('sport',0x111b27,'civ');
 placeCar(heroCar,me.x-12,me.z,Math.PI/2);
 heroCar.heroShowcase=true;
