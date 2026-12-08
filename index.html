@@ -5106,8 +5106,9 @@ function inputs(){
   o.f=clamp(o.f,-1,1);o.s=clamp(o.s,-1,1);
   o.steer=clamp((K.KeyD?1:0)-(K.KeyA?1:0)+TC.joyX+(TC.right?1:0)-(TC.left?1:0),-1,1);
   /* phone: one TORMOZ button - at speed with the wheel turned it pulls the handbrake (a drift), otherwise it brakes / reverses */
-  const tDrift=!!(TC.brake&&me.car&&(me.car.fwd||0)>9&&Math.abs(TC.joyX+(TC.right?1:0)-(TC.left?1:0))>.3);
-  o.thr=(K.KeyW||TC.gas)?1:0;o.brk=(K.KeyS||(TC.brake&&!tDrift))?1:0;o.hb=!!(K.Space||TC.hand||tDrift);o.sprint=!!(K.ShiftLeft||K.ShiftRight||TC.sprint||Math.hypot(TC.joyX,TC.joyY)>.9);
+  const tDrift=!!(TC.brake&&me.car&&(me.car.fwd||0)>6&&Math.abs(TC.joyX+(TC.right?1:0)-(TC.left?1:0))>.3);
+  /* on a phone you cannot hold GAZ as well: while TORMOZ + an arrow make a drift the car keeps the power on by itself */
+  o.thr=(K.KeyW||TC.gas)?1:(tDrift?.85:0);o.brk=(K.KeyS||(TC.brake&&!tDrift))?1:0;o.hb=!!(K.Space||TC.hand||tDrift);o.sprint=!!(K.ShiftLeft||K.ShiftRight||TC.sprint||Math.hypot(TC.joyX,TC.joyY)>.9);
   try{const gp=navigator.getGamepads&&navigator.getGamepads()[0];if(gp){const ax=gp.axes[0]||0,ay=gp.axes[1]||0;if(Math.abs(ax)>.15){o.s=ax;o.steer=ax;}if(Math.abs(ay)>.15)o.f=-ay;const rt=gp.buttons[7]?gp.buttons[7].value:0,lt=gp.buttons[6]?gp.buttons[6].value:0;if(rt>.05)o.thr=rt;if(lt>.05)o.brk=lt;}}catch(e){}
   return o;
 }
