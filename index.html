@@ -489,6 +489,14 @@ button{cursor:pointer}
 #tT{right:calc(var(--gr) + 92px);bottom:calc(env(safe-area-inset-bottom,0px) + 160px)}
 #tC{right:calc(var(--gr) + 18px);bottom:calc(env(safe-area-inset-bottom,0px) + 188px);width:48px;height:48px}
 #tH,#tS{display:none!important}
+/* in a car: no stick - GAZ and TORMOZ under the left thumb, steering arrows under the right */
+#touch.incar #joy,#touch.incar #joyz{display:none}
+#tG{right:auto;left:calc(var(--gl) + 10px)}
+#tB{right:auto;left:calc(var(--gl) + 104px)}
+#tSL,#tSR{bottom:calc(env(safe-area-inset-bottom,0px) + 20px);width:78px;height:78px;font-size:26px;border-radius:18px}
+#tSR{right:calc(var(--gr) + 10px)}#tSL{right:calc(var(--gr) + 98px)}
+#touch.incar #tE{bottom:calc(env(safe-area-inset-bottom,0px) + 112px)}
+#tR{right:calc(var(--gr) + 106px);bottom:calc(env(safe-area-inset-bottom,0px) + 112px)}
 /* pause, emotes and the mic are small icons on the right edge, out of the picture */
 #tP,#tM,#tV{left:auto!important;right:var(--gr)!important;margin:0!important;bottom:auto!important;width:36px!important;height:36px!important;border-radius:10px!important;font-size:0!important;padding:0;opacity:.6;background:rgba(10,12,16,.45)!important;box-shadow:none}
 #tP{top:calc(env(safe-area-inset-top,0px) + 104px)!important}
@@ -917,6 +925,7 @@ button{cursor:pointer}
     <button class="tb" id="tG" data-k="gas" hidden>GAZ</button>
     <button class="tb" id="tB" data-k="brake" hidden>TORMOZ<small>+ burilsa drift</small></button>
     <button class="tb" id="tH" data-k="hand" hidden>DRIFT</button>
+    <button class="tb" id="tSL" data-k="left" hidden aria-label="Chapga">◀</button><button class="tb" id="tSR" data-k="right" hidden aria-label="O‘ngga">▶</button>
     <button class="tb" id="tR" data-k="radio" hidden>RADIO</button><button class="tb" id="tX" data-k="taxi" hidden>TAKSI</button>
   </div>
 
@@ -4249,7 +4258,7 @@ let HELI=null,clerk=null,shake=0;
 const CARCOL=[0x7d1f2b,0x2f4b6e,0xb8b09a,0x9a1f1f,0x1f3f8a,0x2e2e32,0xd8d8d8,0x8b8f94,0x1e5a3a,0xc9a227,0x5a2a6a,0xe8e8e8,0x101012,0x7a3b1d];
 const out1={x:0,z:0,hit:false,nx:0,nz:0};
 const K={},ptr={locked:false,dx:0,dy:0,lmb:false,rmb:false};
-const TC={joyX:0,joyY:0,fire:false,jump:false,act:false,sprint:false,gas:false,brake:false,hand:false};
+const TC={joyX:0,joyY:0,fire:false,jump:false,act:false,sprint:false,gas:false,brake:false,hand:false,left:false,right:false};
 const fx={msgT:0};
 
 /* ---------- helpers: HUD messages (defined later in p6) ---------- */
@@ -5095,9 +5104,9 @@ function inputs(){
   if(typing)return o;
   o.f=(K.KeyW?1:0)-(K.KeyS?1:0)-TC.joyY;o.s=(K.KeyD?1:0)-(K.KeyA?1:0)+TC.joyX;
   o.f=clamp(o.f,-1,1);o.s=clamp(o.s,-1,1);
-  o.steer=clamp((K.KeyD?1:0)-(K.KeyA?1:0)+TC.joyX,-1,1);
+  o.steer=clamp((K.KeyD?1:0)-(K.KeyA?1:0)+TC.joyX+(TC.right?1:0)-(TC.left?1:0),-1,1);
   /* phone: one TORMOZ button - at speed with the wheel turned it pulls the handbrake (a drift), otherwise it brakes / reverses */
-  const tDrift=!!(TC.brake&&me.car&&(me.car.fwd||0)>9&&Math.abs(TC.joyX)>.3);
+  const tDrift=!!(TC.brake&&me.car&&(me.car.fwd||0)>9&&Math.abs(TC.joyX+(TC.right?1:0)-(TC.left?1:0))>.3);
   o.thr=(K.KeyW||TC.gas)?1:0;o.brk=(K.KeyS||(TC.brake&&!tDrift))?1:0;o.hb=!!(K.Space||TC.hand||tDrift);o.sprint=!!(K.ShiftLeft||K.ShiftRight||TC.sprint||Math.hypot(TC.joyX,TC.joyY)>.9);
   try{const gp=navigator.getGamepads&&navigator.getGamepads()[0];if(gp){const ax=gp.axes[0]||0,ay=gp.axes[1]||0;if(Math.abs(ax)>.15){o.s=ax;o.steer=ax;}if(Math.abs(ay)>.15)o.f=-ay;const rt=gp.buttons[7]?gp.buttons[7].value:0,lt=gp.buttons[6]?gp.buttons[6].value:0;if(rt>.05)o.thr=rt;if(lt>.05)o.brk=lt;}}catch(e){}
   return o;
@@ -6876,7 +6885,8 @@ function updTouchMode(){if(!isTouch)return;{const e=$('tE'),l=touchActLabel();if
   /* only what you can use right now is on screen: E when there is something to do, QUROL once you own a second weapon,
      TAKSI while standing still (or on a shift); DRIFT and YUG'UR live inside TORMOZ and the stick's edge */
   const hasAct=!!(me.prompt&&me.prompt.fn);let nW=0;for(let i=0;i<5;i++)if(me.own&&me.own[i])nW++;
-  const vis={tG:c,tB:c,tR:c,tX:c&&(TAXI.on||(me.car.spd||0)<2.5),tH:false,tS:false,tF:!c,tJ:!c,tW:!c&&nW>1,tE:hasAct};
+  $('touch').classList.toggle('incar',c);if(c&&(TC.joyX||TC.joyY)){TC.joyX=TC.joyY=0;}
+  const vis={tSL:c,tSR:c,tG:c,tB:c,tR:c,tX:c&&(TAXI.on||(me.car.spd||0)<2.5),tH:false,tS:false,tF:!c,tJ:!c,tW:!c&&nW>1,tE:hasAct};
   for(const i in vis){const e=$(i);if(e.hidden===vis[i])e.hidden=!vis[i];}}
 {const vp=$('voice');vp.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(talking)stopTalk();else startTalk();});}
 /* menu / pause */
