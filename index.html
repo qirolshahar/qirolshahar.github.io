@@ -1996,7 +1996,7 @@ new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGB
       for(let q=0;q<3;q++){const w=60+R()*150,h=40+R()*170,x=R()*(1024-w),y=R()*(1024-h);g.fillStyle='rgba(10,12,14,'+(.14+R()*.12)+')';g.fillRect(x,y,w,h);
         g.strokeStyle='rgba(0,0,0,.35)';g.lineWidth=2;g.strokeRect(x,y,w,h);}
       g.lineCap='round';
-      for(let q=0;q<14;q++){let x=R()*1024,y=R()*1024,a=R()*TAU;g.strokeStyle='rgba(4,5,6,'+(.35+R()*.3)+')';g.lineWidth=1+R()*2.2;g.beginPath();g.moveTo(x,y);
+      for(let q=0;q<14;q++){let x=R()*1024,y=R()*1024,a=R()*TAU;g.strokeStyle='rgba(4,5,6,'+(.16+R()*.16)+')';g.lineWidth=1+R()*1.4;g.beginPath();g.moveTo(x,y);
         for(let k=0;k<6+R()*10;k++){a+=(R()-.5)*1.3;x+=Math.cos(a)*(10+R()*16);y+=Math.sin(a)*(10+R()*16);g.lineTo(x,y);}g.stroke();}
       const lanes=mark?[256,768]:[200,512,824];
       for(const lx of lanes)for(let q=0;q<5;q++){const y=R()*1024,r=8+R()*26,gr=g.createRadialGradient(lx+(R()-.5)*60,y,0,lx,y,r);gr.addColorStop(0,'rgba(0,0,0,.42)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(lx-r-40,y-r,2*r+80,2*r);}
@@ -3541,9 +3541,11 @@ const VEH_POOL={
 const VEH={},VEH_PAINT=new Map(),VEH_LAMPS=[];let VEH_LOADER=null;
 /* cars were too glossy in daylight: the OpenX bodies come with a mirror-like clear coat (roughness .3), chrome at .12
    and glass that reflected the whole sky. Satin paint, brushed chrome and darker glass read as solid cars instead. */
+/* paint is darkened a little: a bonnet or roof facing the midday sun otherwise burns out to near white */
+const PAINT_K=.7;
 function carMatTame(mt,nm){
   if(mt._tamed)return;mt._tamed=1;
-  if(/^Body/.test(nm)&&!/Glass/.test(nm)){mt.roughness=Math.max(mt.roughness,.55);mt.metalness=Math.min(mt.metalness,.1);mt._ei=.3;}
+  if(/^Body/.test(nm)&&!/Glass/.test(nm)){mt.roughness=Math.max(mt.roughness,.85);mt.metalness=0;mt._ei=.12;}
   else if(/Glass/.test(nm)){mt.roughness=Math.max(mt.roughness,.18);mt.metalness=Math.min(mt.metalness,.25);mt._ei=.35;}
   else if(mt.metalness>.5){mt.roughness=Math.max(mt.roughness,.42);mt._ei=.4;}
   else if(/Lens|Lamp|Reflector/.test(nm)){mt.roughness=Math.max(mt.roughness,.25);mt._ei=.3;}
@@ -3631,8 +3633,8 @@ const DEC_MAT={};
 function decalMat(name){
   if(DEC_MAT[name])return DEC_MAT[name];
   const t=new THREE.TextureLoader().load('assets/decals/'+name+'.webp');t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;
-  const m=new THREE.MeshStandardMaterial({map:t,transparent:true,alphaTest:.04,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:.38,metalness:.15});
-  m._ei=.9;ENVMATS.push(m);return DEC_MAT[name]=m;
+  const m=new THREE.MeshStandardMaterial({map:t,transparent:true,alphaTest:.04,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:.85,metalness:0});
+  m._ei=.12;ENVMATS.push(m);return DEC_MAT[name]=m;
 }
 const AD_COLORS={ad_nonvoy:0xf3ead2,ad_tezkor:0x1f9a3e,ad_muzbek:0x23285e};
 function vehDecal(M,key,name,place){
@@ -3758,7 +3760,7 @@ function buildOpenXLod(id,style,color,car){
   const M=vehLodMaster(id);if(!M)return null;
   const T=CST[style]||CST.sedan,model=M.model.clone(true);model.position.y=-M.minY;
   const hex=(color===undefined||color===null)?0x172b49:color;
-  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.3;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex).multiplyScalar(PAINT_K);m._ei=n.material._ei||.12;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
   const group=new THREE.Group();group.add(model);
   const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
   const bar=addRoofKit(group,style,car&&car.taxi,car,M.box.max.y-M.minY,M.box);
@@ -3779,7 +3781,7 @@ function buildOpenXCar(id,style,color,taxi,car){
   const T=CST[style]||CST.sedan,model=M.model.clone(true);
   model.position.y=-M.minY;
   const hex=(color===undefined||color===null)?0x172b49:color;
-  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.3;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex).multiplyScalar(PAINT_K);m._ei=n.material._ei||.12;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
   const wheels=[];for(const nm of M.order){const steer=model.getObjectByName(nm);if(steer)wheels.push({steer,spin:steer.children[0],axis:'z'});}
   const group=new THREE.Group();group.add(model);
   const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
