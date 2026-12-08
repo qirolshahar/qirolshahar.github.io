@@ -3539,6 +3539,16 @@ const VEH_POOL={
   omon:['mercedes_sprinter_2006','iveco_daily_2019']
 };
 const VEH={},VEH_PAINT=new Map(),VEH_LAMPS=[];let VEH_LOADER=null;
+/* cars were too glossy in daylight: the OpenX bodies come with a mirror-like clear coat (roughness .3), chrome at .12
+   and glass that reflected the whole sky. Satin paint, brushed chrome and darker glass read as solid cars instead. */
+function carMatTame(mt,nm){
+  if(mt._tamed)return;mt._tamed=1;
+  if(/^Body/.test(nm)&&!/Glass/.test(nm)){mt.roughness=Math.max(mt.roughness,.55);mt.metalness=Math.min(mt.metalness,.1);mt._ei=.3;}
+  else if(/Glass/.test(nm)){mt.roughness=Math.max(mt.roughness,.18);mt.metalness=Math.min(mt.metalness,.25);mt._ei=.35;}
+  else if(mt.metalness>.5){mt.roughness=Math.max(mt.roughness,.42);mt._ei=.4;}
+  else if(/Lens|Lamp|Reflector/.test(nm)){mt.roughness=Math.max(mt.roughness,.25);mt._ei=.3;}
+  else mt.roughness=Math.max(mt.roughness,.5);
+}
 function vehLoader(){
   if(VEH_LOADER)return VEH_LOADER;VEH_LOADER=new THREE.GLTFLoader();
   if(THREE.DRACOLoader){const d=new THREE.DRACOLoader();d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/');VEH_LOADER.setDRACOLoader(d);}
@@ -3604,7 +3614,7 @@ function vehMaster(id){
       if(/^Body(_Alt)?$/.test(nm))n.userData.paint=true;
       if(/Glass/.test(nm)&&!/Mirror/.test(nm)){/* tinted glass: interiors were removed, so keep it dark with sky reflections */mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.08;mt.metalness=.45;mt._ei=.9;ENVMATS.push(mt);}
       if(/^Lamp_(White|Red)$/.test(nm)&&mt.emissive&&!mt._lamp){mt._lamp=1;mt.emissive.setHex(nm==='Lamp_Red'?0xff1a10:0xfff0d0);mt.emissiveIntensity=0;VEH_LAMPS.push(mt);}
-      if(mt.isMeshStandardMaterial&&mt._ei===undefined){mt._ei=.6;ENVMATS.push(mt);}});
+      if(mt.isMeshStandardMaterial)carMatTame(mt,nm);if(mt.isMeshStandardMaterial&&mt._ei===undefined){mt._ei=.35;ENVMATS.push(mt);}});
     model.updateMatrixWorld(true);
     const doors=vehPrepDoors(model);
     const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3());
@@ -3737,7 +3747,7 @@ function vehLodMaster(id){
       if(nm==='Body')n.userData.paint=true;
       else if(nm==='Body_Glass'){mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.08;mt.metalness=.45;mt._ei=.9;}
       else mt.vertexColors=true;
-      if(mt._ei===undefined)mt._ei=.6;ENVMATS.push(mt);});
+      if(mt.isMeshStandardMaterial)carMatTame(mt,nm);if(mt._ei===undefined)mt._ei=.35;ENVMATS.push(mt);});
     model.updateMatrixWorld(true);
     const box=new THREE.Box3().setFromObject(model);
     Object.assign(v,{ready:true,model,box,minY:box.min.y});
@@ -3748,7 +3758,7 @@ function buildOpenXLod(id,style,color,car){
   const M=vehLodMaster(id);if(!M)return null;
   const T=CST[style]||CST.sedan,model=M.model.clone(true);model.position.y=-M.minY;
   const hex=(color===undefined||color===null)?0x172b49:color;
-  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=.6;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.3;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
   const group=new THREE.Group();group.add(model);
   const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
   const bar=addRoofKit(group,style,car&&car.taxi,car,M.box.max.y-M.minY,M.box);
@@ -3769,7 +3779,7 @@ function buildOpenXCar(id,style,color,taxi,car){
   const T=CST[style]||CST.sedan,model=M.model.clone(true);
   model.position.y=-M.minY;
   const hex=(color===undefined||color===null)?0x172b49:color;
-  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.6;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
+  model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex);m._ei=n.material._ei||.3;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
   const wheels=[];for(const nm of M.order){const steer=model.getObjectByName(nm);if(steer)wheels.push({steer,spin:steer.children[0],axis:'z'});}
   const group=new THREE.Group();group.add(model);
   const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
