@@ -1517,12 +1517,12 @@ function updateSky(){
   sun.position.copy(sun.target.position).addScaledVector(sd,160);
   moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);
   moonL.intensity=NIGHT.inside?0:.6*(1-day);
-  hemi.intensity=NIGHT.inside?.85:(.36+.58*day)*(S.rain?.9:1);
+  hemi.intensity=NIGHT.inside?.85:(.36+.5*day)*(S.rain?.9:1);
   hemi.color.setRGB(lerp(.12,.74,day),lerp(.16,.82,day),lerp(.34,1,day));
   hemi.groundColor.setRGB(lerp(.05,.34,day),lerp(.05,.27,day),lerp(.07,.2,day));
   const ei=.15+.5*day; ENVMATS.forEach(m=>m.envMapIntensity=m._ei*ei);
   const wi=NIGHT.inside?0:clamp((1-day)*1.5,0,1.2); WIN_MATS.forEach(m=>m.emissiveIntensity=wi);
-  renderer.toneMappingExposure=lerp(1.10,.86,day);
+  renderer.toneMappingExposure=lerp(1.10,.8,day);
 }
 /* env map for reflections */
 (function(){
@@ -6956,7 +6956,8 @@ const POST={on:false,comp:null,bloom:null,fin:null,w:0,h:0};
 function postRender(){
   const pr=renderer.getPixelRatio(),w=renderer.domElement.width,h=renderer.domElement.height;
   if(w!==POST.w||h!==POST.h){POST.w=w;POST.h=h;POST.comp.setPixelRatio(pr);POST.comp.setSize(w/pr,h/pr);}
-  const n=NIGHT.v;POST.bloom.strength=.22+.6*n;POST.bloom.threshold=lerp(2.6,.85,n);POST.bloom.radius=.55;
+  /* glow only after dark: in daylight sunlit walls and roads all cross any threshold and the picture goes milky */
+  const n=smooth01(.45,.9,NIGHT.v);POST.bloom.enabled=n>.01;POST.bloom.strength=.7*n;POST.bloom.threshold=lerp(3,.85,n);POST.bloom.radius=.5;
   POST.fin.uniforms.exposure.value=renderer.toneMappingExposure;
   skyU.aOut.value=0;POST.comp.render();skyU.aOut.value=1;
 }
