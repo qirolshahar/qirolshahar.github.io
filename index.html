@@ -3234,30 +3234,49 @@ function setHumanWeapon(h,w){
   h.wi=index;
 }
 function randHuman(){return buildHuman({skin:pick(SKINS),hair:pick(HAIRS),shirt:pick(SHIRTS),pants:pick(PANTS)});}
-/* procedural layer on top of the clips: the body leans into turns (pivoting at the feet, like a runner does),
-   tips forward when speeding up and back when braking, and the head turns toward where the person is looking */
-const _hlQ=new THREE.Quaternion(),_hlP=new THREE.Quaternion(),_hlA=new THREE.Vector3(0,1,0);
+/* procedural layer on top of the clips. The mocap clips keep the head locked to the torso, which reads as a doll:
+   real people steady their gaze while the torso swings (the neck works against the body's sway), glance around,
+   look where they are about to turn, breathe. Body lean in turns is kept very small (a runner tilts a little, a
+   walker not at all). */
+const _hlQ=new THREE.Quaternion(),_hlP=new THREE.Quaternion(),_hlA=new THREE.Vector3(0,1,0),_hlX=new THREE.Vector3(1,0,0),_hlV=new THREE.Vector3(),_hlE=new THREE.Euler(0,0,0,'YXZ');
+function rotBoneWorld(b,axis,ang){b.parent.getWorldQuaternion(_hlP);_hlQ.setFromAxisAngle(axis,ang);const inv=_hlP.clone().invert();b.quaternion.premultiply(inv.multiply(_hlQ).multiply(_hlP));}
 function locoPost(h,speed,dt,off,aim,air){
-  const g=h.g,yaw=g.rotation.y;if(dt<=0)return;
-  if(h._ly===undefined){h._ly=yaw;h._ps=speed;h._yr=0;h._acc=0;h._lean=0;h._tip=0;h._hl=0;}
+  const g=h.g,yaw=g.rotation.y;if(dt<=0)return;dt=Math.min(dt,.1);
+  if(h._ly===undefined){h._ly=yaw;h._ps=speed;h._yr=0;h._acc=0;h._lean=0;h._tip=0;h._hl=0;h._hp=0;h._gz=0;h._gp=0;h._gT=1+Math.random()*3;h._ph=Math.random()*100;}
   const yr=clamp(wrapPi(yaw-h._ly)/dt,-8,8);h._ly=yaw;h._yr=damp(h._yr,yr,7,dt);
   const ac=clamp((speed-h._ps)/dt,-25,25);h._ps=speed;h._acc=damp(h._acc,ac,5,dt);
-  const run=smooth01(1.2,3.6,speed);
-  const lean=off||air?0:clamp(-Math.atan(speed*h._yr/9.8)*.6,-.32,.32)*run;
-  const tip=off||air?0:clamp(h._acc*.018,-.07,.1)*smooth01(.3,2,Math.max(speed,Math.abs(h._ps)));
-  h._lean=damp(h._lean,lean,8,dt);h._tip=damp(h._tip,tip,6,dt);
+  const run=smooth01(3,5.5,speed);
+  const lean=off||air?0:clamp(-speed*h._yr/9.8*.18,-.07,.07)*run;
+  const tip=off||air?0:clamp(h._acc*.008,-.035,.045)*smooth01(.3,2,speed);
+  h._lean=damp(h._lean,lean,6,dt);h._tip=damp(h._tip,tip,5,dt);
   g.rotation.order='YXZ';g.rotation.z=h._lean;g.rotation.x=h._tip;
-  /* head: the player's follows the camera, others glance into the turn they are making */
-  let look=0;
-  if(!off&&!aim){
-    if(h===me.hum&&!me.car)look=wrapPi((me.yaw!==undefined?me.yaw:yaw)-yaw);
-    else look=h._yr*.28;/* glancing at the player close by is done in faceTick */
-    if(Math.abs(look)>2.2)look=0;look=clamp(look,-1.05,1.05)*(1-.45*run);}
-  h._hl=damp(h._hl,look,4.5,dt);
-  if(Math.abs(h._hl)>.01&&h.bones.Neck&&h.bones.Head){
-    for(const [b,w] of [[h.bones.Neck,.4],[h.bones.Head,.6]]){
-      b.parent.getWorldQuaternion(_hlP);_hlQ.setFromAxisAngle(_hlA,h._hl*w);
-      b.quaternion.premultiply(_hlP.clone().invert().multiply(_hlQ).multiply(_hlP));}
+  if(!h.bones.Neck||!h.bones.Head||off)return;
+  h._ph+=dt;const t=h._ph;
+  /* where the eyes want to go (yaw relative to the body, pitch) */
+  let lookY=0,lookP=0;
+  if(h===me.hum&&!me.car&&!aim){lookY=wrapPi((me.yaw!==undefined?me.yaw:yaw)-yaw);if(Math.abs(lookY)>2.2)lookY=0;lookY*=1-.4*run;lookP=clamp(-(me.pitch||0)*.5,-.35,.3);}
+  else if(!aim){
+    /* glances: every few seconds pick a new point of interest, hold it, come back; more often when standing */
+    h._gT-=dt;if(h._gT<=0){const still=speed<.3;const r=Math.random();
+      if(r<(still?.55:.35)){h._gz=(Math.random()*2-1)*(still?1.0:.6);h._gp=(Math.random()*2-1)*.12;}else{h._gz=0;h._gp=0;}
+      h._gT=(still?1.2:1.8)+Math.random()*(still?2.8:3.5);}
+    lookY=h._gz+h._yr*.3;lookP=h._gp;}
+  /* small living drift on top, faster saccade-like moves come from the glances */
+  lookY+=Math.sin(t*.53)*.06+Math.sin(t*1.31)*.03;lookP+=Math.sin(t*.71)*.03+(speed<.3?Math.sin(t*1.7)*.012:0);
+  lookY=clamp(lookY,-1.1,1.1);
+  const k=aim?0:1;
+  h._hl=damp(h._hl,lookY*k,5.5,dt);h._hp=damp(h._hp,lookP*k,5,dt);
+  /* gaze stabilisation: measure how the chest swings away from the body's heading this frame and let the
+     neck take back part of it, the way the head stays level while running */
+  const ch=h.bones.Spine2||h.bones.Spine1;let stY=0,stR=0;
+  if(ch&&speed>.4){ch.getWorldQuaternion(_hlP);_hlE.setFromQuaternion(_hlP,'YXZ');stY=wrapPi(_hlE.y-yaw);stR=_hlE.z;
+    if(Math.abs(stY)>1)stY=0;stY=clamp(stY,-.35,.35)*.55;stR=clamp(stR,-.3,.3)*.5;}
+  const Y=h._hl-stY,P=h._hp;
+  for(const [b,w] of [[h.bones.Neck,.42],[h.bones.Head,.58]]){
+    rotBoneWorld(b,_hlA,Y*w);
+    if(Math.abs(P)>.002||stR){b.getWorldQuaternion(_hlP);_hlV.set(1,0,0);/* pitch about the head's own sideways axis in the horizontal plane */
+      _hlV.set(Math.cos(yaw+Y),0,-Math.sin(yaw+Y));rotBoneWorld(b,_hlV,P*w);
+      if(stR){_hlV.set(Math.sin(yaw+Y),0,Math.cos(yaw+Y));rotBoneWorld(b,_hlV,-stR*w);}}
   }
 }
 function animHuman(h,speed,dt,aim,pitch,dead,air){
