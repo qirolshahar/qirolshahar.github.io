@@ -1455,7 +1455,9 @@ const VLOW=GFX==='vlow';
 const IS_MOBILE=GFX==='high'?false:(GFX==='low'||VLOW||MOBILE_UA||IGPU);
 /* Weak phones: a 1024² texture costs ~5 MB of GPU memory once mipmapped, and a person carries five or six of them.
    On phones textures are redrawn at TEX_CAP (a quarter of the memory) before they reach the GPU. */
-const TEX_CAP=VLOW?256:(IS_MOBILE?512:0),_texShrunk=new WeakSet();
+/* phones with plenty of memory (6 GB+) keep sharper 1024 px textures */
+const MEM_GB=navigator.deviceMemory||0,BIG_PHONE=MEM_GB>=6;
+const TEX_CAP=VLOW?256:(IS_MOBILE?((BIG_PHONE||(!MOBILE_UA&&GFX!=='low'))?1024:512):0),_texShrunk=new WeakSet();
 function shrinkTex(t,cap){cap=cap||TEX_CAP;const im=t&&t.image;
   if(!cap||!im||_texShrunk.has(t)||!(im.width>cap||im.height>cap))return t;_texShrunk.add(t);
   try{const f=cap/Math.max(im.width,im.height),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*f));c.height=Math.max(1,Math.round(im.height*f));
@@ -1467,16 +1469,18 @@ function shrinkTextures(root){
     for(const k of['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap'])if(m[k])shrinkTex(m[k]);});
 }
 window.__gpu={name:GPU_NAME,low:IS_MOBILE};
-const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:!IS_MOBILE,powerPreference:'high-performance'});
+/* phone GPUs are tile-based, so 4x MSAA costs them little: smooth edges on phones too (not on the 'very low' profile or weak laptops) */
+const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:!IS_MOBILE||(MOBILE_UA&&!VLOW&&GFX!=='low'),powerPreference:'high-performance'});
 /* a phone that runs out of graphics memory drops the 3D picture: bring the game back instead of a black screen */
 glc.addEventListener('webglcontextlost',e=>{e.preventDefault();try{toast('Grafika qayta yuklanmoqda...',3);}catch(_){} },false);
 glc.addEventListener('webglcontextrestored',()=>{try{sessionStorage.setItem('qs_restore','1');}catch(_){}location.reload();},false);
-const MAX_DPR=Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?1.0:.85):1.2));const DPR_FLOOR=VLOW?.5:.7;let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
+/* phones render sharper (up to 1.5x); the governor below lowers it again if the frame rate drops */
+const MAX_DPR=Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=VLOW?.5:.7;let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
 renderer.shadowMap.enabled=S.shadows; renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;let shadowSkip=1,shadowFc=0;
-const MAXANI=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+const MAXANI=Math.min(IS_MOBILE?8:16,renderer.capabilities.getMaxAnisotropy());
 const scene=new THREE.Scene();
 scene.fog=new THREE.FogExp2(0x9fb4c8,0.0016);
 const camera=new THREE.PerspectiveCamera(62,1,0.3,3000);
@@ -1518,7 +1522,7 @@ function applyQLevel(){
   if(qLevel>=3&&!SMOKE_TEST_MODE)qFloor=3;
   const want=S.shadows&&qLevel<3;if(sun.castShadow!==want){sun.castShadow=want;scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true);}});}
   if(SMOKE_TEST_MODE)return;
-  pedCap=VLOW?22:(IS_MOBILE?[48,48,40,30]:[76,76,56,36])[qLevel];trafficTarget=VLOW?18:(IS_MOBILE?[40,38,30,20]:[72,66,48,28])[qLevel];
+  pedCap=VLOW?22:(IS_MOBILE?[58,56,44,30]:[76,76,56,36])[qLevel];trafficTarget=VLOW?18:(IS_MOBILE?[50,46,34,22]:[72,66,48,28])[qLevel];
 }
 
 /* ====================== SKY / TIME OF DAY ====================== */
@@ -1977,7 +1981,7 @@ function updDyn(dt){
   if(lampDirty){for(const o of DYN.list)if(o.k==='lamp'&&(o.st||o._wasDown)){dynMatrix(o);o._wasDown=!!o.st;}DYN.lampMesh.instanceMatrix.needsUpdate=true;}
 }
 let _fpsN=0,_fpsT=0;
-function updFps(dt){if(!S.fps)return;_fpsN++;_fpsT+=dt;if(_fpsT>=.5){const el=document.getElementById('fps');if(el){el.hidden=false;el.textContent=Math.round(_fpsN/_fpsT)+' FPS · '+(VLOW?'Juda past':IS_MOBILE?'Past':'Yuqori');}_fpsN=0;_fpsT=0;}}
+function updFps(dt){if(!S.fps)return;_fpsN++;_fpsT+=dt;if(_fpsT>=.5){const el=document.getElementById('fps');if(el){el.hidden=false;el.textContent=Math.round(_fpsN/_fpsT)+' FPS · '+(VLOW?'Juda past':GFX==='low'?'Past':IS_MOBILE?'O‘rta':'Yuqori');}_fpsN=0;_fpsT=0;}}
 /* street furniture + rooftop units: CC0 Poly Haven models, drawn with InstancedMesh and streamed
    so only the copies near the camera are submitted (one draw call per prop type). */
 const PROPS={types:{},ready:false,t:0};
