@@ -1378,6 +1378,19 @@ const GFX_SAVED=(()=>{try{return JSON.parse(localStorage.getItem('qirolshahar')|
 const GFX=['vlow','low','high'].includes(QPARAM)?QPARAM:GFX_SAVED; // auto | vlow | low | high
 const VLOW=GFX==='vlow';
 const IS_MOBILE=GFX==='high'?false:(GFX==='low'||VLOW||MOBILE_UA||IGPU);
+/* Weak phones: a 1024² texture costs ~5 MB of GPU memory once mipmapped, and a person carries five or six of them.
+   On phones textures are redrawn at TEX_CAP (a quarter of the memory) before they reach the GPU. */
+const TEX_CAP=VLOW?256:(IS_MOBILE?512:0),_texShrunk=new WeakSet();
+function shrinkTex(t,cap){cap=cap||TEX_CAP;const im=t&&t.image;
+  if(!cap||!im||_texShrunk.has(t)||!(im.width>cap||im.height>cap))return t;_texShrunk.add(t);
+  try{const f=cap/Math.max(im.width,im.height),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*f));c.height=Math.max(1,Math.round(im.height*f));
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);if(im.close)im.close();t.image=c;t.needsUpdate=true;}catch(e){}
+  return t;}
+function shrinkTextures(root){
+  if(!TEX_CAP||!root)return;
+  root.traverse(o=>{if(!o.material)return;for(const m of Array.isArray(o.material)?o.material:[o.material])
+    for(const k of['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap'])if(m[k])shrinkTex(m[k]);});
+}
 window.__gpu={name:GPU_NAME,low:IS_MOBILE};
 const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:!IS_MOBILE,powerPreference:'high-performance'});
 /* a phone that runs out of graphics memory drops the 3D picture: bring the game back instead of a black screen */
@@ -1925,7 +1938,7 @@ new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGB
    If a file fails to load the procedural look simply stays. */
 (function(){
   const TLd=new THREE.TextureLoader();
-  const ld=(u,srgb)=>new Promise((res,rej)=>TLd.load('assets/tex/'+u,t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=MAXANI;if(srgb)t.encoding=THREE.sRGBEncoding;res(t);},undefined,rej));
+  const ld=(u,srgb)=>new Promise((res,rej)=>TLd.load('assets/tex/'+u,t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=MAXANI;if(srgb)t.encoding=THREE.sRGBEncoding;res(shrinkTex(t));},undefined,rej));
   const canvasTex=(c,srgb)=>{const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=MAXANI;if(srgb)t.encoding=THREE.sRGBEncoding;return t;};
   const tile2=(img,dark)=>{const c=cv(1024,1024),g=c.getContext('2d');for(let y=0;y<2;y++)for(let x=0;x<2;x++)g.drawImage(img,x*512,y*512,512,512);if(dark){g.fillStyle='rgba(8,10,14,'+dark+')';g.fillRect(0,0,1024,1024);}return c;};
   const jobs=[];
@@ -2049,7 +2062,7 @@ function adAtlas(){
     fit(a[2],CW-60,30,'italic 600');g.globalAlpha=.9;g.fillText(a[2],x+CW/2,y+152);g.globalAlpha=1;
     g.fillStyle='rgba(0,0,0,.35)';g.fillRect(x+8,y+CH-44,CW-16,36);g.fillStyle=a[4];fit(a[5],CW-60,24,'700');g.fillText(a[5],x+CW/2,y+CH-26);
   });
-  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;return{t,cols,rows,CH};
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;if(TEX_CAP)shrinkTex(t,TEX_CAP*2);return{t,cols,rows,CH};
 }
 /* banners stretched across the street between two poles: you see them head-on while driving down the road */
 function addRoadBanners(){
@@ -3536,7 +3549,7 @@ function vehMaster(id){
   let v=VEH[id];if(v)return v.ready?v:null;
   v=VEH[id]={ready:false};
   if(!THREE.DRACOLoader){v.fail=true;return null;}
-  vehLoader().load(VEH_DIR+id+'.glb',gl=>{
+  vehLoader().load(VEH_DIR+id+'.glb',gl=>{shrinkTextures(gl.scene);
     const model=gl.scene;model.rotation.y=-Math.PI/2;
     const steers=[];
     for(const n of model.children.slice()){const m=/^W_(\d+)_(\d+)$/.exec(n.name);if(!m)continue;
@@ -3673,7 +3686,7 @@ function vehLodMaster(id){
   let v=VEH_LOD[id];if(v)return v.ready?v:null;
   v=VEH_LOD[id]={ready:false};
   if(!THREE.DRACOLoader){v.fail=true;return null;}
-  vehLoader().load(VEH_DIR+'lod/'+id+'.glb',gl=>{
+  vehLoader().load(VEH_DIR+'lod/'+id+'.glb',gl=>{shrinkTextures(gl.scene);
     const model=gl.scene;model.rotation.y=-Math.PI/2;
     model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
       if(nm==='Body')n.userData.paint=true;
@@ -6909,7 +6922,7 @@ async function loadFreeRealAssets(){
   REAL_ASSETS.loading=true;window.__realAssetsReady=false;
   if(!THREE.GLTFLoader||!THREE.SkeletonUtils||!THREE.SkeletonUtils.clone)throw new Error('GLTFLoader or SkeletonUtils failed to load.');
   const loader=new THREE.GLTFLoader();
-  const load1=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>resolve(gltf),undefined,reject));
+  const load1=url=>new Promise((resolve,reject)=>loader.load(url,gltf=>{shrinkTextures(gltf.scene);resolve(gltf);},undefined,reject));
   /* a slow or flaky connection gets three tries per file before giving up on it */
   const load=async url=>{let e;for(let k=0;k<3;k++){try{return await load1(url);}catch(err){e=err;await new Promise(r=>setTimeout(r,1500*(k+1)));}}throw e;};
   /* rb_p* police, rb_g* GAI in the lime vest, rb_s* the special unit; the other rb_* are Rocketbox townspeople with face blendshapes */
