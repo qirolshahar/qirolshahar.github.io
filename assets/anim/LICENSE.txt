@@ -1,0 +1,11 @@
+mm_walk.bin / mm_walk.json
+
+Motion data derived from the 100STYLE dataset ("Neutral" style: idle, forward walk, transitions),
+retargeted to the Rocketbox skeleton and resampled to 30 fps.
+
+100STYLE dataset - Ian Mason, Sebastian Starke, Taku Komura
+"Real-Time Style Modelling of Human Locomotion via Feature-Wise Transformations and Local Motion Phases" (2022)
+https://ianxmason.github.io/100style/
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Changes: retargeted, trimmed, resampled, feature vectors added.

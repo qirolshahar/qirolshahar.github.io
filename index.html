@@ -901,7 +901,7 @@ button{cursor:pointer}
     <details class="keysbox"><summary>BOSHQARUV TUGMALARI</summary>
       <div class="keys">
         <div><b>W A S D</b>yurish</div><div><b>SICHQONCHA</b>qarash, nishon</div>
-        <div><b>CHAP TUGMA</b>otish</div><div><b>SHIFT</b>yugurish</div>
+        <div><b>CHAP TUGMA</b>otish</div><div><b>SHIFT</b>yugurish</div><div><b>C</b>sekin yurish</div>
         <div><b>SPACE</b>sakrash / qo‘l tormozi</div><div><b>E</b>mashina, eshik, harakat</div>
         <div><b>F</b>talon qilish</div><div><b>R</b>qayta o‘qlash</div>
         <div><b>1 2 3 4</b>qurol tanlash</div><div><b>Q</b>radio</div>
@@ -3267,6 +3267,83 @@ function randHuman(){return buildHuman({skin:pick(SKINS),hair:pick(HAIRS),shirt:
 const _strA=new THREE.Vector3(),_strB=new THREE.Vector3();
 const _hlQ=new THREE.Quaternion(),_hlP=new THREE.Quaternion(),_hlA=new THREE.Vector3(0,1,0),_hlX=new THREE.Vector3(1,0,0),_hlV=new THREE.Vector3(),_hlE=new THREE.Euler(0,0,0,'YXZ');
 function rotBoneWorld(b,axis,ang){b.parent.getWorldQuaternion(_hlP);_hlQ.setFromAxisAngle(axis,ang);const inv=_hlP.clone().invert();b.quaternion.premultiply(inv.multiply(_hlQ).multiply(_hlP));}
+/* ====================== MOTION MATCHING (real motion capture) ======================
+   Walking, standing, starting, stopping and turning come from five minutes of real captured human motion
+   (100STYLE dataset, "Neutral" style, CC BY 4.0 - Ian Mason, Sebastian Starke, Taku Komura), retargeted
+   offline onto the Rocketbox skeleton. Every ~0.1 s the database is searched for the moment whose feet,
+   hip velocity and next second of path best match where this person is going; the jump to it is hidden
+   by inertialization (the old pose's offset decays away in ~0.1 s). Running stays on the run clip. */
+const MM={ready:false,n:0,nb:0,bones:null,Q:null,HP:null,F:null,SPD:null,ok:null,mu:null,sc:null,_q:new Float32Array(27),users:0};
+async function loadMM(){
+  try{
+    const meta=await (await fetch('assets/anim/mm_walk.json')).json(),buf=await (await fetch('assets/anim/mm_walk.bin')).arrayBuffer();
+    const n=meta.n,nb=meta.bones.length;let o=0;
+    const q16=new Int16Array(buf,o,n*nb*4);o+=n*nb*8;const HP=new Float32Array(buf,o,n*3);o+=n*12;
+    const f16=new Int16Array(buf,o,n*27);o+=n*54;const SPD=new Float32Array(buf.slice(o,o+n*4));
+    const Q=new Float32Array(n*nb*4);for(let i=0;i<Q.length;i++)Q[i]=q16[i]/32767;
+    const F=new Float32Array(n*27);for(let i=0;i<F.length;i++)F[i]=f16[i]/meta.fq;
+    const ok=new Uint8Array(n);for(const [a,b] of meta.segs)for(let i=a;i<b-32;i++)ok[i]=1;
+    Object.assign(MM,{n,nb,bones:meta.bones,Q,HP,F,SPD,ok,segs:meta.segs,mu:meta.mu,sc:meta.sc,ready:true});
+  }catch(e){console.warn('motion matching data unavailable',e);}
+}
+function mmSeg(i){for(const s of MM.segs)if(i>=s[0]&&i<s[1])return s;return MM.segs[0];}
+function mmSearch(q,cur){
+  const F=MM.F,ok=MM.ok,n=MM.n;let best=-1,bd=1e9;
+  /* staying on the current stream is favoured a little so it does not flicker between near-equal choices */
+  if(cur>=0&&ok[cur|0]){const o=(cur|0)*27;let d=0;for(let k=0;k<27;k++){const e=F[o+k]-q[k];d+=e*e;}best=cur|0;bd=d*.7;}
+  for(let i=0;i<n;i++){if(!ok[i])continue;const o=i*27;let d=0;
+    for(let k=0;k<27;k++){const e=F[o+k]-q[k];d+=e*e;if(d>=bd)break;}
+    if(d<bd){bd=d;best=i;}}
+  return best;
+}
+const _mmQa=new THREE.Quaternion(),_mmQb=new THREE.Quaternion(),_mmQc=new THREE.Quaternion();
+function mmPose(i,f,bi,out){const Q=MM.Q,nb=MM.nb,a=((i*nb)+bi)*4,j=Math.min(i+1,MM.n-1),b=((j*nb)+bi)*4;
+  _mmQa.set(Q[a],Q[a+1],Q[a+2],Q[a+3]);_mmQb.set(Q[b],Q[b+1],Q[b+2],Q[b+3]);return out.copy(_mmQa).slerp(_mmQb,f);}
+/* vx,vz: current world velocity; dvx,dvz: where it wants to go. Returns true while the pose is driven here. */
+function mmTick(h,dt,want,speed){
+  const st=h._mm||(h._mm={i:-1,t:Math.random()*.1,w:0,off:null,offH:new THREE.Vector3(),last:null,lastH:new THREE.Vector3(),bones:null,k:1});
+  if(!st.bones){st.bones=MM.bones.map(n=>h.bones[n]||null);st.off=MM.bones.map(()=>new THREE.Quaternion());st.last=MM.bones.map(()=>new THREE.Quaternion());
+    const hp=h.bones.Hips&&h.bones.Hips.parent;st.k=hp&&hp.name==='Bip01'&&hp.position.y>10?hp.position.y/89.518:1;}
+  st.w=damp(st.w,want?1:0,want?9:12,dt);
+  if(st.w<.01&&!want){st.i=-1;return false;}
+  const yaw=h.g.rotation.y,cy=Math.cos(yaw),sy=Math.sin(yaw);
+  const v=h._mmV||{vx:Math.sin(yaw)*speed,vz:Math.cos(yaw)*speed,dvx:Math.sin(yaw)*speed,dvz:Math.cos(yaw)*speed};
+  /* world -> this person's frame (x = left, z = forward) */
+  const lx=(x,z)=>x*cy-z*sy,lz=(x,z)=>x*sy+z*cy;
+  st.t-=dt;
+  const seg=st.i>=0?mmSeg(st.i|0):null;
+  if(st.i<0||st.t<=0||(seg&&st.i>=seg[1]-2)){
+    st.t=h===me.hum?.1:.2;
+    const q=MM._q,mu=MM.mu,sc=MM.sc;
+    if(st.i>=0){const o=(st.i|0)*27;for(let k=0;k<12;k++)q[k]=MM.F[o+k]/sc[k]+mu[k];}else{q[0]=.1;q[1]=.1;q[2]=0;q[3]=-.1;q[4]=.1;q[5]=0;for(let k=6;k<12;k++)q[k]=0;}
+    q[12]=lx(v.vx,v.vz);q[13]=0;q[14]=lz(v.vx,v.vz);
+    const K=4,dang=Math.hypot(v.dvx,v.dvz)>.3?wrapPi(Math.atan2(v.dvx,v.dvz)-yaw):0;
+    [1/3,2/3,1].forEach((t,j)=>{const e=(1-Math.exp(-K*t))/K;
+      const px=v.dvx*t+(v.vx-v.dvx)*e,pz=v.dvz*t+(v.vz-v.dvz)*e;q[15+j*2]=lx(px,pz);q[16+j*2]=lz(px,pz);
+      const a=dang*(1-Math.exp(-5*t));q[21+j*2]=Math.sin(a);q[22+j*2]=Math.cos(a);});
+    for(let k=0;k<27;k++)q[k]=(q[k]-mu[k])*sc[k];
+    for(let k=0;k<12;k++)q[k]*=st.i>=0?1:.3;
+    const best=mmSearch(q,st.i>=0?st.i:-1);
+    if(best>=0&&(st.i<0||Math.abs(best-st.i)>3||mmSeg(best)!==seg)){
+      if(st.i>=0&&st.w>.05){for(let b=0;b<MM.nb;b++){mmPose(best,0,b,_mmQc);st.off[b].copy(st.last[b]).multiply(_mmQc.invert());}
+        st.offH.set(st.lastH.x-MM.HP[best*3],st.lastH.y-MM.HP[best*3+1],st.lastH.z-MM.HP[best*3+2]);}
+      else{for(const o of st.off)o.identity();st.offH.set(0,0,0);}
+      st.i=best;}
+  }
+  /* play on, at a rate that keeps the feet planted for the speed actually moved */
+  const ds=MM.SPD[st.i|0];const rate=ds>.35&&speed>.2?clamp(speed/ds,.75,1.35):1;
+  st.i+=dt*30*rate;
+  const i0=Math.floor(st.i),fr=st.i-i0;
+  const decay=1-Math.exp(-dt*6.9);
+  const HP=MM.HP,j=Math.min(i0+1,MM.n-1);
+  for(let b=0;b<MM.nb;b++){const bone=st.bones[b];st.off[b].slerp(_mmQa.identity(),decay);
+    mmPose(i0,fr,b,_mmQc);st.last[b].copy(st.off[b]).multiply(_mmQc);
+    if(bone)bone.quaternion.slerp(st.last[b],st.w);}
+  st.offH.multiplyScalar(1-decay);
+  st.lastH.set(lerp(HP[i0*3],HP[j*3],fr)+st.offH.x,lerp(HP[i0*3+1],HP[j*3+1],fr)+st.offH.y,lerp(HP[i0*3+2],HP[j*3+2],fr)+st.offH.z);
+  const hb=h.bones.Hips;if(hb){const k=st.k;hb.position.x=lerp(hb.position.x,st.lastH.x*k,st.w);hb.position.y=lerp(hb.position.y,st.lastH.y*k,st.w);hb.position.z=lerp(hb.position.z,st.lastH.z*k,st.w);}
+  return true;
+}
 function locoPost(h,speed,dt,off,aim,air){
   const g=h.g,yaw=g.rotation.y;if(dt<=0)return;dt=Math.min(dt,.1);
   if(h._ly===undefined){h._ly=yaw;h._ps=speed;h._yr=0;h._acc=0;h._lean=0;h._tip=0;h._hl=0;h._hp=0;h._gz=0;h._gp=0;h._gT=1+Math.random()*3;h._ph=Math.random()*100;}
@@ -3342,6 +3419,9 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     else if(speed>.25){clip='Walk';ts=clamp(speed/1.25,.55,1.6);}
     else{const ic=h.idleClip||'Idle';clip=realClipName(h,ic)?ic:'Talk';}
     if(clip!=='Run')h._stride=1;
+    /* walking and plain standing come from the motion-capture database (see MM above) */
+    let mmWant=false;
+    if(MM.ready&&(clip==='Walk'||(clip==='Idle'&&(h.idleClip||'Idle')==='Idle')||(clip==='Talk'&&!h.idleClip))&&(h===me.hum||h.g.position.distanceToSquared(camera.position)<48*48)){mmWant=true;clip='Idle';repeat=true;}
     playRealHumanClip(h,clip,repeat);
     /* the gun goes away (holstered) while waving, cheering or dancing - a pistol in a waving hand looks wrong */
     if(h.gunG){if(activeEmote&&!h._emG){h._emG=true;h._emV=h.gunG.visible;h.gunG.visible=false;}else if(!activeEmote&&h._emG){h._emG=false;h.gunG.visible=h._emV;}}
@@ -3352,6 +3432,7 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     if(clip==='Running jump'&&h.activeAction){if(!h._rjT){h._rjT=1;h.activeAction.time=.2;}h.activeAction.timeScale=.82;}else h._rjT=0;
     if(h.mixer)h.mixer.update(dt);
     if(h._snap)snapApply(h,dt);
+    if(mmWant||(h._mm&&h._mm.w>.01))mmTick(h,dt,mmWant,speed);
     locoPost(h,speed,dt,dead||activeEmote||!!(h.forceClip&&S.t<h.forceUntil),aim,air);
     rifleTwoHand(h,aim&&!dead&&!activeEmote&&!(h.forceClip&&S.t<h.forceUntil));
     return;
@@ -4879,7 +4960,7 @@ function updFoot(dt){
     if(K.ArrowLeft)me.yaw+=dt*1.9;if(K.ArrowRight)me.yaw-=dt*1.9;if(K.ArrowUp)me.pitch=clamp(me.pitch+dt*1.2,-1.2,1.2);if(K.ArrowDown)me.pitch=clamp(me.pitch-dt*1.2,-1.2,1.2);
   }
   me.aim=!typing&&(ptr.rmb||(ptr.lmb&&me.wi>0)||TC.fire&&me.wi>0);
-  const speed=me.aim?2.7:(I.sprint?6.6:3.5);
+  const speed=me.aim?2.7:(I.sprint?6.6:(me.walkMode?1.45:3.5));
   const l=Math.hypot(I.f,I.s);let mx=0,mz=0;
   if(l>.05&&!typing){const n=Math.min(1,l);const dx=(Math.sin(me.yaw)*I.f-Math.cos(me.yaw)*I.s)/l,dz=(Math.cos(me.yaw)*I.f+Math.sin(me.yaw)*I.s)/l;mx=dx*speed*n;mz=dz*speed*n;}
   if(me.aim||typing){me.vx=damp(me.vx||0,mx,10,dt);me.vz=damp(me.vz||0,mz,10,dt);}
@@ -4904,6 +4985,7 @@ function updFoot(dt){
   if(me.y<=floor){me.y=me.ground?damp(me.y,floor,22,dt):floor;if(me.y<floor)me.y=floor;if(me.vy<0)me.vy=0;me.ground=true;}else if(me.y>floor+.05)me.ground=false;
   if(me.ground&&me.y<floor+.01)me.y=floor;
   me.spd=Math.hypot(me.vx,me.vz);
+  {const v=me.hum._mmV||(me.hum._mmV={});v.vx=me.vx;v.vz=me.vz;v.dvx=mx;v.dvz=mz;}
   const firing=ptr.lmb||TC.fire;
   if(me.aim||(firing&&me.wi>0))me.h=dampAng(me.h,me.yaw,16,dt);else if(me.spd>.4)me.h=dampAng(me.h,Math.atan2(me.vx,me.vz),12,dt);
   me.fireT=Math.max(0,me.fireT-dt);me.invuln=Math.max(0,me.invuln-dt);me.punch=Math.max(0,(me.punch||0)-dt);
@@ -6567,6 +6649,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyX'&&me.car&&!S.chat){taxiToggle();}
   if(e.code==='KeyQ'&&me.car){AU.station=(AU.station+1)%musicStations();}
   if(e.code==='KeyC'&&me.car){cam.mode=(cam.mode+1)%3;cam.snap=true;}
+  else if(e.code==='KeyC'&&!me.car&&!S.chat){me.walkMode=!me.walkMode;toast(me.walkMode?'Sekin yurish':'Oddiy yurish (yugurish)');}
   if(e.code==='KeyH'&&me.car){AU.horn();if(S.t-(me._hornNet||0)>.35){me._hornNet=S.t;netEmit('horn',{x:+me.car.x.toFixed(1),z:+me.car.z.toFixed(1)});}for(const p of PEDS)if(p.kind==='civ'&&!p.dead&&dist2(p.x,p.z,me.car.x,me.car.z)<180&&Math.abs(wrapPi(Math.atan2(p.x-me.car.x,p.z-me.car.z)-me.car.h))<.72){p.state='flee';p.t=0;p.fx=Math.sin(me.car.h);p.fz=Math.cos(me.car.h);voxSay('civ_flee',p.x,p.y+1.6,p.z,{key:p,gcd:'horn-reaction',gcdT:3.5,vol:.8});}}
   if(e.code==='KeyT'){e.preventDefault();openChat();}
 });
@@ -6785,6 +6868,7 @@ async function loadFreeRealAssets(){
       catch(error){console.warn('Person asset unavailable:',name,error);return null;}
     }));
   REAL_ASSETS.people=loaded.filter(Boolean);
+  loadMM();
   if(REAL_ASSETS.people.length<3)throw new Error('At least three real rigged human GLB files are required.');
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
   upgradeLiveHumans();
