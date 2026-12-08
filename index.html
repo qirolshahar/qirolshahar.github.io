@@ -4102,17 +4102,24 @@ function updPed(p,dt,dpl){
       aim=false;p.vT=(p.vT===undefined?rnd(.5,2):p.vT)-dt;if(p.vT<=0&&d<30){p.vT=rnd(6,10);voxSay('gai_chase',p.x,p.y+1.6,p.z,{key:p,open:true});}
     }
     else if(me.wanted>0&&!me.dead){
-      // Give an on-foot player room to flee: officers maintain a visible perimeter instead of body-blocking at arm's length.
-      if(!me.car&&me.spd>1.5&&d>15){spd=me.spd>4.8?5.1:4.35;p.x+=Math.sin(p.rot)*spd*dt;p.z+=Math.cos(p.rot)*spd*dt;}
-      else if(!me.car&&me.spd>1.5&&d<10){spd=-3.8;p.x-=Math.sin(p.rot)*3.8*dt;p.z-=Math.cos(p.rot)*3.8*dt;}
-      else if(!me.car&&me.spd<=1.5&&d>1.5){spd=3.0;p.x+=Math.sin(p.rot)*spd*dt;p.z+=Math.cos(p.rot)*spd*dt;}
-      else if(me.car&&d>13){spd=4.8;p.x+=Math.sin(p.rot)*spd*dt;p.z+=Math.cos(p.rot)*spd*dt;}
-      else if(me.car&&d<8){spd=-2.2;p.x-=Math.sin(p.rot)*2.2*dt;p.z-=Math.cos(p.rot)*2.2*dt;}
+      /* chase: while they can see you they run at you (as fast as a jogging player, nearly a sprinting one) to make the
+         arrest; at four stars and more they hold a firing distance instead. Out of sight they run to where you were
+         last seen and look around there */
+      const W=me.wanted,mv=v=>{spd=v;p.x+=Math.sin(p.rot)*v*dt;p.z+=Math.cos(p.rot)*v*dt;};
+      if(!me.seen){const lx=(me.lkx??me.x)-p.x,lz=(me.lkz??me.z)-p.z,ld=Math.hypot(lx,lz);
+        if(ld>3){p.rot=dampAng(p.rot,Math.atan2(lx,lz),6,dt);mv(ld>20?5.6:4.2);}
+        else{p.srT=(p.srT||0)-dt;if(p.srT<=0){p.srT=rnd(1.5,3);p.srA=p.rot+rnd(-2,2);}p.rot=dampAng(p.rot,p.srA,3,dt);mv(1.6);}
+        aim=false;}
+      else if(!me.car){
+        if(W>=4){if(d>18)mv(d>28?6.3:5.6);else if(d<8)mv(-1.6);}
+        else if(d>1.3)mv(d>10?(me.spd>5.5?6.4:6.0):(me.spd>3?5.6:3.4));}
+      else{if(d>13)mv(d>30?6.2:5.4);else if(d<7)mv(-2.2);}
       p.vT=(p.vT===undefined?rnd(.5,3):p.vT)-dt;if(p.vT<=0&&d<32){p.vT=rnd(7,13);voxSay('cop_chase',p.x,p.y+1.6,p.z,{key:p});}
       p.fireT-=dt;
       /* fire only when the officer is really there for you: close, roughly in view (or very close), and not at a car already speeding away */
       const inView=d<14||(-(dx*camDir.x+dz*camDir.z))/d>.4;
-      if(p.fireT<=0&&d<34&&!me.interior&&inView&&!(me.car&&me.car.spd>12)){
+      const armed=me.wi>0&&(me.aim||me.fireT>0||W>=3);
+      if(p.fireT<=0&&me.seen&&armed&&d<38&&!me.interior&&inView&&!(me.car&&me.car.spd>16)){
         if(p.swat){p.burst=(p.burst||0)+1;p.fireT=p.burst%3?.11:rnd(1,1.8);}else p.fireT=rnd(.8,1.6);const eye=1.5;
         const ox=p.x,oy=p.y+eye,oz=p.z,tx=me.x,ty=me.y+1.2,tz=me.z;const L=Math.hypot(tx-ox,ty-oy,tz-oz),dd=[(tx-ox)/L,(ty-oy)/L,(tz-oz)/L];
         if(rayCols(ox,oy,oz,dd[0],dd[1],dd[2],L)>=L-.1){
@@ -4267,7 +4274,7 @@ function stepCar(c,inp,dt){
   const vmax=T.vmax*power;let acc=0;
   if(inp.thr>0&&fwd>=-1){const ratio=clamp(fwd/vmax,0,1.25);acc=T.acc*power*(1-Math.pow(ratio,2.1))*inp.thr;}else if(inp.thr>0)acc=T.acc*1.4;
   else acc=-(1.8+.0007*fwd*Math.abs(fwd))*Math.sign(fwd);
-  if(inp.brk>0){if(fwd>1.5)acc-=32*inp.brk;else acc-=6*inp.brk;}
+  if(inp.brk>0){if(fwd>1.5)acc-=32*inp.brk;else if(inp.stop)acc-=clamp(fwd*10,-12,12);else acc-=6*inp.brk;}/* stop: hold still (a held brake used to turn into reverse) */
   if(inp.hb&&Math.abs(fwd)>8)acc-=3;
   fwd+=acc*dt;if(fwd<-9)fwd=-9;
   {const dF=fwd-fwd0;c.vx+=fx_*dF;c.vz+=fz_*dF;}
@@ -4383,7 +4390,9 @@ function aiCar(c,dt,inp){
       for(const dd of AXES){if(dd[0]===-d[0]&&dd[1]===-d[1])continue;const ti=ni+dd[0],tj=nj+dd[1];if(ti<0||tj<0||ti>NB||tj>NB)continue;opts.push(dd);}
       if(!opts.length)opts.push([-d[0],-d[1]]);
       const straight=opts.find(o=>o[0]===d[0]&&o[1]===d[1]);a.next=(straight&&Math.random()<.62)?straight:pick(opts);
-      if(c.kind==='cop'&&c.siren&&me.wanted>0){const r=route(nodeId(ni,nj),nearestNode(me.x,me.z));if(r.length>1){const p1=nodePos(r[0]),p2=nodePos(r[1]);const wx=Math.sign(p2[0]-p1[0]),wz=Math.sign(p2[1]-p1[1]);const o=opts.find(q=>q[0]===wx&&q[1]===wz);if(o)a.next=o;else if(straight)a.next=straight;}}
+      if(c.kind==='cop'&&c.siren&&me.wanted>0){const r=route(nodeId(ni,nj),nearestNode(me.lkx??me.x,me.lkz??me.z));if(r.length>1){const p1=nodePos(r[0]),p2=nodePos(r[1]);const wx=Math.sign(p2[0]-p1[0]),wz=Math.sign(p2[1]-p1[1]);const o=opts.find(q=>q[0]===wx&&q[1]===wz);if(o)a.next=o;
+          /* the way back is a U-turn we cannot make at a junction: turn off toward the target instead of driving on away from it */
+          else{const tx_=me.lkx??me.x,tz_=me.lkz??me.z;let bo=null,bd=1e18;for(const q of opts){const [qx,qz]=nodePos(nodeId(ni+q[0],nj+q[1]));const dd=dist2(qx,qz,tx_,tz_)+(q===straight?PITCH*PITCH*.5:0);if(dd<bd){bd=dd;bo=q;}}a.next=bo||straight;}}}
     }
     const turning=a.next&&(a.next[0]!==d[0]||a.next[1]!==d[1]);
     if(turning&&ahead<28)vt=Math.min(vt,c.kind==='cop'&&c.siren?11:7);
@@ -4391,9 +4400,16 @@ function aiCar(c,dt,inp){
     if(!ignore&&lightGreen(d[1]===0?0:1,1.5)<1&&ahead>11.5&&ahead<30)vt=Math.min(vt,Math.max(0,(ahead-12.5)*1.1));
     if(ahead<(turning?6:3)&&a.next){a.d=a.next;a.next=null;}
   }
+  const siren=c.kind==='cop'&&c.siren;let pass=false;
   for(const o of CARS){if(o===c||o.dead)continue;const dx=o.x-c.x,dz=o.z-c.z;if(dx*dx+dz*dz>24*24)continue;
     const lz=dx*fx_+dz*fz_,lx=dx*cs-dz*sn;
-    if(lz>0&&lz<18&&Math.abs(lx)<2.4){const gap=lz-6.5;vt=Math.min(vt,Math.max(0,o.fwd)*.9+Math.max(0,gap)*.8);}}
+    /* a cruiser on a call goes round slow traffic through the oncoming lane instead of queueing behind it */
+    if(siren&&lz>0&&lz<22&&Math.abs(lx)<2.4&&o.kind!=='cop'){pass=true;if(lz<5.5)vt=Math.min(vt,Math.max(4,o.fwd));continue;}
+    if(lz>0&&lz<18&&Math.abs(lx)<2.4){const gap=lz-6.5;vt=Math.min(vt,Math.max(0,o.fwd)*.9+Math.max(0,gap)*.8);}
+    /* civilians pull over and slow when a siren comes up behind them */
+    if(c.kind!=='cop'&&o.kind==='cop'&&o.siren&&lz<0&&lz>-28&&Math.abs(lx)<3){vt=Math.min(vt,5);c.yieldT=1.2;}}
+  if(pass){c.passT=1.4;}if(c.passT>0){c.passT-=dt;const k=3.7*Math.min(1,c.passT/.5);tx+=cs*k;tz-=sn*k;}
+  if(c.yieldT>0){c.yieldT-=dt;tx-=cs*1.3;tz+=sn*1.3;}
   if(!me.car&&!me.interior){const dx=me.x-c.x,dz=me.z-c.z;const lz=dx*fx_+dz*fz_,lx=dx*cs-dz*sn;if(lz>0&&lz<12&&Math.abs(lx)<2.2)vt=Math.min(vt,Math.max(0,(lz-4)*.9));}
   for(const p of PEDS){if(p.dead||p.gone)continue;const dx=p.x-c.x,dz=p.z-c.z;if(dx*dx+dz*dz>200)continue;const lz=dx*fx_+dz*fz_,lx=dx*cs-dz*sn;if(lz>0&&lz<12&&Math.abs(lx)<2)vt=Math.min(vt,Math.max(0,(lz-3.5)*.9));}
   if(c.panic>0){c.panic-=dt;vt=Math.max(vt,16);}
@@ -4407,8 +4423,8 @@ function copCar(c,dt,inp){
   if(me.wanted<=0||me.dead||me.interior){a.speed=Math.min(a.speed,14);return aiCar(c,dt,inp);}
   const dx=me.x-c.x,dz=me.z-c.z,d=Math.hypot(dx,dz);
   // Once officers have dismounted, park the cruiser so it cannot pin the player against the curb.
-  if(c.cops&&!me.car){inp.steer=0;inp.thr=0;inp.brk=c.spd>.45?1:0;inp.hb=false;return true;}
-  const losOK=d<50&&rayCols(c.x,1.2,c.z,dx/d,0,dz/d,d)>=d-1;
+  if(c.cops&&!me.car){inp.steer=0;inp.thr=0;inp.brk=1;inp.stop=true;inp.hb=false;return true;}
+  const losOK=d<70&&rayCols(c.x,1.2,c.z,dx/d,0,dz/d,d)>=d-1;
   if(!losOK){a.speed=26;c.cops=false;return aiCar(c,dt,inp);}
   /* close and visible: dismount near an on-foot player, otherwise ram */
   if(d<28&&(!me.car||me.car.spd<3)&&c.spd<4.5&&!c.cops){c.cops=true;
@@ -4438,7 +4454,7 @@ const SOFT_WHY=['GAIdan qochish','Davlat mulkini buzish','O‘g‘irlangan mashi
 function crime(level,why){
   if(me.interior&&level<2)return;
   if(SOFT_WHY.includes(why)){if(me.wanted===0||me.soft)me.soft=true;}else if(level>0)me.soft=false;
-  if(level>me.wanted){me.wanted=Math.min(5,level);me.wT=0;toast('QIDIRUV: '+'★'.repeat(me.wanted)+' ('+why+')');
+  if(level>me.wanted){me.wanted=Math.min(5,level);me.wT=0;me.spawnT=Math.min(me.spawnT||0,.4);me.lkx=me.x;me.lkz=me.z;me.seen=true;toast('QIDIRUV: '+'★'.repeat(me.wanted)+' ('+why+')');
     const w=String(why).toLowerCase();voxSay(w.includes('o‘g‘ir')?'d_carjack':(w.includes('tal')?'d_rob':'d_shoot'),0,0,0,{radio:true,gcd:'disp',gcdT:6});}
   else if(level>0)me.wT=0;
 }
@@ -4707,21 +4723,45 @@ function updObjMark(){
 let updateObj=()=>{};
 
 /* ====================== POLICE SPAWNING / WANTED ====================== */
+/* a street point 55-115 m away, preferably behind the camera (cars do not pop up in view), facing toward the player */
+function spawnCopSpot(){
+  let best=null,bs=-1e9;
+  for(let tries=0;tries<26;tries++){
+    const horiz=Math.random()<.5,t=rnd(14,76);let x,z,d;
+    if(horiz){const i2=Math.floor(Math.random()*NB),j2=Math.floor(Math.random()*(NB+1));z=gl(j2);x=gl(i2)+RH+t;d=[x<me.x?1:-1,0];z+=d[0]*4.5;}
+    else{const i=Math.floor(Math.random()*(NB+1)),j=Math.floor(Math.random()*NB);x=gl(i);z=gl(j)+RH+t;d=[0,z<me.z?1:-1];x-=d[1]*4.5;}
+    const dx=x-me.x,dz=z-me.z,dd=Math.hypot(dx,dz);if(dd<55||dd>115)continue;
+    if(streetOwner(x,z))continue;let free=true;for(const c of CARS){if(!c.dead&&dist2(c.x,c.z,x,z)<64){free=false;break;}}if(!free)continue;
+    const front=(dx*camDir.x+dz*camDir.z)/dd;const sc=-front*2-Math.abs(dd-75)/40+Math.random()*.3;
+    if(sc>bs){bs=sc;best={x,z,d};}
+  }
+  return best;
+}
 function updWanted(dt){
   const W=me.wanted;
   if(W<=0){me.search=false;return;}
-  let near=false;for(const c of CARS)if(c.kind==='cop'&&!c.dead&&c.siren&&dist2(c.x,c.z,me.x,me.z)<52*52){near=true;break;}
-  if(!near)for(const p of PEDS)if(p.kind==='cop'&&!p.dead&&dist2(p.x,p.z,me.x,me.z)<34*34){near=true;break;}
-  if(HELI&&dist2(HELI.x,HELI.z,me.x,me.z)<70*70)near=true;
+  /* the police only know where you are while one of them can actually see you: a car within 75 m or an officer
+     within 50 m with a clear line of sight, or the helicopter overhead. Out of sight they go to the last place you
+     were seen and search there; the stars only start to fade once nobody has seen you for a while */
+  me.seeT=(me.seeT||0)-dt;
+  if(me.seeT<=0){me.seeT=.25;let seen=false;const ey=me.y+1.2;
+    const los=(x,y,z)=>{const dx=me.x-x,dy=ey-y,dz=me.z-z,L=Math.hypot(dx,dy,dz);return L<1.5||rayCols(x,y,z,dx/L,dy/L,dz/L,L)>=L-.6;};
+    if(me.lkx===undefined){me.lkx=me.x;me.lkz=me.z;}
+    for(const c of CARS){if(c.kind!=='cop'||c.dead||!c.siren)continue;const d2=dist2(c.x,c.z,me.x,me.z);if(d2<75*75&&los(c.x,c.y+1.3,c.z)){seen=true;break;}}
+    if(!seen)for(const p of PEDS){if(p.kind!=='cop'||p.dead)continue;const d2=dist2(p.x,p.z,me.x,me.z);if(d2<50*50&&los(p.x,p.y+1.6,p.z)){seen=true;break;}}
+    if(HELI&&dist2(HELI.x,HELI.z,me.x,me.z)<95*95)seen=true;
+    if(me.interior)seen=false;
+    me.seen=seen;if(seen){me.lkx=me.x;me.lkz=me.z;if(me.car){me.lkx+=me.car.vx*.8;me.lkz+=me.car.vz*.8;}}}
+  const near=!!me.seen;
   if(me.search&&near)voxSay('d_seen',0,0,0,{radio:true,gcd:'disp',gcdT:14});
   me.search=!near;
   if(near)me.wT=0;else me.wT+=dt;
-  if(me.wT>9+W*2){me.wanted--;me.wT=0;toast(me.wanted?'Qidiruv pasaydi':'Qidiruvdan qutuldingiz!',2);if(me.wanted===0){objEvent('clear');voxSay('d_lost',0,0,0,{radio:true,gcd:'disp',gcdT:2});}}
+  if(me.wT>10+W*5){me.wanted--;me.wT=0;toast(me.wanted?'Qidiruv pasaydi':'Qidiruvdan qutuldingiz!',2);if(me.wanted===0){objEvent('clear');voxSay('d_lost',0,0,0,{radio:true,gcd:'disp',gcdT:2});}}
   /* keep cop cars around */
-  const target=[0,1,2,3,3,4][W];let have=0;for(const c of CARS)if(c.kind==='cop'&&!c.dead&&c.siren&&c.driver==='ai')have++;
+  const target=[0,2,3,4,5,6][W];let have=0;for(const c of CARS)if(c.kind==='cop'&&!c.dead&&c.siren&&c.driver==='ai'&&dist2(c.x,c.z,me.x,me.z)<200*200)have++;
   me.spawnT=(me.spawnT||0)-dt;
   if(have<target&&me.spawnT<=0&&!me.interior){
-    me.spawnT=2.8;const sp=spawnTraffic();
+    me.spawnT=1.6;const sp=spawnCopSpot()||spawnTraffic();
     const wantOmon=W>=3&&!CARS.some(o=>o.omon&&!o.dead&&!o.cops);
     if(sp){const c=wantOmon?makeCar('omon',0x0c0d0f,'cop'):makeCar('police',0xf2f2f2,'cop');if(wantOmon)c.omon=true;c.driver='ai';c.ai={d:sp.d,next:null,speed:22,node:-1,route:null,rt:0,reverse:0};placeCar(c,sp.x,sp.z,Math.atan2(sp.d[0],sp.d[1]));c.siren=true;CARS.push(c);}
   }
@@ -5190,9 +5230,9 @@ function updCars(dt){carBuildBudget=1;tickDoors(dt);
     if(c.dead){c.wreckT+=dt;if((c.wreckT>45&&d2>40*40)||c.wreckT>120){scene.remove(g);CARS.splice(i,1);continue;}}
     const far=d2>170*170;if(far&&!chase){g.visible=false;continue;}g.visible=!far;
     if(!c.dead)carKnock(c,dt);
-    let inp=_inp;inp.steer=0;inp.thr=0;inp.brk=0;inp.hb=false;
+    let inp=_inp;inp.steer=0;inp.thr=0;inp.brk=0;inp.hb=false;inp.stop=false;
     if(c.driver==='player')inp=playerDriveInput();
-    else if(c.doorHold&&!c.dead){inp.brk=1;inp.thr=0;}
+    else if(c.doorHold&&!c.dead){inp.brk=1;inp.thr=0;inp.stop=true;}
     else if(c.driver==='ai'&&!c.dead){if(c.kind==='cop')copCar(c,dt,inp);else aiCar(c,dt,inp);}
     if(c.driver==='net'){if(!c.dead)netCarMove(c,dt);}
     else if((c.driver&&!(c.doorHold&&c.spd<.05))||c.spd>.15||c.dead||Math.abs(c.spin)>.01){
