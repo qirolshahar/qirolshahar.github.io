@@ -60,6 +60,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 
 ## Vehicle library (assets/vehicles/openx)
 - 37 vehicles from "OpenX Assets" by Dogan Ulus / vevalabs (https://github.com/vevalabs/openx-assets), release 20261015. License: MPL-2.0 AND CC-BY-4.0 (texts in assets/vehicles/openx/LICENSES, upstream per-file notice in REUSE-upstream.toml). Modified here: branding meshes removed, the two front doors kept as separate hinged parts (so they can open), the interior kept, meshes joined, simplified and Draco-compressed. A far-distance version of each car (assets/vehicles/openx/lod) is derived from the same model: flattened into three parts and decimated.
+- assets/vehicles/openx/chevrolet_cobalt_2014.glb (+ lod/): "chevrolet Cobalt ltz" by uzb_rx7 on Sketchfab (https://sketchfab.com/3d-models/chevrolet-cobalt-ltz-6bbacfcb4c224acda978f5ee74554b58), license CC-BY-4.0 (as stated by the uploader). Modified here: converted to the OpenX part layout (body, hinged front doors, four wheels), materials remapped, simplified, Draco-compressed, and a far-distance LOD made from it.
 - Original 3D models (all CC-BY-4.0, via Sketchfab):
   - razor24: audi_q7_2015, audi_tt_2014_roadster, dacia_duster_2010, hyundai_tucson_2015, mini_countryman_2017, fiat_ducato_2014
   - Ajay Gawde (aagawde): mercedes_sl65amg_2008_black, gmc_hummer_2021
