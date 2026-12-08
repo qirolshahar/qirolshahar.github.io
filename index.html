@@ -2341,17 +2341,10 @@ function buildHospital(s,L){
   const fr=new THREE.Mesh(new THREE.BoxGeometry(5.1,.22,.22),new THREE.MeshStandardMaterial({color:0xcfd4d8,metalness:.7,roughness:.3}));
   for(const zz of [-6.4,6.4]){const f=fr.clone();f.position.set(fx+face*2.6,y0+3.55,cz+zz);world.add(f);
     const p=new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,3.5,8),fr.material);p.position.set(fx+face*4.9,y0+1.75,cz+zz);world.add(p);addCol(fx+face*4.9-.15,cz+zz-.15,fx+face*4.9+.15,cz+zz+.15,3.5);}
-  /* ambulance parked by the kerb */
-  const ag=new THREE.Group();const ax=fx+face*2.6,az=cz+11.5;ag.position.set(ax,hAt(ax,az),az);world.add(ag);
-  const W=new THREE.MeshStandardMaterial({color:0xf7f7f7,roughness:.4,metalness:.2}),Rd=new THREE.MeshStandardMaterial({color:0xd32f2f,roughness:.5}),Dk=new THREE.MeshStandardMaterial({color:0x1c2733,roughness:.15,metalness:.5}),Tr=new THREE.MeshStandardMaterial({color:0x151515,roughness:.9});
-  const bx=(w,h,d,m,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);ag.add(o);return o;};
-  bx(2.1,2.1,3.6,W,0,1.55,-.6);bx(2.06,1.5,1.5,W,0,1.25,1.95);bx(2.0,.7,.3,Dk,0,1.65,2.68);bx(2.12,.28,5.12,Rd,0,1.15,0);bx(2.11,.6,1.0,Dk,0,1.8,1.9);
-  for(const [wx,wz] of [[-.95,1.8],[.95,1.8],[-.95,-1.7],[.95,-1.7]]){const wh=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.3,14),Tr);wh.rotation.z=Math.PI/2;wh.position.set(wx,.42,wz);ag.add(wh);}
-  const lr=new THREE.MeshBasicMaterial({color:0xff2020}),lb=new THREE.MeshBasicMaterial({color:0x2050ff});
-  const L1=bx(.6,.2,.3,lr,-.45,2.7,1.0),L2=bx(.6,.2,.3,lb,.45,2.7,1.0);
-  for(const sd of [1,-1]){const sg=new THREE.Mesh(new THREE.PlaneGeometry(3.2,.6),new THREE.MeshBasicMaterial({map:signTex('TEZ YORDAM 103','#ffffff','#d32f2f',384,72),transparent:true}));sg.position.set(sd*1.07,1.85,-.6);sg.rotation.y=sd*Math.PI/2;ag.add(sg);}
-  addCol(ax-1.1,az-2.6,ax+1.1,az+2.6,2.6);
-  LAND.amb.push({L1,L2});LAND.hosp={x:s.out.x,z:s.out.z};
+  /* ambulance parked by the kerb: the same real van model, livery and light bar as the ambulances in traffic
+     (spawned once the cars exist, see LAND.ambSpot below) */
+  {const gx=ORG+Math.round((fx-ORG)/PITCH)*PITCH;LAND.ambSpot={x:gx-face*7.2,z:cz+11.5,h:face<0?0:Math.PI};}/* kerb lane on the hospital side */
+  LAND.hosp={x:s.out.x,z:s.out.z};
 }
 function healHosp(){
   if(me.hp>=100){toast('Sog‘lig‘ingiz joyida ✅');return;}
@@ -7015,6 +7008,7 @@ const heroCar=makeCar('sport',0x111b27,'civ');
 placeCar(heroCar,me.x-12,me.z,Math.PI/2);
 heroCar.heroShowcase=true;
 CARS.push(heroCar);
+if(LAND.ambSpot){const a=makeCar('van',0xf4f4f2,'civ',{amb:true});placeCar(a,LAND.ambSpot.x,LAND.ambSpot.z,LAND.ambSpot.h);CARS.push(a);LAND.ambCar=a;}
 updateObj();updateSky();updateNightProps();updateCarMats();
 camera.position.set(me.x+30,me.y+12,me.z);
 initNet();initVoice();
