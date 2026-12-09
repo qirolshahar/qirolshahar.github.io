@@ -4433,7 +4433,12 @@ function buildOpenXCar(id,style,color,taxi,car){
   model.position.y=-M.minY;
   const hex=(color===undefined||color===null)?0x172b49:color;
   model.traverse(n=>{if(n.isMesh&&n.userData.paint){const k=n.material.uuid+'|'+hex;let m=VEH_PAINT.get(k);if(!m){m=n.material.clone();m.color.setHex(hex).multiplyScalar(PAINT_K);m._ei=n.material._ei||.12;ENVMATS.push(m);VEH_PAINT.set(k,m);}n.material=m;}});
-  const wheels=[];for(const nm of M.order){const steer=model.getObjectByName(nm);if(steer)wheels.push({steer,spin:steer.children[0],axis:'z'});}
+  const wheels=[];for(const nm of M.order){
+    const steer=model.getObjectByName(nm);if(!steer)continue;
+    const spin=steer.children[0];let partCount=0;
+    if(spin)spin.traverse(node=>{if(node.isMesh)partCount++;});
+    wheels.push({steer,spin,axis:'z',partCount});
+  }
   const group=new THREE.Group();group.add(model);
   const beam=new THREE.Mesh(beamGeo,matBeam);beam.position.z=1.2;group.add(beam);beam.visible=false;
   const bar=addRoofKit(group,style,taxi,car,M.size.y,M.box);
