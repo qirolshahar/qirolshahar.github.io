@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, visual-upgrade-qirol-shahar, realistic-city-pilot]
+    branches: [main, visual-upgrade-qirol-shahar, realistic-city-pilot, performance/adaptive-ultra-governor-20261210]
   workflow_dispatch:
 
 jobs:
