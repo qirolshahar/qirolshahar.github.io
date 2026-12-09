@@ -2,7 +2,7 @@ name: Verify full modern city
 
 on:
   push:
-    branches: [modern-city-wide]
+    branches: [modern-city-wide, architectural-geometry-v2]
   workflow_dispatch:
 
 permissions:
