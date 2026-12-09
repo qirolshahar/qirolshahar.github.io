@@ -2369,14 +2369,14 @@ function buildGTAX(){
     gtaBox(14,.45,16,0xf6f6f6,cx,5.95,cz,g);gtaBox(14.3,.95,16.3,0xe2231a,cx,5.3,cz,g,{emissive:0x8a0d08,emissiveIntensity:.25,roughness:.45});
     gtaBox(14.34,.07,16.34,0xffffff,cx,5.05,cz,g);gtaBox(14.34,.07,16.34,0xffffff,cx,5.5,cz,g);
     const lit=new THREE.Mesh(new THREE.PlaneGeometry(11,13),new THREE.MeshBasicMaterial({color:0xfff6d8}));lit.rotation.x=Math.PI/2;lit.position.set(cx,4.8,cz);g.add(lit);
-    for(const [dx,dz] of [[-5,-6],[5,-6],[-5,6],[5,6]]){gtaBox(.8,4.9,.8,0xd4d8dc,cx+dx,2.45,cz+dz,g,{metalness:.75,roughness:.28});addCol(cx+dx-.45,cz+dz-.45,cx+dx+.45,cz+dz+.45,5);}
-    gtaBox(1.6,.18,9,0xe8e8e8,cx,.09,cz,g);for(const dz of [-2.6,2.6]){gtaBox(.9,1.8,.6,0xc9cdd2,cx,.9,cz+dz,g,{metalness:.7,roughness:.3});gtaBox(.92,.5,.62,0xe2231a,cx,2.0,cz+dz,g,{emissive:0xe2231a,emissiveIntensity:.35});gtaBox(.6,.36,.64,0x111111,cx,1.35,cz+dz,g,{emissive:0x33ff88,emissiveIntensity:.5});addCol(cx-.5,cz+dz-.35,cx+.5,cz+dz+.35,2);}
+    for(const [dx,dz] of [[-5,-6],[5,-6],[-5,6],[5,6]]){gtaBox(.8,4.9,.8,0xd4d8dc,cx+dx,2.45,cz+dz,g,{metalness:.75,roughness:.28});}
+    gtaBox(1.6,.18,9,0xe8e8e8,cx,.09,cz,g);for(const dz of [-2.6,2.6]){gtaBox(.9,1.8,.6,0xc9cdd2,cx,.9,cz+dz,g,{metalness:.7,roughness:.3});gtaBox(.92,.5,.62,0xe2231a,cx,2.0,cz+dz,g,{emissive:0xe2231a,emissiveIntensity:.35});gtaBox(.6,.36,.64,0x111111,cx,1.35,cz+dz,g,{emissive:0x33ff88,emissiveIntensity:.5});}
     /* the little shop at the back */
-    const sx=face<0?L.x1-6:L.x0+6;gtaBox(9,4,10,0xf3f3f1,sx,2,cz,g);gtaBox(9.8,.6,10.8,0xe9ecef,sx,4.2,cz,g,{metalness:.5,roughness:.35});addCol(sx-4.5,cz-5,sx+4.5,cz+5,4);
+    const sx=face<0?L.x1-6:L.x0+6;gtaBox(9,4,10,0xf3f3f1,sx,2,cz,g);gtaBox(9.8,.6,10.8,0xe9ecef,sx,4.2,cz,g,{metalness:.5,roughness:.35});
     {const gw=new THREE.Mesh(new THREE.BoxGeometry(.12,2.7,8),matShopGlass);gw.position.set(sx+face*4.53,1.5,cz);g.add(gw);}
     const sg=new THREE.Mesh(new THREE.PlaneGeometry(8,1.4),new THREE.MeshBasicMaterial({map:signTex('ZAPRAVKA · DO‘KON','#e2231a','#ffffff',512,96)}));sg.position.set(sx+face*4.56,3.3,cz);sg.rotation.y=face<0?-Math.PI/2:Math.PI/2;g.add(sg);
     /* tall price sign by the road */
-    const px=face<0?L.x0+1.5:L.x1-1.5,pz=L.z0+2;gtaBox(.5,6.2,1.2,0xe2231a,px,3.1,pz,g);gtaBox(.6,.25,1.3,0xd0d0d0,px,.12,pz,g);addCol(px-.3,pz-.65,px+.3,pz+.65,6);
+    const px=face<0?L.x0+1.5:L.x1-1.5,pz=L.z0+2;gtaBox(.5,6.2,1.2,0xe2231a,px,3.1,pz,g);gtaBox(.6,.25,1.3,0xd0d0d0,px,.12,pz,g);
     const ps=new THREE.Mesh(new THREE.PlaneGeometry(3.2,3.6),new THREE.MeshBasicMaterial({map:signTex('⛽ AI-92','#e2231a','#ffffff',256,288),side:THREE.DoubleSide}));ps.scale.set(.32,1.1,1);ps.position.set(px+face*.27,3.6,pz);ps.rotation.y=face<0?-Math.PI/2:Math.PI/2;g.add(ps);
     const shopDoor={x:sx+face*5.3,z:cz};
     GTAX.gas.push({cx,cz,shop:shopDoor,cool:0});
@@ -3242,7 +3242,7 @@ async function loadPilotCityAssets(){
         rotation:p.rotation,targetHeight:15,maxWidth:27,maxDepth:27,lot:p.lot,collision:true,zone:'special'});
     }
 
-    const files=[...new Set(placements.map(p=>p.file))];
+    const files=[...new Set(Object.values(CITY_MODEL_LIBRARY).map(model=>model.file))];
     const loadTemplate=file=>new Promise(resolve=>{
       loader.load('assets/models/modern-city/'+file,gltf=>{
         try{
@@ -3329,14 +3329,14 @@ async function loadPilotCityAssets(){
       chunk.visible=dx*dx+dz*dz<=WORLD_STREAM_RADIUS*WORLD_STREAM_RADIUS;
     }
     window.__pilotCityStats={
-      loaded:loaded.length,failed:failed.length,modelInstances:placements.length,
+      loaded:loaded.length,failed:failed.length+assetFailures.length,modelInstances:placements.length,
       regularBuildings:PILOT_CITY_PLACEMENTS.length,specialBuildings:PILOT_SPECIAL_SLOTS.length+(PILOT_HOSPITAL_SLOT?1:0),
       gasStations:PILOT_GAS_SLOTS.length,uniqueAssetsLoaded:templates.size,uniqueAssetsExpected:files.length,
       zoneCounts,byModel,assetFiles:[...templates.keys()],errors:[...assetFailures,...failed],models:loaded
     };
   }catch(error){
     failed.push({key:'loader',error:String(error)});
-    window.__pilotCityStats={loaded:loaded.length,failed:failed.length,modelInstances:placements.length,uniqueAssetsLoaded:templates.size,errors:[...assetFailures,...failed]};
+    window.__pilotCityStats={loaded:loaded.length,failed:failed.length+assetFailures.length,modelInstances:placements.length,uniqueAssetsLoaded:templates.size,errors:[...assetFailures,...failed]};
   }
   window.__pilotCityReady=true;
   if(window.__pilotCityStats.failed)console.warn('Modern city loading completed with errors:',window.__pilotCityStats.errors);
