@@ -2010,6 +2010,76 @@ function loadStreetProps(){
   },undefined,()=>res())))).then(()=>{PROPS.ready=true;PROPS.t=0;});
 }
 const _pm=new THREE.Matrix4(),_pq=new THREE.Quaternion(),_pv=new THREE.Vector3(),_ps=new THREE.Vector3(1,1,1),_pu=new THREE.Vector3(0,1,0);
+/* real trees (CC-BY linden and poplar models): the copies near the camera are drawn as InstancedMesh;
+   the old leaf-card trees stay for the distance and are cut away (dithered) inside the same radius */
+const TREES=[],TREE={ready:false,t:0,sp:[],R:VLOW?55:IS_MOBILE?85:ULTRA?210:140,cx:1e9,cz:1e9};
+const treeCut={c:{value:new THREE.Vector3(1e9,0,1e9)},r:{value:0}},treeWind={value:0};
+function cutCards(m){const prev=m.onBeforeCompile;m.onBeforeCompile=sh=>{if(prev)prev(sh);sh.uniforms.tcC=treeCut.c;sh.uniforms.tcR=treeCut.r;
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTcW;').replace('#include <project_vertex>','#include <project_vertex>\nvTcW=(modelMatrix*vec4(transformed,1.)).xyz;');
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vTcW;uniform vec3 tcC;uniform float tcR;').replace('void main() {','void main() {\n{float d=length(vTcW.xz-tcC.xz)-tcR;float n=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.55);if(d<-6.+n*6.)discard;}');};
+  m.needsUpdate=true;}
+function loadTrees(){
+  const L=new THREE.GLTFLoader();if(THREE.DRACOLoader){const d=new THREE.DRACOLoader();d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/');L.setDRACOLoader(d);}
+  const TL=new THREE.TextureLoader(),cap=VLOW?40:IS_MOBILE?90:ULTRA?420:220;
+  const one=(n,sc)=>new Promise(res=>L.load('assets/trees/'+n+'.glb',g=>{
+    const bark=new THREE.MeshStandardMaterial({roughness:.95,metalness:0});
+    const leaf=new THREE.MeshStandardMaterial({roughness:.8,metalness:0,alphaTest:.5,side:THREE.DoubleSide,color:0xd8e2c8});
+    TL.load('assets/trees/'+n+'_bark.jpg',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;bark.map=t;bark.needsUpdate=true;});
+    TL.load('assets/trees/'+n+'_leaf.webp',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;leaf.map=t;leaf.needsUpdate=true;});
+    /* wind: the crown sways a little, more at the top, each tree on its own phase */
+    leaf.onBeforeCompile=sh=>{sh.uniforms.uWind=treeWind;sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uWind;').replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n#ifdef USE_INSTANCING\nfloat ph=instanceMatrix[3].x*.37+instanceMatrix[3].z*.21;\n#else\nfloat ph=0.;\n#endif\nfloat hk=max(transformed.y-2.,0.)*.012;transformed.x+=hk*(sin(uWind*1.3+ph)+.35*sin(uWind*3.7+ph*2.+transformed.y));transformed.z+=hk*.7*sin(uWind*1.1+ph*1.7);');};
+    const meshes=[];g.scene.updateMatrixWorld(true);
+    g.scene.traverse(o=>{if(!o.isMesh)return;const geo=o.geometry.clone();geo.applyMatrix4(o.matrixWorld);
+      const isLeaf=/leaf/.test(o.name+(o.parent?o.parent.name:''));const m=new THREE.InstancedMesh(geo,isLeaf?leaf:bark,cap);m.count=0;m.frustumCulled=false;m.castShadow=false;m.receiveShadow=true;scene.add(m);meshes.push(m);});
+    TREE.sp.push({n,sc,meshes,cap});res();},undefined,()=>res()));
+  return Promise.all([one('linden',.82),one('poplar',.8)]).then(()=>{if(TREE.sp.length){TREE.ready=true;treeCut.r.value=TREE.R;}});
+}
+/* park grass: real grass tufts (Poly Haven grass_medium_01 cards, CC0) built per park and shown near the camera;
+   they shrink into the lawn towards the edge of the radius so there is no visible line */
+const GRASSP=[],GRASS={mat:null,R:VLOW?0:IS_MOBILE?32:ULTRA?75:50,dens:IS_MOBILE?.9:ULTRA?2.6:1.7,t:0};
+function grassMat(){if(GRASS.mat)return GRASS.mat;
+  const m=new THREE.MeshStandardMaterial({roughness:.92,metalness:0,alphaTest:.42,side:THREE.DoubleSide,color:0xc6d6a8});
+  new THREE.TextureLoader().load('assets/trees/grass_tuft.webp',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;m.map=t;m.needsUpdate=true;});
+  m.onBeforeCompile=sh=>{sh.uniforms.uWind=treeWind;sh.uniforms.gR={value:GRASS.R};
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uWind;uniform float gR;attribute vec4 gw;')
+     .replace('#include <begin_vertex>','#include <begin_vertex>\nfloat gd=length(gw.xz-cameraPosition.xz);float gk=smoothstep(gR,gR-14.,gd);transformed=gw.xyz+(transformed-gw.xyz)*gk;\nfloat sw=gw.w*(sin(uWind*1.7+gw.x*.31+gw.z*.17)*.07+sin(uWind*4.1+gw.x*1.3)*.025);transformed.x+=sw;transformed.z+=sw*.6;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);');};
+  return GRASS.mat=m;}
+function buildGrass(P){
+  const pos=[],uv=[],nor=[],gw=[],idx=[];let seed=(P.x0*7919+P.z0*104729)>>>0;const rnd=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);
+  const n=Math.round(64*64*GRASS.dens);
+  for(let i=0;i<n;i++){const x=P.x0+4.4+rnd()*63.2,z=P.z0+4.4+rnd()*63.2,lx=x-P.x0,lz=z-P.z0;
+    if(lx>31&&lx<41&&lz>17&&lz<27)continue;/* fountain */ if(lz>34.5&&lz<37.8&&lx>14&&lx<57)continue;/* benches */
+    const sc=.65+rnd()*.7,w=.62*sc,h=.46*sc*(.8+rnd()*.4),tile=(rnd()*4)|0,u0=(tile&1)*.5,v0=(tile>>1)?0:.5,a=rnd()*Math.PI;
+    for(let q=0;q<2;q++){const ang=a+q*Math.PI/2,dx=Math.cos(ang)*w/2,dz=Math.sin(ang)*w/2,b=pos.length/3;
+      pos.push(x-dx,.19,z-dz, x+dx,.19,z+dz, x+dx,.19+h,z+dz, x-dx,.19+h,z-dz);
+      uv.push(u0,v0, u0+.5,v0, u0+.5,v0+.5, u0,v0+.5);
+      for(let k=0;k<4;k++){nor.push(0,1,0);gw.push(x,.19,z,k>1?1:0);}
+      idx.push(b,b+1,b+2,b,b+2,b+3);}}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.setAttribute('gw',new THREE.Float32BufferAttribute(gw,4));g.setIndex(idx);g.computeBoundingSphere();
+  const m=new THREE.Mesh(g,grassMat());m.receiveShadow=true;m.visible=false;scene.add(m);return m;}
+function updGrass(dt){
+  if(!GRASS.R||(GRASS.t-=dt)>0)return;GRASS.t=.5;
+  const cx=camera.position.x,cz=camera.position.z,inside=!!me.interior,R=GRASS.R+4;
+  for(const P of GRASSP){const dx=Math.max(P.x0+4-cx,0,cx-(P.x0+68)),dz=Math.max(P.z0+4-cz,0,cz-(P.z0+68));const near=!inside&&dx*dx+dz*dz<R*R;
+    if(near&&!P.mesh)P.mesh=buildGrass(P);if(P.mesh)P.mesh.visible=near;}
+}
+const _tq=new THREE.Quaternion(),_tv=new THREE.Vector3(),_ts=new THREE.Vector3();
+function updTrees(dt){
+  treeWind.value+=dt;if(!TREE.ready)return;
+  const cx=camera.position.x,cz=camera.position.z,inside=!!me.interior;
+  if((TREE.t-=dt)>0&&Math.hypot(cx-TREE.cx,cz-TREE.cz)<8)return;TREE.t=.6;TREE.cx=cx;TREE.cz=cz;
+  treeCut.c.value.set(inside?1e9:cx,0,inside?1e9:cz);
+  const R2=TREE.R*TREE.R,cnt=TREE.sp.map(()=>0);
+  if(!inside)for(const t of TREES){const dx=t[0]-cx,dz=t[1]-cz;if(dx*dx+dz*dz>R2)continue;
+    /* poplars line the streets (the trees planted at scale 1), lindens fill the parks */
+    const k=TREE.sp.length>1&&t[2]===1&&t[3]<.55?1:0,S=TREE.sp[k];if(cnt[k]>=S.cap)continue;
+    const sc=S.sc*t[2]*(.88+t[3]*.25);_tq.setFromAxisAngle(_pu,t[3]*40);_tv.set(t[0],0,t[1]);_ts.set(sc,sc*(.94+t[3]*.12),sc);_pm.compose(_tv,_tq,_ts);
+    for(const m of S.meshes)m.setMatrixAt(cnt[k],_pm);cnt[k]++;}
+  TREE.sp.forEach((S,k)=>{for(const m of S.meshes){m.count=cnt[k];m.instanceMatrix.needsUpdate=true;}});
+}
 function updStreetProps(dt){
   if(!PROPS.ready||(PROPS.t-=dt)>0)return;PROPS.t=DYN.moving?0:.4;
   const cx=camera.position.x,cz=camera.position.z,R2=(VLOW?42:IS_MOBILE?70:ULTRA?140:95)**2,inside=!!me.interior;
@@ -2025,6 +2095,7 @@ matLeaf.visible=false;
 const matLeafDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,alphaTest:.45,side:THREE.DoubleSide});
 new THREE.TextureLoader().load('assets/tex/leaves.png',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;matLeaf.map=t;matLeafDepth.map=t;matLeaf.visible=true;matLeaf.needsUpdate=true;matLeafDepth.needsUpdate=true;});
 new THREE.TextureLoader().load('assets/tex/bark_c.jpg',t=>{t.encoding=THREE.sRGBEncoding;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(2,3);matBark.map=t;matBark.color.set(0xc8beb4);matBark.needsUpdate=true;});
+cutCards(matLeaf);cutCards(matBark);cutCards(matLeafDepth);
 /* ====================== PHOTO MATERIALS (CC0: ambientCG, Poly Haven) ======================
    Real photographed PBR surfaces replace the procedural canvases once they finish loading.
    If a file fails to load the procedural look simply stays. */
@@ -2687,6 +2758,7 @@ let AD_MAT=null;
     leafMB.i.push(b,b+1,b+2,b,b+2,b+3);
   };
   const addTree=(x,z,s)=>{s=s||1;
+    TREES.push([x,z,s,R()]);
     barkMB.addGeo(treeTrunk,x,2.3*s,z,R()*6,s,s,s,[1,1,1]);addCol(x-.2*s,z-.2*s,x+.2*s,z+.2*s,4);
     const oy=5.2*s,cr=2.4*s*(.9+R()*.25),tint=[.62+R()*.2,.7+R()*.16,.58+R()*.14];
     for(let k=0;k<3;k++)leafCard(x,oy,z,k*Math.PI/3+R()*.4,0,cr*2.1,x,oy,z,tint);
@@ -2714,6 +2786,7 @@ let AD_MAT=null;
         for(const [dx,dz,sd] of [[-31,0,[-1,0]],[31,0,[1,0]],[0,-31,[0,-1]],[0,31,[0,1]]])addLamp(cx+dx,cz+dz,0,sd);
       }else{
         grassMB.rect(b.x0+4,b.z0+4,b.x0+68,b.z0+68,.19,(px,pz)=>[(px-b.x0)/8,(pz-b.z0)/8]);
+        GRASSP.push({x0:b.x0,z0:b.z0,mesh:null});
         for(let k=0;k<26;k++){addTree(b.x0+8+R()*56,b.z0+8+R()*56,.9+R()*.5);}
         for(let k=0;k<4;k++){const px=b.x0+16+k*13,pz=b.z0+36;propMB.box(px,.55,pz,1.8,.12,.55,0,[.45,.3,.15]);propMB.box(px,.9,pz-.28,1.8,.5,.1,0,[.45,.3,.15]);}
         LAND.fountSpots.push({x:b.x0+36,z:b.z0+22});
@@ -7027,7 +7100,7 @@ function frame(now){
     sun.target.position.set(Math.round(camera.position.x),0,Math.round(camera.position.z));
     const sd=skyU.sunDir.value;sun.position.copy(sun.target.position).addScaledVector(sd,160);moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);moonL.target.updateMatrixWorld();
     hudAcc+=dt;if(play&&hudAcc>=.033){updHUD(hudAcc);hudAcc=0;}
-    flushPaint(dt);VOX.listen();updObjMark();updDyn(dt);updMusic();updOutsideRadio();if(play&&S.state==='play'&&!S.paused){updGAI(dt);updTaxi(dt);updSoftChase(dt);updGuest();try{updGTA(dt);}catch(e){if(!GTAX.err){GTAX.err=1;console.warn('gta',e);}}}updStreetProps(dt);updFps(dt);if(play)AU.life&&AU.life(dt);if(play){updCoins(dt);updFun(dt);}
+    flushPaint(dt);VOX.listen();updObjMark();updDyn(dt);updMusic();updOutsideRadio();if(play&&S.state==='play'&&!S.paused){updGAI(dt);updTaxi(dt);updSoftChase(dt);updGuest();try{updGTA(dt);}catch(e){if(!GTAX.err){GTAX.err=1;console.warn('gta',e);}}}updStreetProps(dt);updTrees(dt);updGrass(dt);updFps(dt);if(play)AU.life&&AU.life(dt);if(play){updCoins(dt);updFun(dt);}
     AU.update(dt,!!me.car,me.car?(EngineAudio.ready&&EngineAudio.playerRpm?EngineAudio.playerRpm:900+((me.car.spd/me.car.T.vmax*5.5)%1)*.75*5600+.25*5600):900,me.car?inputs().thr:0,me.car&&me.car.slip>.2&&me.car.spd>9?me.car.slip*2:0,(()=>{if(me.dead)return 0;let m=1e9;if(me.wanted>0)for(const c of CARS)if(c.kind==='cop'&&c.siren&&!c.dead){const d=Math.hypot(c.x-me.x,c.z-me.z);if(d<m)m=d;}m=Math.min(m,ghostCopDist());return m<1e9?clamp(1-m/160,0,1):0;})(),true);
     EngineAudio.update(dt);updHeadlights();
   }
@@ -7158,7 +7231,7 @@ async function loadFreeRealAssets(){
   upgradeLiveHumans();
   /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
   (isTouch?['rb_f06','rb_m15','rb_s1','rb_f02','rb_m10','rb_p03']:['rb_f06','rb_s1','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','rb_p03','rb_s2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});REAL_ASSETS.people.forEach(shareAnims);}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
-  loadStreetProps();
+  loadStreetProps();loadTrees();
   /* warm the vehicle library in the background, most common classes first, one file every ~1.2 s */
   {const ids=[...new Set([...VEH_POOL.sedan,...VEH_POOL.hatch,...VEH_POOL.suv,...VEH_POOL.taxi,...VEH_POOL.police,...VEH_POOL.van,...VEH_POOL.sport,...VEH_POOL.vanbox])];
    ids.forEach((id,i)=>setTimeout(()=>vehMaster(id),3000+i*1200));}
@@ -7170,7 +7243,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={POST:()=>POST,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={TREES,TREE,POST:()=>POST,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
