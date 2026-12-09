@@ -300,7 +300,7 @@ try {
       loopsPerChannel: engine?.channels?.map(channel => channel.loops.length) || []
     };
   });
-  if (!engineAudio.ready || engineAudio.samples !== 6 || engineAudio.channels !== 4 ||
+  if (!engineAudio.ready || engineAudio.samples !== 6 || engineAudio.channels !== 5 ||
       engineAudio.loopsPerChannel.some(count => count !== 6)) {
     throw new Error('Spatial multi-RPM engine samples did not initialise correctly: ' + JSON.stringify(engineAudio));
   }
