@@ -1514,7 +1514,7 @@ function updateAdaptiveQuality(frameElapsed){
   /* Use the real requestAnimationFrame interval, not the physics delta capped at 50 ms. */
   if(!Number.isFinite(frameElapsed)||frameElapsed<0)return;
   /* Ignore a background-tab wake-up; it is not evidence that the GPU is too slow. */
-  if(frameElapsed>.25){adaptiveQTime=0;slowTime=0;fastTime=0;return;}
+  if(frameElapsed>1){adaptiveQTime=0;slowTime=0;fastTime=0;return;}
   const qdt=Math.min(.2,frameElapsed);
   adaptiveQTime+=qdt;
   if(frameElapsed>.033)slowTime+=qdt;
