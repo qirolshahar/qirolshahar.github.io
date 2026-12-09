@@ -5072,9 +5072,13 @@ function exitCar(){
 /* ---------- AI driving ---------- */
 function steerTo(c,tx,tz){const e=wrapPi(Math.atan2(tx-c.x,tz-c.z)-c.h);return clamp(-e*2.2,-1,1);}
 const AI_STOP_LINE=12.5;
-function aiSignalAllowsEntry(signal,distance){
-  /* Green always goes. Yellow is committed only inside the safe stopping distance; red always waits. */
-  return signal>=1||(signal===.5&&distance<=18);
+function aiSignalAllowsEntry(signal,distance,currentSpeed){
+  /* Green goes. Yellow is cleared only when the vehicle cannot safely stop before the line. Red always waits. */
+  if(signal>=1)return true;
+  if(signal!==.5)return false;
+  const speed=Math.max(0,currentSpeed||0);
+  const safeStoppingDistance=AI_STOP_LINE+(speed*speed)/(2*7);
+  return distance<=safeStoppingDistance;
 }
 function aiSignalApproachSpeed(signal,distance,requestedSpeed){
   if(aiSignalAllowsEntry(signal,distance))return Math.max(0,requestedSpeed);
@@ -5127,9 +5131,11 @@ function aiCar(c,dt,inp){
     if(turning&&ahead<28)vt=Math.min(vt,c.kind==='cop'&&c.siren?11:7);
     const emergency=c.kind==='cop'&&c.siren;
     const signal=lightGreen(d[1]===0?0:1,1.5);
-    const canEnter=emergency||aiSignalAllowsEntry(signal,ahead);
-    if(!emergency&&!canEnter)vt=aiSignalApproachSpeed(signal,ahead,vt);
-    /* Never commit to the next street while stopped by a red light or a distant yellow. */
+    const committed=a.clearIntersection===key;
+    const canEnter=emergency||committed||aiSignalAllowsEntry(signal,ahead,c.fwd);
+    if(canEnter&&!committed&&ahead<=AI_STOP_LINE+2)a.clearIntersection=key;
+    if(!emergency&&!committed&&!canEnter)vt=aiSignalApproachSpeed(signal,ahead,vt,c.fwd);
+    /* Do not turn while stopped at the line; once committed, clear the intersection even if the light changes. */
     if(ahead<(turning?6:3)&&a.next&&canEnter){a.d=a.next;a.next=null;}
   }
   const siren=c.kind==='cop'&&c.siren;let pass=false;
