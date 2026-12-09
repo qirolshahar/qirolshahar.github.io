@@ -51,6 +51,19 @@ try {
       pilotCity.uniqueAssetsExpected !== 11) {
     throw new Error('The full city is missing an expected building zone or model template: ' + JSON.stringify(pilotCity));
   }
+
+  const cityDetails = await page.evaluate(() => ({
+    busStops: window.__busStopStats || null,
+    specialFacades: window.__specialFacadeStats || null
+  }));
+  if (!cityDetails.busStops?.loaded || cityDetails.busStops.count !== 6 ||
+      !cityDetails.busStops.routes || !cityDetails.busStops.streamed) {
+    throw new Error('Six detailed, streamed 3D bus shelters must load: ' + JSON.stringify(cityDetails.busStops));
+  }
+  if (!cityDetails.specialFacades || cityDetails.specialFacades.built !== 8 ||
+      !['police','hospital','bank','market','cafe'].every(k => cityDetails.specialFacades.types.includes(k))) {
+    throw new Error('Named service buildings are missing their custom 3D entrance architecture: ' + JSON.stringify(cityDetails.specialFacades));
+  }
   if (!(await page.locator('#menu').isVisible())) throw new Error('Main menu is not visible on first load.');
   const menuBackdrop = await page.locator('#menu').evaluate(el => {
     const canvas = document.querySelector('#gl');
