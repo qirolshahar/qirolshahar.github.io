@@ -30,6 +30,10 @@ try {
   try {
     await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
     await page.waitForFunction(() => window.__realAssetsReady === true, null, { timeout: 120000 });
+    await page.waitForFunction(() => {
+      const hero=window.__game?.CARS?.find(car=>car.heroShowcase);
+      return !!hero?.m?.real&&hero.m.wheels?.length===4;
+    }, null, { timeout: 45000 });
     await page.waitForFunction(() => window.__pilotCityReady === true, null, { timeout: 90000 });
   } catch (error) {
     throw new Error('Game or real GLB assets did not finish loading: ' + error.message +
