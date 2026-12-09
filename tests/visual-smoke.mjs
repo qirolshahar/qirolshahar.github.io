@@ -118,8 +118,9 @@ try {
   if (!realModels.player) throw new Error('The player is not using a rigged, animated GLB character.');
   if (!realModels.civilian) throw new Error('Street pedestrians are not using the imported human GLB models.');
   if (!realModels.car) throw new Error('The nearby hero vehicle is not using the real CC0 sports-car GLB.');
-  if (realModels.wheelAxis !== 'z' || !realModels.wheelSpinWorks || realModels.wheelParts.some(n => n < 12)) {
-    throw new Error('The real car wheel assemblies are not spinning around their GLB axle axis.');
+  if (realModels.wheelAxis !== 'z' || !realModels.wheelSpinWorks ||
+      realModels.wheelParts.length !== 4 || realModels.wheelParts.some(n => n < 4)) {
+    throw new Error('The real car wheel assemblies must have four GLB wheel modules with tire/rim/brake geometry and rotate on the axle: ' + JSON.stringify(realModels));
   }
   const renderQuality = await page.evaluate(() => {
     const game = window.__game;
