@@ -4979,7 +4979,17 @@ function updPed(p,dt,dpl){
     const dx=me.x-p.x,dz=me.z-p.z,d=Math.sqrt(dx*dx+dz*dz);p.rot=dampAng(p.rot,Math.atan2(dx,dz),8,dt);
     aim=d<40;
     if(me.wanted>0&&!me.dead&&softNow()){
-      {const far=me.car?5.2:(me.spd>4.2?6.25:(me.spd>1?4.6:3.4)),v=d>4?far:clamp((d-1.15)*2.2+me.spd*.9,0,far);if(v>.05){spd=v;p.x+=Math.sin(p.rot)*spd*dt;p.z+=Math.cos(p.rot)*spd*dt;}}
+      /* At one star, a running player needs a clear escape lane: the officer steps back instead of
+         sprinting through the player's path. When the player stops, normal arrest approach resumes. */
+      if(!me.car&&me.spd>4.2&&d<7.5){
+        const away=Math.atan2(p.x-me.x,p.z-me.z);
+        p.rot=dampAng(p.rot,away,8,dt);spd=2.2;
+        p.x+=Math.sin(p.rot)*spd*dt;p.z+=Math.cos(p.rot)*spd*dt;
+      }else{
+        const far=me.car?5.2:(me.spd>4.2?6.25:(me.spd>1?4.6:3.4));
+        const v=d>4?far:clamp((d-1.15)*2.2+me.spd*.9,0,far);
+        if(v>.05){spd=v;p.x+=Math.sin(p.rot)*spd*dt;p.z+=Math.cos(p.rot)*spd*dt;}
+      }
       aim=false;p.vT=(p.vT===undefined?rnd(.5,2):p.vT)-dt;if(p.vT<=0&&d<30){p.vT=rnd(6,10);voxSay('gai_chase',p.x,p.y+1.6,p.z,{key:p,open:true});}
     }
     else if(me.wanted>0&&!me.dead){
