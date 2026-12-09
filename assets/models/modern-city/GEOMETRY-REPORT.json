@@ -1,0 +1,123 @@
+[
+  {
+    "file": "modern_apartment_building.glb",
+    "bytes": 1271348,
+    "mesh_groups": 14,
+    "faces": 16344,
+    "dimensions": [
+      22.3,
+      52.83,
+      22.53
+    ]
+  },
+  {
+    "file": "apartment_tower_block.glb",
+    "bytes": 1042136,
+    "mesh_groups": 13,
+    "faces": 26780,
+    "dimensions": [
+      20.32,
+      76.37,
+      21.03
+    ]
+  },
+  {
+    "file": "modern_villa_apartment.glb",
+    "bytes": 1241804,
+    "mesh_groups": 14,
+    "faces": 15064,
+    "dimensions": [
+      21.82,
+      39.42,
+      21.53
+    ]
+  },
+  {
+    "file": "modern_office_building.glb",
+    "bytes": 937352,
+    "mesh_groups": 13,
+    "faces": 21900,
+    "dimensions": [
+      21.32,
+      62.97,
+      22.03
+    ]
+  },
+  {
+    "file": "modern_commercial_building.glb",
+    "bytes": 1111172,
+    "mesh_groups": 13,
+    "faces": 9648,
+    "dimensions": [
+      23.4,
+      32.72,
+      23.03
+    ]
+  },
+  {
+    "file": "modern_shopping_mall.glb",
+    "bytes": 1004396,
+    "mesh_groups": 13,
+    "faces": 4448,
+    "dimensions": [
+      24.9,
+      19.73,
+      25.53
+    ]
+  },
+  {
+    "file": "modern_university_building.glb",
+    "bytes": 1104316,
+    "mesh_groups": 13,
+    "faces": 8776,
+    "dimensions": [
+      24.82,
+      29.38,
+      24.53
+    ]
+  },
+  {
+    "file": "modern_police_station.glb",
+    "bytes": 1055096,
+    "mesh_groups": 13,
+    "faces": 6576,
+    "dimensions": [
+      22.82,
+      22.67,
+      22.03
+    ]
+  },
+  {
+    "file": "modern_multiplex_cinema.glb",
+    "bytes": 1003932,
+    "mesh_groups": 13,
+    "faces": 4448,
+    "dimensions": [
+      24.4,
+      18.52,
+      23.03
+    ]
+  },
+  {
+    "file": "large_city_hospital.glb",
+    "bytes": 1152664,
+    "mesh_groups": 13,
+    "faces": 10976,
+    "dimensions": [
+      25.32,
+      36.08,
+      25.03
+    ]
+  },
+  {
+    "file": "modern_gas_station.glb",
+    "bytes": 961024,
+    "mesh_groups": 13,
+    "faces": 2176,
+    "dimensions": [
+      25.3,
+      8.93,
+      26.03
+    ]
+  }
+]
