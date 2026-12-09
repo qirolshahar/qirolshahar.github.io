@@ -1489,7 +1489,7 @@ glc.addEventListener('webglcontextrestored',()=>{try{sessionStorage.setItem('qs_
    the browser averages four pixels into one, so edges, wires, leaves and far signs stay clean. If frames get slow
    the adaptive scale below steps down. */
 const ULTRA_DPR=Math.min(3.25,Math.max(window.devicePixelRatio||1,3840/Math.max(1,app.clientWidth||innerWidth),2160/Math.max(1,app.clientHeight||innerHeight)));
-const MAX_DPR=ULTRA?ULTRA_DPR:Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=ULTRA?1.0:(VLOW?.5:.7);let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
+const MAX_DPR=ULTRA?ULTRA_DPR:Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=ULTRA?1.0:(VLOW?.5:.7);let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowTime=0,fastTime=0;
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
@@ -1510,24 +1510,34 @@ const moonL=new THREE.DirectionalLight(0x7f9bff,0); scene.add(moonL);
 const roomLight=new THREE.PointLight(0xfff0d8,0,38,1.4); scene.add(roomLight);
 function resize(){const w=app.clientWidth||innerWidth,h=app.clientHeight||innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
 addEventListener('resize',resize); resize();
-function updateAdaptiveQuality(dt){
-  adaptiveQTime+=dt;
-  if(dt>.033)slowFrames++;else if(dt<.022)fastFrames++;
+function updateAdaptiveQuality(frameElapsed){
+  /* Use the real requestAnimationFrame interval, not the physics delta capped at 50 ms. */
+  if(!Number.isFinite(frameElapsed)||frameElapsed<0)return;
+  /* Ignore a background-tab wake-up; it is not evidence that the GPU is too slow. */
+  if(frameElapsed>.25){adaptiveQTime=0;slowTime=0;fastTime=0;return;}
+  const qdt=Math.min(.2,frameElapsed);
+  adaptiveQTime+=qdt;
+  if(frameElapsed>.033)slowTime+=qdt;
+  else if(frameElapsed<.022)fastTime+=qdt;
   if(adaptiveQTime<1.4)return;
+  const slowRatio=slowTime/Math.max(.001,adaptiveQTime);
+  const fastRatio=fastTime/Math.max(.001,adaptiveQTime);
   let next=adaptiveDPR;
-  /* Resolution changes reallocate the frame buffers (a visible hitch), so drop fast but climb back only after a long calm stretch. */
+  /* Resolution changes reallocate frame buffers. Drop in larger steps only when most of the interval is genuinely slow. */
   dprHold=Math.max(0,dprHold-1);
-  if(slowFrames>24&&adaptiveDPR>DPR_FLOOR){next=Math.max(DPR_FLOOR,adaptiveDPR-.1);dprHold=8;dprUp=0;}
-  else if(fastFrames>65&&adaptiveDPR<MAX_DPR&&dprHold===0){if(++dprUp>=3){next=Math.min(MAX_DPR,adaptiveDPR+.05);dprUp=0;}}
+  if(slowRatio>.62&&adaptiveDPR>DPR_FLOOR){
+    const drop=slowRatio>.9?.28:(slowRatio>.78?.18:.1);
+    next=Math.max(DPR_FLOOR,adaptiveDPR-drop);dprHold=8;dprUp=0;
+  }
+  else if(fastRatio>.78&&adaptiveDPR<MAX_DPR&&dprHold===0){if(++dprUp>=3){next=Math.min(MAX_DPR,adaptiveDPR+.05);dprUp=0;}}
   else dprUp=0;
   if(Math.abs(next-adaptiveDPR)>.001){adaptiveDPR=next;renderer.setPixelRatio(adaptiveDPR);resize();}
-  /* Performance governor (like console/PC games): when resolution is already lowered and the frame rate still drops,
-     step down heavier effects one level at a time; step back up after a long stable stretch. */
-  if(slowFrames>24&&adaptiveDPR<=Math.max(.8,DPR_FLOOR+.05)&&qLevel<(ULTRA?2:3)){qLevel++;qCalm=0;applyQLevel();}
-  else if(fastFrames>65&&qLevel>qFloor){if(++qCalm>=6){qLevel--;qCalm=0;applyQLevel();}}
-  else if(slowFrames>12)qCalm=0;
-  shadowSkip=Math.max(qLevel>=1?2:1,slowFrames>24?3:(slowFrames>12?2:1));
-  adaptiveQTime=0;slowFrames=0;fastFrames=0;
+  /* When resolution reaches its floor, lower crowd/traffic effects; restore them only after a sustained fast interval. */
+  if(slowRatio>.62&&adaptiveDPR<=Math.max(.8,DPR_FLOOR+.05)&&qLevel<(ULTRA?2:3)){qLevel++;qCalm=0;applyQLevel();}
+  else if(fastRatio>.78&&qLevel>qFloor){if(++qCalm>=6){qLevel--;qCalm=0;applyQLevel();}}
+  else if(slowRatio>.45)qCalm=0;
+  shadowSkip=Math.max(qLevel>=1?2:1,slowRatio>.62?3:(slowRatio>.45?2:1));
+  adaptiveQTime=0;slowTime=0;fastTime=0;
 }
 let qLevel=VLOW?3:IS_MOBILE?1:0,qCalm=0,pedCap=76,dprHold=0,dprUp=0,qFloor=VLOW?3:IS_MOBILE?1:0;
 function applyQLevel(){
@@ -7376,8 +7386,9 @@ addEventListener('pointerdown',()=>{AU.init();VOX.load();EngineAudio.load();},{o
 let sunSnap=new V3(),skyT=0,voiceVT=0,menuWorldCulled=false;const VOICE_FULL=1.2,VOICE_MAX=3.2; /* metr: yaqinda baland, 3 metrdan keyin eshitilmaydi */
 function frame(now){
   requestAnimationFrame(frame);
-  let dt=Math.min(.05,(now-(frame.last||now))/1000*(window.__dtMul||1));frame.last=now;if(dt<=0)dt=.001;
-  S.t+=dt;updateAdaptiveQuality(dt);
+  const frameElapsed=Math.max(0,(now-(frame.last||now))/1000);
+  let dt=Math.min(.05,frameElapsed*(window.__dtMul||1));frame.last=now;if(dt<=0)dt=.001;
+  S.t+=dt;updateAdaptiveQuality(frameElapsed);
   if(!S.paused){
     {const dayH=S.hour>=6.5&&S.hour<19.5;S.hour=(S.hour+dt*(dayH?13/1500:11/180))%24;}/* mostly daytime: the day lasts 25 minutes, the night passes in 3 */
     skyT-=dt;if(skyT<=0||NIGHT.inside!==NIGHT.last){skyT=.2;NIGHT.last=NIGHT.inside;updateSky();}
