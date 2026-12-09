@@ -3192,13 +3192,14 @@ function dressSpecialFacade(g,s){
     const badge=new THREE.Mesh(new THREE.TorusGeometry(.36,.07,8,24),gold);
     badge.position.set(face*.66,6.0,0);badge.rotation.y=Math.PI/2;g.add(badge);
   }else if(s.k==='hospital'){
-    box(.2,1.2,.34,face*.55,6.0,0,new THREE.MeshStandardMaterial({color:0xffffff,emissive:0x7a1010,emissiveIntensity:.2}));
-    box(.2,.34,1.2,face*.55,6.0,0,new THREE.MeshStandardMaterial({color:0xffffff,emissive:0x7a1010,emissiveIntensity:.2}));
+    const crossMat=new THREE.MeshStandardMaterial({color:0xc52d37,emissive:0x7a1010,emissiveIntensity:.28,roughness:.4});
+    box(.2,1.2,.34,face*.55,6.0,0,crossMat);
+    box(.2,.34,1.2,face*.55,6.0,0,crossMat);
   }else if(s.k==='market'){
-    // A striped canopy edge gives the supermarket a recognisable street-level silhouette.
-    for(let i=0;i<10;i++)box(.92,.16,.92,face*1.42,4.02,-4.5+i, i%2?accent:stone);
+    // A continuous canopy with slim alternating fascia strips, not blocky cubes.
+    for(let i=0;i<12;i++)box(.035,.22,.72,face*2.32,3.8,-4.62+i*.84,i%2?accent:stone);
   }else if(s.k==='cafe'){
-    for(let i=0;i<5;i++)box(.9,.12,.8,face*1.42,4.02,-2+i, i%2?accent:gold);
+    for(let i=0;i<8;i++)box(.035,.2,.9,face*2.32,3.8,-3.15+i*.9,i%2?accent:gold);
   }
 }
 
