@@ -175,6 +175,27 @@ try {
     throw new Error('Production pedestrian, moving-traffic or parked-car targets were not raised.');
   }
 
+  const trafficAI = await page.evaluate(() => {
+    const game = window.__game;
+    const car = { x:0, z:0, h:0, vx:0, vz:12, fwd:12, T:{W:1.9,L:4.6} };
+    const leadStopped = { fwd:0, T:{L:4.6} };
+    return {
+      detectsPedestrianAhead: game.pedestrianInTrafficPath(car,{x:.5,z:12,kind:'civ',state:'walk'}),
+      ignoresPedestrianOutsideLane: !game.pedestrianInTrafficPath(car,{x:2.7,z:12,kind:'civ',state:'walk'}),
+      ignoresPedestrianBehind: !game.pedestrianInTrafficPath(car,{x:.5,z:-5,kind:'civ',state:'walk'}),
+      ignoresSlowMovingVehicle: !game.pedestrianInTrafficPath({...car,vx:0,vz:2,fwd:2},{x:.5,z:8,kind:'civ',state:'walk'}),
+      followsStoppedTrafficSafely: game.aiFollowSpeed(car,leadStopped,12) < game.aiFollowSpeed(car,leadStopped,30),
+      brakesForNearbyPedestrian: game.aiPedStopSpeed(car,8) < game.aiPedStopSpeed(car,18),
+      nearPedestrianTargetSpeed: game.aiPedStopSpeed(car,8),
+      farPedestrianTargetSpeed: game.aiPedStopSpeed(car,18)
+    };
+  });
+  if (!trafficAI.detectsPedestrianAhead || !trafficAI.ignoresPedestrianOutsideLane ||
+      !trafficAI.ignoresPedestrianBehind || !trafficAI.ignoresSlowMovingVehicle ||
+      !trafficAI.followsStoppedTrafficSafely || !trafficAI.brakesForNearbyPedestrian) {
+    throw new Error('Traffic AI safety behaviour failed: ' + JSON.stringify(trafficAI));
+  }
+
   if (worldLandmarks.spawn.x !== -90 || worldLandmarks.spawn.z !== 90) {
     throw new Error('The player did not spawn at the cinematic city viewpoint.');
   }
