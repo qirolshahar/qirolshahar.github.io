@@ -7735,7 +7735,18 @@ function updateRainFx(dt){
 
 /* ====================== BOOT ====================== */
 trafficTarget=SMOKE_TEST_MODE?4:(VLOW?18:IS_MOBILE?40:ULTRA?90:72);
-initPeds(SMOKE_TEST_MODE?8:(VLOW?22:IS_MOBILE?44:ULTRA?88:64));initTraffic(SMOKE_TEST_MODE?4:(VLOW?16:IS_MOBILE?36:ULTRA?80:64),SMOKE_TEST_MODE?12:(VLOW?28:IS_MOBILE?48:ULTRA?84:68));
+initPeds(SMOKE_TEST_MODE?8:(VLOW?22:IS_MOBILE?44:ULTRA?88:64));
+if(SMOKE_TEST_MODE){
+  /* Keep one civilian inside the start camera's real-model upgrade radius for deterministic browser coverage. */
+  const smokePed=PEDS.find(p=>p.kind==='civ'&&!p.dead);
+  if(smokePed){
+    smokePed.x=me.x+6;smokePed.z=me.z+3;smokePed.y=hAt(smokePed.x,smokePed.z);
+    smokePed.b=blockAt(clamp(Math.floor((smokePed.x-ORG)/PITCH),0,NB-1),clamp(Math.floor((smokePed.z-ORG)/PITCH),0,NB-1));
+    nearestRing(smokePed);
+    if(smokePed.h?.g)smokePed.h.g.position.set(smokePed.x,smokePed.y,smokePed.z);
+  }
+}
+initTraffic(SMOKE_TEST_MODE?4:(VLOW?16:IS_MOBILE?36:ULTRA?80:64),SMOKE_TEST_MODE?12:(VLOW?28:IS_MOBILE?48:ULTRA?84:68));
 const heroCar=makeCar('sport',0x111b27,'civ');
 heroCar._vm='nissan_350z_2003';
 placeCar(heroCar,me.x-12,me.z,Math.PI/2);
