@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, visual-upgrade-qirol-shahar]
+    branches: [main, visual-upgrade-qirol-shahar, realistic-city-pilot]
   workflow_dispatch:
 
 jobs:
