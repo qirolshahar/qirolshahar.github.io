@@ -4171,8 +4171,11 @@ function locoPost(h,speed,dt,off,aim,air){
   const yr=clamp(wrapPi(yaw-h._ly)/dt,-8,8);h._ly=yaw;h._yr=damp(h._yr,yr,7,dt);
   const ac=clamp((speed-h._ps)/dt,-25,25);h._ps=speed;h._acc=damp(h._acc,ac,5,dt);
   const run=smooth01(3,5.5,speed);
-  /* the captured motion already leans and balances by itself: nothing is added on top */
-  const lean=0,tip=0;
+  /* Add only a restrained inertial response to the captured body motion: lean into turns,
+     pitch forward under acceleration and ease back under braking. Keep jumps, emotes and hit clips clean. */
+  const moveBlend=(off||air?0:smooth01(.35,1.8,speed))*(aim?.48:1);
+  const lean=clamp(-h._yr*.012,-.105,.105)*moveBlend;
+  const tip=clamp(h._acc*.0022,-.075,.075)*moveBlend;
   h._lean=damp(h._lean,lean,6,dt);h._tip=damp(h._tip,tip,5,dt);
   g.rotation.order='YXZ';g.rotation.z=h._lean;g.rotation.x=h._tip;
   /* longer strides at speed: the run clip has a jogger's stride, so rather than spinning the legs faster and faster
