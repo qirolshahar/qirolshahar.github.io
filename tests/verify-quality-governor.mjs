@@ -30,7 +30,8 @@ function createGovernor(config) {
       '};'
     ].join('\n')
   );
-  return factory(config, renderer, () => { resizeCount++; }, () => { applyCount++; });
+  const governor = factory(config, renderer, () => { resizeCount++; }, () => { applyCount++; });
+  return { ...governor, metrics: () => ({ resizeCount, applyCount }) };
 }
 
 const slow = createGovernor({ maxDpr: 2.8, startDpr: 2.8, floor: 1, ultra: true });
