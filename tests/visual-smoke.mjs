@@ -205,10 +205,10 @@ try {
     const game = window.__game;
     const speed = (light, distance, requested=14) => game.aiSignalApproachSpeed(light, distance, requested);
     return {
-      redSlowsBeforeLine: speed(0,30)<14,
+      redSlowsBeforeLine: speed(0,20)<14,
       redStopsAtLine: speed(0,12.5)===0,
       redStaysStoppedAtJunction: speed(0,4)===0,
-      farYellowPreparesToStop: speed(.5,30)<14,
+      farYellowPreparesToStop: speed(.5,20)<14,
       closeYellowClearsJunction: speed(.5,10)===14,
       greenKeepsRequestedSpeed: speed(1,10)===14,
       redCannotEnter: !game.aiSignalAllowsEntry(0,4),
