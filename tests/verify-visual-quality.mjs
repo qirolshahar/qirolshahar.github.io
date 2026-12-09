@@ -16,6 +16,8 @@ try {
     deviceScaleFactor: 1
   });
   page.on('pageerror', error => pageErrors.push(error.message));
+  /* Use local fallback fonts in CI; remote web fonts can leave document.fonts.ready pending forever. */
+  await page.route(/fonts\\.(googleapis|gstatic)\\.com/, route => route.abort());
   page.on('requestfailed', request => {
     if (request.url().includes('/assets/tex/') ||
         request.url().includes('/assets/vehicles/openx/')) {
