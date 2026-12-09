@@ -5071,6 +5071,16 @@ function exitCar(){
 
 /* ---------- AI driving ---------- */
 function steerTo(c,tx,tz){const e=wrapPi(Math.atan2(tx-c.x,tz-c.z)-c.h);return clamp(-e*2.2,-1,1);}
+const AI_STOP_LINE=12.5;
+function aiSignalAllowsEntry(signal,distance){
+  /* Green always goes. Yellow is committed only inside the safe stopping distance; red always waits. */
+  return signal>=1||(signal===.5&&distance<=18);
+}
+function aiSignalApproachSpeed(signal,distance,requestedSpeed){
+  if(aiSignalAllowsEntry(signal,distance))return Math.max(0,requestedSpeed);
+  const clearDistance=Math.max(0,distance-AI_STOP_LINE);
+  return Math.min(Math.max(0,requestedSpeed),Math.sqrt(2*7*clearDistance));
+}
 function aiFollowSpeed(c,o,centerGap){
   /* Follow the car ahead with a time gap and a braking-distance limit, not a fixed-distance speed guess. */
   const leadSpeed=Math.max(0,o.fwd||0);
@@ -5115,9 +5125,12 @@ function aiCar(c,dt,inp){
     }
     const turning=a.next&&(a.next[0]!==d[0]||a.next[1]!==d[1]);
     if(turning&&ahead<28)vt=Math.min(vt,c.kind==='cop'&&c.siren?11:7);
-    const ignore=c.kind==='cop'&&c.siren;
-    if(!ignore&&lightGreen(d[1]===0?0:1,1.5)<1&&ahead>11.5&&ahead<30)vt=Math.min(vt,Math.max(0,(ahead-12.5)*1.1));
-    if(ahead<(turning?6:3)&&a.next){a.d=a.next;a.next=null;}
+    const emergency=c.kind==='cop'&&c.siren;
+    const signal=lightGreen(d[1]===0?0:1,1.5);
+    const canEnter=emergency||aiSignalAllowsEntry(signal,ahead);
+    if(!emergency&&!canEnter)vt=aiSignalApproachSpeed(signal,ahead,vt);
+    /* Never commit to the next street while stopped by a red light or a distant yellow. */
+    if(ahead<(turning?6:3)&&a.next&&canEnter){a.d=a.next;a.next=null;}
   }
   const siren=c.kind==='cop'&&c.siren;let pass=false;
   for(const o of CARS){if(o===c||o.dead)continue;const dx=o.x-c.x,dz=o.z-c.z;if(dx*dx+dz*dz>24*24)continue;
@@ -7597,7 +7610,7 @@ async function loadFreeRealAssets(){
 }
 
 window.__visualQualityStats=()=>({bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,pixelRatio:renderer.getPixelRatio(),qLevel,ultra:ULTRA,shadows:renderer.shadowMap.enabled,environmentReady:!!window.__qualityEnvReady,surfaceMaps:{asphaltColor:matInter.map&&matInter.map.image?matInter.map.image.width:0,asphaltNormal:matRoad.normalMap&&matRoad.normalMap.image?matRoad.normalMap.image.width:0,pavingColor:matSW.map&&matSW.map.image?matSW.map.image.width:0,pavingNormal:matSW.normalMap&&matSW.normalMap.image?matSW.normalMap.image.width:0}});
-window.__game={MA,TREES,TREE,POST:()=>POST,qualityStats:window.__visualQualityStats,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,aiFollowSpeed,aiPedStopSpeed,pedestrianInTrafficPath,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={MA,TREES,TREE,POST:()=>POST,qualityStats:window.__visualQualityStats,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,aiSignalAllowsEntry,aiSignalApproachSpeed,aiFollowSpeed,aiPedStopSpeed,pedestrianInTrafficPath,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
