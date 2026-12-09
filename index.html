@@ -1461,6 +1461,8 @@ const VLOW=GFX==='vlow';
    more people and cars, real people further out, props drawn further */
 const ULTRA=GFX==='ultra';
 const IS_MOBILE=(GFX==='high'||ULTRA)?false:(GFX==='low'||VLOW||MOBILE_UA||IGPU);
+/* Realistic profiles use directional shadows; low-power profiles keep them disabled. */
+S.shadows=ULTRA||GFX==='high'||(!IS_MOBILE&&GFX==='auto');
 /* Weak phones: a 1024² texture costs ~5 MB of GPU memory once mipmapped, and a person carries five or six of them.
    On phones textures are redrawn at TEX_CAP (a quarter of the memory) before they reach the GPU. */
 /* phones with plenty of memory (6 GB+) keep sharper 1024 px textures */
@@ -1491,17 +1493,18 @@ const MAX_DPR=ULTRA?ULTRA_DPR:Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_M
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
-renderer.shadowMap.enabled=S.shadows; renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;let shadowSkip=1,shadowFc=0;
+renderer.shadowMap.enabled=S.shadows; renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;let shadowSkip=1,shadowFc=0;
 const MAXANI=Math.min(IS_MOBILE?8:16,renderer.capabilities.getMaxAnisotropy());
 const scene=new THREE.Scene();
 scene.fog=new THREE.FogExp2(0x9fb4c8,0.0016);
 const camera=new THREE.PerspectiveCamera(62,1,0.3,3000);
 scene.add(camera);
 const hemi=new THREE.HemisphereLight(0xbcd2ff,0x4a4034,0.9); scene.add(hemi);
-const sun=new THREE.DirectionalLight(0xffe2b0,2.2); sun.castShadow=S.shadows;
-sun.shadow.mapSize.set(IS_MOBILE?768:1024,IS_MOBILE?768:1024);
+const sun=new THREE.DirectionalLight(0xffe2b0,2.45); sun.castShadow=S.shadows;
+const SHADOW_MAP_SIZE=ULTRA?(MOBILE_UA?1024:2048):(IS_MOBILE?512:1536);
+sun.shadow.mapSize.set(SHADOW_MAP_SIZE,SHADOW_MAP_SIZE);
 {const c=sun.shadow.camera;c.left=-70;c.right=70;c.top=70;c.bottom=-70;c.near=1;c.far=420;}
-sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.35;
+sun.shadow.bias=-0.00018; sun.shadow.normalBias=0.12;
 scene.add(sun); scene.add(sun.target);
 const moonL=new THREE.DirectionalLight(0x7f9bff,0); scene.add(moonL);
 const roomLight=new THREE.PointLight(0xfff0d8,0,38,1.4); scene.add(roomLight);
@@ -1593,12 +1596,12 @@ function updateSky(){
   sun.position.copy(sun.target.position).addScaledVector(sd,160);
   moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);
   moonL.intensity=NIGHT.inside?0:.6*(1-day);
-  hemi.intensity=NIGHT.inside?.85:(.36+.4*day)*(S.rain?.9:1);
+  hemi.intensity=NIGHT.inside?.72:(.28+.32*day)*(S.rain?.88:1);
   hemi.color.setRGB(lerp(.12,.74,day),lerp(.16,.82,day),lerp(.34,1,day));
   hemi.groundColor.setRGB(lerp(.05,.34,day),lerp(.05,.27,day),lerp(.07,.2,day));
   const ei=.15+.5*day; ENVMATS.forEach(m=>m.envMapIntensity=m._ei*ei);
   const wi=NIGHT.inside?0:clamp((1-day)*1.5,0,1.2); WIN_MATS.forEach(m=>m.emissiveIntensity=wi);
-  renderer.toneMappingExposure=lerp(1.10,.68,day);
+  renderer.toneMappingExposure=lerp(1.0,.92,day);
 }
 /* env map for reflections */
 (function(){
@@ -2118,7 +2121,7 @@ cutCards(matLeaf);cutCards(matBark);cutCards(matLeafDepth);
     for(const t of [c,e,n])if(t)t.repeat.set(FREP[i][0],FREP[i][1]);
     mat.map=c;mat.emissiveMap=e;if(n){mat.normalMap=n;mat.normalScale.set(.9,.9);}
     const uz=FFILE[i].startsWith('uz');
-    if(i===2){mat.roughness=.12;mat.metalness=.82;mat.color.setScalar(1.7);mat._ei=1.0;}else if(i===4||i===7||i===11){mat.roughness=.08;mat.metalness=.55;mat.color.setScalar(1.15);mat._ei=.9;if(n)mat.normalScale.set(.35,.35);}else if(i>=8){mat.roughness=.8;mat.metalness=0;mat.color.setScalar(1.05);mat._ei=.45;if(n)mat.normalScale.set(.6,.6);}else if(i>4){mat.roughness=.7;mat.metalness=.05;mat.color.setScalar(1.1);mat._ei=.5;if(n)mat.normalScale.set(.8,.8);}else if(uz){mat.roughness=.86;mat.metalness=0;mat.color.setScalar(1.05);if(n)mat.normalScale.set(.6,.6);}else{mat.roughness=.78;mat.metalness=.04;mat.color.setScalar(i===1?2.6:2.2);}
+    if(i===2){mat.roughness=.18;mat.metalness=.06;mat.color.setScalar(1.0);mat._ei=.95;if(n)mat.normalScale.set(.42,.42);}else if(i===4||i===7||i===11){mat.roughness=.16;mat.metalness=.05;mat.color.setScalar(1.0);mat._ei=.82;if(n)mat.normalScale.set(.38,.38);}else if(i>=8){mat.roughness=.86;mat.metalness=0;mat.color.setScalar(1.0);mat._ei=.38;if(n)mat.normalScale.set(.62,.62);}else if(i>4){mat.roughness=.82;mat.metalness=.025;mat.color.setScalar(1.0);mat._ei=.42;if(n)mat.normalScale.set(.72,.72);}else if(uz){mat.roughness=.88;mat.metalness=0;mat.color.setScalar(1.0);mat._ei=.4;if(n)mat.normalScale.set(.62,.62);}else{mat.roughness=.82;mat.metalness=.025;mat.color.setScalar(1.0);mat._ei=.42;}
     mat.needsUpdate=true;
   })));
   jobs.push(...facJobs);
@@ -7103,7 +7106,7 @@ $('setp').addEventListener('pointerdown',e=>{if(e.target.id==='setp')closeSettin
 $('shopx').onclick=closeShop;
 function chips(id,items,get,set){const el=$(id);const draw=()=>{el.innerHTML='';items.forEach(([lab,val])=>{const b=document.createElement('button');b.type='button';b.className='chip'+(get()===val?' sel':'');b.textContent=lab;b.onclick=()=>{set(val);draw();save();};el.appendChild(b);});};draw();}
 function applyShadows(){renderer.shadowMap.enabled=S.shadows;sun.castShadow=S.shadows;scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true);}});}
-chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high'],['Ultra 4K','ultra']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
+chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high'],['GTA REALISTIK 4K','ultra']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
 chips('oStep',[['Yoqilgan',true],['O‘chiq',false]],()=>S.steps!==false,v=>{S.steps=v;save();});
 chips('oFps',[['Ha',true],['Yo‘q',false]],()=>!!S.fps,v=>{S.fps=v;save();$('fps').hidden=!v;});
 
@@ -7210,7 +7213,7 @@ function postRender(){
   const pr=renderer.getPixelRatio(),w=renderer.domElement.width,h=renderer.domElement.height;
   if(w!==POST.w||h!==POST.h){POST.w=w;POST.h=h;POST.comp.setPixelRatio(pr);POST.comp.setSize(w/pr,h/pr);POST.fin.uniforms.px.value.set(1/w,1/h);}
   /* glow only after dark: in daylight sunlit walls and roads all cross any threshold and the picture goes milky */
-  const n=smooth01(.45,.9,NIGHT.v);POST.bloom.enabled=n>.01;POST.bloom.strength=.7*n;POST.bloom.threshold=lerp(3,.85,n);POST.bloom.radius=.5;
+  const n=smooth01(.45,.9,NIGHT.v);POST.bloom.enabled=n>.01;POST.bloom.strength=.42*n;POST.bloom.threshold=lerp(3,.85,n);POST.bloom.radius=.5;
   POST.fin.uniforms.exposure.value=renderer.toneMappingExposure;
   skyU.aOut.value=0;POST.comp.render();skyU.aOut.value=1;
 }
@@ -7242,7 +7245,7 @@ function initPost(){
          c.rgb=max((c.rgb+(n+so+e+w)*wt)/(1.+4.*wt),0.);}
         #endif
         vec3 g=pow(aces(c.rgb),vec3(0.4545));float l=dot(g,vec3(0.2126,0.7152,0.0722));
-        g=mix(vec3(l),g,1.13);g=(g-0.5)*1.13+0.5;g*=mix(vec3(0.95,1.0,1.05),vec3(1.045,1.0,0.94),smoothstep(0.15,0.85,l));
+        g=mix(vec3(l),g,1.045);g=(g-0.5)*1.055+0.5;g*=mix(vec3(0.95,1.0,1.05),vec3(1.045,1.0,0.94),smoothstep(0.15,0.85,l));
         g=clamp(g,0.,1.);
         gl_FragColor=vec4(mix(c.rgb,g,clamp(c.a,0.,1.)),1.);}`});
     comp.addPass(fin);
