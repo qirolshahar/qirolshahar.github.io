@@ -30,6 +30,7 @@ try {
   try {
     await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
     await page.waitForFunction(() => window.__realAssetsReady === true, null, { timeout: 120000 });
+    await page.waitForFunction(() => window.__pilotCityReady === true, null, { timeout: 90000 });
   } catch (error) {
     throw new Error('Game or real GLB assets did not finish loading: ' + error.message +
       '\nAsset error: ' + (await page.evaluate(() => window.__realAssetError || 'none')) +
@@ -37,6 +38,10 @@ try {
       '\nFailed requests: ' + failedRequests.join(' | '));
   }
 
+  const pilotCity = await page.evaluate(() => window.__pilotCityStats || null);
+  if (!pilotCity || pilotCity.loaded !== 7 || pilotCity.failed !== 0) {
+    throw new Error('Realistic city GLB pilot did not load all seven models: ' + JSON.stringify(pilotCity));
+  }
   if (!(await page.locator('#menu').isVisible())) throw new Error('Main menu is not visible on first load.');
   const menuBackdrop = await page.locator('#menu').evaluate(el => {
     const canvas = document.querySelector('#gl');
