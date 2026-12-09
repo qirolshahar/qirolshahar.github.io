@@ -5080,8 +5080,8 @@ function aiSignalAllowsEntry(signal,distance,currentSpeed){
   const safeStoppingDistance=AI_STOP_LINE+(speed*speed)/(2*7);
   return distance<=safeStoppingDistance;
 }
-function aiSignalApproachSpeed(signal,distance,requestedSpeed){
-  if(aiSignalAllowsEntry(signal,distance))return Math.max(0,requestedSpeed);
+function aiSignalApproachSpeed(signal,distance,requestedSpeed,currentSpeed){
+  if(aiSignalAllowsEntry(signal,distance,currentSpeed))return Math.max(0,requestedSpeed);
   const clearDistance=Math.max(0,distance-AI_STOP_LINE);
   return Math.min(Math.max(0,requestedSpeed),Math.sqrt(2*7*clearDistance));
 }
