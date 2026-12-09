@@ -201,6 +201,26 @@ try {
     throw new Error('Traffic AI safety behaviour failed: ' + JSON.stringify(trafficAI));
   }
 
+  const signalAI = await page.evaluate(() => {
+    const game = window.__game;
+    const speed = (light, distance, requested=14) => game.aiSignalApproachSpeed(light, distance, requested);
+    return {
+      redSlowsBeforeLine: speed(0,30)<14,
+      redStopsAtLine: speed(0,12.5)===0,
+      redStaysStoppedAtJunction: speed(0,4)===0,
+      farYellowPreparesToStop: speed(.5,30)<14,
+      closeYellowClearsJunction: speed(.5,10)===14,
+      greenKeepsRequestedSpeed: speed(1,10)===14,
+      redCannotEnter: !game.aiSignalAllowsEntry(0,4),
+      farYellowCannotEnter: !game.aiSignalAllowsEntry(.5,25),
+      closeYellowCanClear: game.aiSignalAllowsEntry(.5,10),
+      greenCanEnter: game.aiSignalAllowsEntry(1,4)
+    };
+  });
+  if (Object.values(signalAI).some(value => !value)) {
+    throw new Error('Traffic light AI failed to stop/clear intersections safely: ' + JSON.stringify(signalAI));
+  }
+
   if (worldLandmarks.spawn.x !== -90 || worldLandmarks.spawn.z !== 90) {
     throw new Error('The player did not spawn at the cinematic city viewpoint.');
   }
