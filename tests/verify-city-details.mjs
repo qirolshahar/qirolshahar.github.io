@@ -8,6 +8,8 @@ assert.match(html, /function buildCityBusShelters\(\)/, 'The city needs a dedica
 assert.match(html, /style:'glass-and-steel-covered-shelter'/, 'Bus shelters must use the designed glass-and-steel 3D style.');
 assert.match(html, /buildCityBusShelters\(\);/, 'Bus shelters must be added to the streamed world.');
 assert.match(html, /const moveBlend=/, 'Character locomotion must respond to acceleration and turning with damped balance.');
+assert.match(html, /action\.fadeIn\(\.24\)/, 'Character actions need a smooth crossfade.');
+assert.match(html, /h\._animRate=damp\(/, 'Animation playback speed must change smoothly instead of snapping.');
 for (const detail of ['CylinderGeometry','BoxGeometry','MeshPhysicalMaterial','CanvasTexture','addWorldObjectToChunk']) {
   assert.ok(html.includes(detail), 'Missing 3D city detail component: ' + detail);
 }
