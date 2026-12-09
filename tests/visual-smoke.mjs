@@ -39,8 +39,13 @@ try {
   }
 
   const pilotCity = await page.evaluate(() => window.__pilotCityStats || null);
-  if (!pilotCity || pilotCity.loaded !== 7 || pilotCity.failed !== 0) {
-    throw new Error('Realistic city GLB pilot did not load all seven models: ' + JSON.stringify(pilotCity));
+  if (!pilotCity || pilotCity.loaded !== 552 || pilotCity.failed !== 0 || pilotCity.modelInstances !== 552) {
+    throw new Error('The full city must load all 552 realistic 3D building placements: ' + JSON.stringify(pilotCity));
+  }
+  if (pilotCity.regularBuildings !== 541 || pilotCity.specialBuildings !== 8 ||
+      pilotCity.gasStations !== 3 || pilotCity.uniqueAssetsLoaded !== 11 ||
+      pilotCity.uniqueAssetsExpected !== 11) {
+    throw new Error('The full city is missing an expected building zone or model template: ' + JSON.stringify(pilotCity));
   }
   if (!(await page.locator('#menu').isVisible())) throw new Error('Main menu is not visible on first load.');
   const menuBackdrop = await page.locator('#menu').evaluate(el => {
