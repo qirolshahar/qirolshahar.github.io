@@ -14,7 +14,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
   page.on('pageerror', error => pageErrors.push(error.message));
   // Remote web fonts may never finish in headless CI; use local fallback fonts for screenshots.
-  await page.route(/fonts\\.(googleapis|gstatic)\\.com/, route => route.abort());
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   page.on('requestfailed', request => {
     if (request.url().includes('/assets/models/modern-city/')) {
       modelRequestFailures.push(request.url() + ': ' + (request.failure()?.errorText || 'request failed'));
