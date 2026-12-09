@@ -5119,7 +5119,7 @@ function aiCar(c,dt,inp){
   if(ahead>0&&ahead<40){
     const key=ni+','+nj;
     if(a.node!==key){
-      a.node=key;const opts=[];
+      a.node=key;a.clearIntersection=null;const opts=[];
       for(const dd of AXES){if(dd[0]===-d[0]&&dd[1]===-d[1])continue;const ti=ni+dd[0],tj=nj+dd[1];if(ti<0||tj<0||ti>NB||tj>NB)continue;opts.push(dd);}
       if(!opts.length)opts.push([-d[0],-d[1]]);
       const straight=opts.find(o=>o[0]===d[0]&&o[1]===d[1]);a.next=(straight&&Math.random()<.62)?straight:pick(opts);
