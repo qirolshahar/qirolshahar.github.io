@@ -222,6 +222,28 @@ try {
     throw new Error('Traffic light AI failed to stop/clear intersections safely: ' + JSON.stringify(signalAI));
   }
 
+  const lightingModels = await page.evaluate(() => {
+    const game = window.__game;
+    const stats = game.lightingStats();
+    return {
+      traffic: stats.traffic,
+      street: stats.street,
+      streetInstances: game.DYN?.lampMesh?.count || 0,
+      dynamicPropsReady: !!game.DYN?.ready
+    };
+  });
+  if (!lightingModels.traffic || lightingModels.traffic.poles !== 676 ||
+      lightingModels.traffic.heads !== 1352 || lightingModels.traffic.ledLenses !== 4056 ||
+      lightingModels.traffic.signalTypes !== 3) {
+    throw new Error('Detailed three-aspect traffic signal models are missing: ' + JSON.stringify(lightingModels));
+  }
+  if (!lightingModels.street || lightingModels.street.count < 500 ||
+      !lightingModels.street.instanced ||
+      lightingModels.streetInstances !== lightingModels.street.count ||
+      !lightingModels.dynamicPropsReady) {
+    throw new Error('Detailed instanced LED streetlights are missing or not registered for knock-over physics: ' + JSON.stringify(lightingModels));
+  }
+
   if (worldLandmarks.spawn.x !== -90 || worldLandmarks.spawn.z !== 90) {
     throw new Error('The player did not spawn at the cinematic city viewpoint.');
   }
