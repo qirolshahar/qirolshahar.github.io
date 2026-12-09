@@ -37,6 +37,8 @@ jobs:
         run: node tests/verify-engine-audio.mjs
       - name: Verify full geometry-first modern city
         run: node tests/verify-modern-city.mjs
+      - name: Verify detailed city entrances and transit shelters
+        run: node tests/verify-city-details.mjs
       - name: Load and play smoke test
         run: node tests/visual-smoke.mjs
       - name: Upload the in-game visual check
