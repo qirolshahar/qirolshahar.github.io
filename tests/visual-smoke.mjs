@@ -203,7 +203,7 @@ try {
 
   const signalAI = await page.evaluate(() => {
     const game = window.__game;
-    const speed = (light, distance, requested=14) => game.aiSignalApproachSpeed(light, distance, requested);
+    const speed = (light, distance, requested=14, current=requested) => game.aiSignalApproachSpeed(light, distance, requested, current);
     return {
       redSlowsBeforeLine: speed(0,20)<14,
       redStopsAtLine: speed(0,12.5)===0,
@@ -211,10 +211,11 @@ try {
       farYellowPreparesToStop: speed(.5,20)<14,
       closeYellowClearsJunction: speed(.5,10)===14,
       greenKeepsRequestedSpeed: speed(1,10)===14,
-      redCannotEnter: !game.aiSignalAllowsEntry(0,4),
-      farYellowCannotEnter: !game.aiSignalAllowsEntry(.5,25),
-      closeYellowCanClear: game.aiSignalAllowsEntry(.5,10),
-      greenCanEnter: game.aiSignalAllowsEntry(1,4)
+      redCannotEnter: !game.aiSignalAllowsEntry(0,4,14),
+      yellowFarAndSlowWaits: !game.aiSignalAllowsEntry(.5,25,4),
+      yellowFarAndFastClears: game.aiSignalAllowsEntry(.5,25,14),
+      yellowNearCanClear: game.aiSignalAllowsEntry(.5,14,4),
+      greenCanEnter: game.aiSignalAllowsEntry(1,4,0)
     };
   });
   if (Object.values(signalAI).some(value => !value)) {
