@@ -3148,6 +3148,8 @@ let AD_MAT=null;
    The imported GLB remains the building shell; these shared low-poly details make each
    entrance read as a real bank, police station, clinic, market or cafe from street level. */
 function dressSpecialFacade(g,s){
+  window.__specialFacadeStats=window.__specialFacadeStats||{built:0,types:[]};
+  window.__specialFacadeStats.built++;window.__specialFacadeStats.types.push(s.k);
   const accent=new THREE.MeshStandardMaterial({color:new THREE.Color(s.bg),roughness:.42,metalness:.28});
   const stone=new THREE.MeshStandardMaterial({color:0xd9d2c4,roughness:.82});
   const dark=new THREE.MeshStandardMaterial({color:0x17232d,roughness:.34,metalness:.68});
