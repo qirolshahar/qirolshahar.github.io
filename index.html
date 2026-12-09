@@ -3687,7 +3687,7 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     /* walking, jogging, running and plain standing come from the motion-capture database (see MM above):
        100STYLE walks and CMU recorded runs, so the legs move like a real person's */
     let mmWant=false;
-    if(MM.ready&&(clip==='Walk'||clip==='Run'||(clip==='Idle'&&(h.idleClip||'Idle')==='Idle')||(clip==='Talk'&&!h.idleClip))&&(h===me.hum||h.g.position.distanceToSquared(camera.position)<48*48)){mmWant=true;clip='Idle';repeat=true;}
+    if(MM.ready&&(clip==='Walk'||clip==='Run'||(clip==='Idle'&&(h.idleClip||'Idle')==='Idle')||(clip==='Talk'&&!h.idleClip))&&(h===me.hum||h.g.position.distanceToSquared(camera.position)<48*48)){mmWant=true;clip='Idle';repeat=true;h._stride=1;}
     playRealHumanClip(h,clip,repeat);
     /* the gun goes away (holstered) while waving, cheering or dancing - a pistol in a waving hand looks wrong */
     if(h.gunG){if(activeEmote&&!h._emG){h._emG=true;h._emV=h.gunG.visible;h.gunG.visible=false;}else if(!activeEmote&&h._emG){h._emG=false;h.gunG.visible=h._emV;}}
