@@ -222,26 +222,39 @@ try {
     throw new Error('Traffic light AI failed to stop/clear intersections safely: ' + JSON.stringify(signalAI));
   }
 
+  await page.waitForFunction(
+    () => window.__game?.lightingStats?.().models?.ready === true,
+    null,
+    { timeout: 30000 }
+  );
   const lightingModels = await page.evaluate(() => {
     const game = window.__game;
     const stats = game.lightingStats();
     return {
       traffic: stats.traffic,
       street: stats.street,
+      models: stats.models,
       streetInstances: game.DYN?.lampMesh?.count || 0,
-      dynamicPropsReady: !!game.DYN?.ready
+      streetMeshes: game.DYN?.lampMeshes?.length || 0,
+      dynamicPropsReady: !!game.DYN?.ready,
+      trafficFallbackHidden: (window.__trafficFallbackMeshes || []).every(mesh => !mesh.visible)
     };
   });
   if (!lightingModels.traffic || lightingModels.traffic.poles !== 676 ||
       lightingModels.traffic.heads !== 1352 || lightingModels.traffic.ledLenses !== 4056 ||
       lightingModels.traffic.signalTypes !== 3) {
-    throw new Error('Detailed three-aspect traffic signal models are missing: ' + JSON.stringify(lightingModels));
+    throw new Error('Traffic signal layout and live signal phases are missing: ' + JSON.stringify(lightingModels));
   }
-  if (!lightingModels.street || lightingModels.street.count < 500 ||
-      !lightingModels.street.instanced ||
-      lightingModels.streetInstances !== lightingModels.street.count ||
-      !lightingModels.dynamicPropsReady) {
-    throw new Error('Detailed instanced LED streetlights are missing or not registered for knock-over physics: ' + JSON.stringify(lightingModels));
+  if (!lightingModels.models?.ready ||
+      !lightingModels.models.traffic?.loaded ||
+      lightingModels.models.traffic.instances !== 1352 ||
+      !lightingModels.models.street?.loaded ||
+      lightingModels.models.street.instances < 500 ||
+      lightingModels.streetInstances !== lightingModels.models.street.instances ||
+      lightingModels.streetMeshes < 1 ||
+      !lightingModels.dynamicPropsReady ||
+      !lightingModels.trafficFallbackHidden) {
+    throw new Error('Imported CC0 traffic-light/street-light GLB models did not load and instance across the city: ' + JSON.stringify(lightingModels));
   }
 
   if (worldLandmarks.spawn.x !== -90 || worldLandmarks.spawn.z !== 90) {
