@@ -4479,6 +4479,8 @@ function updHeadlights(){
   }
 }
 function setRealCarShadow(c,enabled){
+  /* Respect the global/profile shadow switch and the adaptive quality governor. */
+  enabled=!!enabled&&!!S.shadows&&qLevel<3;
   if(!c||!c.m||c._carShadow===enabled)return;
   const det=c.m.detail?new Set(c.m.detail):null;
   c.m.group.traverse(node=>{if(node.isMesh){
