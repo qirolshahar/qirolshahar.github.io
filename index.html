@@ -2022,7 +2022,20 @@ function dynCompose(o,out){
   if(o.st){_da.set(o.ax,0,o.az);_dq2.setFromAxisAngle(_da,o.th);_dq.premultiply(_dq2);}
   _dv.set(o.x+(o.ox||0),o.y+(o.oy||0),o.z+(o.oz||0));return out.compose(_dv,_dq,_d1);
 }
-function dynMatrix(o){if(o.k==='lamp'){const list=DYN.lampMeshes&&DYN.lampMeshes.length?DYN.lampMeshes:(DYN.lampMesh?[DYN.lampMesh]:[]);for(const m of list)m.setMatrixAt(o.li,dynCompose(o,_dm));}}
+function dynMatrix(o){
+  if(o.k!=='lamp')return;
+  const list=DYN.lampMeshes&&DYN.lampMeshes.length?DYN.lampMeshes:(DYN.lampMesh?[DYN.lampMesh]:[]);
+  for(const mesh of list){
+    _dq.setFromAxisAngle(_dup,o.yaw);
+    if(o.st){_da.set(o.ax,0,o.az);_dq2.setFromAxisAngle(_da,o.th);_dq.premultiply(_dq2);}
+    _dv.set(o.x+(o.ox||0),o.y+(o.oy||0),o.z+(o.oz||0));
+    const scale=mesh.userData.roadModelScale||1;
+    _d1.set(scale,scale,scale);
+    _dm.compose(_dv,_dq,_d1);
+    if(mesh.userData.roadModelNodeMatrix)_dm.multiply(mesh.userData.roadModelNodeMatrix);
+    mesh.setMatrixAt(o.li,_dm);
+  }
+}
 function lampLights(o,on){
   const g=window.__lampGlow&&window.__lampGlow.geometry.attributes.position;if(g){g.setY(o.gi,on?7.3:-80);g.needsUpdate=true;}
   const pp=window.__pool&&window.__pool.geometry.attributes.position;if(pp){for(let k=0;k<4;k++)pp.setY(o.pi+k,on?.07:-80);pp.needsUpdate=true;}
@@ -3390,6 +3403,9 @@ function addRoadModelInstances(gltf,placements,scale,name,parent){
     }):node.material.clone();
     const inst=new THREE.InstancedMesh(node.geometry,material,Math.max(1,placements.length));
     inst.name=name+'_'+output.length;inst.castShadow=true;inst.receiveShadow=true;inst.frustumCulled=false;
+    /* Preserve each GLB primitive's local transform and authored scale when the streetlight is knocked over. */
+    inst.userData.roadModelScale=scale;
+    inst.userData.roadModelNodeMatrix=node.matrixWorld.clone();
     for(let i=0;i<placements.length;i++){
       const p=placements[i];
       position.set(p.x,p.y||0,p.z);
@@ -7691,6 +7707,7 @@ const SMOKE_TEST_MODE=new URLSearchParams(location.search).get('smoke')==='1';
 trafficTarget=SMOKE_TEST_MODE?4:(VLOW?18:IS_MOBILE?40:ULTRA?90:72);
 initPeds(SMOKE_TEST_MODE?8:(VLOW?22:IS_MOBILE?44:ULTRA?88:64));initTraffic(SMOKE_TEST_MODE?4:(VLOW?16:IS_MOBILE?36:ULTRA?80:64),SMOKE_TEST_MODE?12:(VLOW?28:IS_MOBILE?48:ULTRA?84:68));
 const heroCar=makeCar('sport',0x111b27,'civ');
+heroCar._vm='nissan_350z_2003';
 placeCar(heroCar,me.x-12,me.z,Math.PI/2);
 heroCar.heroShowcase=true;
 CARS.push(heroCar);
@@ -7746,14 +7763,36 @@ async function loadFreeRealAssets(){
   /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
   (isTouch?['rb_f06','rb_m15','rb_s1','rb_f02','rb_m10','rb_p03']:['rb_f06','rb_s1','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','rb_p03','rb_s2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});REAL_ASSETS.people.forEach(shareAnims);}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
   loadStreetProps();loadTrees();
-  /* warm the vehicle library in the background, most common classes first, one file every ~1.2 s */
+  /* Warm the vehicle library in the background, most common classes first, one file every ~1.2 s. */
   {const ids=[...new Set([...VEH_POOL.sedan,...VEH_POOL.hatch,...VEH_POOL.suv,...VEH_POOL.taxi,...VEH_POOL.police,...VEH_POOL.van,...VEH_POOL.sport,...VEH_POOL.vanbox])];
    ids.forEach((id,i)=>setTimeout(()=>vehMaster(id),3000+i*1200));}
+  /* The menu displays the graphite sports car before the player starts. Wait for its real model so the menu
+     never presents an empty placeholder and the first playable session starts with four real wheel assemblies. */
+  const showcase=CARS.find(c=>c.heroShowcase);
+  if(showcase){
+    showcase._vm=showcase._vm||'nissan_350z_2003';
+    try{
+      await new Promise((resolve,reject)=>{
+        let elapsed=0;
+        const check=()=>{
+          const model=vehMaster(showcase._vm);
+          if(model){resolve(model);return;}
+          if(VEH[showcase._vm]&&VEH[showcase._vm].fail){reject(new Error('Sports-car GLB failed to load: '+showcase._vm));return;}
+          if(elapsed>=45000){reject(new Error('Timed out loading sports-car GLB: '+showcase._vm));return;}
+          setTimeout(()=>{elapsed+=120;check();},120);
+        };
+        check();
+      });
+      carBuildBudget=1;
+      updateCarAssetLod(showcase,dist2(showcase.x,showcase.z,me.x,me.z));
+    }catch(error){REAL_ASSETS.carError=String(error);console.warn('Showcase sports car stayed on fallback:',error);}
+  }
   for(const c of CARS)updateCarAssetLod(c,dist2(c.x,c.z,me.x,me.z));
   try{warmShaders();}catch(e){console.warn('warm-up',e);}
   REAL_ASSETS.ready=true;REAL_ASSETS.loading=false;
   window.__realAssetsReady=true;
-  window.__realAssetStats={people:REAL_ASSETS.people.length,car:true,loadedAt:Date.now()};
+  const showcaseReady=CARS.some(c=>c.heroShowcase&&c.m&&c.m.real&&c.m.wheels&&c.m.wheels.length===4);
+  window.__realAssetStats={people:REAL_ASSETS.people.length,car:showcaseReady,carModel:CARS.find(c=>c.heroShowcase)?._vm||null,loadedAt:Date.now()};
   return REAL_ASSETS;
 }
 
