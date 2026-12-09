@@ -1488,8 +1488,8 @@ glc.addEventListener('webglcontextrestored',()=>{try{sessionStorage.setItem('qs_
 /* Ultra renders a 4K picture (3840x2160 pixels) whatever the screen: on a 1080p monitor that is 2x supersampling,
    the browser averages four pixels into one, so edges, wires, leaves and far signs stay clean. If frames get slow
    the adaptive scale below steps down. */
-const ULTRA_DPR=Math.min(2.25,Math.max(window.devicePixelRatio||1,Math.sqrt(3840*2160/Math.max(1,(screen.width||innerWidth)*(screen.height||innerHeight)))));
-const MAX_DPR=ULTRA?ULTRA_DPR:Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=VLOW?.5:ULTRA?.9:.7;let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
+const ULTRA_DPR=Math.min(3.25,Math.max(window.devicePixelRatio||1,3840/Math.max(1,app.clientWidth||innerWidth),2160/Math.max(1,app.clientHeight||innerHeight)));
+const MAX_DPR=ULTRA?ULTRA_DPR:Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=ULTRA?1.0:(VLOW?.5:.7);let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
@@ -1523,7 +1523,7 @@ function updateAdaptiveQuality(dt){
   if(Math.abs(next-adaptiveDPR)>.001){adaptiveDPR=next;renderer.setPixelRatio(adaptiveDPR);resize();}
   /* Performance governor (like console/PC games): when resolution is already lowered and the frame rate still drops,
      step down heavier effects one level at a time; step back up after a long stable stretch. */
-  if(slowFrames>24&&adaptiveDPR<=Math.max(.8,DPR_FLOOR+.05)&&qLevel<3){qLevel++;qCalm=0;applyQLevel();}
+  if(slowFrames>24&&adaptiveDPR<=Math.max(.8,DPR_FLOOR+.05)&&qLevel<(ULTRA?2:3)){qLevel++;qCalm=0;applyQLevel();}
   else if(fastFrames>65&&qLevel>qFloor){if(++qCalm>=6){qLevel--;qCalm=0;applyQLevel();}}
   else if(slowFrames>12)qCalm=0;
   shadowSkip=Math.max(qLevel>=1?2:1,slowFrames>24?3:(slowFrames>12?2:1));
@@ -1592,16 +1592,16 @@ function updateSky(){
   }
   const warm=clamp(sy*2.6,0,1);
   sun.color.setRGB(1,lerp(.5,.93,warm),lerp(.28,.78,warm));
-  sun.intensity=NIGHT.inside?0:2.3*clamp(sy*3.2,0,1)*(S.rain?.55:1);
+  sun.intensity=NIGHT.inside?0:1.95*clamp(sy*3.2,0,1)*(S.rain?.55:1);
   sun.position.copy(sun.target.position).addScaledVector(sd,160);
   moonL.position.copy(sun.target.position).addScaledVector(sd,-160);moonL.target.position.copy(sun.target.position);
   moonL.intensity=NIGHT.inside?0:.6*(1-day);
-  hemi.intensity=NIGHT.inside?.72:(.28+.32*day)*(S.rain?.88:1);
+  hemi.intensity=NIGHT.inside?.68:(.22+.27*day)*(S.rain?.88:1);
   hemi.color.setRGB(lerp(.12,.74,day),lerp(.16,.82,day),lerp(.34,1,day));
   hemi.groundColor.setRGB(lerp(.05,.34,day),lerp(.05,.27,day),lerp(.07,.2,day));
   const ei=.15+.5*day; ENVMATS.forEach(m=>m.envMapIntensity=m._ei*ei);
   const wi=NIGHT.inside?0:clamp((1-day)*1.5,0,1.2); WIN_MATS.forEach(m=>m.emissiveIntensity=wi);
-  renderer.toneMappingExposure=lerp(1.0,.92,day);
+  renderer.toneMappingExposure=lerp(.96,.88,day);
 }
 /* env map for reflections */
 (function(){
@@ -1616,6 +1616,16 @@ function updateSky(){
     const pm=new THREE.PMREMGenerator(renderer); scene.environment=pm.fromEquirectangular(tex).texture; pm.dispose(); tex.dispose();
   }catch(e){console.warn('env',e);}
 })();
+(function(){
+  const loader=new THREE.TextureLoader();
+  loader.load('assets/tex/sky_env.jpg',tex=>{
+    tex.mapping=THREE.EquirectangularReflectionMapping;tex.encoding=THREE.sRGBEncoding;
+    const pm=new THREE.PMREMGenerator(renderer);
+    try{const target=pm.fromEquirectangular(tex);scene.environment=target.texture;window.__qualityEnvReady=true;}
+    catch(error){console.warn('Photo environment conversion failed:',error);}
+    finally{pm.dispose();tex.dispose();}
+  },undefined,error=>console.warn('Photo environment unavailable; generated fallback retained.',error));
+})();
 function stdMat(o,ei){const m=new THREE.MeshStandardMaterial(o);if(ei!==undefined){m._ei=ei;ENVMATS.push(m);}return m;}
 
 /* ====================== TEXTURES ====================== */
@@ -1625,47 +1635,73 @@ function noiseFill(g,w,h,n,base,amp,sz){const R=rng(w+n);for(let i=0;i<n;i++){co
 function glowTex(){const c=cv(64,64),g=c.getContext('2d');const r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.3,'rgba(255,255,255,.5)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c);}
 const GLOW=glowTex();
 function roadTex(markings){
-  const c=cv(256,256),g=c.getContext('2d');
-  const base=g.createLinearGradient(0,0,256,256);
-  base.addColorStop(0,'#111923');base.addColorStop(.48,'#202a35');base.addColorStop(1,'#0d141e');
-  g.fillStyle=base;g.fillRect(0,0,256,256);
-  noiseFill(g,256,256,11500,0,38,2);
-  const R=rng(5);
-  for(let i=0;i<14;i++){
-    const x=R()*256,y=R()*256,w=18+R()*65,h=2+R()*7;
+  const S_=1024,c=cv(S_,S_),g=c.getContext('2d');
+  const base=g.createLinearGradient(0,0,S_,S_);
+  base.addColorStop(0,'#171f29');base.addColorStop(.48,'#252e38');base.addColorStop(1,'#111923');
+  g.fillStyle=base;g.fillRect(0,0,S_,S_);
+  noiseFill(g,S_,S_,46000,0,42,3);
+  const R=rng(markings?5:17);
+  for(let i=0;i<54;i++){
+    const x=R()*S_,y=R()*S_,w=28+R()*250,h=2+R()*18;
     const p=g.createLinearGradient(x,y,x+w,y+h);
-    p.addColorStop(0,'rgba(90,150,174,0)');
-    p.addColorStop(.5,'rgba(120,174,190,.12)');
-    p.addColorStop(1,'rgba(90,150,174,0)');
-    g.fillStyle=p;g.save();g.translate(x,y);g.rotate((R()-.5)*.22);g.fillRect(0,0,w,h);g.restore();
+    p.addColorStop(0,'rgba(105,130,145,0)');
+    p.addColorStop(.5,'rgba(132,151,163,'+(0.025+R()*.045)+')');
+    p.addColorStop(1,'rgba(105,130,145,0)');
+    g.fillStyle=p;g.save();g.translate(x,y);g.rotate((R()-.5)*.18);g.fillRect(0,0,w,h);g.restore();
   }
-  for(let i=0;i<20;i++){
-    const x=R()*256,y=R()*256,rx=8+R()*28,ry=2+R()*8;
+  for(let i=0;i<24;i++){
+    const x=R()*S_,y=R()*S_,rx=12+R()*72,ry=3+R()*17;
     const p=g.createRadialGradient(x,y,0,x,y,rx);
-    p.addColorStop(0,'rgba(118,176,192,.15)');p.addColorStop(1,'rgba(118,176,192,0)');
+    p.addColorStop(0,'rgba(8,12,18,'+(0.025+R()*.035)+')');p.addColorStop(1,'rgba(8,12,18,0)');
     g.fillStyle=p;g.beginPath();g.ellipse(x,y,rx,ry,R()*.2,0,TAU);g.fill();
   }
-  g.strokeStyle='rgba(3,7,12,.5)';g.lineWidth=1;
-  for(let i=0;i<8;i++){
-    g.beginPath();let x=R()*256,y=R()*256;g.moveTo(x,y);
-    for(let k=0;k<5;k++){x+=(R()-.5)*24;y+=R()*30;g.lineTo(x,y);}g.stroke();
+  g.lineCap='round';
+  for(let i=0;i<22;i++){
+    let x=R()*S_,y=R()*S_;g.beginPath();g.moveTo(x,y);
+    for(let k=0;k<6;k++){x+=(R()-.5)*38;y+=(R()-.5)*48;g.lineTo(x,y);}
+    g.strokeStyle='rgba(3,7,12,.24)';g.lineWidth=1+R()*1.5;g.stroke();
+    g.strokeStyle='rgba(153,158,157,.10)';g.lineWidth=.7;g.stroke();
   }
   if(markings){
-    g.fillStyle='rgba(236,190,112,.9)';g.fillRect(122,0,3,256);g.fillRect(131,0,3,256);
-    g.fillStyle='rgba(214,224,228,.8)';g.fillRect(8,0,2,256);g.fillRect(246,0,2,256);
+    g.fillStyle='rgba(230,190,116,.92)';g.fillRect(488,0,10,S_);g.fillRect(526,0,10,S_);
+    g.fillStyle='rgba(214,224,228,.78)';g.fillRect(32,0,7,S_);g.fillRect(985,0,7,S_);
     for(let k=0;k<4;k++){
-      g.fillStyle='rgba(222,231,234,.8)';g.fillRect(64,k*64+8,2,28);g.fillRect(190,k*64+8,2,28);
+      g.fillStyle='rgba(232,237,237,.8)';g.fillRect(256,k*256+32,7,112);g.fillRect(760,k*256+32,7,112);
     }
   }
   return mkTex(c);
 }
 function sidewalkTex(){
-  const c=cv(256,256),g=c.getContext('2d');g.fillStyle='#b7b0a3';g.fillRect(0,0,256,256);noiseFill(g,256,256,7000,0,50,2);
-  g.strokeStyle='rgba(60,58,54,.55)';g.lineWidth=2;for(let i=0;i<=256;i+=64){g.beginPath();g.moveTo(i,0);g.lineTo(i,256);g.stroke();g.beginPath();g.moveTo(0,i);g.lineTo(256,i);g.stroke();}
+  const S_=1024,c=cv(S_,S_),g=c.getContext('2d');
+  const base=g.createLinearGradient(0,0,S_,S_);base.addColorStop(0,'#bdb8ad');base.addColorStop(1,'#a7a398');
+  g.fillStyle=base;g.fillRect(0,0,S_,S_);noiseFill(g,S_,S_,28000,0,34,3);
+  for(let x=0;x<=S_;x+=256){g.fillStyle='rgba(61,58,53,.26)';g.fillRect(x,0,4,S_);g.fillStyle='rgba(255,255,255,.19)';g.fillRect(x+4,0,2,S_);}
+  for(let y=0;y<=S_;y+=256){g.fillStyle='rgba(61,58,53,.26)';g.fillRect(0,y,S_,4);g.fillStyle='rgba(255,255,255,.19)';g.fillRect(0,y+4,S_,2);}
+  const R=rng(808);
+  for(let i=0;i<1900;i++){
+    const x=R()*S_,y=R()*S_,r=1+R()*5;
+    g.fillStyle=R()<.5?'rgba(74,70,63,.035)':'rgba(255,255,255,.055)';
+    g.beginPath();g.ellipse(x,y,r*1.8,r,0,0,TAU);g.fill();
+  }
   return mkTex(c);
 }
-function grassTex(){const c=cv(256,256),g=c.getContext('2d');g.fillStyle='#4d7a38';g.fillRect(0,0,256,256);const R=rng(8);for(let i=0;i<9000;i++){g.fillStyle=`rgba(${R()<.5?'30,70,20':'110,160,70'},${.15+R()*.2})`;g.fillRect(R()*256,R()*256,1,3);}return mkTex(c);}
-function groundTex(){const c=cv(256,256),g=c.getContext('2d');g.fillStyle='#5d5a54';g.fillRect(0,0,256,256);noiseFill(g,256,256,6000,0,60,3);return mkTex(c);}
+function grassTex(){
+  const S_=512,c=cv(S_,S_),g=c.getContext('2d');
+  const base=g.createLinearGradient(0,0,S_,S_);base.addColorStop(0,'#496c36');base.addColorStop(.5,'#567b3d');base.addColorStop(1,'#3e622f');
+  g.fillStyle=base;g.fillRect(0,0,S_,S_);noiseFill(g,S_,S_,15000,0,30,2);
+  const R=rng(8);
+  for(let i=0;i<18000;i++){
+    const x=R()*S_,y=R()*S_;g.fillStyle=R()<.5?'rgba(26,61,20,.23)':'rgba(145,174,87,.22)';g.fillRect(x,y,1+R()*2,2+R()*5);
+  }
+  return mkTex(c);
+}
+function groundTex(){
+  const S_=512,c=cv(S_,S_),g=c.getContext('2d');
+  g.fillStyle='#625e57';g.fillRect(0,0,S_,S_);noiseFill(g,S_,S_,16000,0,48,3);
+  const R=rng(19);
+  for(let i=0;i<650;i++){const x=R()*S_,y=R()*S_,r=1+R()*3;g.fillStyle=R()<.5?'rgba(25,23,20,.045)':'rgba(225,218,202,.06)';g.beginPath();g.arc(x,y,r,0,TAU);g.fill();}
+  return mkTex(c);
+}
 function facade(style){
   const S_=512,c=cv(S_,S_),g=c.getContext('2d'),e=cv(S_,S_),h=e.getContext('2d');
   h.fillStyle='#000';h.fillRect(0,0,S_,S_);
@@ -1807,6 +1843,22 @@ const matGrass=stdMat({map:grassTex(),roughness:1},.05);
 const matGround=stdMat({map:groundTex(),roughness:1},.05);
 const matMark=stdMat({color:0xe9e9e4,roughness:.8,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2},.3);
 const matProp=stdMat({vertexColors:true,roughness:.85},.2);
+/* CC0 PBR texture maps add real surface relief while the procedural road markings stay intact. */
+(function(){
+  const loader=new THREE.TextureLoader();
+  const load=(url,material,slot,srgb)=>loader.load(url,t=>{
+    t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=MAXANI;
+    if(srgb)t.encoding=THREE.sRGBEncoding;
+    material[slot]=t;
+    if(slot==='normalMap')material.normalScale.set(.32,.32);
+    material.needsUpdate=true;
+  },undefined,e=>console.warn('PBR texture unavailable:',url,e));
+  load('assets/tex/asphalt_c.jpg',matInter,'map',true);
+  const asphaltNormal=load('assets/tex/asphalt_n.jpg',matRoad,'normalMap',false);
+  matInter.normalMap=asphaltNormal;matInter.normalScale.set(.32,.32);
+  load('assets/tex/pave_c.jpg',matSW,'map',true);
+  load('assets/tex/pave_n.jpg',matSW,'normalMap',false);
+})();
 /* styles: 0,3 uz residential · 1 stone office · 2,4,7 glass towers · 5 concrete fins · 6 grid office · 8,10 white-panel flats · 9,14 brick loft · 11 bronze glass · 12 terracotta louvres · 13 black composite office (4.. reuse a procedural fallback until the photo maps load) */
 const FAC_GLASS=[2,4,7,11];const FACT=[];const FAC=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14].map(s=>{const gl=FAC_GLASS.includes(s);const [m,e]=s<4?(FACT[s]=facade(s)):FACT[gl?2:s>=8?0:1];const mat=stdMat({map:m,emissiveMap:e,emissive:0xffffff,emissiveIntensity:0,vertexColors:true,roughness:gl?.2:.58,metalness:gl?.68:.14},gl?1.65:.42);WIN_MATS.push(mat);return mat;});
 const matShopGlass=new THREE.MeshStandardMaterial({color:0x1d2a38,emissive:0xffd9a0,emissiveIntensity:.3,roughness:.2,metalness:.5});
@@ -2000,7 +2052,20 @@ function updDyn(dt){
   if(lampDirty){for(const o of DYN.list)if(o.k==='lamp'&&(o.st||o._wasDown)){dynMatrix(o);o._wasDown=!!o.st;}DYN.lampMesh.instanceMatrix.needsUpdate=true;}
 }
 let _fpsN=0,_fpsT=0;
-function updFps(dt){if(!S.fps)return;_fpsN++;_fpsT+=dt;if(_fpsT>=.5){const el=document.getElementById('fps');if(el){el.hidden=false;el.textContent=Math.round(_fpsN/_fpsT)+' FPS · '+(VLOW?'Juda past':GFX==='low'?'Past':IS_MOBILE?'O‘rta':ULTRA?'ULTRA':'Yuqori');}_fpsN=0;_fpsT=0;}}
+function updFps(dt){
+  if(!S.fps)return;
+  _fpsN++;_fpsT+=dt;
+  if(_fpsT>=.5){
+    const el=document.getElementById('fps');
+    if(el){
+      const w=renderer.domElement.width,h=renderer.domElement.height;
+      const resolution=w>=3840&&h>=2160?'4K':Math.round(w)+'×'+Math.round(h);
+      const label=VLOW?'Juda past':GFX==='low'?'Past':IS_MOBILE?'O‘rta':ULTRA?'ULTRA':'Yuqori';
+      el.hidden=false;el.textContent=Math.round(_fpsN/_fpsT)+' FPS · '+label+' · '+resolution;
+    }
+    _fpsN=0;_fpsT=0;
+  }
+}
 /* street furniture + rooftop units: CC0 Poly Haven models, drawn with InstancedMesh and streamed
    so only the copies near the camera are submitted (one draw call per prop type). */
 const PROPS={types:{},ready:false,t:0};
@@ -2038,7 +2103,7 @@ function loadTrees(){
       '#include <begin_vertex>\n#ifdef USE_INSTANCING\nfloat ph=instanceMatrix[3].x*.37+instanceMatrix[3].z*.21;\n#else\nfloat ph=0.;\n#endif\nfloat hk=max(transformed.y-2.,0.)*.012;transformed.x+=hk*(sin(uWind*1.3+ph)+.35*sin(uWind*3.7+ph*2.+transformed.y));transformed.z+=hk*.7*sin(uWind*1.1+ph*1.7);');};
     const meshes=[];g.scene.updateMatrixWorld(true);
     g.scene.traverse(o=>{if(!o.isMesh)return;const geo=o.geometry.clone();geo.applyMatrix4(o.matrixWorld);
-      const isLeaf=/leaf/.test(o.name+(o.parent?o.parent.name:''));const m=new THREE.InstancedMesh(geo,isLeaf?leaf:bark,cap);m.count=0;m.frustumCulled=false;m.castShadow=false;m.receiveShadow=true;scene.add(m);meshes.push(m);});
+      const isLeaf=/leaf/.test(o.name+(o.parent?o.parent.name:''));const m=new THREE.InstancedMesh(geo,isLeaf?leaf:bark,cap);m.count=0;m.frustumCulled=false;m.castShadow=!isLeaf;m.receiveShadow=true;scene.add(m);meshes.push(m);});
     TREE.sp.push({n,sc,meshes,cap});res();},undefined,()=>res()));
   return Promise.all([one('linden',.82),one('poplar',.8)]).then(()=>{if(TREE.sp.length){TREE.ready=true;treeCut.r.value=TREE.R;}});
 }
@@ -3928,14 +3993,20 @@ const VEH={},VEH_PAINT=new Map(),VEH_LAMPS=[];let VEH_LOADER=null;
 /* cars were too glossy in daylight: the OpenX bodies come with a mirror-like clear coat (roughness .3), chrome at .12
    and glass that reflected the whole sky. Satin paint, brushed chrome and darker glass read as solid cars instead. */
 /* paint is darkened a little: a bonnet or roof facing the midday sun otherwise burns out to near white */
-const PAINT_K=.7;
+const PAINT_K=.84;
 function carMatTame(mt,nm){
   if(mt._tamed)return;mt._tamed=1;
-  if(/^Body/.test(nm)&&!/Glass/.test(nm)){mt.roughness=Math.max(mt.roughness,.85);mt.metalness=0;mt._ei=.12;}
-  else if(/Glass/.test(nm)){mt.roughness=Math.max(mt.roughness,.18);mt.metalness=Math.min(mt.metalness,.25);mt._ei=.35;}
-  else if(mt.metalness>.5){mt.roughness=Math.max(mt.roughness,.42);mt._ei=.4;}
-  else if(/Lens|Lamp|Reflector/.test(nm)){mt.roughness=Math.max(mt.roughness,.25);mt._ei=.3;}
-  else mt.roughness=Math.max(mt.roughness,.5);
+  if(/^Body/.test(nm)&&!/Glass/.test(nm)){
+    mt.roughness=clamp(Math.max(mt.roughness||.4,.34),.34,.62);
+    mt.metalness=Math.min(mt.metalness||0,.12);mt._ei=.42;
+    if(mt.isMeshPhysicalMaterial){mt.clearcoat=Math.max(mt.clearcoat||0,.28);mt.clearcoatRoughness=.24;}
+  }else if(/Glass/.test(nm)){
+    mt.roughness=Math.max(mt.roughness,.14);mt.metalness=Math.min(mt.metalness,.18);mt._ei=.62;
+  }else if(mt.metalness>.5){
+    mt.roughness=Math.max(mt.roughness,.34);mt._ei=.45;
+  }else if(/Lens|Lamp|Reflector/.test(nm)){
+    mt.roughness=Math.max(mt.roughness,.22);mt._ei=.45;
+  }else mt.roughness=Math.max(mt.roughness,.38);
 }
 function vehLoader(){
   if(VEH_LOADER)return VEH_LOADER;VEH_LOADER=new THREE.GLTFLoader();
@@ -4000,7 +4071,7 @@ function vehMaster(id){
     steers.sort((p,q)=>p.a-q.a||p.s-q.s);
     model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
       if(/^Body(_Alt)?$/.test(nm))n.userData.paint=true;
-      if(/Glass/.test(nm)&&!/Mirror/.test(nm)){/* tinted glass: interiors were removed, so keep it dark with sky reflections */mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.08;mt.metalness=.45;mt._ei=.9;ENVMATS.push(mt);}
+      if(/Glass/.test(nm)&&!/Mirror/.test(nm)){/* tinted glass: interiors were removed, so keep it dark with sky reflections */mt.transparent=true;mt.opacity=.8;mt.depthWrite=false;mt.color.setHex(0x1b2b39);mt.roughness=.15;mt.metalness=.16;mt._ei=.62;ENVMATS.push(mt);}
       if(/^Lamp_(White|Red)$/.test(nm)&&mt.emissive&&!mt._lamp){mt._lamp=1;mt.emissive.setHex(nm==='Lamp_Red'?0xff1a10:0xfff0d0);mt.emissiveIntensity=0;VEH_LAMPS.push(mt);}
       if(mt.isMeshStandardMaterial)carMatTame(mt,nm);if(mt.isMeshStandardMaterial&&mt._ei===undefined){mt._ei=.35;ENVMATS.push(mt);}});
     model.updateMatrixWorld(true);
@@ -4133,7 +4204,7 @@ function vehLodMaster(id){
     const model=gl.scene;model.rotation.y=-Math.PI/2;
     model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
       if(nm==='Body')n.userData.paint=true;
-      else if(nm==='Body_Glass'){mt.transparent=true;mt.opacity=.9;mt.depthWrite=false;mt.color.setHex(0x05080c);mt.roughness=.08;mt.metalness=.45;mt._ei=.9;}
+      else if(nm==='Body_Glass'){mt.transparent=true;mt.opacity=.8;mt.depthWrite=false;mt.color.setHex(0x1b2b39);mt.roughness=.15;mt.metalness=.16;mt._ei=.62;}
       else mt.vertexColors=true;
       if(mt.isMeshStandardMaterial)carMatTame(mt,nm);if(mt._ei===undefined)mt._ei=.35;ENVMATS.push(mt);});
     model.updateMatrixWorld(true);
@@ -4211,7 +4282,10 @@ function updHeadlights(){
 function setRealCarShadow(c,enabled){
   if(!c||!c.m||c._carShadow===enabled)return;
   const det=c.m.detail?new Set(c.m.detail):null;
-  c.m.group.traverse(node=>{if(node.isMesh){node.castShadow=enabled&&!(det&&det.has(node));node.receiveShadow=false;}});
+  c.m.group.traverse(node=>{if(node.isMesh){
+    node.castShadow=enabled&&!(det&&det.has(node));
+    node.receiveShadow=enabled;
+  }});
   c._carShadow=enabled;
 }
 let carBuildBudget=1;
@@ -4221,7 +4295,7 @@ function updateCarAssetLod(c,d2){
   const pinned=c.driver==='player'||c.doorHold>0||DOOR_CARS.has(c)||(c.heroShowcase&&d2<48*48);
   const current=c.m.real?'real':(c.m.ph?'ph':'lod');
   let target=(pinned||d2<(current==='real'?(VLOW?32:56):(VLOW?26:48))**2)?'real':'lod';
-  if(target===current){if(c.m.real)setRealCarShadow(c,c.driver==='player');return;}
+  if(target===current){setRealCarShadow(c,c.driver==='player'||d2<(ULTRA?64:48)**2);return;}
   let next=null;
   if(target==='real'){
     if(!c._realM&&carBuildBudget>0){const m=buildOpenXCar(c._vm,c.style,c.color,c.taxi,c);if(m){carBuildBudget--;c._realM=m;}}
@@ -4233,7 +4307,7 @@ function updateCarAssetLod(c,d2){
   if(!next||next===c.m)return;
   scene.remove(c.m.group);c.m=next;scene.add(next.group);
   next.group.position.set(c.x,c.y,c.z);next.group.rotation.y=c.h;c._carShadow=null;syncDents(c);
-  setRealCarShadow(c,c.driver==='player');
+  setRealCarShadow(c,c.driver==='player'||d2<(ULTRA?64:48)**2);
 }
 function updateCarMats(){
   const n=NIGHT.v;for(const m of VEH_LAMPS)m.emissiveIntensity=n*2.2;matBeam.opacity=clamp(n*1.4,0,.5);
@@ -7352,7 +7426,7 @@ function frame(now){
     EngineAudio.update(dt);updHeadlights();
   }
   if(S.shadows&&(shadowFc<4||shadowFc%shadowSkip===0))renderer.shadowMap.needsUpdate=true;shadowFc++;
-  if(!window.__noRender){if(POST.on&&qLevel<2&&!NIGHT.inside)postRender();else renderer.render(scene,camera);}
+  if(!window.__noRender){if(POST.on&&qLevel<(ULTRA?3:2)&&!NIGHT.inside)postRender();else renderer.render(scene,camera);}
 }
 /* ====================== DESKTOP BLOOM ======================
    Computers only (phones never download it): the scene is drawn into an HDR buffer, bright lights (headlights,
@@ -7374,7 +7448,7 @@ function initPost(){
   const files=['shaders/CopyShader.js','shaders/LuminosityHighPassShader.js','postprocessing/EffectComposer.js','postprocessing/RenderPass.js','postprocessing/ShaderPass.js','postprocessing/UnrealBloomPass.js'];
   const add=f=>new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=base+f;sc.onload=res;sc.onerror=rej;document.head.appendChild(sc);});
   files.reduce((p,f)=>p.then(()=>add(f)),Promise.resolve()).then(()=>{
-    const RT=THREE.WebGLMultisampleRenderTarget||THREE.WebGLRenderTarget,rt=new RT(16,16,{type:THREE.HalfFloatType,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});if(rt.samples!==undefined)rt.samples=4;
+    const RT=THREE.WebGLMultisampleRenderTarget||THREE.WebGLRenderTarget,rt=new RT(16,16,{type:THREE.HalfFloatType,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});if(rt.samples!==undefined)rt.samples=ULTRA?2:4;
     const comp=new THREE.EffectComposer(renderer,rt);
     comp.addPass(new THREE.RenderPass(scene,camera));
     const bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),.3,.55,2.6);comp.addPass(bloom);
@@ -7490,7 +7564,8 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={MA,TREES,TREE,POST:()=>POST,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__visualQualityStats=()=>({bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,pixelRatio:renderer.getPixelRatio(),qLevel,ultra:ULTRA,shadows:renderer.shadowMap.enabled,environmentReady:!!window.__qualityEnvReady,surfaceMaps:{asphaltColor:matInter.map&&matInter.map.image?matInter.map.image.width:0,asphaltNormal:matRoad.normalMap&&matRoad.normalMap.image?matRoad.normalMap.image.width:0,pavingColor:matSW.map&&matSW.map.image?matSW.map.image.width:0,pavingNormal:matSW.normalMap&&matSW.normalMap.image?matSW.normalMap.image.width:0}});
+window.__game={MA,TREES,TREE,POST:()=>POST,qualityStats:window.__visualQualityStats,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
