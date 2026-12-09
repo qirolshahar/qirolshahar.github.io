@@ -2186,15 +2186,37 @@ const SPECIALS=[
 const SKEY=new Set(SPECIALS.map(s=>[s.bx,s.bz,s.la,s.lb].join()));
 /* three corner lots are left empty for the petrol stations (ZAPRAVKA) */
 const GAS_LOTS=[[3,8,0,0],[8,3,1,1],[8,8,1,0]];GAS_LOTS.forEach(a=>SKEY.add(a.join()));
-/* First realistic district: real textured GLB buildings replace these generated lots. */
-const PILOT_CITY_LOTS=[
-  {key:'modern_apartment',file:'modern_apartment_building.glb',bx:5,bz:7,la:0,lb:0,height:22,rotation:-Math.PI/2},
-  {key:'brick_apartment',file:'brick_apartment_building.glb',bx:5,bz:7,la:1,lb:0,height:22,rotation:Math.PI/2},
-  {key:'apartment_tower',file:'apartment_tower_block.glb',bx:5,bz:7,la:0,lb:1,height:34,rotation:-Math.PI/2},
-  {key:'korean_villa',file:'korean_villa_apartment_building.glb',bx:5,bz:7,la:1,lb:1,height:19,rotation:Math.PI/2},
-  {key:'barber_shop',file:'barber_shop_building.glb',bx:4,bz:7,la:0,lb:0,height:8.5,rotation:-Math.PI/2}
-];
-PILOT_CITY_LOTS.forEach(p=>SKEY.add([p.bx,p.bz,p.la,p.lb].join()));
+/* Full-city modern architecture library: templates are loaded once and reused for all lots. */
+const PILOT_CITY_PLACEMENTS=[],PILOT_SPECIAL_SLOTS=[];
+const CITY_MODEL_LIBRARY={
+  apartment:{key:'modern_apartment',file:'modern_apartment_building.glb'},
+  tower:{key:'modern_tower',file:'apartment_tower_block.glb'},
+  villa:{key:'modern_villa',file:'modern_villa_apartment.glb'},
+  office:{key:'modern_office',file:'modern_office_building.glb'},
+  commercial:{key:'modern_commercial',file:'modern_commercial_building.glb'},
+  mall:{key:'modern_mall',file:'modern_shopping_mall.glb'},
+  university:{key:'modern_university',file:'modern_university_building.glb'},
+  police:{key:'modern_police',file:'modern_police_station.glb'},
+  cinema:{key:'modern_cinema',file:'modern_multiplex_cinema.glb'},
+  hospital:{key:'modern_hospital',file:'large_city_hospital.glb'},
+  gas:{key:'modern_gas_station',file:'modern_gas_station.glb'}
+};
+function cityLotSeed(bx,bz,la,lb){
+  let v=(Math.imul(bx+11,73856093)^Math.imul(bz+17,19349663)^Math.imul(la+23,83492791)^Math.imul(lb+31,2654435761))>>>0;
+  v^=v>>>13;v=Math.imul(v,1274126177);return(v^(v>>>16))>>>0;
+}
+function chooseModernCityBuilding(zone,bx,bz,la,lb){
+  const pools={
+    down:['tower','tower','office','apartment','mall','office','tower','commercial','cinema'],
+    mid:['office','apartment','commercial','university','cinema','mall','villa','office','tower'],
+    out:['apartment','villa','commercial','university','apartment','villa','office','commercial']
+  };
+  const seed=cityLotSeed(bx,bz,la,lb),pool=pools[zone]||pools.out;
+  const model=CITY_MODEL_LIBRARY[pool[seed%pool.length]];
+  const rotations=[0,Math.PI/2,Math.PI,Math.PI*1.5];
+  const targetHeight=zone==='down'?76+(seed%29):(zone==='mid'?39+(seed%22):24+(seed%13));
+  return{...model,zone,rotation:rotations[(seed>>>7)&3],targetHeight,maxWidth:27.5,maxDepth:27.5};
+}
 function lotRect(b,la,lb){const x0=b.x0+4+la*34,z0=b.z0+4+lb*34;return{x0,z0,x1:x0+30,z1:z0+30};}
 const ROOFUV=[127/512,1-10/512];
 const RAMPS=[];
@@ -2333,11 +2355,10 @@ function guestSend(n){
    Everything here is built from a handful of boxes and the people already in the city, so it costs
    almost nothing to draw: 3 petrol stations, 8 food stalls, and two side missions that come and go. */
 const GTAX={gas:[],food:[],vend:[],lowWarn:false};
-let PILOT_GAS_SLOT=null;
+const PILOT_GAS_SLOTS=[];
 function gtaBox(w,h,d,col,x,y,z,parent,opts){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial(Object.assign({color:col,roughness:.7},opts||{})));m.position.set(x,y,z);(parent||world).add(m);return m;}
 function buildGTAX(){
   /* petrol stations */
-  let gasIndex=0;
   for(const [bx,bz,la,lb] of GAS_LOTS){
     const b=blockAt(bx,bz),L=lotRect(b,la,lb),face=la===0?-1:1;
     const cx=face<0?L.x0+9:L.x1-9,cz=(L.z0+L.z1)/2,y0=hAt(cx,cz);
@@ -2360,11 +2381,8 @@ function buildGTAX(){
     const shopDoor={x:sx+face*5.3,z:cz};
     GTAX.gas.push({cx,cz,shop:shopDoor,cool:0});
     GTAX.food.push({x:shopDoor.x,z:shopDoor.z,name:'ZAPRAVKA DO‘KONI',gas:true,cool:0});
-    if(gasIndex===0){
-      g.visible=false;
-      PILOT_GAS_SLOT={x:(L.x0+L.x1)/2,z:cz,y:y0,lot:{x0:L.x0,z0:L.z0,x1:L.x1,z1:L.z1},rotation:0};
-    }
-    gasIndex++;
+    g.visible=false;
+    PILOT_GAS_SLOTS.push({x:(L.x0+L.x1)/2,z:cz,y:y0,lot:{x0:L.x0,z0:L.z0,x1:L.x1,z1:L.z1},rotation:0});
   }
   /* food stalls: one at the street edge of every park */
   const menuCols=['#c0392b','#e67e22','#16a085','#8e44ad','#d35400'];let n=0;
@@ -2803,6 +2821,12 @@ let AD_MAT=null;
       const L=lotRect(b,la,lb);
       const ix=R()*2.5,iz=R()*2.5,jx=R()*2.5,jz=R()*2.5;
       const x0=L.x0+ix,x1=L.x1-jx,z0=L.z0+iz,z1=L.z1-jz;
+      const selectedModel=chooseModernCityBuilding(b.type,b.bx,b.bz,la,lb);
+      const modelCenterX=(x0+x1)/2,modelCenterZ=(z0+z1)/2;
+      PILOT_CITY_PLACEMENTS.push({...selectedModel,x:modelCenterX,z:modelCenterZ,y:hAt(modelCenterX,modelCenterZ),
+        maxWidth:Math.min(selectedModel.maxWidth,x1-x0),maxDepth:Math.min(selectedModel.maxDepth,z1-z0),
+        lot:{x0,z0,x1,z1},collision:true});
+      continue;
       let h,st;
       if(b.type==='down'){h=78+R()*92;st=pick([4,7,2,6,5,4,7,6,1,11,13,11]);}
       else if(b.type==='mid'){h=28+R()*38;st=pick([5,7,8,6,4,9,1,8,10,12,13,14,11]);}
@@ -2993,9 +3017,15 @@ let AD_MAT=null;
   /* special buildings */
   for(const s of SPECIALS){
     const b=blockAt(s.bx,s.bz),L=lotRect(b,s.la,s.lb);
-    if(s.k!=='hospital')bMB[3].box((L.x0+L.x1)/2,s.h/2,(L.z0+L.z1)/2,30,s.h,30,0,[1,1,1],{su:1/16,sv:1/16,ou:.5,ov:.2},true,ROOFUV);
-    addCol(L.x0,L.z0,L.x1,L.z1,s.h);
     const face=s.la===0?-1:1,fx=face<0?L.x0:L.x1,zc=(L.z0+L.z1)/2;
+    if(s.k!=='hospital'){
+      const specialModel=s.k==='police'?CITY_MODEL_LIBRARY.police:(s.k==='market'?CITY_MODEL_LIBRARY.mall:(s.k==='bank'?CITY_MODEL_LIBRARY.office:CITY_MODEL_LIBRARY.commercial));
+      const specialCenterX=(L.x0+L.x1)/2,specialCenterZ=(L.z0+L.z1)/2;
+      PILOT_SPECIAL_SLOTS.push({key:specialModel.key,file:specialModel.file,x:specialCenterX,z:specialCenterZ,y:hAt(specialCenterX,specialCenterZ),
+        rotation:face<0?-Math.PI/2:Math.PI/2,targetHeight:Math.max(20,s.h+8),maxWidth:27,maxDepth:27,
+        lot:{x0:L.x0,z0:L.z0,x1:L.x1,z1:L.z1},collision:false,zone:'special'});
+    }
+    addCol(L.x0,L.z0,L.x1,L.z1,s.h);
     s.door={x:fx,z:zc};s.out={x:fx+face*2.2,z:zc};s.face=face;
     if(s.k==='hospital')try{buildHospital(s,L);}catch(e){console.warn('hospital',e);}
     const g=new THREE.Group();g.position.set(fx+face*.15,0,zc);
@@ -3163,7 +3193,7 @@ function addWorldObjectToChunk(obj){
   const box=new THREE.Box3().setFromObject(obj),center=new THREE.Vector3();
   if(box.isEmpty())obj.getWorldPosition(center);else box.getCenter(center);
   const ix=Math.floor((center.x-ORG)/WORLD_CHUNK_SIZE),iz=Math.floor((center.z-ORG)/WORLD_CHUNK_SIZE);
-  getWorldChunk(ix,iz).add(obj);
+  const chunk=getWorldChunk(ix,iz);if(!chunk.parent)world.add(chunk);chunk.add(obj);
 }
 function buildWorldStreaming(){
   world.updateMatrixWorld(true);
@@ -3196,49 +3226,33 @@ buildDyn();
 */
 async function loadPilotCityAssets(){
   window.__pilotCityReady=false;
-  const loaded=[],failed=[];
+  const loaded=[],failed=[],templates=new Map(),assetFailures=[];
   try{
-    if(!THREE.GLTFLoader)throw new Error('GLTFLoader is unavailable');
+    if(!THREE.GLTFLoader)throw new Error('THREE.GLTFLoader is unavailable');
     const loader=new THREE.GLTFLoader();
-    const placements=[];
-    for(const p of PILOT_CITY_LOTS){
-      const b=blockAt(p.bx,p.bz),L=lotRect(b,p.la,p.lb);
-      const x=(L.x0+L.x1)/2,z=(L.z0+L.z1)/2;
-      placements.push({key:p.key,file:p.file,x,z,y:hAt(x,z),rotation:p.rotation,
-        targetHeight:p.height,maxWidth:25,maxDepth:25,lot:L,collision:true});
-    }
+    const placements=[...PILOT_CITY_PLACEMENTS,...PILOT_SPECIAL_SLOTS];
+
     if(PILOT_HOSPITAL_SLOT){
       const p=PILOT_HOSPITAL_SLOT;
-      placements.push({key:'large_city_hospital',file:'large_city_hospital.glb',x:p.x,z:p.z,y:p.y,
-        rotation:p.rotation,targetHeight:15,maxWidth:26,maxDepth:26,lot:p.lot,collision:false});
+      placements.push({key:CITY_MODEL_LIBRARY.hospital.key,file:CITY_MODEL_LIBRARY.hospital.file,x:p.x,z:p.z,y:p.y,
+        rotation:p.rotation,targetHeight:25,maxWidth:28,maxDepth:28,lot:p.lot,collision:false,zone:'special'});
     }
-    if(PILOT_GAS_SLOT){
-      const p=PILOT_GAS_SLOT;
-      placements.push({key:'modern_gas_station',file:'modern_gas_station.glb',x:p.x,z:p.z,y:p.y,
-        rotation:p.rotation,targetHeight:11,maxWidth:27,maxDepth:27,lot:p.lot,collision:false});
+    for(const p of PILOT_GAS_SLOTS){
+      placements.push({key:CITY_MODEL_LIBRARY.gas.key,file:CITY_MODEL_LIBRARY.gas.file,x:p.x,z:p.z,y:p.y,
+        rotation:p.rotation,targetHeight:15,maxWidth:27,maxDepth:27,lot:p.lot,collision:true,zone:'special'});
     }
 
-    const addOne=spec=>new Promise(resolve=>{
-      loader.load('assets/models/city-pilot/'+spec.file,gltf=>{
+    const files=[...new Set(placements.map(p=>p.file))];
+    const loadTemplate=file=>new Promise(resolve=>{
+      loader.load('assets/models/modern-city/'+file,gltf=>{
         try{
           const root=gltf.scene;
           if(typeof shrinkTextures==='function')shrinkTextures(root);
           root.updateMatrixWorld(true);
-          const localBox=new THREE.Box3().setFromObject(root);
-          if(localBox.isEmpty())throw new Error('GLB contains no visible geometry');
+          const box=new THREE.Box3().setFromObject(root);
+          if(box.isEmpty())throw new Error('model contains no visible geometry');
           const size=new THREE.Vector3(),center=new THREE.Vector3();
-          localBox.getSize(size);localBox.getCenter(center);
-          const a=Math.abs(Math.cos(spec.rotation||0)),b=Math.abs(Math.sin(spec.rotation||0));
-          const rotatedWidth=a*size.x+b*size.z;
-          const rotatedDepth=b*size.x+a*size.z;
-          const scale=Math.min(
-            spec.targetHeight/Math.max(size.y,.001),
-            spec.maxWidth/Math.max(rotatedWidth,.001),
-            spec.maxDepth/Math.max(rotatedDepth,.001)
-          );
-          if(!Number.isFinite(scale)||scale<=0)throw new Error('Invalid model scale');
-          root.scale.setScalar(scale);
-          root.position.set(-center.x*scale,-localBox.min.y*scale,-center.z*scale);
+          box.getSize(size);box.getCenter(center);
           root.traverse(node=>{
             if(!node.isMesh)return;
             node.castShadow=true;node.receiveShadow=true;node.frustumCulled=true;
@@ -3250,42 +3264,85 @@ async function loadPilotCityAssets(){
               material.needsUpdate=true;
             }
           });
-          const anchor=new THREE.Group();
-          anchor.position.set(spec.x,spec.y,spec.z);
-          anchor.rotation.y=spec.rotation||0;
-          anchor.add(root);
-          anchor.userData.realisticCityAsset=spec.key;
-          anchor.updateMatrixWorld(true);
-          const worldBox=new THREE.Box3().setFromObject(anchor);
-          if(spec.collision){
-            addCol(worldBox.min.x,worldBox.min.z,worldBox.max.x,worldBox.max.z,Math.max(1,worldBox.max.y-spec.y));
-          }
-          if(typeof addWorldObjectToChunk==='function')addWorldObjectToChunk(anchor);
-          else world.add(anchor);
-          loaded.push({key:spec.key,file:spec.file,scale:+scale.toFixed(3)});
-          resolve();
+          templates.set(file,{root,box,size,center});
         }catch(error){
-          failed.push({key:spec.key,error:String(error)});
-          console.warn('Pilot GLB setup failed:',spec.key,error);
-          resolve();
+          assetFailures.push({file,error:String(error)});
+          console.warn('Modern city template setup failed:',file,error);
         }
+        resolve();
       },undefined,error=>{
-        failed.push({key:spec.key,error:String(error)});
-        console.warn('Pilot GLB load failed:',spec.key,error);
+        assetFailures.push({file,error:String(error)});
+        console.warn('Modern city model request failed:',file,error);
         resolve();
       });
     });
-    await Promise.all(placements.map(addOne));
+    await Promise.all(files.map(loadTemplate));
+
+    const zoneCounts={down:0,mid:0,out:0,special:0};
+    const byModel={};
+    for(const spec of placements){
+      const asset=templates.get(spec.file);
+      if(!asset){failed.push({key:spec.key,file:spec.file,error:'model template did not load'});continue;}
+      try{
+        const angle=spec.rotation||0,a=Math.abs(Math.cos(angle)),b=Math.abs(Math.sin(angle));
+        const rotatedWidth=a*asset.size.x+b*asset.size.z;
+        const rotatedDepth=b*asset.size.x+a*asset.size.z;
+        const scale=Math.min(
+          spec.targetHeight/Math.max(asset.size.y,.001),
+          spec.maxWidth/Math.max(rotatedWidth,.001),
+          spec.maxDepth/Math.max(rotatedDepth,.001)
+        );
+        if(!Number.isFinite(scale)||scale<=0)throw new Error('invalid uniform model scale');
+
+        /* clone the hierarchy but share GLB geometry, materials and embedded textures */
+        const model=asset.root.clone(true);
+        model.scale.setScalar(scale);
+        model.position.set(-asset.center.x*scale,-asset.box.min.y*scale,-asset.center.z*scale);
+
+        const anchor=new THREE.Group();
+        anchor.position.set(spec.x,spec.y,spec.z);
+        anchor.rotation.y=angle;
+        anchor.add(model);
+        anchor.userData.realisticCityAsset=spec.key;
+        anchor.userData.assetFile=spec.file;
+        anchor.userData.cityZone=spec.zone||'out';
+        anchor.updateMatrixWorld(true);
+
+        const worldBox=new THREE.Box3().setFromObject(anchor);
+        if(spec.collision){
+          addCol(worldBox.min.x,worldBox.min.z,worldBox.max.x,worldBox.max.z,Math.max(1,worldBox.max.y-spec.y));
+        }
+        if(typeof addWorldObjectToChunk==='function')addWorldObjectToChunk(anchor);
+        else world.add(anchor);
+
+        loaded.push({key:spec.key,file:spec.file,zone:spec.zone||'out',scale:+scale.toFixed(3)});
+        const zone=spec.zone||'out';zoneCounts[zone]=(zoneCounts[zone]||0)+1;
+        byModel[spec.file]=(byModel[spec.file]||0)+1;
+      }catch(error){
+        failed.push({key:spec.key,file:spec.file,error:String(error)});
+        console.warn('Modern city placement failed:',spec.key,error);
+      }
+    }
+
+    for(const chunk of WORLD_CHUNKS){
+      const dx=chunk.userData.streamX-me.x,dz=chunk.userData.streamZ-me.z;
+      chunk.visible=dx*dx+dz*dz<=WORLD_STREAM_RADIUS*WORLD_STREAM_RADIUS;
+    }
+    window.__pilotCityStats={
+      loaded:loaded.length,failed:failed.length,modelInstances:placements.length,
+      regularBuildings:PILOT_CITY_PLACEMENTS.length,specialBuildings:PILOT_SPECIAL_SLOTS.length+(PILOT_HOSPITAL_SLOT?1:0),
+      gasStations:PILOT_GAS_SLOTS.length,uniqueAssetsLoaded:templates.size,uniqueAssetsExpected:files.length,
+      zoneCounts,byModel,assetFiles:[...templates.keys()],errors:[...assetFailures,...failed],models:loaded
+    };
   }catch(error){
     failed.push({key:'loader',error:String(error)});
+    window.__pilotCityStats={loaded:loaded.length,failed:failed.length,modelInstances:placements.length,uniqueAssetsLoaded:templates.size,errors:[...assetFailures,...failed]};
   }
-  window.__pilotCityStats={loaded:loaded.length,failed:failed.length,models:loaded,errors:failed};
   window.__pilotCityReady=true;
-  if(failed.length)console.warn('Realistic city pilot completed with errors:',failed);
-  else console.info('Realistic city pilot loaded:',loaded.length,'CC0 GLB models.');
+  if(window.__pilotCityStats.failed)console.warn('Modern city loading completed with errors:',window.__pilotCityStats.errors);
+  else console.info('Modern city loaded:',window.__pilotCityStats.loaded,'building placements from',window.__pilotCityStats.uniqueAssetsLoaded,'shared GLB templates.');
 }
 loadPilotCityAssets();
-
 function updateNightProps(){
   const n=NIGHT.v;
   matLampHead.color.setRGB(.5+n*.6,.5+n*.45,.5+n*.2);
