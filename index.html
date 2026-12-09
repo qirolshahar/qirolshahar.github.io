@@ -6028,7 +6028,7 @@ function updCars(dt){carBuildBudget=1;tickDoors(dt);
   /* cars vs pedestrians / player on foot */
   for(const c of CARS){if(c.spd<3||c.dead||!c.m.group.visible)continue;
     const fx_=Math.sin(c.h),fz_=Math.cos(c.h);
-    for(const p of PEDS){if(p.dead||p.gone||(p.cact&&p.cact.c===c))continue;const dx=p.x-c.x,dz=p.z-c.z;if(dx*dx+dz*dz>100)continue;
+    for(const p of PEDS){if(p.dead||p.gone||(p.cact&&p.cact.c===c))continue;const dx=p.x-c.x,dz=p.z-c.z;if(dx*dx+dz*dz>400)continue;
       const lz=dx*fx_+dz*fz_,lx=dx*Math.cos(c.h)-dz*Math.sin(c.h);
       if((c.driver==='player'||c.driver==='ai'||c.driver==='net')&&pedestrianInTrafficPath(c,p)&&(hAt(p.x,p.z)<.1||hAt(c.x,c.z)>.1)){
         /* Pedestrians react to every moving vehicle, not only the player's car, and leave the lane before impact. */
