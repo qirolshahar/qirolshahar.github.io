@@ -1,0 +1,47 @@
+name: Verify whole-game visual quality
+
+on:
+  push:
+    branches: [visual-quality-upgrade]
+    paths:
+      - "index.html"
+      - "tests/verify-visual-quality.mjs"
+      - ".github/workflows/visual-quality-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ultra-browser-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out visual quality branch
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1.53.0
+          npx playwright install --with-deps chromium
+      - name: Start local game server
+        run: |
+          python3 -m http.server 4173 >/tmp/qirol-shahar-visual-quality.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl --fail http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/qirol-shahar-visual-quality.log
+          exit 1
+      - name: Verify 4K render target, 552 buildings, PBR surfaces and vehicle materials
+        run: node tests/verify-visual-quality.mjs
+      - name: Upload before/after visual checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qirol-shahar-visual-quality-check
+          path: artifacts/
+          if-no-files-found: ignore
