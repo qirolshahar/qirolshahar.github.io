@@ -1,0 +1,43 @@
+name: Verify full modern city
+
+on:
+  push:
+    branches: [modern-city-wide]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-city-browser-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out full city branch
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1.53.0
+          npx playwright install --with-deps chromium
+      - name: Start local game server
+        run: |
+          python3 -m http.server 4173 >/tmp/qirol-shahar-modern-city.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl --fail http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/qirol-shahar-modern-city.log
+          exit 1
+      - name: Verify every city building lot in a real browser
+        run: node tests/verify-modern-city.mjs
+      - name: Upload full-city screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qirol-shahar-modern-city-visual-check
+          path: artifacts/
+          if-no-files-found: ignore
