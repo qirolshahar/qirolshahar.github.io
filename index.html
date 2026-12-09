@@ -1959,7 +1959,8 @@ const matTrim=stdMat({color:0xd8d2c6,vertexColors:true,roughness:.85,metalness:0
 const ROOFS=[],STREET_PROPS=[],LAMPS=[];
 /* ===== Knockable street furniture: cars hit lamp posts, bins, benches, hydrants and planters, which fly / topple and lie
    on the ground so the car can drive over them. They come back a while later when nobody is looking. ===== */
-const DYN={list:[],grid:new Map(),moving:0,lampMesh:null,ready:false};
+const DYN={list:[],grid:new Map(),moving:0,lampMesh:null,lampMeshes:[],ready:false};
+const TRAFFIC_LIGHTS=[];
 const DYN_KIND={lamp:{r:.3,min:7,slow:.72,mass:4},painted_wooden_bench:{r:1,min:4,slow:.9,mass:1.4},metal_trash_can:{r:.4,min:2.5,slow:.97,mass:.5},
   fire_hydrant:{r:.3,min:5,slow:.82,mass:2.5},planter_box_01:{r:.75,min:4.5,slow:.86,mass:2},utility_box_01:{r:.55,min:6,slow:.8,mass:3}};
 function dynCell(x,z){return Math.floor(x/20)+','+Math.floor(z/20);}
@@ -2013,7 +2014,7 @@ function buildDyn(){
   for(let k=-2;k<=2;k++)mb.addGeo(headRib,k*.085,7.42,2.48,0,1,1,1,[.14,.17,.2]);
   const lm=new THREE.InstancedMesh(mb.mesh(matProp,true,true).geometry,matProp,Math.max(1,LAMPS.length));lm.castShadow=true;lm.frustumCulled=false;scene.add(lm);DYN.lampMesh=lm;
   for(const o of DYN.list)if(o.k==='lamp')dynMatrix(o);
-  lm.instanceMatrix.needsUpdate=true;DYN.ready=true;
+  lm.instanceMatrix.needsUpdate=true;DYN.lampMeshes=[lm];DYN.ready=true;
 }
 const _dq=new THREE.Quaternion(),_dq2=new THREE.Quaternion(),_dv=new THREE.Vector3(),_da=new THREE.Vector3(),_dm=new THREE.Matrix4(),_d1=new THREE.Vector3(1,1,1),_dup=new THREE.Vector3(0,1,0);
 function dynCompose(o,out){
@@ -2021,7 +2022,7 @@ function dynCompose(o,out){
   if(o.st){_da.set(o.ax,0,o.az);_dq2.setFromAxisAngle(_da,o.th);_dq.premultiply(_dq2);}
   _dv.set(o.x+(o.ox||0),o.y+(o.oy||0),o.z+(o.oz||0));return out.compose(_dv,_dq,_d1);
 }
-function dynMatrix(o){if(o.k==='lamp')DYN.lampMesh.setMatrixAt(o.li,dynCompose(o,_dm));}
+function dynMatrix(o){if(o.k==='lamp'){const list=DYN.lampMeshes&&DYN.lampMeshes.length?DYN.lampMeshes:(DYN.lampMesh?[DYN.lampMesh]:[]);for(const m of list)m.setMatrixAt(o.li,dynCompose(o,_dm));}}
 function lampLights(o,on){
   const g=window.__lampGlow&&window.__lampGlow.geometry.attributes.position;if(g){g.setY(o.gi,on?7.3:-80);g.needsUpdate=true;}
   const pp=window.__pool&&window.__pool.geometry.attributes.position;if(pp){for(let k=0;k<4;k++)pp.setY(o.pi+k,on?.07:-80);pp.needsUpdate=true;}
@@ -2092,7 +2093,7 @@ function updDyn(dt){
     for(const o of DYN.list){if(o.st!==2)continue;o.down=(o.down||0)+2;if(o.down<75||dist2(o.x,o.z,me.x,me.z)<65*65)continue;
       o.st=0;o.down=0;o.ox=o.oy=o.oz=0;o.th=0;o.water=0;if(o.col&&o.col0){o.col.x0=o.col0[0];o.col.z0=o.col0[1];o.col.x1=o.col0[2];o.col.z1=o.col0[3];}
       if(o.k==='lamp'){lampLights(o,true);lampDirty=true;}else PROPS.t=0;}}
-  if(lampDirty){for(const o of DYN.list)if(o.k==='lamp'&&(o.st||o._wasDown)){dynMatrix(o);o._wasDown=!!o.st;}DYN.lampMesh.instanceMatrix.needsUpdate=true;}
+  if(lampDirty){for(const o of DYN.list)if(o.k==='lamp'&&(o.st||o._wasDown)){dynMatrix(o);o._wasDown=!!o.st;}const list=DYN.lampMeshes&&DYN.lampMeshes.length?DYN.lampMeshes:(DYN.lampMesh?[DYN.lampMesh]:[]);for(const m of list)m.instanceMatrix.needsUpdate=true;}
 }
 let _fpsN=0,_fpsT=0;
 function updFps(dt){
@@ -3203,6 +3204,7 @@ let AD_MAT=null;
         for(const [ax,dx,dz] of [['ew',sx,0],['ns',0,sz]]){
           const faceX=-dx,faceZ=-dz;
           const yaw=Math.atan2(faceX,faceZ);
+          TRAFFIC_LIGHTS.push({x:px,z:pz,yaw,axis:ax});
           const hx=px+faceX*.54,hz=pz+faceZ*.54;
           /* Cross-arm and a stout rear saddle tie the head back to the mast. */
           trafficDetailMB.box(px+faceX*.25,6.22,pz+faceZ*.25,.15,.14,.82,yaw,[.32,.35,.38]);
@@ -3279,7 +3281,9 @@ let AD_MAT=null;
      const wl=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x1a1c1f,transparent:true,opacity:.75}));wl.name='wires';world.add(wl);}}
   const mk=markMB.mesh(matMark,false,true);mk.renderOrder=1;world.add(mk);
   world.add(propMB.mesh(matProp,true,true),barkMB.mesh(matBark,true,true),storeMB.mesh(matStore,false,true),trimMB.mesh(matTrim,true,true));
-  world.add(trafficHousingMB.mesh(matProp,true,true),trafficDetailMB.mesh(matProp,true,true));
+  const trafficHousingFallback=trafficHousingMB.mesh(matProp,true,true),trafficDetailFallback=trafficDetailMB.mesh(matProp,true,true);
+  world.add(trafficHousingFallback,trafficDetailFallback);
+  window.__trafficFallbackMeshes=[trafficHousingFallback,trafficDetailFallback];
   window.__streetLightStats={count:LAMPS.length,style:'tapered-steel-curved-arm-led',instanced:true};
   {const lm=leafMB.mesh(matLeaf,true,false);lm.customDepthMaterial=matLeafDepth;lm.name='treeLeaves';world.add(lm);}
   bMB.forEach((m,i)=>world.add(m.mesh(FAC[i],true,true)));
@@ -3372,6 +3376,66 @@ function updateWorldStreaming(dt){
 }
 buildWorldStreaming();
 buildDyn();
+
+/* Load the real, self-contained CC0 GLB street and traffic lights. Each source mesh is instanced,
+   so hundreds of city fixtures share geometry/materials and do not create hundreds of draw calls. */
+window.__roadModelStats={ready:false,traffic:{loaded:false,instances:0,meshes:0},street:{loaded:false,instances:0,meshes:0},errors:[]};
+function addRoadModelInstances(gltf,placements,scale,name,parent){
+  const root=gltf.scene;root.updateMatrixWorld(true);
+  const output=[],position=new THREE.Vector3(),rotation=new THREE.Quaternion(),scaling=new THREE.Vector3(),base=new THREE.Matrix4(),matrix=new THREE.Matrix4();
+  root.traverse(node=>{
+    if(!node.isMesh||!node.geometry)return;
+    const material=Array.isArray(node.material)?node.material.map(m=>{
+      const c=m.clone();if(c.map){c.map.encoding=THREE.sRGBEncoding;c.map.anisotropy=MAXANI;}return c;
+    }):node.material.clone();
+    const inst=new THREE.InstancedMesh(node.geometry,material,Math.max(1,placements.length));
+    inst.name=name+'_'+output.length;inst.castShadow=true;inst.receiveShadow=true;inst.frustumCulled=false;
+    for(let i=0;i<placements.length;i++){
+      const p=placements[i];
+      position.set(p.x,p.y||0,p.z);
+      rotation.setFromAxisAngle(_dup,p.yaw||0);
+      const size=scale*(p.scale||1);scaling.set(size,size,size);
+      base.compose(position,rotation,scaling);
+      matrix.multiplyMatrices(base,node.matrixWorld);
+      inst.setMatrixAt(i,matrix);
+    }
+    inst.instanceMatrix.needsUpdate=true;
+    if(inst.computeBoundingSphere)inst.computeBoundingSphere();
+    parent.add(inst);output.push(inst);
+  });
+  return output;
+}
+function loadRoadFurnitureModels(){
+  if(!THREE.GLTFLoader){window.__roadModelStats.errors.push('GLTFLoader unavailable');return;}
+  const loader=new THREE.GLTFLoader();
+  const finish=()=>{window.__roadModelStats.ready=window.__roadModelStats.traffic.loaded&&window.__roadModelStats.street.loaded;};
+  loader.load('assets/props/realistic/traffic-light.glb',gltf=>{
+    try{
+      const meshes=addRoadModelInstances(gltf,TRAFFIC_LIGHTS,1.35,'realTrafficSignal',world);
+      if(!meshes.length)throw new Error('Traffic-light GLB contains no meshes');
+      for(const mesh of window.__trafficFallbackMeshes||[])mesh.visible=false;
+      window.__roadModelStats.traffic={loaded:true,instances:TRAFFIC_LIGHTS.length,meshes:meshes.length,trianglesPerModel:849,source:'Quaternius CC0'};
+      window.__trafficLightStats={...window.__trafficLightStats,model:'traffic-light.glb',modelLoaded:true,modelInstances:TRAFFIC_LIGHTS.length};
+      console.info('Real traffic-light GLB loaded:',TRAFFIC_LIGHTS.length,'instances');
+    }catch(error){window.__roadModelStats.errors.push('traffic: '+String(error));console.warn('Traffic-light model fallback remains visible',error);}
+    finish();
+  },undefined,error=>{window.__roadModelStats.errors.push('traffic: '+String(error));console.warn('Traffic-light model load failed',error);finish();});
+  loader.load('assets/props/realistic/street-light.glb',gltf=>{
+    try{
+      const meshes=addRoadModelInstances(gltf,LAMPS.map(o=>({x:o.x,z:o.z,yaw:o.yaw})),1.08,'realStreetLight',scene);
+      if(!meshes.length)throw new Error('Street-light GLB contains no meshes');
+      if(DYN.lampMesh)DYN.lampMesh.visible=false;
+      DYN.lampMeshes=meshes;DYN.lampMesh=meshes[0];
+      for(const o of DYN.list)if(o.k==='lamp')dynMatrix(o);
+      for(const mesh of meshes)mesh.instanceMatrix.needsUpdate=true;
+      window.__roadModelStats.street={loaded:true,instances:LAMPS.length,meshes:meshes.length,trianglesPerModel:426,source:'Quaternius CC0'};
+      window.__streetLightStats={count:LAMPS.length,style:'imported-quaternius-glb',instanced:true,modelLoaded:true,modelInstances:LAMPS.length};
+      console.info('Real street-light GLB loaded:',LAMPS.length,'instances');
+    }catch(error){window.__roadModelStats.errors.push('street: '+String(error));console.warn('Street-light model fallback remains visible',error);}
+    finish();
+  },undefined,error=>{window.__roadModelStats.errors.push('street: '+String(error));console.warn('Street-light model load failed',error);finish();});
+}
+loadRoadFurnitureModels();
 
 /* ================= REALISTIC CITY PILOT: TEXTURED CC0 GLB MODELS =================
    The original road grid, traffic, collisions, shops and missions remain active.
@@ -7694,7 +7758,7 @@ async function loadFreeRealAssets(){
 }
 
 window.__visualQualityStats=()=>({bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,pixelRatio:renderer.getPixelRatio(),qLevel,ultra:ULTRA,shadows:renderer.shadowMap.enabled,environmentReady:!!window.__qualityEnvReady,surfaceMaps:{asphaltColor:matInter.map&&matInter.map.image?matInter.map.image.width:0,asphaltNormal:matRoad.normalMap&&matRoad.normalMap.image?matRoad.normalMap.image.width:0,pavingColor:matSW.map&&matSW.map.image?matSW.map.image.width:0,pavingNormal:matSW.normalMap&&matSW.normalMap.image?matSW.normalMap.image.width:0}});
-window.__game={MA,TREES,TREE,POST:()=>POST,qualityStats:window.__visualQualityStats,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,lightingStats:()=>({traffic:window.__trafficLightStats||null,street:window.__streetLightStats||null}),aiSignalAllowsEntry,aiSignalApproachSpeed,aiFollowSpeed,aiPedStopSpeed,pedestrianInTrafficPath,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={MA,TREES,TREE,POST:()=>POST,qualityStats:window.__visualQualityStats,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,lightingStats:()=>({traffic:window.__trafficLightStats||null,street:window.__streetLightStats||null,models:window.__roadModelStats||null}),aiSignalAllowsEntry,aiSignalApproachSpeed,aiFollowSpeed,aiPedStopSpeed,pedestrianInTrafficPath,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
