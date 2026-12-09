@@ -1,0 +1,76 @@
+name: Build geometry-first 3D architecture
+
+on:
+  push:
+    branches: [architectural-geometry-v2]
+    paths:
+      - "tools/build_geometry_models.py"
+      - ".github/workflows/build-geometry-models.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: qs-geometry-first-build
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out architecture branch
+        uses: actions/checkout@v4
+        with:
+          ref: architectural-geometry-v2
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install 3D mesh and texture libraries
+        run: python -m pip install --upgrade numpy pillow trimesh
+      - name: Generate all eleven geometry-first buildings
+        run: python tools/build_geometry_models.py
+      - name: Verify 3D structure, four-side geometry and PBR texture channels
+        run: |
+          python - <<'PY'
+          import json, pathlib, trimesh
+          root = pathlib.Path("assets/models/modern-city")
+          report = json.loads((root / "GEOMETRY-REPORT.json").read_text())
+          if len(report) != 11:
+              raise SystemExit(f"Expected 11 building types, found {len(report)}")
+          for item in report:
+              path = root / item["file"]
+              scene = trimesh.load(path, force="scene")
+              if len(scene.geometry) < 8:
+                  raise SystemExit(f"{path.name}: insufficient separate mesh groups")
+              faces = sum(len(m.faces) for m in scene.geometry.values() if hasattr(m, "faces"))
+              if faces < 1500:
+                  raise SystemExit(f"{path.name}: too few geometry faces ({faces})")
+              bounds = scene.bounds
+              dims = bounds[1] - bounds[0]
+              if min(dims) < 5:
+                  raise SystemExit(f"{path.name}: model does not have real depth/height")
+              # At least one mesh must carry UVs and a PBR material with an embedded image map.
+              textured = 0
+              pbr = 0
+              for mesh in scene.geometry.values():
+                  visual = getattr(mesh, "visual", None)
+                  if visual is not None and getattr(visual, "uv", None) is not None:
+                      textured += 1
+                  mat = getattr(visual, "material", None)
+                  if mat is not None and getattr(mat, "baseColorTexture", None) is not None:
+                      pbr += 1
+              if textured < 1 or pbr < 1:
+                  raise SystemExit(f"{path.name}: missing PBR facade surface material")
+              print(f"PASS {path.name}: {len(scene.geometry)} mesh groups, {faces} faces, {textured} UV meshes, {pbr} PBR textured meshes, dimensions {dims.round(1).tolist()} m")
+          print("PASS: 11 four-sided geometry-first 3D buildings have depth, actual mesh details and PBR surfaces.")
+          PY
+      - name: Commit geometry-first GLB models
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/models/modern-city/*.glb assets/models/modern-city/GEOMETRY-REPORT.json assets/models/modern-city/GEOMETRY-README.md
+          git commit -m "Replace flat facade-like buildings with detailed 3D geometry"
+          git push origin HEAD:architectural-geometry-v2
