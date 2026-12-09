@@ -42,10 +42,16 @@ try {
         if (!object.userData?.realisticCityAsset) return;
         let meshCount = 0;
         let texturedCount = 0;
+        let uvCount = 0;
+        let triangleCount = 0;
         object.traverse(child => {
           if (!child.isMesh) return;
           meshCount++;
           totalMeshes++;
+          const position = child.geometry?.attributes?.position;
+          const index = child.geometry?.index;
+          triangleCount += index ? index.count / 3 : (position ? position.count / 3 : 0);
+          if (child.geometry?.attributes?.uv) uvCount++;
           const materials = Array.isArray(child.material) ? child.material : [child.material];
           if (materials.some(material => !!material?.map)) {
             texturedCount++;
@@ -59,6 +65,8 @@ try {
           zone: object.userData.cityZone,
           meshes: meshCount,
           texturedMeshes: texturedCount,
+          uvMeshes: uvCount,
+          triangles: Math.round(triangleCount),
           width: +(box.max.x - box.min.x).toFixed(2),
           height: +(box.max.y - box.min.y).toFixed(2),
           depth: +(box.max.z - box.min.z).toFixed(2)
@@ -78,8 +86,8 @@ try {
         special: models.filter(model => model.zone === 'special').length
       },
       invalidModels: models.filter(model =>
-        model.meshes < 1 || model.texturedMeshes < 1 ||
-        model.width <= 0 || model.height <= 0 || model.depth <= 0
+        model.meshes < 8 || model.triangles < 1500 || model.uvMeshes < 1 ||
+        model.texturedMeshes < 1 || model.width <= 0 || model.height <= 0 || model.depth <= 0
       ).slice(0, 20)
     };
   });
@@ -127,6 +135,7 @@ try {
     modelsInScene: result.modelsInScene,
     totalMeshes: result.totalMeshes,
     texturedMeshes: result.texturedMeshes,
+    geometrySample: result.invalidModels,
     uniqueFilesInScene: result.uniqueFilesInScene,
     zoneInstances: result.zoneInstances
   }, null, 2));
