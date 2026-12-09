@@ -214,7 +214,7 @@ try {
       redCannotEnter: !game.aiSignalAllowsEntry(0,4,14),
       yellowFarAndSlowWaits: !game.aiSignalAllowsEntry(.5,25,4),
       yellowFarAndFastClears: game.aiSignalAllowsEntry(.5,25,14),
-      yellowNearCanClear: game.aiSignalAllowsEntry(.5,14,4),
+      yellowNearCanClear: game.aiSignalAllowsEntry(.5,13,4),
       greenCanEnter: game.aiSignalAllowsEntry(1,4,0)
     };
   });
