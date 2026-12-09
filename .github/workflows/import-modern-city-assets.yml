@@ -1,0 +1,111 @@
+name: Import modern city building assets
+
+on:
+  push:
+    branches: [modern-city-wide]
+    paths:
+      - ".github/workflows/import-modern-city-assets.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: modern-city-wide-assets
+  cancel-in-progress: false
+
+jobs:
+  download-and-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out modern city branch
+        uses: actions/checkout@v4
+        with:
+          ref: modern-city-wide
+          fetch-depth: 0
+
+      - name: Download modern CC0 GLB architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/models/modern-city
+          base="https://cdn.mint.gg/owned-artifacts"
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/6023ae2d514a445951aad8bdb6e796e9c606302a8f38ab305e0a274d6867666a" -o assets/models/modern-city/modern_apartment_building.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/7fb990653cda8d88b941cb30e03141b28e8fd1c90cceb10ab01399bfac90972a" -o assets/models/modern-city/apartment_tower_block.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/01f86521f77d99ab808374f23b3f05a418f779b07fdbcda8a597afef3fe38082" -o assets/models/modern-city/modern_villa_apartment.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/a2b88193aab476371d7f6775878bf43e6ff7366f1defb2578e01f3c774d9b1f3" -o assets/models/modern-city/modern_office_building.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/3094f93bea5b77c8ff2e29b1de8067310a795b3e6d4f00b5cfbdd3475c5809e5" -o assets/models/modern-city/modern_commercial_building.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/d9ac57849f2d979cb0f5de0ec2dd83b3b40b1c6f221297bdffff07a2f028869a" -o assets/models/modern-city/modern_shopping_mall.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/eeb5be2565f5c5a2722f4bc0744e17e994a4083818afd72dd3328f8a520d847c" -o assets/models/modern-city/modern_university_building.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/188fb13f24b429e00ed083c7f1a86969e9529ee20a4911de4e42afe0b5df0b9b" -o assets/models/modern-city/modern_police_station.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/8fe9eb50da2cc96f2459ab2a5c23a5bc68e17faf0f6fcfbd88c4b866d8c07305" -o assets/models/modern-city/modern_multiplex_cinema.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/cb4efd37968233987fce2ea0f9991f4408464e6263efb62daefed638e6ece365" -o assets/models/modern-city/large_city_hospital.glb
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$base/b038f6909c7d0a9c761937167ff3cd48758f686fc6b5ae8f3b20be8856f6ca85" -o assets/models/modern-city/modern_gas_station.glb
+
+      - name: Verify binary glTF 2.0 files and embedded textures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, struct
+          root = pathlib.Path("assets/models/modern-city")
+          files = sorted(root.glob("*.glb"))
+          if len(files) != 11:
+              raise SystemExit(f"Expected 11 GLB models, found {len(files)}")
+          total = 0
+          for path in files:
+              raw = path.read_bytes()
+              if len(raw) < 24 or raw[:4] != b"glTF":
+                  raise SystemExit(f"{path.name}: invalid GLB header")
+              version, length = struct.unpack_from("<II", raw, 4)
+              if version != 2 or length != len(raw):
+                  raise SystemExit(f"{path.name}: invalid glTF version/length")
+              chunk_len, chunk_type = struct.unpack_from("<II", raw, 12)
+              if chunk_type != 0x4E4F534A or 20 + chunk_len > len(raw):
+                  raise SystemExit(f"{path.name}: missing JSON chunk")
+              doc = json.loads(raw[20:20 + chunk_len].decode("utf-8").rstrip("\x00 "))
+              if not doc.get("meshes") or not doc.get("materials") or not doc.get("textures") or not doc.get("images"):
+                  raise SystemExit(f"{path.name}: missing mesh/material/embedded texture refs")
+              size = len(raw)
+              total += size
+              tris = sum(
+                  (p.get("indices") is not None and 1 or 0)
+                  for mesh in doc["meshes"] for p in mesh.get("primitives", [])
+              )
+              print(f"OK {path.name}: {size:,} bytes | {len(doc['meshes'])} mesh group(s) | {len(doc['materials'])} material(s) | {len(doc['textures'])} texture(s)")
+          print(f"Validated {len(files)} GLB models, {total:,} total bytes.")
+          PY
+
+      - name: Record CC0 attribution and asset list
+        shell: bash
+        run: |
+          cat > assets/models/modern-city/ASSET-CREDITS.md <<'EOF'
+          # Modern city architecture models
+
+          Source: Mint free 3D model library (https://mint.gg/free-3d-models/)
+          License: CC0 1.0 Universal, as listed on each model page.
+          Usage: personal and commercial projects, modification and redistribution.
+          Format: binary glTF 2.0 (.glb), with materials and textures embedded.
+
+          - modern_apartment_building.glb — https://mint.gg/free-3d-models/modern-apartment-building
+          - apartment_tower_block.glb — https://mint.gg/free-3d-models/apartment-tower-block
+          - modern_villa_apartment.glb — https://mint.gg/free-3d-models/korean-villa-apartment-building
+          - modern_office_building.glb — https://mint.gg/free-3d-models/modern-office-building
+          - modern_commercial_building.glb — https://mint.gg/free-3d-models/modern-commercial-building
+          - modern_shopping_mall.glb — https://mint.gg/free-3d-models/modern-shopping-mall
+          - modern_university_building.glb — https://mint.gg/free-3d-models/modern-university-building
+          - modern_police_station.glb — https://mint.gg/free-3d-models/modern-police-station
+          - modern_multiplex_cinema.glb — https://mint.gg/free-3d-models/modern-multiplex-cinema
+          - large_city_hospital.glb — https://mint.gg/free-3d-models/large-city-hospital
+          - modern_gas_station.glb — https://mint.gg/free-3d-models/modern-gas-station
+
+          The game scales each model uniformly to fit a building lot. It reuses shared GLB geometry/material resources between clones and uses world-chunk streaming so only nearby chunks are rendered.
+          EOF
+
+      - name: Commit models to modern city branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/models/modern-city
+          git commit -m "Add modern CC0 architecture models for the full city"
+          git push origin HEAD:modern-city-wide
