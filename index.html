@@ -3607,6 +3607,34 @@ function jackedGetsUp(p,c){
       c.driver='ai';c.ai={d:nearAxis(c.h),next:null,speed:rnd(13,16),node:-1,route:null,rt:0,reverse:0};c.panic=4;c.stolen=false;
       q.gone=true;q.h.g.visible=false;}});
 }
+/* longer steps without changing the leg rhythm: each foot's distance in front of / behind the hips is stretched
+   by k and the leg is solved to reach it (thigh and knee together, two-bone IK), the foot keeps its recorded angle,
+   the hips sink a little as a long stride needs */
+const _ikH=new THREE.Vector3(),_ikK=new THREE.Vector3(),_ikA=new THREE.Vector3(),_ikT=new THREE.Vector3(),_ikU=new THREE.Vector3(),_ikV=new THREE.Vector3(),_ikN=new THREE.Vector3(),_ikQ=new THREE.Quaternion(),_ikP=new THREE.Quaternion();
+function strideIK(h,k){
+  const yaw=h.g.rotation.y,fx=Math.sin(yaw),fz=Math.cos(yaw),hb=h.bones.Hips;if(!hb)return;
+  if(hb.parent){h.g.updateMatrixWorld(true);hb.getWorldPosition(_ikH);_ikH.y-=(k-1)*.14;hb.position.copy(hb.parent.worldToLocal(_ikH));}
+  for(const sd of ['Left','Right']){
+    const up=h.bones[sd+'UpLeg'],kn=h.bones[sd+'Leg'],ft=h.bones[sd+'Foot'];if(!up||!kn||!ft)continue;
+    h.g.updateMatrixWorld(true);
+    up.getWorldPosition(_ikH);kn.getWorldPosition(_ikK);ft.getWorldPosition(_ikA);ft.getWorldQuaternion(_ikQ);
+    const l1=_ikH.distanceTo(_ikK),l2=_ikK.distanceTo(_ikA);
+    const d=(_ikA.x-_ikH.x)*fx+(_ikA.z-_ikH.z)*fz;
+    _ikT.copy(_ikA);_ikT.x+=fx*d*(k-1);_ikT.z+=fz*d*(k-1);
+    const dist=Math.min(_ikT.distanceTo(_ikH),(l1+l2)*.995);
+    /* knee: bend so hip-to-ankle is the wanted length */
+    _ikU.subVectors(_ikK,_ikH);_ikV.subVectors(_ikA,_ikK);_ikN.crossVectors(_ikU,_ikV);
+    if(_ikN.lengthSq()>1e-10){_ikN.normalize();
+      const cur=Math.acos(clamp(_ikU.dot(_ikV)/(l1*l2),-1,1));
+      const want=Math.PI-Math.acos(clamp((l1*l1+l2*l2-dist*dist)/(2*l1*l2),-1,1));
+      rotBoneWorld(kn,_ikN,want-cur);h.g.updateMatrixWorld(true);kn.getWorldPosition(_ikK);ft.getWorldPosition(_ikA);}
+    /* thigh: swing the whole leg onto the target */
+    _ikU.subVectors(_ikA,_ikH).normalize();_ikV.subVectors(_ikT,_ikH).normalize();_ikN.crossVectors(_ikU,_ikV);
+    const s=_ikN.length();if(s>1e-6){_ikN.multiplyScalar(1/s);rotBoneWorld(up,_ikN,Math.atan2(s,_ikU.dot(_ikV)));}
+    /* foot keeps its recorded world angle */
+    h.g.updateMatrixWorld(true);ft.parent.getWorldQuaternion(_ikP);ft.quaternion.copy(_ikP.invert().multiply(_ikQ));
+  }
+}
 function locoPost(h,speed,dt,off,aim,air){
   const g=h.g,yaw=g.rotation.y;if(dt<=0)return;dt=Math.min(dt,.1);
   /* a car exit sets _ly before the first step, so the other fields are checked on their own; a NaN here hid the body for good */
@@ -3699,7 +3727,9 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     if(clip==='Running jump'&&h.activeAction){if(!h._rjT){h._rjT=1;h.activeAction.time=.2;}h.activeAction.timeScale=.82;}else h._rjT=0;
     if(h.mixer)h.mixer.update(dt);
     if(h._snap)snapApply(h,dt);
-    if(mmWant||(h._mm&&h._mm.w>.01))mmTick(h,dt,mmWant,speed);
+    h._skc=damp(h._skc||1,mmWant&&!air&&speed>2?(h._sk||1):1,4,dt);
+    if(mmWant||(h._mm&&h._mm.w>.01))mmTick(h,dt,mmWant,speed/h._skc);
+    if(h._skc>1.005&&mmWant)strideIK(h,h._skc);
     locoPost(h,speed,dt,dead||activeEmote||!!(h.forceClip&&S.t<h.forceUntil),aim,air);
     rifleTwoHand(h,aim&&!dead&&!activeEmote&&!(h.forceClip&&S.t<h.forceUntil));
     return;
@@ -5271,7 +5301,8 @@ function updFoot(dt){
     if(K.ArrowLeft)me.yaw+=dt*1.9;if(K.ArrowRight)me.yaw-=dt*1.9;if(K.ArrowUp)me.pitch=clamp(me.pitch+dt*1.2,-1.2,1.2);if(K.ArrowDown)me.pitch=clamp(me.pitch-dt*1.2,-1.2,1.2);
   }
   me.aim=!typing&&(ptr.rmb||(ptr.lmb&&me.wi>0)||TC.fire&&me.wi>0);
-  const speed=me.aim?2.4:(I.sprint?3.3:(me.walkMode?1.45:2.6));
+  /* Shift: the same running rhythm with longer steps (see strideIK), so it covers more ground per stride */
+  const speed=me.aim?2.4:(I.sprint?4.1:(me.walkMode?1.45:2.6));me.hum._sk=I.sprint&&!me.aim?1.25:1;
   const l=Math.hypot(I.f,I.s);let mx=0,mz=0;
   if(l>.05&&!typing){const n=Math.min(1,l);const dx=(Math.sin(me.yaw)*I.f-Math.cos(me.yaw)*I.s)/l,dz=(Math.cos(me.yaw)*I.f+Math.sin(me.yaw)*I.s)/l;mx=dx*speed*n;mz=dz*speed*n;}
   if(me.aim||typing){me.vx=damp(me.vx||0,mx,10,dt);me.vz=damp(me.vz||0,mz,10,dt);}
