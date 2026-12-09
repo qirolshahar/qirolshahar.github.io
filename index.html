@@ -3538,7 +3538,7 @@ function mmTick(h,dt,want,speed){
       st.i=best;}
   }
   /* play on, at a rate that keeps the feet planted for the speed actually moved */
-  const ds=MM.SPD[st.i|0];const rate=ds>.35&&speed>.2?clamp(speed/ds,.75,ds>2?1.6:1.35):1;
+  const ds=MM.SPD[st.i|0];const rate=ds>.35&&speed>.2?clamp(speed/ds,.75,ds>1.2?1.7:1.35):1;
   st.i+=dt*30*rate;
   const i0=Math.floor(st.i),fr=st.i-i0;
   const decay=1-Math.exp(-dt*6.9);
@@ -3614,13 +3614,13 @@ function locoPost(h,speed,dt,off,aim,air){
   const yr=clamp(wrapPi(yaw-h._ly)/dt,-8,8);h._ly=yaw;h._yr=damp(h._yr,yr,7,dt);
   const ac=clamp((speed-h._ps)/dt,-25,25);h._ps=speed;h._acc=damp(h._acc,ac,5,dt);
   const run=smooth01(3,5.5,speed);
-  const lean=off||air?0:clamp(-speed*h._yr/9.8*.18,-.07,.07)*run;
-  const tip=off||air?0:clamp(h._acc*.008,-.035,.045)*smooth01(.3,2,speed);
+  /* the captured motion already leans and balances by itself: nothing is added on top */
+  const lean=0,tip=0;
   h._lean=damp(h._lean,lean,6,dt);h._tip=damp(h._tip,tip,5,dt);
   g.rotation.order='YXZ';g.rotation.z=h._lean;g.rotation.x=h._tip;
   /* longer strides at speed: the run clip has a jogger's stride, so rather than spinning the legs faster and faster
      the thighs swing further forward and back (a real sprinter covers ground with stride length, not cadence) */
-  h._strK=damp(h._strK||1,off||air?1:(h._stride||1),6,dt);
+  h._strK=1;
   if(h._strK>1.01&&h.bones.LeftUpLeg&&h.bones.LeftLeg){const fx=Math.sin(yaw),fz=Math.cos(yaw);_hlV.set(fz,0,-fx);
     for(const [u,l] of [[h.bones.LeftUpLeg,h.bones.LeftLeg],[h.bones.RightUpLeg,h.bones.RightLeg]]){if(!u||!l)continue;
       u.getWorldPosition(_strA);l.getWorldPosition(_strB);_strB.sub(_strA);
@@ -3640,12 +3640,13 @@ function locoPost(h,speed,dt,off,aim,air){
   /* small living drift on top, faster saccade-like moves come from the glances */
   lookY+=Math.sin(t*.53)*.06+Math.sin(t*1.31)*.03;lookP+=Math.sin(t*.71)*.03+(speed<.3?Math.sin(t*1.7)*.012:0);
   lookY=clamp(lookY,-1.1,1.1);
-  const k=aim?0:1;
+  /* head and neck only move on their own while standing; walking and running keep the recorded head */
+  const k=aim?0:1-smooth01(.25,.9,speed);
   h._hl=damp(h._hl,lookY*k,5.5,dt);h._hp=damp(h._hp,lookP*k,5,dt);
   /* gaze stabilisation: measure how the chest swings away from the body's heading this frame and let the
      neck take back part of it, the way the head stays level while running */
   const ch=h.bones.Spine2||h.bones.Spine1;let stY=0,stR=0;
-  if(ch&&speed>.4){ch.getWorldQuaternion(_hlP);_hlE.setFromQuaternion(_hlP,'YXZ');stY=wrapPi(_hlE.y-yaw);stR=_hlE.z;
+  if(false){ch.getWorldQuaternion(_hlP);_hlE.setFromQuaternion(_hlP,'YXZ');stY=wrapPi(_hlE.y-yaw);stR=_hlE.z;
     if(Math.abs(stY)>1)stY=0;stY=clamp(stY,-.35,.35)*.55;stR=clamp(stR,-.3,.3)*.5;}
   const Y=h._hl-stY,P=h._hp;
   for(const [b,w] of [[h.bones.Neck,.42],[h.bones.Head,.58]]){
@@ -5270,7 +5271,7 @@ function updFoot(dt){
     if(K.ArrowLeft)me.yaw+=dt*1.9;if(K.ArrowRight)me.yaw-=dt*1.9;if(K.ArrowUp)me.pitch=clamp(me.pitch+dt*1.2,-1.2,1.2);if(K.ArrowDown)me.pitch=clamp(me.pitch-dt*1.2,-1.2,1.2);
   }
   me.aim=!typing&&(ptr.rmb||(ptr.lmb&&me.wi>0)||TC.fire&&me.wi>0);
-  const speed=me.aim?2.7:(I.sprint?7.1:(me.walkMode?1.45:4.1));
+  const speed=me.aim?2.4:(I.sprint?3.3:(me.walkMode?1.45:2.6));
   const l=Math.hypot(I.f,I.s);let mx=0,mz=0;
   if(l>.05&&!typing){const n=Math.min(1,l);const dx=(Math.sin(me.yaw)*I.f-Math.cos(me.yaw)*I.s)/l,dz=(Math.cos(me.yaw)*I.f+Math.sin(me.yaw)*I.s)/l;mx=dx*speed*n;mz=dz*speed*n;}
   if(me.aim||typing){me.vx=damp(me.vx||0,mx,10,dt);me.vz=damp(me.vz||0,mz,10,dt);}
