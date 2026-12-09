@@ -2026,6 +2026,9 @@ function dynMatrix(o){
   if(o.k!=='lamp')return;
   const list=DYN.lampMeshes&&DYN.lampMeshes.length?DYN.lampMeshes:(DYN.lampMesh?[DYN.lampMesh]:[]);
   for(const mesh of list){
+    const map=mesh.userData.globalToLocal;
+    const local=map?map[o.li]:o.li;
+    if(local===undefined)continue;
     _dq.setFromAxisAngle(_dup,o.yaw);
     if(o.st){_da.set(o.ax,0,o.az);_dq2.setFromAxisAngle(_da,o.th);_dq.premultiply(_dq2);}
     _dv.set(o.x+(o.ox||0),o.y+(o.oy||0),o.z+(o.oz||0));
@@ -2033,7 +2036,7 @@ function dynMatrix(o){
     _d1.set(scale,scale,scale);
     _dm.compose(_dv,_dq,_d1);
     if(mesh.userData.roadModelNodeMatrix)_dm.multiply(mesh.userData.roadModelNodeMatrix);
-    mesh.setMatrixAt(o.li,_dm);
+    mesh.setMatrixAt(local,_dm);
   }
 }
 function lampLights(o,on){
@@ -3396,28 +3399,48 @@ window.__roadModelStats={ready:false,traffic:{loaded:false,instances:0,meshes:0}
 function addRoadModelInstances(gltf,placements,scale,name,parent){
   const root=gltf.scene;root.updateMatrixWorld(true);
   const output=[],position=new THREE.Vector3(),rotation=new THREE.Quaternion(),scaling=new THREE.Vector3(),base=new THREE.Matrix4(),matrix=new THREE.Matrix4();
+  /* Keep road furniture in the same 180 m streaming cells as nearby buildings. Each cell is one
+     InstancedMesh per GLB primitive, so the GPU never draws the entire city's lights at once. */
+  const batches=new Map();
+  placements.forEach((p,i)=>{
+    const ix=Math.floor((p.x-ORG)/WORLD_CHUNK_SIZE),iz=Math.floor((p.z-ORG)/WORLD_CHUNK_SIZE);
+    const key=parent===world?(ix+','+iz):'all';
+    let batch=batches.get(key);
+    if(!batch){
+      const chunk=parent===world?getWorldChunk(ix,iz):null;
+      if(chunk&&!chunk.parent)world.add(chunk);
+      batch={parent:chunk||parent,placements:[]};
+      batches.set(key,batch);
+    }
+    batch.placements.push({...p,globalIndex:p.globalIndex===undefined?i:p.globalIndex});
+  });
   root.traverse(node=>{
     if(!node.isMesh||!node.geometry)return;
     const material=Array.isArray(node.material)?node.material.map(m=>{
       const c=m.clone();if(c.map){c.map.encoding=THREE.sRGBEncoding;c.map.anisotropy=MAXANI;}return c;
     }):node.material.clone();
-    const inst=new THREE.InstancedMesh(node.geometry,material,Math.max(1,placements.length));
-    inst.name=name+'_'+output.length;inst.castShadow=true;inst.receiveShadow=true;inst.frustumCulled=false;
-    /* Preserve each GLB primitive's local transform and authored scale when the streetlight is knocked over. */
-    inst.userData.roadModelScale=scale;
-    inst.userData.roadModelNodeMatrix=node.matrixWorld.clone();
-    for(let i=0;i<placements.length;i++){
-      const p=placements[i];
-      position.set(p.x,p.y||0,p.z);
-      rotation.setFromAxisAngle(_dup,p.yaw||0);
-      const size=scale*(p.scale||1);scaling.set(size,size,size);
-      base.compose(position,rotation,scaling);
-      matrix.multiplyMatrices(base,node.matrixWorld);
-      inst.setMatrixAt(i,matrix);
+    for(const [key,batch] of batches){
+      const inst=new THREE.InstancedMesh(node.geometry,material,Math.max(1,batch.placements.length));
+      inst.name=name+'_'+key+'_'+output.length;
+      /* Textures supply the shading; avoiding hundreds of prop shadow casters is a large GPU saving. */
+      inst.castShadow=false;inst.receiveShadow=false;inst.frustumCulled=true;
+      inst.userData.roadModelScale=scale;
+      inst.userData.roadModelNodeMatrix=node.matrixWorld.clone();
+      inst.userData.globalToLocal=Object.create(null);
+      for(let i=0;i<batch.placements.length;i++){
+        const p=batch.placements[i];
+        position.set(p.x,p.y||0,p.z);
+        rotation.setFromAxisAngle(_dup,p.yaw||0);
+        const size=scale*(p.scale||1);scaling.set(size,size,size);
+        base.compose(position,rotation,scaling);
+        matrix.multiplyMatrices(base,node.matrixWorld);
+        inst.setMatrixAt(i,matrix);
+        inst.userData.globalToLocal[p.globalIndex]=i;
+      }
+      inst.instanceMatrix.needsUpdate=true;
+      if(inst.computeBoundingSphere)inst.computeBoundingSphere();
+      batch.parent.add(inst);output.push(inst);
     }
-    inst.instanceMatrix.needsUpdate=true;
-    if(inst.computeBoundingSphere)inst.computeBoundingSphere();
-    parent.add(inst);output.push(inst);
   });
   return output;
 }
@@ -3438,10 +3461,10 @@ function loadRoadFurnitureModels(){
   },undefined,error=>{window.__roadModelStats.errors.push('traffic: '+String(error));console.warn('Traffic-light model load failed',error);finish();});
   loader.load('assets/props/realistic/street-light.glb',gltf=>{
     try{
-      const meshes=addRoadModelInstances(gltf,LAMPS.map(o=>({x:o.x,z:o.z,yaw:o.yaw})),1.08,'realStreetLight',scene);
+      const meshes=addRoadModelInstances(gltf,LAMPS.map((o,i)=>({x:o.x,z:o.z,yaw:o.yaw,globalIndex:i})),1.08,'realStreetLight',world);
       if(!meshes.length)throw new Error('Street-light GLB contains no meshes');
       if(DYN.lampMesh)DYN.lampMesh.visible=false;
-      DYN.lampMeshes=meshes;DYN.lampMesh=meshes[0];
+      DYN.lampMeshes=meshes;DYN.lampMesh=meshes[0];DYN.lampModelInstanceCount=LAMPS.length;
       for(const o of DYN.list)if(o.k==='lamp')dynMatrix(o);
       for(const mesh of meshes)mesh.instanceMatrix.needsUpdate=true;
       window.__roadModelStats.street={loaded:true,instances:LAMPS.length,meshes:meshes.length,trianglesPerModel:426,source:'Quaternius CC0'};
