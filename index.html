@@ -5209,7 +5209,7 @@ function updFoot(dt){
     if(K.ArrowLeft)me.yaw+=dt*1.9;if(K.ArrowRight)me.yaw-=dt*1.9;if(K.ArrowUp)me.pitch=clamp(me.pitch+dt*1.2,-1.2,1.2);if(K.ArrowDown)me.pitch=clamp(me.pitch-dt*1.2,-1.2,1.2);
   }
   me.aim=!typing&&(ptr.rmb||(ptr.lmb&&me.wi>0)||TC.fire&&me.wi>0);
-  const speed=me.aim?2.7:(I.sprint?6.6:(me.walkMode?1.45:3.5));
+  const speed=me.aim?2.7:(I.sprint?7.1:(me.walkMode?1.45:4.1));
   const l=Math.hypot(I.f,I.s);let mx=0,mz=0;
   if(l>.05&&!typing){const n=Math.min(1,l);const dx=(Math.sin(me.yaw)*I.f-Math.cos(me.yaw)*I.s)/l,dz=(Math.cos(me.yaw)*I.f+Math.sin(me.yaw)*I.s)/l;mx=dx*speed*n;mz=dz*speed*n;}
   if(me.aim||typing){me.vx=damp(me.vx||0,mx,10,dt);me.vz=damp(me.vz||0,mz,10,dt);}
