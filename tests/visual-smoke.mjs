@@ -238,8 +238,9 @@ try {
       traffic: stats.traffic,
       street: stats.street,
       models: stats.models,
-      streetInstances: game.DYN?.lampMesh?.count || 0,
+      streetInstances: game.DYN?.lampModelInstanceCount || 0,
       streetMeshes: game.DYN?.lampMeshes?.length || 0,
+      streetChunks: new Set((game.DYN?.lampMeshes || []).map(mesh => mesh.parent)).size,
       dynamicPropsReady: !!game.DYN?.ready,
       trafficFallbackHidden: (window.__trafficFallbackMeshes || []).every(mesh => !mesh.visible)
     };
@@ -255,7 +256,8 @@ try {
       !lightingModels.models.street?.loaded ||
       lightingModels.models.street.instances < 500 ||
       lightingModels.streetInstances !== lightingModels.models.street.instances ||
-      lightingModels.streetMeshes < 1 ||
+      lightingModels.streetMeshes < 2 ||
+      lightingModels.streetChunks < 2 ||
       !lightingModels.dynamicPropsReady ||
       !lightingModels.trafficFallbackHidden) {
     throw new Error('Imported CC0 traffic-light/street-light GLB models did not load and instance across the city: ' + JSON.stringify(lightingModels));
