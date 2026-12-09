@@ -1483,7 +1483,11 @@ const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:ULTRA||!IS_MOBILE||
 glc.addEventListener('webglcontextlost',e=>{e.preventDefault();try{toast('Grafika qayta yuklanmoqda...',3);}catch(_){} },false);
 glc.addEventListener('webglcontextrestored',()=>{try{sessionStorage.setItem('qs_restore','1');}catch(_){}location.reload();},false);
 /* phones render sharper (up to 1.5x); the governor below lowers it again if the frame rate drops */
-const MAX_DPR=Math.min(window.devicePixelRatio||1,ULTRA?2:VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=VLOW?.5:ULTRA?.9:.7;let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
+/* Ultra renders a 4K picture (3840x2160 pixels) whatever the screen: on a 1080p monitor that is 2x supersampling,
+   the browser averages four pixels into one, so edges, wires, leaves and far signs stay clean. If frames get slow
+   the adaptive scale below steps down. */
+const ULTRA_DPR=Math.min(2.25,Math.max(window.devicePixelRatio||1,Math.sqrt(3840*2160/Math.max(1,(screen.width||innerWidth)*(screen.height||innerHeight)))));
+const MAX_DPR=ULTRA?ULTRA_DPR:Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=VLOW?.5:ULTRA?.9:.7;let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowFrames=0,fastFrames=0;
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
@@ -3547,6 +3551,62 @@ function mmTick(h,dt,want,speed){
   const hb=h.bones.Hips;if(hb){const k=st.k;hb.position.x=lerp(hb.position.x,st.lastH.x*k,st.w);hb.position.y=lerp(hb.position.y,st.lastH.y*k,st.w);hb.position.z=lerp(hb.position.z,st.lastH.z*k,st.w);}
   return true;
 }
+/* ====================== KNOCK-DOWN (real captured fall and get-up) ======================
+   Someone dragged out of a car is thrown down: they fall on their back and get up again. One recorded
+   performance: CMU Graphics Lab Motion Capture Database, subject 90 trial 18 ("RugPullFall") and subject 139
+   trial 18 ("Get Up From Ground Laying on Back"), retargeted offline onto the Rocketbox skeleton and joined while
+   lying. Played straight onto the bones; at the end the body's root is moved to where the hips ended up. */
+const MA={ready:false};
+async function loadMA(){
+  try{const meta=await (await fetch('assets/anim/mm_acts.json')).json(),buf=await (await fetch('assets/anim/mm_acts.bin')).arrayBuffer();
+    const n=meta.n,nb=meta.bones.length,q16=new Int16Array(buf,0,n*nb*4),Q=new Float32Array(n*nb*4);for(let i=0;i<Q.length;i++)Q[i]=q16[i]/32767;
+    Object.assign(MA,{n,nb,bones:meta.bones,Q,HP:new Float32Array(buf.slice(n*nb*8,n*nb*8+n*12)),clips:meta.clips,ready:true});
+  }catch(e){console.warn('knock-down data unavailable',e);}
+}
+const _kaA=new THREE.Quaternion(),_kaB=new THREE.Quaternion(),_kaV=new THREE.Vector3();
+function knockStart(A,done){A.knock={t:0,done};A.spd=0;if(A===me){me.vx=me.vz=0;me.spd=0;}}
+function knockTick(A,dt){
+  const K=A.knock,h=actHum(A),isMe=A===me;K.t+=dt;
+  const c=MA.ready&&MA.clips.knock,dur=c?(c[1]-c[0]-1)/30:3.2;
+  A.y=hAt(A.x,A.z);if(isMe){me.spd=0;me.vx=me.vz=0;}
+  if(h){h.g.position.set(A.x,A.y,A.z);h.g.rotation.set(0,actH(A),0);h.g.visible=true;
+    if(h.real){playRealHumanClip(h,'Idle');if(h.activeAction)h.activeAction.timeScale=1;h.mixer.update(dt);if(h._mm){h._mm.w=0;h._mm.i=-1;}
+      if(c){const B=K.b||(K.b=MA.bones.map(n=>h.bones[n]||null)),hp=h.bones.Hips&&h.bones.Hips.parent;
+        const k=hp&&hp.name==='Bip01'&&hp.position.y>10?hp.position.y/89.518:1;
+        const f=Math.min(c[0]+K.t*30,c[1]-1.001),i0=Math.floor(f),fr=f-i0,w=smooth01(0,.12,K.t),Q=MA.Q,nb=MA.nb;
+        for(let b=0;b<nb;b++){const bone=B[b];if(!bone)continue;const a=(i0*nb+b)*4,e=a+nb*4;
+          _kaA.set(Q[a],Q[a+1],Q[a+2],Q[a+3]);_kaB.set(Q[e],Q[e+1],Q[e+2],Q[e+3]);bone.quaternion.slerp(_kaA.slerp(_kaB,fr),w);}
+        const H=MA.HP,hb=h.bones.Hips;if(hb){_kaV.set(lerp(H[i0*3],H[i0*3+3],fr),lerp(H[i0*3+1],H[i0*3+4],fr),lerp(H[i0*3+2],H[i0*3+5],fr)).multiplyScalar(k);hb.position.lerp(_kaV,w);}}}
+    else animHuman(h,0,dt,false,0,K.t<dur-.6,false);}
+  if(K.t<dur)return;
+  /* stand up where the hips are, facing the way the body faces, and blend from this pose into standing */
+  if(h&&h.real&&c){h.g.updateMatrixWorld(true);const f=bodyYaw(h),Hw=h.bones.Hips?h.bones.Hips.getWorldPosition(new THREE.Vector3()):null;
+    poseSnap(h,.45);
+    if(Hw){const r=pushOut(Hw.x,Hw.z,.35,out1);A.x=r.x;A.z=r.z;A.y=hAt(A.x,A.z);}
+    if(f!==null){actSetH(A,f);if(isMe)me.yaw=f;}
+    h.g.position.set(A.x,A.y,A.z);h.g.rotation.y=actH(A);h._ly=actH(A);h.g.updateMatrixWorld(true);
+    if(Hw&&h.bones.Hips)h._snap.hp=h.bones.Hips.parent.worldToLocal(Hw);}
+  else if(h&&!h.real){h.g.rotation.x=0;}
+  A.knock=null;K.done&&K.done(A);
+}
+/* the driver who was thrown out: runs off, or - if the thief is still sitting in the car - goes back and
+   drags them out the same way, then drives off */
+function nearAxis(h){const fx=Math.sin(h),fz=Math.cos(h);let b=AXES[0],bd=-9;for(const a of AXES){const d=a[0]*fx+a[1]*fz;if(d>bd){bd=d;b=a;}}return b;}
+function jackedGetsUp(p,c){
+  const flee=()=>{p.state='flee';p.t=0;const a=Math.atan2(p.x-c.x,p.z-c.z);p.fx=Math.sin(a);p.fz=Math.cos(a);voxSay('civ_flee',p.x,p.y+1.6,p.z,{key:p,gcd:'ped-run-reaction',gcdT:3});};
+  if(p.dead||p.gone)return;
+  if(c.dead||me.car!==c||c.spd>1.2||c.kind==='cop'||!carHasDoors(c)||dist2(p.x,p.z,c.x,c.z)>14*14||Math.random()<.25){flee();return;}
+  p.state='flee';p.t=0;p.retake=c;
+  startCarAct(p,c,'in','L',{fast:1.25,
+    jack:()=>{if(me.car!==c||c.spd>2.5)return 0;
+      exitCar();c.vx=c.vz=0;c.spd=0;c.driver=null;c.ai=null;me.hum.g.visible=true;
+      voxSay('civ_carjack',p.x,p.y+1.6,p.z,{key:p});
+      startCarAct(me,c,'out','L',{fast:1.65,noClose:true,standOff:-1.15,done:()=>{knockStart(me,()=>{me.vx=me.vz=0;});}});
+      return 1.9;},
+    done:q=>{if(c.dead||c.driver){flee();return;}
+      c.driver='ai';c.ai={d:nearAxis(c.h),next:null,speed:rnd(13,16),node:-1,route:null,rt:0,reverse:0};c.panic=4;c.stolen=false;
+      q.gone=true;q.h.g.visible=false;}});
+}
 function locoPost(h,speed,dt,off,aim,air){
   const g=h.g,yaw=g.rotation.y;if(dt<=0)return;dt=Math.min(dt,.1);
   /* a car exit sets _ly before the first step, so the other fields are checked on their own; a NaN here hid the body for good */
@@ -4430,6 +4490,7 @@ function updPed(p,dt,dpl){
   if(p.h.real)p.h.mood=p.dead?'dead':p.state==='flee'?'fear':p.hurt?'pain':p.danceT>0?'happy':null;
   if(p.danceT>0&&!p.dead){p.danceT-=dt;if(p.h.real){playRealHumanClip(p.h,'Dance (groove)');p.h.mixer.update(dt);p.rot+=dt*1.2;p.h.g.position.set(p.x,p.y,p.z);p.h.g.rotation.y=p.rot;return;}const ph=S.t*8+(p.dph=p.dph||Math.random()*6);p.h.arms[0].rotation.x=-2.2*Math.abs(Math.sin(ph));p.h.arms[1].rotation.x=-2.2*Math.abs(Math.cos(ph));p.h.legs[0].rotation.x=Math.sin(ph)*.5;p.h.legs[1].rotation.x=-Math.sin(ph)*.5;p.rot+=dt*2.4;p.h.g.position.set(p.x,p.y+Math.abs(Math.sin(ph))*.1,p.z);p.h.g.rotation.set(0,p.rot,0);return;}
   if(p.cact){if(p.dead||p.gone)endCarAct(p,p.cact);else{tickCarAct(p,dt);return;}}
+  if(p.knock){if(p.dead||p.gone)p.knock=null;else{knockTick(p,dt);return;}}
   if(p.dead){p.t+=dt;animHuman(p.h,0,dt,false,0,true);g.position.set(p.x,p.y+.12,p.z);g.rotation.y=p.rot;if(p.t>28){p.gone=true;}return;}
   if(p.net){netPedMove(p,dt);return;}
   if(p.holdT){
@@ -4828,7 +4889,7 @@ function crime(level,why){
   else if(level>0)me.wT=0;
 }
 function playerDie(){
-  if(me.dead)return;me.dead=true;bigMsg('HALOK BO‘LDINGIZ','red','−$'+Math.min(me.money,300));
+  if(me.dead)return;me.knock=null;me.dead=true;bigMsg('HALOK BO‘LDINGIZ','red','−$'+Math.min(me.money,300));
   me.money=Math.max(0,me.money-300);if(me.car){const c=me.car;exitCar();}
   me.hum.g.visible=true;
   setTimeout(()=>respawn('hospital'),3200);
@@ -4848,7 +4909,7 @@ function copHold(p,gun){
   if(p.h&&p.h.g)p.h.g.position.set(p.x,p.y,p.z);
 }
 function busted(){
-  if(me.dead)return;me.dead=true;me.arrested=true;me.emote=null;
+  if(me.dead)return;me.knock=null;me.dead=true;me.arrested=true;me.emote=null;
   {let bp=null,bd=9;for(const p of PEDS){if(p.kind!=='cop'||p.dead)continue;const d=Math.hypot(p.x-me.x,p.z-me.z);if(d<bd){bd=d;bp=p;}}if(bp)copHold(bp,true);}const lost=Math.floor(me.money*.2);me.money-=lost;bigMsg('USHLANDINGIZ','blue','−$'+lost);
   if(me.car)exitCar();
   me.own=[1,1,0,0,1];me.res[2]=me.res[3]=0;me.mag[2]=me.mag[3]=0;if(me.wi>1)me.wi=1;
@@ -5609,7 +5670,7 @@ function tickCarAct(A,dt){
 }
 /* player entry points (the E prompt) */
 function tryEnterCar(c){
-  if(me.cact||me.car)return;
+  if(me.cact||me.car||me.knock)return;
   if(!carHasDoors(c)||c.spd>2.5||c.driver==='net'||c.remote||me.interior||(c.driver&&c.driver!=='ai'&&c.driver!=='cop')){enterCar(c);return;}
   const lat=(me.x-c.x)*Math.cos(c.h)-(me.z-c.z)*Math.sin(c.h);
   const sd=c.m.doors.L?'L':'R';/* always the driver's door: the player walks round the car to it */
@@ -5618,7 +5679,7 @@ function tryEnterCar(c){
       c.touched=true;if(c.stolen===undefined)c.stolen=true;const cop=c.kind==='cop';
       const p=pedFromCar(c);c.driver=null;c.ai=null;
       if(cop)crime(Math.max(2,me.wanted),'Politsiya mashinasini o‘g‘irlash');else crime(Math.max(1,me.wanted),'Mashina o‘g‘irlash');
-      if(p&&!p.cact&&p.h){startCarAct(p,c,'out','L',{fast:1.65,noClose:true,standOff:-1.15,done:q=>{q.state='flee';q.t=0;}});}
+      if(p&&!p.cact&&p.h){startCarAct(p,c,'out','L',{fast:1.65,noClose:true,standOff:-1.15,done:q=>{knockStart(q,q2=>jackedGetsUp(q2,c));}});}
       return 1.9;},
     done:()=>{if(!c.dead&&!me.car){enterCar(c);}}});
   me.vx=me.vz=0;
@@ -5677,7 +5738,7 @@ function updCars(dt){carBuildBudget=1;tickDoors(dt);
   /* cars vs pedestrians / player on foot */
   for(const c of CARS){if(c.spd<3||c.dead||!c.m.group.visible)continue;
     const fx_=Math.sin(c.h),fz_=Math.cos(c.h);
-    for(const p of PEDS){if(p.dead||p.gone)continue;const dx=p.x-c.x,dz=p.z-c.z;if(dx*dx+dz*dz>100)continue;
+    for(const p of PEDS){if(p.dead||p.gone||(p.cact&&p.cact.c===c))continue;const dx=p.x-c.x,dz=p.z-c.z;if(dx*dx+dz*dz>100)continue;
       const lz=dx*fx_+dz*fz_,lx=dx*Math.cos(c.h)-dz*Math.sin(c.h);
       if(p.kind==='civ'&&p.state==='walk'&&c.spd>7&&lz>-2&&lz<12&&Math.abs(lx)<c.T.W/2+1.2&&(hAt(p.x,p.z)<.1||hAt(c.x,c.z)>.1)&&(c.driver==='player'||hAt(c.x,c.z)>.1)){
         const away=Math.hypot(dx,dz)||1;p.fx=dx/away;p.fz=dz/away;p.state='flee';p.t=0;
@@ -6102,7 +6163,7 @@ function drawMini(){
   mg.save();mg.translate(W/2,W/2);mg.fillStyle='#fff';mg.strokeStyle='#000';mg.lineWidth=2;mg.beginPath();mg.moveTo(0,-13);mg.lineTo(9,10);mg.lineTo(0,5);mg.lineTo(-9,10);mg.closePath();mg.fill();mg.stroke();mg.restore();
 }
 function computePrompt(){
-  if(me.dead||S.shopOpen||me.cact)return null;
+  if(me.dead||S.shopOpen||me.cact||me.knock)return null;
   if(me.interior){
     const I=me.interior;
     if(Math.hypot(me.x-I.exit.x,me.z-I.exit.z)<2.4)return{h:'<b>E</b>Do‘kondan chiqish',fn:leaveShop};
@@ -7010,7 +7071,7 @@ $('setp').addEventListener('pointerdown',e=>{if(e.target.id==='setp')closeSettin
 $('shopx').onclick=closeShop;
 function chips(id,items,get,set){const el=$(id);const draw=()=>{el.innerHTML='';items.forEach(([lab,val])=>{const b=document.createElement('button');b.type='button';b.className='chip'+(get()===val?' sel':'');b.textContent=lab;b.onclick=()=>{set(val);draw();save();};el.appendChild(b);});};draw();}
 function applyShadows(){renderer.shadowMap.enabled=S.shadows;sun.castShadow=S.shadows;scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true);}});}
-chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high'],['Ultra','ultra']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
+chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high'],['Ultra 4K','ultra']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
 chips('oStep',[['Yoqilgan',true],['O‘chiq',false]],()=>S.steps!==false,v=>{S.steps=v;save();});
 chips('oFps',[['Ha',true],['Yo‘q',false]],()=>!!S.fps,v=>{S.fps=v;save();$('fps').hidden=!v;});
 
@@ -7069,7 +7130,7 @@ function frame(now){
         /* pay'n'spray */
         const sp=SPECIALS.find(q=>q.k==='spray');if(Math.hypot(c.x-sp.mx,c.z-sp.mz)<4.5&&c.spd<9)payNSpray();
         me.fireT=Math.max(0,me.fireT-dt);me.invuln=Math.max(0,me.invuln-dt);
-      }else if(me.cact)tickCarAct(me,dt);else updFoot(dt);
+      }else if(me.cact)tickCarAct(me,dt);else if(me.knock)knockTick(me,dt);else updFoot(dt);
       /* robbery */
       if(me.robT>0&&me.interior){
         const I=me.interior;if(Math.hypot(me.x-I.counter.x,me.z-I.counter.z)>4.2||!clerk||clerk.dead||me.wi===0){me.robT=0;if(clerk)clerk.hands=false;}
@@ -7224,7 +7285,7 @@ async function loadFreeRealAssets(){
     }));
   REAL_ASSETS.people=loaded.filter(Boolean);
   REAL_ASSETS.people.forEach(shareAnims);
-  loadMM();
+  loadMM();loadMA();
   if(REAL_ASSETS.people.length<1)throw new Error('No real rigged human GLB file could be loaded.');
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
   for(const h of PROC_H)procHide(h);PROC_H.clear();
@@ -7243,7 +7304,7 @@ async function loadFreeRealAssets(){
   return REAL_ASSETS;
 }
 
-window.__game={TREES,TREE,POST:()=>POST,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
+window.__game={MA,TREES,TREE,POST:()=>POST,qLevel:()=>qLevel,dentCar,explodeCar,bodyYaw,carW,buildOpenXLod,buildOpenXCar,setHumanWeapon,GS,GC,STREC,gAllRecs,myPeerId:()=>myPeer,NETC,HAIL,softNow,softArrest,TAXI,taxiToggle,AD_SPOTS,GAI,gaiAnswer,MUSIC,DYN,jackRemote,computePrompt,startTalk,stopTalk,isTalking:()=>talking,makeRealHuman,shareAnims,buildRealCarModel,realAssets:REAL_ASSETS,renderer,updPed,copCar,carVisual,scare,damagePed,makePed,voiceCats:Object.keys(VOXF),trafficTarget,pedTarget:SMOKE_TEST_MODE?8:76,productionTrafficTarget:42,productionParkedTarget:68,productionPedTarget:76,playEmote,COINS,RAMPS,rampH,stepCar:null,VOX,EngineAudio,openPaint,AU,COL,rayWall,selectWeapon,doTag,gcount:()=>gN,S,me,CARS,PEDS,makeCar,placeCar,tryEnterCar,tryExitCar,startCarAct,carHasDoors,VEH,SPECIALS,K,ptr,startRace:null,enterShop,leaveShop,enterCar,exitCar,crime,hurtMe,act,REMOTE,syncPeers,rayWorld,spawnCopsAt,NIGHT,openShop,startRob,fireWeapon,cam,OBJS,scene,camera,officerOpts,GUEST,guestWrite,DLG,spawnPair,GTAX,ORD,THF,orderStart,phoneCall,phoneSms,bankSms,PHONE,BLOCKS,toast:(...a)=>toast(...a),bigMsg:(...a)=>bigMsg(...a),thiefStart,refuel,openMenu,copHold,poseHandsUp,posePunch,LAND,healHosp};
 window.__realAssetsPromise=loadFreeRealAssets().catch(error=>{
   REAL_ASSETS.error=String(error&&error.message||error);REAL_ASSETS.loading=false;
   window.__realAssetError=REAL_ASSETS.error;console.error('Free GLB asset load failed:',error);
