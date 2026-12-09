@@ -1110,8 +1110,8 @@ function playRealHumanClip(h,requested,loop){
   action.enabled=true;
   action.setLoop(loop===false?THREE.LoopOnce:THREE.LoopRepeat,loop===false?1:Infinity);
   action.clampWhenFinished=loop===false;
-  action.fadeIn(.18).play();
-  if(h.activeAction&&h.activeAction!==action)h.activeAction.fadeOut(.16);
+  action.fadeIn(.24).play();
+  if(h.activeAction&&h.activeAction!==action)h.activeAction.fadeOut(.22);
   h.activeAction=action;h.activeClip=name;
 }
 /* ====================== REALISTIC WEAPON MODELS ======================
@@ -4252,7 +4252,10 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     playRealHumanClip(h,clip,repeat);
     /* the gun goes away (holstered) while waving, cheering or dancing - a pistol in a waving hand looks wrong */
     if(h.gunG){if(activeEmote&&!h._emG){h._emG=true;h._emV=h.gunG.visible;h.gunG.visible=false;}else if(!activeEmote&&h._emG){h._emG=false;h.gunG.visible=h._emV;}}
-    if(h.activeAction&&h.activeAction.timeScale!==0)h.activeAction.timeScale=ts;
+    if(h.activeAction&&h.activeAction.timeScale!==0){
+      h._animRate=damp(h._animRate===undefined?1:h._animRate,ts,9,dt);
+      h.activeAction.timeScale=h._animRate;
+    }
     if(clip==='Jump start'&&h.activeAction&&!h._jsT){h._jsT=1;h.activeAction.time=.2;}/* takeoff: start at the push, the crouch already happened */
     if(clip!=='Jump start')h._jsT=0;
     /* running jump: start at the push-off and stretch the flight so the feet come down when the body lands (~.7 s in the air) */
