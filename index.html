@@ -3461,7 +3461,7 @@ function mmTick(h,dt,want,speed){
       st.i=best;}
   }
   /* play on, at a rate that keeps the feet planted for the speed actually moved */
-  const ds=MM.SPD[st.i|0];const rate=ds>.35&&speed>.2?clamp(speed/ds,.75,1.35):1;
+  const ds=MM.SPD[st.i|0];const rate=ds>.35&&speed>.2?clamp(speed/ds,.75,ds>2?1.6:1.35):1;
   st.i+=dt*30*rate;
   const i0=Math.floor(st.i),fr=st.i-i0;
   const decay=1-Math.exp(-dt*6.9);
@@ -3551,9 +3551,10 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     else if(speed>.25){clip='Walk';ts=clamp(speed/1.25,.55,1.6);}
     else{const ic=h.idleClip||'Idle';clip=realClipName(h,ic)?ic:'Talk';}
     if(clip!=='Run')h._stride=1;
-    /* walking and plain standing come from the motion-capture database (see MM above) */
+    /* walking, jogging, running and plain standing come from the motion-capture database (see MM above):
+       100STYLE walks and CMU recorded runs, so the legs move like a real person's */
     let mmWant=false;
-    if(MM.ready&&(clip==='Walk'||(clip==='Idle'&&(h.idleClip||'Idle')==='Idle')||(clip==='Talk'&&!h.idleClip))&&(h===me.hum||h.g.position.distanceToSquared(camera.position)<48*48)){mmWant=true;clip='Idle';repeat=true;}
+    if(MM.ready&&(clip==='Walk'||clip==='Run'||(clip==='Idle'&&(h.idleClip||'Idle')==='Idle')||(clip==='Talk'&&!h.idleClip))&&(h===me.hum||h.g.position.distanceToSquared(camera.position)<48*48)){mmWant=true;clip='Idle';repeat=true;}
     playRealHumanClip(h,clip,repeat);
     /* the gun goes away (holstered) while waving, cheering or dancing - a pistol in a waving hand looks wrong */
     if(h.gunG){if(activeEmote&&!h._emG){h._emG=true;h._emV=h.gunG.visible;h.gunG.visible=false;}else if(!activeEmote&&h._emG){h._emG=false;h.gunG.visible=h._emV;}}

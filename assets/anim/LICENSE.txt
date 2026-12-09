@@ -9,3 +9,8 @@ https://ianxmason.github.io/100style/
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 Changes: retargeted, trimmed, resampled, feature vectors added.
+
+Running segments (tags RUN09_*, RUN35_*, RUN16_*) come from the CMU Graphics Lab Motion Capture Database,
+subjects 09, 35 and 16 (run / jog trials), retargeted to the Rocketbox skeleton, cut to one stride cycle,
+looped and resampled to 30 fps.
+"The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
