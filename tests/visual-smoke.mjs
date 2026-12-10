@@ -376,9 +376,11 @@ try {
   if (errors.length) throw new Error('Browser JavaScript errors: ' + errors.join(' | '));
   if (failedRequests.length) throw new Error('Failed network requests: ' + failedRequests.join(' | '));
 
+  /* the desktop game keeps rendering and loading at full speed: close it so the mobile page gets the CI machine */
+  await page.close();
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   mobile.on('pageerror', error => errors.push(error.message));
-  const mobileResponse = await mobile.goto('http://127.0.0.1:4173/?smoke=1', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  const mobileResponse = await mobile.goto('http://127.0.0.1:4173/?smoke=1', { waitUntil: 'domcontentloaded', timeout: 90000 });
   if (!mobileResponse?.ok()) throw new Error('Mobile game page returned HTTP ' + mobileResponse?.status());
   await mobile.waitForFunction(() => window.THREE && window.__game, null, { timeout: 30000 });
   await mobile.waitForFunction(() => window.__realAssetsReady === true, null, { timeout: 120000 });
