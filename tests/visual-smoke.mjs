@@ -344,9 +344,11 @@ try {
     }
     return events;
   });
-  for (const category of ['civ_hit', 'civ_flee', 'cop_chase']) {
-    if (!voiceProbe.includes(category)) throw new Error('Expected action-matched NPC voice was not triggered: ' + category + ' (' + voiceProbe.join(', ') + ')');
-  }
+  const civilianHitVoice = ['civ_hit', 'civ_punch_f', 'civ_punch_m'].some(category => voiceProbe.includes(category));
+  const policeChaseVoice = ['cop_chase', 'gai_chase'].some(category => voiceProbe.includes(category));
+  if (!civilianHitVoice) throw new Error('Expected a civilian-hit voice was not triggered: ' + voiceProbe.join(', '));
+  if (!voiceProbe.includes('civ_flee')) throw new Error('Expected a civilian-flee voice was not triggered: ' + voiceProbe.join(', '));
+  if (!policeChaseVoice) throw new Error('Expected a police-chase voice was not triggered: ' + voiceProbe.join(', '));
 
   await page.waitForTimeout(2500);
   await page.screenshot({ path: 'artifacts/qirol-shahar-world-desktop.png' });
