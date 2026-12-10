@@ -38,18 +38,22 @@ func _ready() -> void:
 
 ## scale the rig to 1.8 m and stand its toes on the ground, measured on the skeleton's rest pose
 func _fit_model() -> void:
-	if skel == null:
-		return
-	var head := skel.find_bone("Head")
-	var toe := skel.find_bone("LeftToeBase")
+	if skel:
+		fit_rig(model, skel, self)
+
+
+static func fit_rig(m: Node3D, sk: Skeleton3D, holder: Node) -> void:
+	var head := sk.find_bone("Head")
+	var toe := sk.find_bone("LeftToeBase")
 	if head < 0 or toe < 0:
 		return
-	var to_hero := Car._rel_xform(skel, self)
-	var hy := (to_hero * skel.get_bone_global_rest(head).origin).y
-	var ty := (to_hero * skel.get_bone_global_rest(toe).origin).y
-	var s := 1.66 / maxf(hy - ty, 0.01)
-	model.scale = Vector3.ONE * s
-	model.position.y = -ty * s + 0.03
+	var to_holder := Car._rel_xform(sk, holder)
+	var hy := (to_holder * sk.get_bone_global_rest(head).origin).y
+	var ty := (to_holder * sk.get_bone_global_rest(toe).origin).y
+	var sc := randf_range(1.6, 1.72) if holder.get_script() != Hero else 1.66
+	var s := sc / maxf(hy - ty, 0.01)
+	m.scale = Vector3.ONE * s
+	m.position.y = -ty * s + 0.03
 
 
 static func _find_skel(n: Node) -> Skeleton3D:

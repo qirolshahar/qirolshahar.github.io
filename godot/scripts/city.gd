@@ -11,6 +11,7 @@ const END := ORG + NB * PITCH
 const BOFF := 2
 const STADIUM := Vector2i(9, 6)
 const SIDEWALK_H := 0.18
+const ROAD_Y := 0.0
 ## light = the OpenGL renderer for PCs without a graphics card: shorter draw distances
 var light := false
 var TREE_RANGE := 260.0

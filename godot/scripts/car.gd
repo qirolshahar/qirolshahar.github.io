@@ -7,6 +7,7 @@ const PAINTS := [Color(0.08, 0.08, 0.09), Color(0.85, 0.86, 0.87), Color(0.55, 0
 	Color(0.07, 0.17, 0.4), Color(0.9, 0.9, 0.92), Color(0.2, 0.22, 0.2), Color(0.45, 0.35, 0.22)]
 
 var model_id := ""
+var paint_color := Color.BLACK
 var driver: Node = null
 var max_engine := 5200.0
 var max_brake := 60.0
@@ -18,17 +19,17 @@ var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
 
 
-static func create(id: String, paint := -1) -> Car:
+static func create(id: String, paint := -1, color := Color(0, 0, 0, 0)) -> Car:
 	var sc := load("res://assets/vehicles/" + id + ".glb") as PackedScene
 	if sc == null:
 		return null
 	var c := Car.new()
 	c.model_id = id
-	c._setup(sc.instantiate() as Node3D, paint)
+	c._setup(sc.instantiate() as Node3D, paint, color)
 	return c
 
 
-func _setup(model: Node3D, paint: int) -> void:
+func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	mass = 1250.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	can_sleep = true
@@ -39,14 +40,15 @@ func _setup(model: Node3D, paint: int) -> void:
 	for mi in _meshes(model):
 		(mi as GeometryInstance3D).visibility_range_end = 260.0
 		(mi as GeometryInstance3D).visibility_range_end_margin = 20.0
-	var color: Color = PAINTS[paint if paint >= 0 else randi() % PAINTS.size()]
+	var color: Color = forced if forced.a > 0.0 else PAINTS[paint if paint >= 0 else randi() % PAINTS.size()]
+	paint_color = color
 	var box := AABB()
 	var first := true
 	var wheel_nodes: Array = []
 	for ch in model.get_children():
 		if ch is Node3D and ch.name.begins_with("W_"):
 			wheel_nodes.append(ch)
-	_tune_materials(model, color)
+	tune_materials(model, color, self)
 	# overall size in the car's frame (after the -90 degree turn)
 	for mi in _meshes(model):
 		var xf: Transform3D = _rel_xform(mi, self)
@@ -128,7 +130,11 @@ static func _rel_xform(n: Node, ancestor: Node) -> Transform3D:
 	return xf
 
 
-func _tune_materials(root: Node, paint: Color) -> void:
+static var _mat_cache := {}
+
+
+## paint, glass and lamp materials; shared between cars of the same model and colour (fewer GPU state changes)
+static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 	for mi in _meshes(root):
 		var m: MeshInstance3D = mi
 		for s in m.mesh.get_surface_count():
@@ -136,6 +142,10 @@ func _tune_materials(root: Node, paint: Color) -> void:
 			if not (mat is StandardMaterial3D):
 				continue
 			var nm := String(mat.resource_name)
+			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html()]
+			if nm != "Lamp_Red" and _mat_cache.has(key):
+				m.set_surface_override_material(s, _mat_cache[key])
+				continue
 			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 			if nm == "Body" or nm == "Body_Alt":
 				sm.albedo_color = paint
@@ -153,9 +163,11 @@ func _tune_materials(root: Node, paint: Color) -> void:
 				sm.emission_enabled = true
 				sm.emission = Color(1, 0.1, 0.06)
 				sm.emission_energy_multiplier = 0.0
-				set_meta("brake_mat", sm)
+				holder.set_meta("brake_mat", sm)
 			else:
 				continue
+			if nm != "Lamp_Red":
+				_mat_cache[key] = sm
 			m.set_surface_override_material(s, sm)
 
 

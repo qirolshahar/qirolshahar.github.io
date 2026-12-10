@@ -1,0 +1,282 @@
+class_name Traffic
+extends Node3D
+## City life near the player: traffic lights at every crossing, cars that drive by the rules and pedestrians on the
+## pavements. Cars and people are kept in a ring around the player; far ones are recycled to new spots.
+
+const CYCLE := 32.0
+const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_corolla_2014", "generic_sedan_2003",
+	"generic_sedan_1999", "tesla_model3_2017", "hyundai_tucson_2015", "dacia_duster_2010", "generic_hatchback_2011",
+	"generic_sedan_1995", "hyundai_ioniq_5_2022", "volvo_ex30_2024", "mercedes_sprinter_2006", "generic_compact_2007",
+	"bmw_x4_2014", "audi_q7_2015", "fiat_ducato_2014", "generic_sedan_1998"]
+const PEOPLE := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_s1", "rb_f02", "rb_m10", "rb_p02", "rb_m02", "rb_f09",
+	"rb_m17", "rb_f11", "rb_m05", "rb_f07", "rb_m14", "rb_p03", "rb_s2", "rb_g1"]
+
+var light := false
+var car_count := 30
+var ped_count := 26
+var cars: Array[TrafficCar] = []
+var peds: Array[Ped] = []
+var time := 0.0
+var _mats := {}          ## "r0", "a0", "g0", "r1"... lamp materials per road axis
+var _people: Array = []
+var _rng := RandomNumberGenerator.new()
+
+
+func setup(is_light: bool) -> void:
+	light = is_light
+	car_count = 18 if light else 32
+	ped_count = 14 if light else 28
+	_rng.randomize()
+	_build_signals()
+	var names: Array = PEOPLE.slice(0, 8 if light else PEOPLE.size())
+	for n in names:
+		var sc := load("res://assets/people_sd/" + n + ".glb") as PackedScene
+		if sc:
+			_people.append(sc)
+
+
+# ---------------------------------------------------------------- traffic lights
+## state of the lights for cars on roads along an axis: "g", "a" or "r"
+func light_for(axis: int) -> String:
+	var t := fposmod(time, CYCLE)
+	var half := CYCLE / 2.0
+	var local := t if axis == 0 else fposmod(t - half, CYCLE)
+	if local < half - 3.0:
+		return "g"
+	if local < half:
+		return "a"
+	return "r"
+
+
+## people may cross along an axis when the cars they walk across have red
+func walk_allowed(axis: int) -> bool:
+	return light_for(1 - axis) == "r" and fposmod(time, CYCLE / 2.0) < CYCLE / 2.0 - 5.0
+
+
+func _lamp_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = c
+	return m
+
+
+func _build_signals() -> void:
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.08, 0.08, 0.09)
+	dark.roughness = 0.6
+	for ax in 2:
+		_mats["r%d" % ax] = _lamp_mat(Color.RED)
+		_mats["a%d" % ax] = _lamp_mat(Color.ORANGE)
+		_mats["g%d" % ax] = _lamp_mat(Color.GREEN)
+	var poles: Array = []
+	var heads: Array = []
+	var lamps := {}
+	for k in _mats:
+		lamps[k] = []
+	for i in City.NB + 1:
+		for j in City.NB + 1:
+			var c := Vector3(City.gl(i), 0, City.gl(j))
+			for ax in 2:
+				for d in [-1, 1]:
+					# the approach must be a road inside the city
+					var idx := i if ax == 0 else j
+					if idx - d < 0 or idx - d > City.NB:
+						continue
+					var fwd := TrafficCar.fwd_of(ax, d)
+					var right := Vector3(0, 0, d) if ax == 0 else Vector3(-d, 0, 0)
+					var base := c - fwd * (City.RH + 0.7) + right * (City.RH + 0.7) + Vector3(0, City.SIDEWALK_H, 0)
+					var face := Basis.looking_at(fwd, Vector3.UP)   # -Z looks back at the cars
+					poles.append(Transform3D(Basis(), base))
+					heads.append(Transform3D(face, base + Vector3(0, 4.3, 0)))
+					for li in 3:
+						var key: String = ["r", "a", "g"][li] + str(ax)
+						(lamps[key] as Array).append(Transform3D(face, base + Vector3(0, 4.62 - li * 0.32, 0) - fwd * 0.16))
+	var pole := CylinderMesh.new()
+	pole.top_radius = 0.06
+	pole.bottom_radius = 0.08
+	pole.height = 4.4
+	pole.radial_segments = 8
+	pole.rings = 1
+	_mm(pole, dark, poles, Vector3(0, 2.2, 0))
+	var box := BoxMesh.new()
+	box.size = Vector3(0.34, 1.05, 0.26)
+	_mm(box, dark, heads, Vector3.ZERO)
+	var disc := QuadMesh.new()
+	disc.size = Vector2(0.22, 0.22)
+	for k in lamps:
+		_mm(disc, _mats[k], lamps[k], Vector3.ZERO)
+	_update_lamps()
+
+
+func _mm(mesh: Mesh, mat: Material, xfs: Array, off: Vector3, flip := false) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for i in xfs.size():
+		var xf: Transform3D = xfs[i]
+		if flip:
+			xf.basis = xf.basis * Basis(Vector3.UP, PI)
+		mm.set_instance_transform(i, xf.translated_local(off))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+func _update_lamps() -> void:
+	for ax in 2:
+		var st := light_for(ax)
+		(_mats["r%d" % ax] as StandardMaterial3D).albedo_color = Color(1, 0.08, 0.05) if st == "r" else Color(0.18, 0.03, 0.03)
+		(_mats["a%d" % ax] as StandardMaterial3D).albedo_color = Color(1, 0.6, 0.05) if st == "a" else Color(0.18, 0.12, 0.02)
+		(_mats["g%d" % ax] as StandardMaterial3D).albedo_color = Color(0.1, 1, 0.35) if st == "g" else Color(0.02, 0.15, 0.05)
+
+
+# ---------------------------------------------------------------- spawning
+func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
+	for attempt in 30:
+		var ax := _rng.randi() % 2
+		var ln := _rng.randi() % (City.NB + 1)
+		var d := 1 if _rng.randf() < 0.5 else -1
+		var seg := _rng.randi() % City.NB
+		var along := City.gl(seg) + City.RH + 7.0 + _rng.randf() * (City.PITCH - 2.0 * City.RH - 14.0)
+		var pos := TrafficCar.lane_pos(ax, ln, d, along)
+		var dist := pos.distance_to(Vector3(focus.x, 0, focus.z))
+		var far := 230.0 if light else 300.0
+		if dist > far or (not near_ok and (dist < 90.0 or (dist < 160.0 and (pos - focus).dot(look) > 0.0))):
+			continue
+		var clear := true
+		for o in cars:
+			if o.global_position.distance_to(pos) < 14.0:
+				clear = false
+				break
+		if not clear:
+			continue
+		var t := TrafficCar.create(CAR_IDS[_rng.randi() % CAR_IDS.size()], Car.PAINTS[_rng.randi() % Car.PAINTS.size()])
+		if t == null:
+			return null
+		add_child(t)
+		t.place(ax, ln, d, along)
+		cars.append(t)
+		return t
+	return null
+
+
+func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
+	if _people.is_empty():
+		return
+	for attempt in 20:
+		var bx := clampi(int(floor((focus.x - City.ORG) / City.PITCH)) + _rng.randi_range(-2, 2), 0, City.NB - 1)
+		var bz := clampi(int(floor((focus.z - City.ORG) / City.PITCH)) + _rng.randi_range(-2, 2), 0, City.NB - 1)
+		var pp := _rng.randf() * 4.0 * Ped.side_len()
+		var pos := Ped.ring_pos(bx, bz, pp)
+		var dist := pos.distance_to(focus)
+		if dist > 150.0 or (not near_ok and (dist < 45.0 or (dist < 90.0 and (pos - focus).dot(look) > 0.0))):
+			continue
+		var pd := Ped.new()
+		add_child(pd)
+		pd.setup(_people[_rng.randi() % _people.size()])
+		pd.place(bx, bz, pp, 1 if _rng.randf() < 0.5 else -1)
+		peds.append(pd)
+		return
+
+
+# ---------------------------------------------------------------- update
+## focus: player position; look: camera forward; player_car: the car the player drives (or null);
+## solids: other things cars must not drive into (positions)
+func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: Vector3, parked: Array) -> void:
+	var prev_x := light_for(0)
+	var prev_z := light_for(1)
+	time += dt
+	if light_for(0) != prev_x or light_for(1) != prev_z:
+		_update_lamps()
+	var first := cars.is_empty() and peds.is_empty()
+	while cars.size() < car_count:
+		if _spawn_car(focus, look, first) == null:
+			break
+	while peds.size() < ped_count:
+		var before := peds.size()
+		_spawn_ped(focus, look, first)
+		if peds.size() == before:
+			break
+	# what each car must keep clear of
+	var obstacles: Array = []
+	for o in cars:
+		obstacles.append([o.global_position, o.length * 0.5, o])
+	for c in parked:
+		var cc: Car = c
+		if cc.global_position.distance_squared_to(focus) < 90000.0:
+			obstacles.append([cc.global_position, cc.length * 0.5, cc])
+	if player_car:
+		obstacles.append([player_car.global_position, player_car.length * 0.5, player_car])
+	else:
+		obstacles.append([hero_pos, 0.4, null])
+	for pd in peds:
+		if pd.state != "knocked":
+			obstacles.append([pd.position, 0.4, pd])
+	var far := 260.0 if light else 330.0
+	for i in range(cars.size() - 1, -1, -1):
+		var t := cars[i]
+		var pos := t.global_position
+		var fwd := t.forward()
+		var right := Vector3(fwd.z, 0, -fwd.x)
+		var gap := 1e9
+		var ghost := t.stuck > 9.0
+		for o in obstacles:
+			if o[2] == t:
+				continue
+			var rel: Vector3 = (o[0] as Vector3) - pos
+			if rel.x * rel.x + rel.z * rel.z > 1600.0:
+				continue
+			var ahead := rel.dot(fwd)
+			if ahead <= 0.0:
+				continue
+			if absf(rel.dot(right)) > (1.9 if not t.turning else 2.4):
+				continue
+			if ghost and o[2] is TrafficCar:
+				continue
+			gap = minf(gap, ahead - t.length * 0.5 - float(o[1]))
+		t.gap = gap
+		if t.stuck > 12.0:
+			t.stuck = 0.0
+		var alive := t.tick(dt, light_for(t.axis if not t.turning else t._next[0]))
+		if not alive or pos.distance_to(focus) > far:
+			cars.remove_at(i)
+			t.queue_free()
+	var vp := get_viewport()
+	var cam := vp.get_camera_3d() if vp else null
+	for i in range(peds.size() - 1, -1, -1):
+		var pd := peds[i]
+		var d := pd.position.distance_to(focus)
+		var near_cam := cam != null and pd.position.distance_to(cam.global_position) < 45.0
+		var alive := pd.tick(dt, walk_allowed, near_cam)
+		# the player's car runs people over
+		if player_car and pd.state != "knocked":
+			var local := player_car.global_transform.affine_inverse() * pd.position
+			if absf(local.x) < player_car.half_width + 0.35 and absf(local.z) < player_car.length * 0.5 + 0.35 \
+					and local.y > -1.0 and local.y < 2.0 and player_car.linear_velocity.length() > 3.0:
+				pd.knock(player_car.linear_velocity)
+				emit_signal("ped_hit", pd.position)
+		if not alive or d > 190.0:
+			peds.remove_at(i)
+			pd.queue_free()
+
+
+signal ped_hit(at: Vector3)
+
+
+func take(t: TrafficCar) -> void:
+	cars.erase(t)
+
+
+## a traffic car the player is near enough to take over (or null)
+func near_car(p: Vector3, max_d: float) -> TrafficCar:
+	var best: TrafficCar = null
+	var bd := max_d
+	for t in cars:
+		var d := t.global_position.distance_to(p) - t.half_width
+		if d < bd:
+			bd = d
+			best = t
+	return best

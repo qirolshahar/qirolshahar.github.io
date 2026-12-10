@@ -13,6 +13,8 @@ const list=d=>fs.readdirSync(path.join(R,d)).filter(f=>!f.startsWith('.'));
 for(const f of list('assets/models/modern-city'))if(f.endsWith('.glb'))add('assets/models/modern-city/'+f,'buildings/'+f);
 for(const f of list('assets/vehicles/openx'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/vehicles/openx',f),path.join(OUT,'vehicles',f)]);
 for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+f,'people/'+f);
+/* pedestrians: the standard-resolution people (the HD 2048 px skins are kept for the hero) */
+for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
 for(const f of list('assets/props'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/props',f),path.join(OUT,'props',f)]);
 for(const f of ['linden.glb','poplar.glb','linden_bark.jpg','poplar_bark.jpg','linden_leaf.webp','poplar_leaf.webp','grass_tuft.webp'])if(fs.existsSync(path.join(R,'assets/trees',f)))add('assets/trees/'+f,'trees/'+f);
 for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','grass_c.jpg'])add('assets/tex/'+f,'tex/'+f);

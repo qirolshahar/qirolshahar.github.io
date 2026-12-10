@@ -33,6 +33,8 @@ var _car_cam_yaw := 0.0
 var _sfx := {}
 var _time := 0.0
 var _test_mode := false
+var traffic: Traffic
+var _prev_speed := 0.0
 
 
 func _ready() -> void:
@@ -54,6 +56,11 @@ func _ready() -> void:
 	add_child(hero)
 	hero.global_position = city.spawn_point
 	_spawn_cars()
+	traffic = Traffic.new()
+	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(traffic)
+	traffic.setup(_light())
+	traffic.ped_hit.connect(func(at): _play("punch", at))
 	cam = Camera3D.new()
 	cam.fov = 62.0
 	cam.near = 0.08
@@ -63,7 +70,7 @@ func _ready() -> void:
 	_hud()
 	_load_settings()
 	_apply_quality()
-	for n in ["door_open", "door_shut", "horn"]:
+	for n in ["door_open", "door_shut", "horn", "crash", "punch"]:
 		var st := load("res://assets/sfx/" + n + ".mp3") as AudioStream
 		if st:
 			var p := AudioStreamPlayer3D.new()
@@ -250,7 +257,12 @@ func _toggle_car() -> void:
 	if car == null:
 		var c := _nearest_car(hero.global_position, 3.2)
 		if c == null:
-			return
+			# take a car from the traffic: it stops and becomes the player's
+			var t: TrafficCar = traffic.near_car(hero.global_position, 2.6)
+			if t == null:
+				return
+			c = _to_physical(t)
+			c.linear_velocity = Vector3.ZERO
 		car = c
 		car.freeze = false
 		car.sleeping = false
@@ -313,8 +325,19 @@ func _physics_process(dt: float) -> void:
 		var st := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
 		car.drive(dt, th, st, Input.is_action_pressed("handbrake"))
 		hero.global_position = car.global_position
+		# bumping a traffic car turns it into a real one that can be pushed and wrecked
+		for b in car.get_colliding_bodies():
+			if b is TrafficCar:
+				_to_physical(b)
+		var sp := car.linear_velocity.length()
+		if _prev_speed - sp > 4.0:
+			_play("crash", car.global_position)
+		_prev_speed = sp
 	else:
 		hero.cam_yaw = cam_yaw
+		_prev_speed = 0.0
+	if cam:
+		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, cars)
 	# parked cars wake up when something comes near, and freeze again once they are far and still
 	var focus := car.global_position if car else hero.global_position
 	for c in cars:
@@ -365,7 +388,7 @@ func _process(dt: float) -> void:
 		cam.fov = lerpf(cam.fov, 62.0, 1.0 - exp(-3.0 * dt))
 		hud_speed.text = ""
 		var near := _nearest_car(hero.global_position, 3.2)
-		hud_hint.text = "F — mashinaga o'tirish" if near else "WASD — yurish   ·   Shift — yugurish   ·   Space — sakrash   ·   Esc — menyu"
+		hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 2.6) else "WASD — yurish   ·   Shift — yugurish   ·   Space — sakrash   ·   Esc — menyu"
 	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	_governor(dt)
 
@@ -491,6 +514,45 @@ func _selftest() -> void:
 	var p1 := hero.global_position
 	print("SELFTEST walked ", snappedf(p0.distance_to(p1), 0.01), " m on floor=", hero.is_on_floor(), " y=", snappedf(p1.y, 0.01),
 		" mm_frame=", hero.mm.i if hero.mm else -1.0)
+	# city life: cars move, stop at lights, people walk and cross
+	var snap := {}
+	for t in traffic.cars:
+		snap[t] = t.global_position
+	var states := {}
+	for k in (4800 if OS.get_cmdline_user_args().has("--long") else 600):
+		await tree.physics_frame
+		for pd in traffic.peds:
+			states[pd.state] = int(states.get(pd.state, 0)) + 1
+		if k % 300 == 299 and OS.get_cmdline_user_args().has("--long"):
+			var vs := 0.0
+			var st := 0
+			for t in traffic.cars:
+				vs += t.speed
+				if t.stuck > 4.0:
+					st += 1
+			print("SELFTEST t=", k / 60, "s avg_speed=", snappedf(vs / maxf(traffic.cars.size(), 1), 0.1), " stuck>4s=", st, " lights ", traffic.light_for(0), traffic.light_for(1))
+	var moved := 0
+	var dist := 0.0
+	for t in traffic.cars:
+		if snap.has(t):
+			var d: float = (snap[t] as Vector3).distance_to(t.global_position)
+			dist += d
+			if d > 5.0:
+				moved += 1
+	var stopped := 0
+	for t in traffic.cars:
+		if t.speed < 0.3:
+			stopped += 1
+	print("SELFTEST traffic cars=", traffic.cars.size(), " moved=", moved, "/", snap.size(), " avg_m=", snappedf(dist / maxf(snap.size(), 1), 0.1),
+		" stopped_now=", stopped, " lights x=", traffic.light_for(0), " z=", traffic.light_for(1),
+		" peds=", traffic.peds.size(), " ped_states=", states)
+	var tc: TrafficCar = traffic.cars[0] if traffic.cars.size() > 0 else null
+	if tc:
+		hero.global_position = tc.global_position + tc.global_transform.basis.x * (tc.half_width + 1.0)
+		await tree.physics_frame
+		_toggle_car()
+		print("SELFTEST jacked traffic car=", car != null, " model=", car.model_id if car else "", " cars=", cars.size())
+		_toggle_car()
 	var c := _nearest_car(hero.global_position, 999.0)
 	hero.global_position = c.door_point()
 	await tree.physics_frame
@@ -513,6 +575,8 @@ func _selftest() -> void:
 	Input.action_press("move_back")
 	for i in 240:
 		await tree.physics_frame
+		if car.linear_velocity.length() < 0.8:
+			break
 	Input.action_release("move_back")
 	print("SELFTEST braked speed=", int(car.speed_kmh()))
 	_toggle_car()
@@ -665,3 +729,21 @@ func _measure_parts() -> void:
 	for c in cars:
 		c.visible = true
 	hero.visible = true
+
+
+## replace a traffic car by a physical one in the same place, moving at the same speed
+func _to_physical(t: TrafficCar) -> Car:
+	var c := Car.create(t.model_id, -1, t.paint)
+	var xf := t.global_transform
+	var v := t.forward() * t.speed
+	traffic.take(t)
+	t.get_parent().remove_child(t)
+	t.queue_free()
+	if c == null:
+		return null
+	c.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(c)
+	c.global_transform = Transform3D(xf.basis, xf.origin + Vector3(0, 0.3, 0))
+	c.linear_velocity = v
+	cars.append(c)
+	return c
