@@ -44,7 +44,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - Building facades, asphalt, paving stones, grass: ambientCG (https://ambientcg.com) — Facade001, Facade018A/B, Facade019A/B, Facade020A/B, Asphalt031, PavingStones128, Grass004. License: CC0.
 - Sky panorama for reflections: Poly Haven "Kloofendal 48d Partly Cloudy (Pure Sky)" (https://polyhaven.com). License: CC0.
 - Leaves (LeafSet024) and bark (Bark007): ambientCG, CC0. Leaf-cluster atlas composed from it.
-- Street props (assets/props): Poly Haven models painted_wooden_bench, metal_trash_can, fire_hydrant, planter_box_01, utility_box_01, exterior_aircon_unit — CC0, simplified for real-time use.
+- Street props (assets/props): Poly Haven models painted_wooden_bench, metal_trash_can, fire_hydrant, planter_box_01, utility_box_01, exterior_aircon_unit, water_manhole_cover, trashbag, cardboard_box_01, wooden_crate_01, barrel_03, old_tyre, utility_box_02, concrete_road_barrier — CC0, simplified for real-time use (512 px textures).
 
 ## Footstep sounds (assets/sfx)
 - "Different steps on wood, stone, leaves, gravel and mud" by Kevin Dahl ([kdd]) on OpenGameArt (https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud). License: CC0. Trimmed, normalised and converted to mono MP3.
@@ -78,3 +78,4 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - `poplar.glb`: "POPLAR TREE - HIGHT TEXTURE LOW-POLY MODEL" by evseevdaniil0011 on Sketchfab (https://sketchfab.com/3d-models/poplar-tree-hight-texture-low-poly-model-ec7c1d301bbc43dca5fe5f0650148d13), CC-BY-4.0.
 - Both modified here: flattened into bark + leaf parts, scaled to metres, textures resized to 512 px (WebP / JPEG); drawn with a small wind sway.
 - `grass_tuft.webp`: grass clumps cut from Poly Haven "Grass Medium 01" (https://polyhaven.com/a/grass_medium_01), CC0.
+- Sound effects (assets/sfx/fx: pistol, rifle, shotgun, boom, crash, punch, door_open, door_shut, horn): generated for this game with ElevenLabs Sound Effects, trimmed and level-matched.

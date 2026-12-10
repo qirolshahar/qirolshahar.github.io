@@ -1967,7 +1967,9 @@ const ROOFS=[],STREET_PROPS=[],LAMPS=[];
 const DYN={list:[],grid:new Map(),moving:0,lampMesh:null,lampMeshes:[],ready:false};
 const TRAFFIC_LIGHTS=[];
 const DYN_KIND={lamp:{r:.3,min:7,slow:.72,mass:4},painted_wooden_bench:{r:1,min:4,slow:.9,mass:1.4},metal_trash_can:{r:.4,min:2.5,slow:.97,mass:.5},
-  fire_hydrant:{r:.3,min:5,slow:.82,mass:2.5},planter_box_01:{r:.75,min:4.5,slow:.86,mass:2},utility_box_01:{r:.55,min:6,slow:.8,mass:3}};
+  fire_hydrant:{r:.3,min:5,slow:.82,mass:2.5},planter_box_01:{r:.75,min:4.5,slow:.86,mass:2},utility_box_01:{r:.55,min:6,slow:.8,mass:3},
+  utility_box_02:{r:.5,min:6,slow:.8,mass:3},barrel_03:{r:.35,min:3,slow:.9,mass:1.2,junk:1},wooden_crate_01:{r:.45,min:2.5,slow:.93,mass:.8,junk:1,soft:1},
+  cardboard_box_01:{r:.3,min:1.5,slow:.98,mass:.25,junk:1,soft:1},trashbag:{r:.3,min:1.5,slow:.98,mass:.3,junk:1,soft:1},old_tyre:{r:.32,min:2.5,slow:.95,mass:.6,junk:1,soft:1}};
 function dynCell(x,z){return Math.floor(x/20)+','+Math.floor(z/20);}
 /* people bump into standing street furniture (bins, hydrants, planters, boxes, lamp posts) instead of walking through it */
 function propPush(out,r){
@@ -2051,7 +2053,7 @@ function lampLights(o,on){
 let vandalT=[];
 function knockDyn(o,vx,vz,local){
   if(o.st)return;
-  if(local&&me.car&&dist2(o.x,o.z,me.car.x,me.car.z)<64&&S.state==='play'){const now=S.t;vandalT=vandalT.filter(t=>now-t<25);vandalT.push(now);
+  if(local&&me.car&&!(DYN_KIND[o.k]||{}).junk&&dist2(o.x,o.z,me.car.x,me.car.z)<64&&S.state==='play'){const now=S.t;vandalT=vandalT.filter(t=>now-t<25);vandalT.push(now);
     if(vandalT.length>=2&&me.wanted===0){vandalT=[];setTimeout(()=>{crime(1,'Davlat mulkini buzish');
       let P=null,pd=1e9;for(const q of GAI.posts){const d=Math.hypot(q.ix-me.x,q.iz-me.z);if(q.ped&&!q.ped.dead&&d<pd){pd=d;P=q;}}
       if(P&&pd<260){voxSay('gai_vandal',P.ped.x,P.ped.y+1.6,P.ped.z,{mega:true,far:160});if(P.car&&!P.car.dead){const c=P.car;c.gai=false;c.driver='ai';c.ai={d:AXES[0],next:null,speed:24,node:-1,route:null,rt:0,reverse:0};c.siren=true;}P.ped.gai=false;P.car=null;P.ped=null;P.cdT=120;}
@@ -2066,7 +2068,7 @@ function knockDyn(o,vx,vz,local){
   if(o.k==='fire_hydrant')o.water=14;
   /* sound + dust */
   /* the crash is heard from where it happens (and not at all from far across the city) */
-  if(AU.ctx&&S.sound&&Math.hypot(o.x-VOX.lp.x,o.z-VOX.lp.z)<110){const t=AU.ctx.currentTime,out=AU.at({x:o.x,y:(o.y||0)+.6,z:o.z},4);const metal=o.k!=='painted_wooden_bench'&&o.k!=='planter_box_01';
+  if(AU.ctx&&S.sound&&Math.hypot(o.x-VOX.lp.x,o.z-VOX.lp.z)<110){const t=AU.ctx.currentTime,out=AU.at({x:o.x,y:(o.y||0)+.6,z:o.z},4);const metal=o.k!=='painted_wooden_bench'&&o.k!=='planter_box_01'&&!K.soft;
     AU.nhit(t,metal?.35:.22,Math.min(.8,.25+sp/40),metal?1500:380,metal?'bandpass':'lowpass',out);
     if(metal){AU.nhit(t+.03,.6,.08,2400+Math.random()*600,'bandpass',out);}}
   for(let k=0;k<6;k++)smokeP.spawn(o.x,o.y+.3,o.z,(Math.random()-.5)*2,Math.random()*1.2,(Math.random()-.5)*2,.9,.4,1.6,.55,.52,.48,.4,-.2);
@@ -2135,7 +2137,8 @@ function updFps(dt){
    so only the copies near the camera are submitted (one draw call per prop type). */
 const PROPS={types:{},ready:false,t:0};
 function loadStreetProps(){
-  const ld=new THREE.GLTFLoader(),names=['painted_wooden_bench','metal_trash_can','fire_hydrant','planter_box_01','utility_box_01','exterior_aircon_unit'];
+  const ld=new THREE.GLTFLoader(),names=['painted_wooden_bench','metal_trash_can','fire_hydrant','planter_box_01','utility_box_01','exterior_aircon_unit',
+    'water_manhole_cover','trashbag','cardboard_box_01','wooden_crate_01','barrel_03','old_tyre','utility_box_02','concrete_road_barrier'];
   for(const r of ROOFS){const n=1+Math.floor(Math.random()*3);for(let k=0;k<n;k++)STREET_PROPS.push(['exterior_aircon_unit',r.x+(Math.random()-.5)*r.w*.6,r.z+(Math.random()-.5)*r.d*.6,Math.floor(Math.random()*4)*Math.PI/2,r.h+.9]);}
   return Promise.all(names.map(n=>new Promise(res=>ld.load('assets/props/'+n+'.glb',g=>{
     const parts=[];g.scene.updateMatrixWorld(true);
@@ -3287,6 +3290,36 @@ function dressSpecialFacade(g,s){
     for(const t of [10,40,68]){
       addLamp(b.x0+.8,b.z0+t,0,[-1,0]);addLamp(b.x0+71.2,b.z0+t+3,0,[1,0]);
       addLamp(b.x0+t+3,b.z0+.8,Math.PI/2,[0,-1]);addLamp(b.x0+t,b.z0+71.2,Math.PI/2,[0,1]);
+    }
+  }
+  /* small street details (CC0 Poly Haven): manhole covers in the lanes and on the pavement, rubbish bags by the bins,
+     cardboard, crates, barrels and old tyres against the walls of the older blocks, concrete barriers at a few corners.
+     Own seeded RNG, so the rest of the city keeps its layout (and every multiplayer client places the same props). */
+  {const ST=window.__clutterStats={tries:0,wall:0,put:0,cols:COL.length},Q=rng(4242),LOTS=PILOT_CITY_PLACEMENTS.filter(p=>p.collision&&p.lot).map(p=>p.lot),inLot=(x,z)=>LOTS.some(l=>x>l.x0&&x<l.x1&&z>l.z0&&z<l.z1),free=(x,z,r)=>{let ok=true;forCols(x-r,z-r,x+r,z+r,c=>{if(x+r>c.x0&&x-r<c.x1&&z+r>c.z0&&z-r<c.z1)ok=false;});return ok;};
+    for(let i=0;i<=NB;i++)for(let j=0;j<NB;j++)for(const ax of [0,1]){const c=gl(i),a0=gl(j)+RH+5,a1=gl(j+1)-RH-5,n=Q()<.55?2:1;
+      for(let k=0;k<n;k++){const t=a0+Q()*(a1-a0),off=(Q()<.5?-1:1)*(Q()<.5?2.4:6.1);
+        STREET_PROPS.push(['water_manhole_cover',ax?c+off:t,ax?t:c+off,Q()*TAU,-.045]);}}
+    const bins=STREET_PROPS.filter(p=>p[0]==='metal_trash_can');
+    for(const p of bins)if(Q()<.5){const n=1+Math.floor(Q()*3);for(let k=0;k<n;k++){const a=Q()*TAU,d=.55+Q()*.35;STREET_PROPS.push(['trashbag',p[1]+Math.cos(a)*d,p[2]+Math.sin(a)*d,Q()*TAU]);}}
+    for(const b of BLOCKS){if(b.type==='park'||b.type==='stadium')continue;
+      if(Q()<.5){const sx=Q()<.5?2.3:69.7,sz=Q()<.5?2.3:69.7;STREET_PROPS.push(['water_manhole_cover',b.x0+sx,b.z0+6+Q()*4,Q()*TAU,.18-.045]);}
+      /* corners: a short row of road barriers along the kerb now and then */
+      if(Q()<.12){const cxn=Q()<.5,czn=Q()<.5,x=b.x0+(cxn?1.1:70.9),z=b.z0+(czn?4.5:67.5);
+        for(let k=0;k<2;k++){const zz=z+(czn?1:-1)*k*1.6;STREET_PROPS.push(['concrete_road_barrier',x,zz,Math.PI/2,undefined,addCol(x-.35,zz-.8,x+.35,zz+.8,.85)]);}}
+      if(b.type==='down')continue;
+      const nc=2+Math.floor(Q()*3);
+      for(let q=0;q<nc;q++){const e=Math.floor(Q()*4),s=8+Q()*56;
+        const at=o=>e===0?[b.x0+o,b.z0+s,-Math.PI/2]:e===1?[b.x0+72-o,b.z0+s,Math.PI/2]:e===2?[b.x0+s,b.z0+o,Math.PI]:[b.x0+s,b.z0+72-o,0];
+        /* walk in from the kerb until a building wall is right behind: the clutter leans against it, out of the walkway */
+        let o=0;for(let t=3.5;t<=20;t+=.25){const w=at(t+.6);if(inLot(w[0],w[1])||!free(w[0],w[1],.2)){o=t;break;}}
+        ST.tries++;if(!o)continue;ST.wall++;const [x,z,ry]=at(o);if(!free(x,z,.45))continue;ST.put++;
+        const along=e<2?[0,1]:[1,0],pick=Q(),put=(k,dx,y,yaw)=>STREET_PROPS.push([k,x+along[0]*dx,z+along[1]*dx,yaw===undefined?ry+(Q()-.5)*.5:yaw,y]);
+        if(pick<.3){put('cardboard_box_01',0);put('cardboard_box_01',.55);if(Q()<.6)put('cardboard_box_01',.25,.18+.34);if(Q()<.6)put('trashbag',-.6,undefined,Q()*TAU);}
+        else if(pick<.52){put('wooden_crate_01',0);if(Q()<.5)put('wooden_crate_01',0,.18+.35);if(Q()<.5)put('cardboard_box_01',.75);}
+        else if(pick<.72){put('barrel_03',0,undefined,Q()*TAU);if(Q()<.6)put('barrel_03',.7,undefined,Q()*TAU);}
+        else if(pick<.86){put('old_tyre',0);if(Q()<.5)put('old_tyre',.22,undefined,ry+.3);}
+        else{put('utility_box_02',0,undefined,ry+Math.PI);}
+      }
     }
   }
   /* Realistic three-aspect LED traffic signals: galvanized mast, service base, dual brackets,
@@ -4822,7 +4855,7 @@ const AU={ctx:null,on:false,station:0,
       {const len=Math.floor(ctx.sampleRate*1.3),ir=ctx.createBuffer(2,len,ctx.sampleRate);for(let ch=0;ch<2;ch++){const d2=ir.getChannelData(ch);for(let i=0;i<len;i++){const t=i/len;d2[i]=(Math.random()*2-1)*Math.pow(1-t,3.2)*(i<ctx.sampleRate*.012?.2:1);}}
        this.rev=ctx.createConvolver();this.rev.buffer=ir;this.revG=ctx.createGain();this.revG.gain.value=.32;this.rev.connect(this.revG);this.revG.connect(this.master);}
       this.stepAcc=0;this.birdT=2;this.foot=0;
-      this.step=0;this.next=ctx.currentTime+.1;this.on=true;this.timer=setInterval(()=>this.sched(),40);
+      this.step=0;this.next=ctx.currentTime+.1;this.on=true;this.timer=setInterval(()=>this.sched(),40);this.loadFx();
     }catch(e){console.warn('audio',e);this.ctx=null;}
   },
   setOn(v){if(this.ctx)this.master.gain.setTargetAtTime(v?.9:0,this.ctx.currentTime,.05);},
@@ -4944,15 +4977,25 @@ const AU={ctx:null,on:false,station:0,
   /* where a sound comes from: a 3D panner at that spot (falls off with distance), or straight to the speakers for the player's own */
   at(p,ref){if(!p)return this.master;const pn=this.ctx.createPanner();pn.panningModel='HRTF';pn.distanceModel='inverse';pn.refDistance=ref||5;pn.rolloffFactor=1.15;pn.maxDistance=500;
     const y=p.y===undefined?1:p.y;if(pn.positionX){pn.positionX.value=p.x;pn.positionY.value=y;pn.positionZ.value=p.z;}else pn.setPosition(p.x,y,p.z);pn.connect(this.master);return pn;},
-  shot(k,p){if(!this.ctx||!S.sound)return;const c=this.ctx,t=c.currentTime,out=this.at(p,6);this.nhit(t,k===3?.22:.12,k===3?.9:.6,k===1?2600:1600,'lowpass',out);const o=c.createOscillator(),g=c.createGain();o.frequency.setValueAtTime(190,t);o.frequency.exponentialRampToValueAtTime(45,t+.09);g.gain.setValueAtTime(.5,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);o.connect(g);g.connect(out);o.start(t);o.stop(t+.14);},
-  boom(p){if(!this.ctx||!S.sound||(p&&Math.hypot(p.x-VOX.lp.x,p.z-VOX.lp.z)>320))return;const c=this.ctx,t=c.currentTime,out=this.at(p,14);this.nhit(t,1.4,1,450,'lowpass',out);const o=c.createOscillator(),g=c.createGain();o.frequency.setValueAtTime(100,t);o.frequency.exponentialRampToValueAtTime(28,t+.7);g.gain.setValueAtTime(1,t);g.gain.exponentialRampToValueAtTime(.001,t+.9);o.connect(g);g.connect(out);o.start(t);o.stop(t+1);},
+  /* recorded effects (assets/sfx/fx): guns, explosion, crash, punch, doors, horn. The old synthesised versions stay
+     as the fallback while the files load or if one fails. */
+  fx:{},fxL:false,
+  loadFx(){if(this.fxL||!this.ctx)return;this.fxL=true;
+    for(const n of ['pistol','rifle','shotgun','boom','crash','punch','door_open','door_shut','horn'])
+      fetch('assets/sfx/fx/'+n+'.mp3').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer();}).then(b=>new Promise((ok,no)=>this.ctx.decodeAudioData(b,ok,no))).then(buf=>{this.fx[n]=buf;}).catch(()=>{});},
+  pfx(n,out,vol,rate,wet){const b=this.fx[n];if(!b)return false;const c=this.ctx,s=c.createBufferSource(),g=c.createGain();s.buffer=b;s.playbackRate.value=rate||1;g.gain.value=vol;
+    s.connect(g);g.connect(out||this.master);if(wet&&this.rev){const w=c.createGain();w.gain.value=wet;g.connect(w);w.connect(this.rev);}s.start(c.currentTime);return true;},
+  shot(k,p){if(!this.ctx||!S.sound)return;const c=this.ctx,t=c.currentTime,out=this.at(p,6);
+    if(this.pfx(k===3?'shotgun':k===2?'rifle':'pistol',out,k===2?.7:.85,.95+Math.random()*.1,.25))return;this.nhit(t,k===3?.22:.12,k===3?.9:.6,k===1?2600:1600,'lowpass',out);const o=c.createOscillator(),g=c.createGain();o.frequency.setValueAtTime(190,t);o.frequency.exponentialRampToValueAtTime(45,t+.09);g.gain.setValueAtTime(.5,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);o.connect(g);g.connect(out);o.start(t);o.stop(t+.14);},
+  boom(p){if(!this.ctx||!S.sound||(p&&Math.hypot(p.x-VOX.lp.x,p.z-VOX.lp.z)>320))return;const c=this.ctx,t=c.currentTime,out=this.at(p,14);if(this.pfx('boom',out,1,.9+Math.random()*.2,.3))return;this.nhit(t,1.4,1,450,'lowpass',out);const o=c.createOscillator(),g=c.createGain();o.frequency.setValueAtTime(100,t);o.frequency.exponentialRampToValueAtTime(28,t+.7);g.gain.setValueAtTime(1,t);g.gain.exponentialRampToValueAtTime(.001,t+.9);o.connect(g);g.connect(out);o.start(t);o.stop(t+1);},
   ping(f){if(!this.ctx||!S.sound)return;const c=this.ctx,t=c.currentTime,o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.12,t+.01);g.gain.exponentialRampToValueAtTime(.0005,t+.22);o.connect(g);g.connect(this.master);o.start(t);o.stop(t+.25);},
   punchWhoosh(){if(!this.ctx||!S.sound)return;this.nhit(this.ctx.currentTime+.02,.13,.09,1500+Math.random()*500,'bandpass');},
-  punchHit(p){if(!this.ctx||!S.sound)return;const t=this.ctx.currentTime;this.nhit(t,.09,.55,260+Math.random()*80,'lowpass');this.nhit(t,.05,.25,1200,'bandpass');},
+  punchHit(p){if(!this.ctx||!S.sound)return;if(this.pfx('punch',undefined,.75,.9+Math.random()*.2))return;const t=this.ctx.currentTime;this.nhit(t,.09,.55,260+Math.random()*80,'lowpass');this.nhit(t,.05,.25,1200,'bandpass');},
   door(p,shut){if(!this.ctx||!S.sound)return;if(p&&Math.hypot(p.x-VOX.lp.x,p.z-VOX.lp.z)>45)return;const t=this.ctx.currentTime,d=p?this.at(p,3):undefined;
+    if(this.pfx(shut?'door_shut':'door_open',d,shut?.6:.45,.95+Math.random()*.1))return;
     if(shut){this.nhit(t,.2,.55,240,'lowpass',d);this.nhit(t,.05,.22,1700,'bandpass',d);}else{this.nhit(t,.05,.2,2600,'bandpass',d);this.nhit(t+.06,.06,.16,1200,'bandpass',d);}},
-  hit(v,p){if(!this.ctx||!S.sound)return;if(p&&Math.hypot(p.x-VOX.lp.x,p.z-VOX.lp.z)>60)return;this.nhit(this.ctx.currentTime,.22,clamp(v/20,.1,.8),420+Math.random()*300,'lowpass',p?this.at(p,4):undefined);},
-  horn(p){if(!this.ctx||!S.sound)return;const c=this.ctx,t=c.currentTime,out=this.at(p,5);for(const f of [349.2,440]){const o=c.createOscillator(),g=c.createGain(),lp=c.createBiquadFilter();o.type='sawtooth';o.frequency.value=f;lp.type='lowpass';lp.frequency.value=1350;lp.Q.value=.55;g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.075,t+.025);g.gain.exponentialRampToValueAtTime(.0005,t+.36);o.connect(lp);lp.connect(g);g.connect(out);o.start(t);o.stop(t+.4);}},
+  hit(v,p){if(!this.ctx||!S.sound)return;if(p&&Math.hypot(p.x-VOX.lp.x,p.z-VOX.lp.z)>60)return;if(v>=6&&this.pfx('crash',p?this.at(p,4):undefined,clamp(v/26,.2,.9),.88+Math.random()*.24))return;this.nhit(this.ctx.currentTime,.22,clamp(v/20,.1,.8),420+Math.random()*300,'lowpass',p?this.at(p,4):undefined);},
+  horn(p){if(!this.ctx||!S.sound)return;const c=this.ctx,t=c.currentTime,out=this.at(p,5);if(this.pfx('horn',out,.55,.97+Math.random()*.06))return;for(const f of [349.2,440]){const o=c.createOscillator(),g=c.createGain(),lp=c.createBiquadFilter();o.type='sawtooth';o.frequency.value=f;lp.type='lowpass';lp.frequency.value=1350;lp.Q.value=.55;g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.075,t+.025);g.gain.exponentialRampToValueAtTime(.0005,t+.36);o.connect(lp);lp.connect(g);g.connect(out);o.start(t);o.stop(t+.4);}},
   whistle(p){if(!this.ctx||!S.sound)return;const c=this.ctx,t=c.currentTime,out=this.at(p,6);
     for(const [st,du] of [[0,.22],[.3,.55]]){const o=c.createOscillator(),lfo=c.createOscillator(),lg=c.createGain(),g=c.createGain();o.type='sine';o.frequency.value=2950;lfo.frequency.value=34;lg.gain.value=160;lfo.connect(lg);lg.connect(o.frequency);
       g.gain.setValueAtTime(.0001,t+st);g.gain.linearRampToValueAtTime(.16,t+st+.02);g.gain.setValueAtTime(.16,t+st+du-.04);g.gain.exponentialRampToValueAtTime(.0005,t+st+du);o.connect(g);g.connect(out);o.start(t+st);lfo.start(t+st);o.stop(t+st+du+.02);lfo.stop(t+st+du+.02);}},
