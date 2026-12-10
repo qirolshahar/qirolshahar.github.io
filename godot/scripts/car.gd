@@ -38,7 +38,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	model.rotation.y = -PI / 2.0
 	add_child(model)
 	for mi in _meshes(model):
-		(mi as GeometryInstance3D).visibility_range_end = 260.0
+		(mi as GeometryInstance3D).visibility_range_end = Car.draw_range
 		(mi as GeometryInstance3D).visibility_range_end_margin = 20.0
 	var color: Color = forced if forced.a > 0.0 else PAINTS[paint if paint >= 0 else randi() % PAINTS.size()]
 	paint_color = color
@@ -131,6 +131,7 @@ static func _rel_xform(n: Node, ancestor: Node) -> Transform3D:
 
 
 static var _mat_cache := {}
+static var draw_range := 260.0   ## how far cars are drawn (shorter on weak PCs)
 
 
 ## paint, glass and lamp materials; shared between cars of the same model and colour (fewer GPU state changes)

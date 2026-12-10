@@ -61,7 +61,7 @@ func _setup(model: Node3D) -> void:
 	var box := AABB()
 	var first := true
 	for mi in Car._meshes(model):
-		(mi as GeometryInstance3D).visibility_range_end = 260.0
+		(mi as GeometryInstance3D).visibility_range_end = Car.draw_range
 		var b: AABB = Car._rel_xform(mi, self) * (mi as MeshInstance3D).mesh.get_aabb()
 		box = b if first else box.merge(b)
 		first = false

@@ -60,6 +60,7 @@ func _ready() -> void:
 	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(hero)
 	hero.global_position = city.spawn_point
+	Car.draw_range = 130.0 if _light() else 260.0
 	_spawn_cars()
 	traffic = Traffic.new()
 	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -764,9 +765,15 @@ func _tris() -> String:
 
 func _measure_parts() -> void:
 	print("PART all ", await _tris())
+	var th := get_viewport().mesh_lod_threshold
+	get_viewport().mesh_lod_threshold = 16.0
+	print("PART lod16 ", await _tris())
+	get_viewport().mesh_lod_threshold = th
 	for c in cars:
 		c.visible = false
 	print("PART -cars ", await _tris())
+	traffic.visible = false
+	print("PART -traffic(cars,peds,signals) ", await _tris())
 	var mms: Array = []
 	for ch in city.get_children():
 		if ch is MultiMeshInstance3D:
@@ -787,6 +794,7 @@ func _measure_parts() -> void:
 	for c in cars:
 		c.visible = true
 	hero.visible = true
+	traffic.visible = true
 
 
 ## replace a traffic car by a physical one in the same place, moving at the same speed

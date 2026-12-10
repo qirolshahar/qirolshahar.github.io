@@ -42,7 +42,8 @@ const SPECIAL_LOTS := {
 var blocks: Array = []          ## {bx, bz, x0, z0, type}
 var parking_spots: Array = []   ## [Vector3 position, float yaw]
 var spawn_point := Vector3.ZERO
-var _templates := {}            ## file -> {scene, aabb}
+var _templates := {}            ## file -> {aabb, big, small}
+var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
 var _rng := RandomNumberGenerator.new()
 var _mats := {}
 
@@ -84,6 +85,7 @@ func build() -> void:
 	_build_ground()
 	_build_markings()
 	_build_buildings()
+	_flush_buildings()
 	_build_parks()
 	_build_street_dressing()
 	_flush_trees()
@@ -268,10 +270,106 @@ func _template(file: String) -> Dictionary:
 	if scene:
 		var inst := scene.instantiate() as Node3D
 		var box := _scene_aabb(inst)
+		# the model's 13 or so parts are baked into two meshes (big shell, small rooftop bits) with one surface per
+		# material: plain-coloured parts share one vertex-coloured material, so a building is 3-4 draws, not 13
+		var big := {}
+		var small := {}
+		for mi in Car._meshes(inst):
+			var m: Mesh = (mi as MeshInstance3D).mesh
+			var xf := Car._rel_xform(mi, inst)
+			var sz := (xf * m.get_aabb()).size
+			var groups: Dictionary = small if maxf(sz.x, maxf(sz.y, sz.z)) < 6.0 else big
+			for si in m.get_surface_count():
+				_bake_add(groups, m, si, (mi as MeshInstance3D).get_active_material(si), xf)
 		inst.free()
-		t = {"scene": scene, "aabb": box}
+		t = {"aabb": box, "big": _bake_mesh(big), "small": _bake_mesh(small)}
 	_templates[file] = t
 	return t
+
+
+func _bake_add(groups: Dictionary, m: Mesh, si: int, mat: Material, xf: Transform3D) -> void:
+	var bm := mat as BaseMaterial3D
+	var plain := bm == null or (bm.albedo_texture == null and not bm.emission_enabled
+		and bm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED)
+	var key: Variant = "vc" if plain else mat
+	if not groups.has(key):
+		groups[key] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "uv": PackedVector2Array(),
+			"c": PackedColorArray(), "i": PackedInt32Array()}
+	var g: Dictionary = groups[key]
+	var a := m.surface_get_arrays(si)
+	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var norms = a[Mesh.ARRAY_NORMAL]
+	var uvs = a[Mesh.ARRAY_TEX_UV]
+	var idx = a[Mesh.ARRAY_INDEX]
+	# packed arrays are copied on write: work on locals and store them back
+	var gv: PackedVector3Array = g.v
+	var gn: PackedVector3Array = g.n
+	var guv: PackedVector2Array = g.uv
+	var gc: PackedColorArray = g.c
+	var gi: PackedInt32Array = g.i
+	g.v = PackedVector3Array()
+	g.n = PackedVector3Array()
+	g.uv = PackedVector2Array()
+	g.c = PackedColorArray()
+	g.i = PackedInt32Array()
+	var base := gv.size()
+	var col := (bm.albedo_color if bm else Color(0.7, 0.7, 0.7)) * Color(0.76, 0.78, 0.82, 1.0)
+	var nb := xf.basis.inverse().transposed()
+	for k in verts.size():
+		gv.append(xf * verts[k])
+		gn.append((nb * (norms[k] as Vector3)).normalized() if norms != null else Vector3.UP)
+		guv.append(uvs[k] if uvs != null else Vector2.ZERO)
+		if plain:
+			gc.append(col)
+	if idx != null and (idx as PackedInt32Array).size() > 0:
+		for k in (idx as PackedInt32Array):
+			gi.append(base + k)
+	else:
+		for k in verts.size():
+			gi.append(base + k)
+	g.v = gv
+	g.n = gn
+	g.uv = guv
+	g.c = gc
+	g.i = gi
+
+
+func _bake_mesh(groups: Dictionary) -> Mesh:
+	if groups.is_empty():
+		return null
+	var im := ImporterMesh.new()
+	for key in groups:
+		var g: Dictionary = groups[key]
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = g.v
+		arr[Mesh.ARRAY_NORMAL] = g.n
+		arr[Mesh.ARRAY_TEX_UV] = g.uv
+		arr[Mesh.ARRAY_INDEX] = g.i
+		var mat: Material
+		if key is String:
+			arr[Mesh.ARRAY_COLOR] = g.c
+			mat = _building_vc_mat()
+		else:
+			mat = key
+			if mat is BaseMaterial3D and (mat as BaseMaterial3D).normal_enabled:
+				mat = mat.duplicate()
+				(mat as BaseMaterial3D).normal_enabled = false
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, mat)
+	# lower detail versions for distance (the window grids are most of the triangles)
+	im.generate_lods(25.0, 60.0, [])
+	return im.get_mesh()
+
+
+func _building_vc_mat() -> Material:
+	if not _mats.has("bld_vc"):
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = true
+		m.roughness = 0.65
+		m.metallic = 0.3
+		_mats["bld_vc"] = m
+	return _mats["bld_vc"]
 
 
 static func _scene_aabb(root: Node3D) -> AABB:
@@ -307,26 +405,45 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	var s := minf(target_h / maxf(box.size.y, 0.001), minf(max_w / maxf(rw, 0.001), max_d / maxf(rd, 0.001)))
 	var cx := (x0 + x1) / 2.0
 	var cz := (z0 + z1) / 2.0
-	var anchor := Node3D.new()
-	anchor.position = Vector3(cx, SIDEWALK_H, cz)
-	anchor.rotation.y = rot
-	var inst := (t.scene as PackedScene).instantiate() as Node3D
 	var c := box.get_center()
-	inst.scale = Vector3.ONE * s
-	inst.position = Vector3(-c.x * s, -box.position.y * s, -c.z * s)
-	anchor.add_child(inst)
-	add_child(anchor)
-	_set_visibility(inst, BUILDING_RANGE)
-	_cull_small_parts(inst, s)
+	var at := Transform3D(Basis(Vector3.UP, rot), Vector3(cx, SIDEWALK_H, cz))
+	var xf := at * Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(-c.x * s, -box.position.y * s, -c.z * s))
+	var key: String = MODELS[model] + "|" + str(Vector2i(int(floor((cx - ORG) / (PITCH * 2.0))), int(floor((cz - ORG) / (PITCH * 2.0)))))
+	if not _bld_xf.has(key):
+		_bld_xf[key] = []
+	(_bld_xf[key] as Array).append(xf)
 	# collision: the model's footprint, rotated like the model
 	var body := StaticBody3D.new()
+	body.transform = at
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
 	sh.size = Vector3(box.size.x * s, box.size.y * s, box.size.z * s)
 	cs.shape = sh
 	cs.position = Vector3(0, box.size.y * s / 2.0, 0)
 	body.add_child(cs)
-	anchor.add_child(body)
+	add_child(body)
+
+
+## Buildings of one model within 2x2 blocks are one MultiMesh: a handful of draws per area instead of hundreds.
+## The small rooftop parts are not drawn from far away.
+func _flush_buildings() -> void:
+	for key in _bld_xf:
+		var t: Dictionary = _templates[String(key).get_slice("|", 0)]
+		var xfs: Array = _bld_xf[key]
+		for part in ["big", "small"]:
+			if t[part] == null:
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = t[part]
+			mm.instance_count = xfs.size()
+			for i in xfs.size():
+				mm.set_instance_transform(i, xfs[i])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.visibility_range_end = BUILDING_RANGE if part == "big" else (140.0 if light else 220.0)
+			add_child(mmi)
+	_bld_xf.clear()
 
 
 ## small parts of a building (rooftop units, planters, window frames...) are not drawn from far away: they are
