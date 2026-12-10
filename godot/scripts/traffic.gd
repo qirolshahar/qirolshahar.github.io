@@ -19,7 +19,12 @@ var peds: Array[Ped] = []
 var time := 0.0
 var _mats := {}          ## "r0", "a0", "g0", "r1"... lamp materials per road axis
 var _people: Array = []
+var _car_scenes := {}    ## model id -> PackedScene, all loaded up front
+var _car_pool: Array[TrafficCar] = []   ## built at start, parked out of sight; spawning reuses them
+var _ped_pool: Array[Ped] = []
+const AWAY := Vector3(0, -400, 0)
 var _rng := RandomNumberGenerator.new()
+var _refill := 2.0
 
 
 func setup(is_light: bool) -> void:
@@ -33,6 +38,50 @@ func setup(is_light: bool) -> void:
 		var sc := load("res://assets/people_sd/" + n + ".glb") as PackedScene
 		if sc:
 			_people.append(sc)
+	# everything is created now, while loading, instead of in the middle of play (that is what made frames hitch)
+	for id in CAR_IDS:
+		if not _car_scenes.has(id):
+			var cs := load("res://assets/vehicles/" + id + ".glb") as PackedScene
+			if cs:
+				_car_scenes[id] = cs
+	for k in car_count:
+		_new_pooled_car()
+	if not _people.is_empty():
+		for k in ped_count:
+			var pd := Ped.new()
+			add_child(pd)
+			pd.setup(_people[k % _people.size()])
+			_park_ped(pd)
+
+
+func _new_pooled_car() -> void:
+	var id: String = CAR_IDS[_rng.randi() % CAR_IDS.size()]
+	if not _car_scenes.has(id):
+		return
+	var t := TrafficCar.make(id, Car.PAINTS[_rng.randi() % Car.PAINTS.size()], _car_scenes[id])
+	add_child(t)
+	_park_car(t)
+
+
+func _park_car(t: TrafficCar) -> void:
+	t.visible = false
+	t.process_mode = Node.PROCESS_MODE_DISABLED
+	t.global_position = AWAY + Vector3(_car_pool.size() * 8.0, 0, 0)
+	_car_pool.append(t)
+
+
+func _park_ped(pd: Ped) -> void:
+	pd.visible = false
+	pd.position = AWAY
+	_ped_pool.append(pd)
+
+
+## every pooled car and person, so they can be drawn once while loading (compiles their shaders up front)
+func pooled() -> Array:
+	var a: Array = []
+	a.append_array(_car_pool)
+	a.append_array(_ped_pool)
+	return a
 
 
 # ---------------------------------------------------------------- traffic lights
@@ -153,10 +202,11 @@ func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
 				break
 		if not clear:
 			continue
-		var t := TrafficCar.create(CAR_IDS[_rng.randi() % CAR_IDS.size()], Car.PAINTS[_rng.randi() % Car.PAINTS.size()])
-		if t == null:
+		if _car_pool.is_empty():
 			return null
-		add_child(t)
+		var t: TrafficCar = _car_pool.pop_at(_rng.randi() % _car_pool.size())
+		t.visible = true
+		t.process_mode = Node.PROCESS_MODE_INHERIT
 		t.place(ax, ln, d, along)
 		cars.append(t)
 		return t
@@ -164,7 +214,7 @@ func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
 
 
 func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
-	if _people.is_empty():
+	if _ped_pool.is_empty():
 		return
 	for attempt in 20:
 		var bx := clampi(int(floor((focus.x - City.ORG) / City.PITCH)) + _rng.randi_range(-2, 2), 0, City.NB - 1)
@@ -174,9 +224,7 @@ func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
 		var dist := pos.distance_to(focus)
 		if dist > 150.0 or (not near_ok and (dist < 45.0 or (dist < 90.0 and (pos - focus).dot(look) > 0.0))):
 			continue
-		var pd := Ped.new()
-		add_child(pd)
-		pd.setup(_people[_rng.randi() % _people.size()])
+		var pd: Ped = _ped_pool.pop_at(_rng.randi() % _ped_pool.size())
 		pd.place(bx, bz, pp, 1 if _rng.randf() < 0.5 else -1)
 		peds.append(pd)
 		return
@@ -192,14 +240,21 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	if light_for(0) != prev_x or light_for(1) != prev_z:
 		_update_lamps()
 	var first := cars.is_empty() and peds.is_empty()
-	while cars.size() < car_count:
-		if _spawn_car(focus, look, first) == null:
+	# at most one new car and one new person a frame once play has started
+	while cars.size() < car_count and not _car_pool.is_empty():
+		if _spawn_car(focus, look, first) == null or not first:
 			break
-	while peds.size() < ped_count:
+	while peds.size() < ped_count and not _ped_pool.is_empty():
 		var before := peds.size()
 		_spawn_ped(focus, look, first)
-		if peds.size() == before:
+		if peds.size() == before or not first:
 			break
+	# a car the player took over is replaced, one build at a time, well after the fact
+	if cars.size() + _car_pool.size() < car_count:
+		_refill -= dt
+		if _refill <= 0.0:
+			_refill = 2.0
+			_new_pooled_car()
 	# what each car must keep clear of
 	var obstacles: Array = []
 	for o in cars:
@@ -243,7 +298,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		var alive := t.tick(dt, light_for(t.axis if not t.turning else t._next[0]))
 		if not alive or pos.distance_to(focus) > far:
 			cars.remove_at(i)
-			t.queue_free()
+			_park_car(t)
 	var vp := get_viewport()
 	var cam := vp.get_camera_3d() if vp else null
 	for i in range(peds.size() - 1, -1, -1):
@@ -260,7 +315,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 				emit_signal("ped_hit", pd.position)
 		if not alive or d > 190.0:
 			peds.remove_at(i)
-			pd.queue_free()
+			_park_ped(pd)
 
 
 signal ped_hit(at: Vector3)

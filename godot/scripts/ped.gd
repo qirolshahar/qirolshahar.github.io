@@ -34,6 +34,7 @@ var _range := Vector2i(WALK_A, WALK_B)
 var _off: Array = []
 var _last: Array = []
 var _anim_skip := 0
+var _model_y := 0.0
 
 
 static func side_len() -> float:
@@ -71,6 +72,7 @@ func setup(scene: PackedScene) -> void:
 			var hp := skel.get_bone_parent(_hips)
 			if hp >= 0 and skel.get_bone_name(hp) == "Bip01" and skel.get_bone_rest(hp).origin.y > 10.0:
 				_k = skel.get_bone_rest(hp).origin.y / 89.518
+	_model_y = model.position.y
 	for mi in Car._meshes(model):
 		(mi as GeometryInstance3D).visibility_range_end = 120.0
 		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -84,8 +86,11 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 	p = pp
 	dir = d
 	state = "walk"
+	vel = Vector3.ZERO
+	_knock_t = 0.0
 	position = ring_pos(bx, bz, p)
 	model.rotation = Vector3.ZERO
+	model.position.y = _model_y
 	visible = true
 
 

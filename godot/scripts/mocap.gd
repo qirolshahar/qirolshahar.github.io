@@ -57,31 +57,57 @@ static func seg_of(i: int) -> Array:
 	return segs[0]
 
 
+const STRIDE := 4
+
+
 static func search(q: PackedFloat32Array, cur: int) -> int:
+	# coarse pass over every STRIDE-th frame, then a fine pass around the winner: neighbouring frames have
+	# nearly the same features, so this finds the same match at a fraction of the cost (no frame hitches)
 	var best := -1
 	var bd := 1e9
 	if cur >= 0 and ok[cur]:
-		var o := cur * 27
-		var d := 0.0
-		for k in 27:
-			var e := F[o + k] - q[k]
-			d += e * e
+		bd = _dist(cur, q, 1e9) * 0.7
 		best = cur
-		bd = d * 0.7
-	for i in n:
-		if ok[i] == 0:
+	# keep the three best coarse hits, then refine around each
+	var cb := [-1, -1, -1]
+	var cd := [1e9, 1e9, 1e9]
+	var i := 0
+	while i < n:
+		if ok[i] != 0:
+			var d := _dist(i, q, cd[2])
+			if d < cd[2]:
+				if d < cd[0]:
+					cb = [i, cb[0], cb[1]]
+					cd = [d, cd[0], cd[1]]
+				elif d < cd[1]:
+					cb = [cb[0], i, cb[1]]
+					cd = [cd[0], d, cd[1]]
+				else:
+					cb[2] = i
+					cd[2] = d
+		i += STRIDE
+	for c in cb:
+		if c < 0:
 			continue
-		var o := i * 27
-		var d := 0.0
-		for k in 27:
-			var e := F[o + k] - q[k]
-			d += e * e
-			if d >= bd:
-				break
-		if d < bd:
-			bd = d
-			best = i
+		for j in range(maxi(c - STRIDE + 1, 0), mini(c + STRIDE, n)):
+			if ok[j] == 0:
+				continue
+			var d := _dist(j, q, bd)
+			if d < bd:
+				bd = d
+				best = j
 	return best
+
+
+static func _dist(i: int, q: PackedFloat32Array, bound: float) -> float:
+	var o := i * 27
+	var d := 0.0
+	for k in 27:
+		var e := F[o + k] - q[k]
+		d += e * e
+		if d >= bound:
+			return d
+	return d
 
 
 static func pose(i: int, f: float, b: int) -> Quaternion:

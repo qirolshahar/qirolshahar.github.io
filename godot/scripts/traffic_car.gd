@@ -42,6 +42,10 @@ static func create(id: String, col: Color) -> TrafficCar:
 	var sc := load("res://assets/vehicles/" + id + ".glb") as PackedScene
 	if sc == null:
 		return null
+	return make(id, col, sc)
+
+
+static func make(id: String, col: Color, sc: PackedScene) -> TrafficCar:
 	var t := TrafficCar.new()
 	t.model_id = id
 	t.paint = col
@@ -86,6 +90,8 @@ func place(a: int, ln: int, d: int, along: float) -> void:
 	dir = d
 	s = along
 	turning = false
+	stuck = 0.0
+	gap = 1e9
 	speed = cruise * 0.7
 	_apply(lane_pos(a, ln, d, along), fwd_of(a, d))
 

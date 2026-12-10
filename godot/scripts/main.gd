@@ -35,6 +35,11 @@ var _time := 0.0
 var _test_mode := false
 var traffic: Traffic
 var _prev_speed := 0.0
+var _warming := false
+var _last_us := 0
+var _spike := 0.0
+var _frames := 0
+var _frame_sum := 0.0
 
 
 func _ready() -> void:
@@ -70,6 +75,7 @@ func _ready() -> void:
 	_hud()
 	_load_settings()
 	_apply_quality()
+	_prewarm()
 	for n in ["door_open", "door_shut", "horn", "crash", "punch"]:
 		var st := load("res://assets/sfx/" + n + ".mp3") as AudioStream
 		if st:
@@ -86,6 +92,47 @@ func _ready() -> void:
 		_selftest()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Draws every pooled car and person once in front of the camera behind a loading screen, so the GPU driver
+## compiles all their shaders now instead of the first time each one drives into view (a visible hitch).
+func _prewarm() -> void:
+	_warming = true
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.035, 0.045)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(bg)
+	var lb := Label.new()
+	lb.text = "Yuklanmoqda..."
+	lb.add_theme_font_size_override("font_size", 28)
+	lb.set_anchors_preset(Control.PRESET_CENTER)
+	layer.add_child(lb)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var items := traffic.pooled()
+	var spots: Array = []
+	var xf := cam.global_transform
+	var fwd := -xf.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var right := Vector3(-fwd.z, 0, fwd.x)
+	for k in items.size():
+		var n: Node3D = items[k]
+		spots.append(n.global_position)
+		var row := k / 6
+		n.global_position = xf.origin + fwd * (9.0 + row * 5.0) + right * ((k % 6) - 2.5) * 3.2 - Vector3(0, 0.5, 0)
+		n.visible = true
+	for f in 4:
+		await get_tree().process_frame
+	for k in items.size():
+		var n: Node3D = items[k]
+		n.global_position = spots[k]
+		n.visible = false
+	_warming = false
+	layer.queue_free()
 
 
 func _inputs() -> void:
@@ -336,7 +383,7 @@ func _physics_process(dt: float) -> void:
 	else:
 		hero.cam_yaw = cam_yaw
 		_prev_speed = 0.0
-	if cam:
+	if cam and not _warming:
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, cars)
 	# parked cars wake up when something comes near, and freeze again once they are far and still
 	var focus := car.global_position if car else hero.global_position
@@ -355,6 +402,17 @@ func _process(dt: float) -> void:
 	if get_tree().paused:
 		return
 	_time += dt
+	if _test_mode and _time > 3.0:
+		var now := Time.get_ticks_usec()
+		if _last_us > 0:
+			var ms := (now - _last_us) / 1000.0
+			_spike = maxf(_spike, ms)
+			_frames += 1
+			_frame_sum += ms
+			if _frames % 600 == 0:
+				print("SELFTEST frames avg_ms=", snappedf(_frame_sum / _frames, 0.01), " worst_ms=", snappedf(_spike, 0.1))
+				_spike = 0.0
+		_last_us = now
 	if car:
 		# chase camera: swings in behind the car, the mouse can look around and it drifts back
 		var target_yaw := car.rotation.y
