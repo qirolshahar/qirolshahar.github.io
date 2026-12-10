@@ -1046,7 +1046,10 @@ func _shots(dir: String) -> void:
 			hero.global_position = c.door_point()
 			_toggle_car()],
 		["drive", func(): Input.action_press("move_fwd")]]
+	var only := OS.get_environment("SHOTS_ONLY").split(",", false)
 	for v in views:
+		if not only.is_empty() and not only.has(v[0]):
+			continue
 		(v[1] as Callable).call()
 		for i in (90 if v[0] == "drive" else 40):
 			await tree.process_frame
