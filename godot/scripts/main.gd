@@ -1,0 +1,511 @@
+extends Node3D
+## Qirol Shahar (desktop, Godot 4) - stage 1: the city, walking and driving.
+
+const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_corolla_2014", "generic_sedan_2003",
+	"generic_sedan_1999", "tesla_model3_2017", "hyundai_tucson_2015", "audi_q7_2015", "bmw_x4_2014",
+	"dacia_duster_2010", "generic_hatchback_2011", "mini_countryman_2017", "volvo_ex30_2024", "hyundai_ioniq_5_2022",
+	"mercedes_g_class_2008", "nissan_350z_2003", "audi_tt_2014_roadster", "mercedes_sprinter_2006",
+	"volvo_v60_polestar_2013", "generic_sedan_1995", "honda_prelude_1983", "nissan_skyline_gtr_1989"]
+const QUALITY_NAMES := ["Past", "O'rta", "Yuqori", "Ultra"]
+
+var city: City
+var hero: Hero
+var cars: Array[Car] = []
+var car: Car = null           ## the car the player drives, or null on foot
+var cam: Camera3D
+var env: Environment
+var sun: DirectionalLight3D
+var hud_speed: Label
+var hud_hint: Label
+var hud_fps: Label
+var menu: Control
+var quality := 2
+var shadows := true
+var cam_yaw := 0.0
+var cam_pitch := -0.18
+var cam_dist := 4.2
+var _car_cam_yaw := 0.0
+var _sfx := {}
+var _time := 0.0
+var _test_mode := false
+
+
+func _ready() -> void:
+	_test_mode = OS.get_cmdline_user_args().has("--selftest")
+	for a in OS.get_cmdline_user_args():
+		_test_mode = _test_mode or a.begins_with("--shots=")
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_inputs()
+	_environment()
+	city = City.new()
+	add_child(city)
+	city.build()
+	city.process_mode = Node.PROCESS_MODE_PAUSABLE
+	hero = Hero.new()
+	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(hero)
+	hero.global_position = city.spawn_point
+	_spawn_cars()
+	cam = Camera3D.new()
+	cam.fov = 62.0
+	cam.near = 0.08
+	cam.far = 2200.0
+	add_child(cam)
+	cam.make_current()
+	_hud()
+	_load_settings()
+	_apply_quality()
+	for n in ["door_open", "door_shut", "horn"]:
+		var st := load("res://assets/sfx/" + n + ".mp3") as AudioStream
+		if st:
+			var p := AudioStreamPlayer3D.new()
+			p.stream = st
+			p.unit_size = 6.0
+			add_child(p)
+			_sfx[n] = p
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			_test_mode = true
+			_shots(a.substr(8))
+	if OS.get_cmdline_user_args().has("--selftest"):
+		_selftest()
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _inputs() -> void:
+	var keys := {
+		"move_fwd": [KEY_W, KEY_UP], "move_back": [KEY_S, KEY_DOWN], "move_left": [KEY_A, KEY_LEFT],
+		"move_right": [KEY_D, KEY_RIGHT], "sprint": [KEY_SHIFT], "jump": [KEY_SPACE], "enter": [KEY_F, KEY_ENTER],
+		"walk": [KEY_ALT], "horn": [KEY_H], "menu": [KEY_ESCAPE], "handbrake": [KEY_SPACE],
+	}
+	for a in keys:
+		if not InputMap.has_action(a):
+			InputMap.add_action(a)
+		for k in keys[a]:
+			var e := InputEventKey.new()
+			e.physical_keycode = k
+			InputMap.action_add_event(a, e)
+	# gamepad
+	var pad := {"move_fwd": [JOY_AXIS_LEFT_Y, -1.0], "move_back": [JOY_AXIS_LEFT_Y, 1.0],
+		"move_left": [JOY_AXIS_LEFT_X, -1.0], "move_right": [JOY_AXIS_LEFT_X, 1.0]}
+	for a in pad:
+		var e := InputEventJoypadMotion.new()
+		e.axis = pad[a][0]
+		e.axis_value = pad[a][1]
+		InputMap.action_add_event(a, e)
+	for a in {"enter": JOY_BUTTON_Y, "jump": JOY_BUTTON_A, "sprint": JOY_BUTTON_B, "handbrake": JOY_BUTTON_RIGHT_SHOULDER}.keys():
+		var b := InputEventJoypadButton.new()
+		b.button_index = {"enter": JOY_BUTTON_Y, "jump": JOY_BUTTON_A, "sprint": JOY_BUTTON_B, "handbrake": JOY_BUTTON_RIGHT_SHOULDER}[a]
+		InputMap.action_add_event(a, b)
+
+
+# ---------------------------------------------------------------- look
+func _environment() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.26, 0.45, 0.72)
+	sm.sky_horizon_color = Color(0.68, 0.75, 0.84)
+	sm.ground_horizon_color = Color(0.6, 0.64, 0.68)
+	sm.ground_bottom_color = Color(0.2, 0.2, 0.22)
+	sm.sun_angle_max = 20.0
+	sm.sky_curve = 0.12
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.55
+	env.ambient_light_energy = 0.8
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.0
+	env.ssao_enabled = true
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 1.6
+	env.glow_enabled = true
+	env.glow_intensity = 0.35
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.2
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.66, 0.72, 0.8)
+	env.fog_density = 0.0011
+	env.fog_aerial_perspective = 0.55
+	env.fog_sky_affect = 0.25
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.05
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(-35.0), 0)
+	sun.light_energy = 1.45
+	sun.light_color = Color(1.0, 0.96, 0.9)
+	sun.directional_shadow_max_distance = 220.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.2
+	sun.shadow_blur = 1.2
+	add_child(sun)
+
+
+func _apply_quality() -> void:
+	var vp := get_viewport()
+	env.ssao_enabled = quality >= 1
+	env.ssil_enabled = quality >= 3
+	env.ssr_enabled = quality >= 2
+	env.ssr_max_steps = 48
+	env.sdfgi_enabled = quality >= 3
+	env.sdfgi_use_occlusion = true
+	env.volumetric_fog_enabled = quality >= 3
+	env.volumetric_fog_density = 0.004
+	env.volumetric_fog_length = 180.0
+	env.glow_enabled = quality >= 1
+	sun.shadow_enabled = shadows
+	vp.use_taa = quality >= 2
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality < 2 else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if quality == 0 else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = 0.67 if quality == 0 else 1.0
+	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8][quality]
+	RenderingServer.directional_shadow_atlas_set_size(2048 if quality < 2 else 4096, true)
+	cam.far = [900.0, 1400.0, 2000.0, 2200.0][quality] if cam else 2000.0
+	_save_settings()
+	if menu:
+		_refresh_menu()
+
+
+func _load_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://settings.cfg") == OK:
+		quality = int(cf.get_value("gfx", "quality", 2))
+		shadows = bool(cf.get_value("gfx", "shadows", true))
+		var fs := bool(cf.get_value("gfx", "fullscreen", false))
+		if fs:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+func _save_settings() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("gfx", "quality", quality)
+	cf.set_value("gfx", "shadows", shadows)
+	cf.set_value("gfx", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
+	cf.save("user://settings.cfg")
+
+
+# ---------------------------------------------------------------- cars
+func _spawn_cars() -> void:
+	var spots: Array = city.parking_spots.duplicate()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	# the nearest spots to the start first, so there is always a car right next to the player
+	spots.sort_custom(func(a, b): return (a[0] as Vector3).distance_to(city.spawn_point) < (b[0] as Vector3).distance_to(city.spawn_point))
+	var count := mini(spots.size(), 90)
+	for i in count:
+		var s: Array = spots[i]
+		var id: String = CAR_IDS[rng.randi() % CAR_IDS.size()]
+		var c: Car = Car.create(id)
+		if c == null:
+			continue
+		c.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(c)
+		c.global_position = (s[0] as Vector3) + Vector3(0, 0.25, 0)
+		c.rotation.y = s[1]
+		c.freeze = true
+		cars.append(c)
+
+
+func _nearest_car(p: Vector3, max_d: float) -> Car:
+	var best: Car = null
+	var bd := max_d
+	for c in cars:
+		var d := c.door_point().distance_to(p)
+		if d < bd:
+			bd = d
+			best = c
+	return best
+
+
+func _toggle_car() -> void:
+	if car == null:
+		var c := _nearest_car(hero.global_position, 3.2)
+		if c == null:
+			return
+		car = c
+		car.freeze = false
+		car.sleeping = false
+		hero.visible = false
+		hero.process_mode = Node.PROCESS_MODE_DISABLED
+		_car_cam_yaw = car.rotation.y
+		_play("door_shut", car.global_position)
+	else:
+		if car.linear_velocity.length() > 6.0:
+			return
+		var p := car.door_point()
+		hero.process_mode = Node.PROCESS_MODE_PAUSABLE
+		hero.visible = true
+		hero.global_position = p + Vector3(0, 0.3, 0)
+		hero.velocity = Vector3.ZERO
+		hero.yaw = car.rotation.y + PI / 2.0
+		cam_yaw = car.rotation.y + PI
+		car.idle()
+		_play("door_open", car.global_position)
+		car = null
+
+
+func _play(n: String, at: Vector3) -> void:
+	if _sfx.has(n):
+		var p: AudioStreamPlayer3D = _sfx[n]
+		p.global_position = at
+		p.play()
+
+
+# ---------------------------------------------------------------- loop
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		cam_yaw -= e.relative.x * 0.0028
+		cam_pitch = clampf(cam_pitch - e.relative.y * 0.0024, -1.2, 0.6)
+		_car_cam_yaw -= e.relative.x * 0.0028
+	elif e is InputEventMouseButton and e.pressed:
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP:
+			cam_dist = maxf(2.2, cam_dist - 0.4)
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			cam_dist = minf(9.0, cam_dist + 0.4)
+		elif menu and not menu.visible:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if e.is_action_pressed("menu"):
+		_show_menu(not menu.visible)
+	elif e.is_action_pressed("enter") and not menu.visible:
+		_toggle_car()
+	elif e.is_action_pressed("horn") and car:
+		_play("horn", car.global_position)
+	elif e is InputEventKey and e.pressed and e.physical_keycode == KEY_F11:
+		var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_save_settings()
+
+
+func _physics_process(dt: float) -> void:
+	if get_tree().paused:
+		return
+	if car:
+		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
+		var st := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+		car.drive(dt, th, st, Input.is_action_pressed("handbrake"))
+		hero.global_position = car.global_position
+	else:
+		hero.cam_yaw = cam_yaw
+	# parked cars wake up when something comes near, and freeze again once they are far and still
+	var focus := car.global_position if car else hero.global_position
+	for c in cars:
+		if c == car:
+			continue
+		var d := c.global_position.distance_to(focus)
+		if c.freeze and d < 14.0 and car != null:
+			c.freeze = false
+		elif not c.freeze and d > 60.0 and c.linear_velocity.length() < 0.2:
+			c.idle()
+			c.freeze = true
+
+
+func _process(dt: float) -> void:
+	if get_tree().paused:
+		return
+	_time += dt
+	if car:
+		# chase camera: swings in behind the car, the mouse can look around and it drifts back
+		var target_yaw := car.rotation.y
+		var v := car.linear_velocity
+		if v.length() > 2.0 and v.dot(car.global_transform.basis.z) < -1.0:
+			target_yaw += PI
+		var free_look := Input.get_last_mouse_velocity().length() > 5.0
+		if not free_look:
+			_car_cam_yaw = lerp_angle(_car_cam_yaw, target_yaw, 1.0 - exp(-2.4 * dt))
+		var dist := 6.2 + car.length * 0.35 + clampf(v.length() / 30.0, 0.0, 1.0) * 1.6
+		var back := Vector3(sin(_car_cam_yaw), 0, cos(_car_cam_yaw))
+		var target := car.global_position + Vector3(0, 1.3, 0)
+		var want := target - back * dist + Vector3(0, 1.6 + cam_pitch * -2.0, 0)
+		cam.global_position = cam.global_position.lerp(want, 1.0 - exp(-10.0 * dt))
+		cam.look_at(target + back * 2.0, Vector3.UP)
+		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
+		hud_speed.text = "%d km/soat" % int(car.speed_kmh())
+		hud_hint.text = "F — mashinadan tushish   ·   Space — qo'l tormozi   ·   H — signal"
+	else:
+		var pivot := hero.global_position + Vector3(0, 1.55, 0)
+		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
+		var want := pivot + dir * cam_dist + Basis(Vector3.UP, cam_yaw) * Vector3(0.45, 0, 0)
+		# keep the camera out of walls
+		var q := PhysicsRayQueryParameters3D.create(pivot, want)
+		q.exclude = [hero.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit:
+			want = (hit.position as Vector3) + (pivot - want).normalized() * 0.3
+		cam.global_position = want
+		cam.look_at(pivot, Vector3.UP)
+		cam.fov = lerpf(cam.fov, 62.0, 1.0 - exp(-3.0 * dt))
+		hud_speed.text = ""
+		var near := _nearest_car(hero.global_position, 3.2)
+		hud_hint.text = "F — mashinaga o'tirish" if near else "WASD — yurish   ·   Shift — yugurish   ·   Space — sakrash   ·   Esc — menyu"
+	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
+
+
+# ---------------------------------------------------------------- HUD and menu
+func _hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud_speed = Label.new()
+	hud_speed.add_theme_font_size_override("font_size", 40)
+	hud_speed.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_speed.add_theme_constant_override("outline_size", 8)
+	hud_speed.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	hud_speed.position = Vector2(-320, -90)
+	hud_speed.size = Vector2(290, 60)
+	hud_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	layer.add_child(hud_speed)
+	hud_hint = Label.new()
+	hud_hint.add_theme_font_size_override("font_size", 20)
+	hud_hint.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_hint.add_theme_constant_override("outline_size", 6)
+	hud_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hud_hint.position = Vector2(-500, -46)
+	hud_hint.size = Vector2(1000, 30)
+	hud_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layer.add_child(hud_hint)
+	hud_fps = Label.new()
+	hud_fps.position = Vector2(14, 10)
+	hud_fps.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_fps.add_theme_constant_override("outline_size", 4)
+	layer.add_child(hud_fps)
+	menu = PanelContainer.new()
+	menu.set_anchors_preset(Control.PRESET_CENTER)
+	menu.custom_minimum_size = Vector2(420, 0)
+	menu.position = Vector2(-210, -200)
+	menu.visible = false
+	layer.add_child(menu)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	menu.add_child(box)
+	var title := Label.new()
+	title.text = "QIROL SHAHAR"
+	title.add_theme_font_size_override("font_size", 34)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var resume := Button.new()
+	resume.text = "Davom etish"
+	resume.pressed.connect(func(): _show_menu(false))
+	box.add_child(resume)
+	var ql := Label.new()
+	ql.name = "QL"
+	box.add_child(ql)
+	var row := HBoxContainer.new()
+	row.name = "Q"
+	box.add_child(row)
+	for i in QUALITY_NAMES.size():
+		var b := Button.new()
+		b.text = QUALITY_NAMES[i]
+		b.toggle_mode = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): quality = i; _apply_quality())
+		row.add_child(b)
+	var sh := CheckButton.new()
+	sh.name = "SH"
+	sh.text = "Soyalar"
+	sh.toggled.connect(func(on): shadows = on; _apply_quality())
+	box.add_child(sh)
+	var fs := Button.new()
+	fs.text = "To'liq ekran (F11)"
+	fs.pressed.connect(func():
+		var f := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if f else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_save_settings())
+	box.add_child(fs)
+	var quit := Button.new()
+	quit.text = "Chiqish"
+	quit.pressed.connect(func(): get_tree().quit())
+	box.add_child(quit)
+	_refresh_menu()
+
+
+func _refresh_menu() -> void:
+	var row := menu.find_child("Q", true, false)
+	if row:
+		for i in row.get_child_count():
+			(row.get_child(i) as Button).button_pressed = i == quality
+	var ql := menu.find_child("QL", true, false) as Label
+	if ql:
+		ql.text = "Grafika: " + QUALITY_NAMES[quality]
+	var sh := menu.find_child("SH", true, false) as CheckButton
+	if sh:
+		sh.set_pressed_no_signal(shadows)
+
+
+func _show_menu(on: bool) -> void:
+	menu.visible = on
+	get_tree().paused = on
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+
+
+# ---------------------------------------------------------------- automated check (godot -- --selftest)
+func _selftest() -> void:
+	var tree := get_tree()
+	for i in 30:
+		await tree.physics_frame
+	var p0 := hero.global_position
+	print("SELFTEST start hero=", p0, " cars=", cars.size(), " mocap=", Mocap.ready, " skel=", hero.skel != null,
+		" lots=", city.get_child_count(), " parking=", city.parking_spots.size())
+	Input.action_press("move_fwd")
+	for i in 120:
+		await tree.physics_frame
+	Input.action_release("move_fwd")
+	var p1 := hero.global_position
+	print("SELFTEST walked ", snappedf(p0.distance_to(p1), 0.01), " m on floor=", hero.is_on_floor(), " y=", snappedf(p1.y, 0.01),
+		" mm_frame=", hero.mm.i if hero.mm else -1.0)
+	var c := _nearest_car(hero.global_position, 999.0)
+	hero.global_position = c.door_point()
+	await tree.physics_frame
+	_toggle_car()
+	print("SELFTEST in car=", car != null, " model=", car.model_id if car else "")
+	var c0 := car.global_position
+	var fwd := car.global_transform.basis.z
+	Input.action_press("move_fwd")
+	for i in 240:
+		await tree.physics_frame
+	var c1 := car.global_position
+	print("SELFTEST drove ", snappedf(c0.distance_to(c1), 0.1), " m, along fwd=", snappedf((c1 - c0).dot(fwd), 0.1),
+		" speed=", int(car.speed_kmh()), " km/h, up=", snappedf(car.global_transform.basis.y.y, 0.01), " y=", snappedf(c1.y, 0.01))
+	Input.action_press("move_left")
+	for i in 90:
+		await tree.physics_frame
+	Input.action_release("move_left")
+	Input.action_release("move_fwd")
+	print("SELFTEST turned yaw ", snappedf(rad_to_deg(car.rotation.y), 1.0), " speed=", int(car.speed_kmh()))
+	Input.action_press("move_back")
+	for i in 240:
+		await tree.physics_frame
+	Input.action_release("move_back")
+	print("SELFTEST braked speed=", int(car.speed_kmh()))
+	_toggle_car()
+	print("SELFTEST out of car=", car == null, " hero visible=", hero.visible)
+	tree.quit()
+
+
+# screenshots for checking the look (godot -- --shots=<dir>)
+func _shots(dir: String) -> void:
+	var tree := get_tree()
+	for i in 20:
+		await tree.process_frame
+	var views := [["street", func(): cam_yaw = 2.6; cam_pitch = -0.1],
+		["car", func():
+			var c := _nearest_car(hero.global_position, 999.0)
+			hero.global_position = c.door_point()
+			_toggle_car()],
+		["drive", func(): Input.action_press("move_fwd")]]
+	for v in views:
+		(v[1] as Callable).call()
+		for i in (90 if v[0] == "drive" else 40):
+			await tree.process_frame
+		var img := get_viewport().get_texture().get_image()
+		img.save_jpg(dir + "/" + v[0] + ".jpg", 0.85)
+		print("SHOT ", v[0], " fps=", Engine.get_frames_per_second())
+	tree.quit()

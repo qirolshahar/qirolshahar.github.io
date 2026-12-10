@@ -1,0 +1,568 @@
+class_name City
+extends Node3D
+## Builds the city from the same grid as the web game (index.html): 12x12 blocks of 72 m with 18 m roads,
+## four lots per block, the same seeded choice of building model per lot, parks and the stadium block.
+
+const PITCH := 90.0
+const NB := 12
+const ORG := -540.0
+const RH := 9.0
+const END := ORG + NB * PITCH
+const BOFF := 2
+const STADIUM := Vector2i(9, 6)
+const SIDEWALK_H := 0.18
+
+const MODELS := {
+	"apartment": "modern_apartment_building.glb", "tower": "apartment_tower_block.glb",
+	"villa": "modern_villa_apartment.glb", "office": "modern_office_building.glb",
+	"commercial": "modern_commercial_building.glb", "mall": "modern_shopping_mall.glb",
+	"university": "modern_university_building.glb", "police": "modern_police_station.glb",
+	"cinema": "modern_multiplex_cinema.glb", "hospital": "large_city_hospital.glb",
+	"gas": "modern_gas_station.glb",
+}
+const POOLS := {
+	"down": ["tower", "tower", "office", "apartment", "mall", "office", "tower", "commercial", "cinema"],
+	"mid": ["office", "apartment", "commercial", "university", "cinema", "mall", "villa", "office", "tower"],
+	"out": ["apartment", "villa", "commercial", "university", "apartment", "villa", "office", "commercial"],
+}
+## special lots of the web game: [bx, bz, la, lb] -> model
+const SPECIAL_LOTS := {
+	Vector4i(5, 5, 0, 0): "police", Vector4i(6, 5, 1, 0): "hospital", Vector4i(5, 6, 0, 1): "commercial",
+	Vector4i(6, 6, 1, 1): "mall", Vector4i(5, 4, 0, 1): "commercial", Vector4i(6, 4, 1, 0): "office",
+	Vector4i(4, 5, 1, 1): "commercial", Vector4i(4, 6, 0, 0): "commercial",
+	Vector4i(3, 8, 0, 0): "gas", Vector4i(8, 3, 1, 1): "gas", Vector4i(8, 8, 1, 0): "gas",
+}
+
+var blocks: Array = []          ## {bx, bz, x0, z0, type}
+var parking_spots: Array = []   ## [Vector3 position, float yaw]
+var spawn_point := Vector3.ZERO
+var _templates := {}            ## file -> {scene, aabb}
+var _rng := RandomNumberGenerator.new()
+var _mats := {}
+
+
+static func gl(i: int) -> float:
+	return ORG + i * PITCH
+
+
+## 32-bit multiply with wrap-around, like JavaScript's Math.imul (kept unsigned)
+static func imul(a: int, b: int) -> int:
+	a &= 0xFFFFFFFF
+	b &= 0xFFFFFFFF
+	var lo := (a & 0xFFFF) * b
+	var hi := ((a >> 16) * b) & 0xFFFFFFFF
+	return (lo + (hi << 16)) & 0xFFFFFFFF
+
+
+static func lot_seed(bx: int, bz: int, la: int, lb: int) -> int:
+	var v := (imul(bx + 11, 73856093) ^ imul(bz + 17, 19349663) ^ imul(la + 23, 83492791) ^ imul(lb + 31, 2654435761)) & 0xFFFFFFFF
+	v ^= v >> 13
+	v = imul(v, 1274126177)
+	return (v ^ (v >> 16)) & 0xFFFFFFFF
+
+
+func build() -> void:
+	_rng.seed = 4242
+	_make_materials()
+	for bx in NB:
+		for bz in NB:
+			var d := Vector2(bx - (NB / 2.0 - 0.5), bz - (NB / 2.0 - 0.5)).length()
+			var park := (bx == 2 + BOFF and bz == 5 + BOFF) or (bx == 5 + BOFF and bz == 2 + BOFF) \
+				or (bx == 1 and bz == 9) or (bx == 10 and bz == 2) or (bx == 9 and bz == 10)
+			var t := "park" if park else ("stadium" if Vector2i(bx, bz) == STADIUM else ("down" if d < 1.9 else ("mid" if d < 3.3 else "out")))
+			blocks.append({"bx": bx, "bz": bz, "x0": gl(bx) + RH, "z0": gl(bz) + RH, "type": t})
+	_build_ground()
+	_build_markings()
+	_build_buildings()
+	_build_parks()
+	_build_street_dressing()
+	_flush_trees()
+	spawn_point = Vector3(gl(6) + RH + 2.0, SIDEWALK_H, gl(6) + 30.0)
+
+
+# ---------------------------------------------------------------- materials
+func _tex(name: String) -> Texture2D:
+	return load("res://assets/tex/" + name) as Texture2D
+
+
+func _make_materials() -> void:
+	var asphalt := StandardMaterial3D.new()
+	asphalt.albedo_texture = _tex("asphalt_c.jpg")
+	asphalt.normal_enabled = true
+	asphalt.normal_texture = _tex("asphalt_n.jpg")
+	asphalt.normal_scale = 0.7
+	asphalt.albedo_color = Color(0.78, 0.78, 0.8)
+	asphalt.roughness = 0.92
+	asphalt.uv1_triplanar = true
+	asphalt.uv1_world_triplanar = true
+	asphalt.uv1_scale = Vector3(1, 1, 1) / 6.0
+	asphalt.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats["asphalt"] = asphalt
+
+	var pave := StandardMaterial3D.new()
+	pave.albedo_texture = _tex("pave_c.jpg")
+	pave.normal_enabled = true
+	pave.normal_texture = _tex("pave_n.jpg")
+	pave.roughness = 0.85
+	pave.uv1_triplanar = true
+	pave.uv1_world_triplanar = true
+	pave.uv1_scale = Vector3(1, 1, 1) / 4.0
+	pave.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats["pave"] = pave
+
+	var grass := StandardMaterial3D.new()
+	grass.albedo_texture = _tex("grass_c.jpg")
+	grass.albedo_color = Color(0.82, 0.9, 0.78)
+	grass.roughness = 0.95
+	grass.uv1_triplanar = true
+	grass.uv1_world_triplanar = true
+	grass.uv1_scale = Vector3(1, 1, 1) / 5.0
+	grass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats["grass"] = grass
+
+	var curb := StandardMaterial3D.new()
+	curb.albedo_color = Color(0.62, 0.62, 0.6)
+	curb.roughness = 0.8
+	_mats["curb"] = curb
+
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(0.92, 0.92, 0.88)
+	paint.roughness = 0.7
+	_mats["paint"] = paint
+	var yellow := StandardMaterial3D.new()
+	yellow.albedo_color = Color(0.95, 0.75, 0.15)
+	yellow.roughness = 0.7
+	_mats["yellow"] = yellow
+
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.22, 0.23, 0.25)
+	metal.metallic = 0.6
+	metal.roughness = 0.45
+	_mats["metal"] = metal
+	var lamp := StandardMaterial3D.new()
+	lamp.albedo_color = Color(1, 0.95, 0.85)
+	lamp.emission_enabled = true
+	lamp.emission = Color(1, 0.9, 0.7)
+	lamp.emission_energy_multiplier = 0.0
+	_mats["lamp"] = lamp
+
+
+# ---------------------------------------------------------------- ground
+func _static_box(pos: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	body.position = pos
+	body.add_child(cs)
+	add_child(body)
+
+
+func _build_ground() -> void:
+	var size := END - ORG + 400.0
+	var ground := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(size, size)
+	ground.mesh = pm
+	ground.material_override = _mats["asphalt"]
+	ground.position = Vector3((ORG + END) / 2.0, 0, (ORG + END) / 2.0)
+	add_child(ground)
+	_static_box(Vector3(ground.position.x, -1.0, ground.position.z), Vector3(size, 2.0, size))
+
+	# one raised slab per block. The collision is a low frustum so feet and wheels roll up the curb instead of hitting a wall.
+	var w := PITCH - 2.0 * RH
+	var slab := BoxMesh.new()
+	slab.size = Vector3(w, SIDEWALK_H, w)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = slab
+	mm.instance_count = blocks.size()
+	var curb_shape := ConvexPolygonShape3D.new()
+	var h := w / 2.0
+	var top := h - 0.35
+	curb_shape.points = PackedVector3Array([
+		Vector3(-h, 0, -h), Vector3(h, 0, -h), Vector3(h, 0, h), Vector3(-h, 0, h),
+		Vector3(-top, SIDEWALK_H, -top), Vector3(top, SIDEWALK_H, -top), Vector3(top, SIDEWALK_H, top), Vector3(-top, SIDEWALK_H, top)])
+	var body := StaticBody3D.new()
+	add_child(body)
+	for i in blocks.size():
+		var b: Dictionary = blocks[i]
+		var c: Vector3 = Vector3(b.x0 + w / 2.0, SIDEWALK_H / 2.0, b.z0 + w / 2.0)
+		mm.set_instance_transform(i, Transform3D(Basis(), c))
+		var cs := CollisionShape3D.new()
+		cs.shape = curb_shape
+		cs.position = Vector3(c.x, 0.0, c.z)
+		body.add_child(cs)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _mats["pave"]
+	add_child(mmi)
+
+
+func _quad_mm(mat: Material, xforms: Array, size: Vector2) -> void:
+	var q := PlaneMesh.new()
+	q.size = size
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = q
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+func _build_markings() -> void:
+	var dashes: Array = []
+	var stripes: Array = []
+	var stops: Array = []
+	var y := 0.012
+	for i in NB + 1:
+		var c := gl(i)
+		for j in NB:
+			var a := gl(j) + RH + 6.0
+			var e := gl(j + 1) - RH - 6.0
+			var t := a
+			while t < e:
+				# dashed centre line along z (road at x = c) and along x (road at z = c)
+				dashes.append(Transform3D(Basis(), Vector3(c, y, t + 1.5)))
+				dashes.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(t + 1.5, y, c)))
+				t += 7.0
+		# zebra crossings on all four arms of every crossing, plus stop lines
+		for j in NB + 1:
+			var x := gl(i)
+			var z := gl(j)
+			for s in [-1.0, 1.0]:
+				for k in range(-3, 4):
+					var off: float = k * 1.2
+					stripes.append(Transform3D(Basis(), Vector3(x + off, y, z + s * (RH + 2.2))))
+					stripes.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x + s * (RH + 2.2), y, z + off)))
+				stops.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x - s * RH / 2.0, y, z + s * (RH + 4.2))))
+				stops.append(Transform3D(Basis(), Vector3(x + s * (RH + 4.2), y, z + s * RH / 2.0)))
+	_quad_mm(_mats["paint"], dashes, Vector2(0.16, 3.0))
+	_quad_mm(_mats["paint"], stripes, Vector2(0.6, 3.6))
+	_quad_mm(_mats["paint"], stops, Vector2(RH - 0.4, 0.4))
+
+
+# ---------------------------------------------------------------- buildings
+func _template(file: String) -> Dictionary:
+	if _templates.has(file):
+		return _templates[file]
+	var scene := load("res://assets/buildings/" + file) as PackedScene
+	var t := {}
+	if scene:
+		var inst := scene.instantiate() as Node3D
+		var box := _scene_aabb(inst)
+		inst.free()
+		t = {"scene": scene, "aabb": box}
+	_templates[file] = t
+	return t
+
+
+static func _scene_aabb(root: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	var stack: Array = [[root, Transform3D()]]
+	while stack.size() > 0:
+		var item: Array = stack.pop_back()
+		var n: Node = item[0]
+		var xf: Transform3D = item[1]
+		if n != root and n is Node3D:
+			xf = xf * (n as Node3D).transform
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+			var b := xf * (n as MeshInstance3D).mesh.get_aabb()
+			box = b if first else box.merge(b)
+			first = false
+		for ch in n.get_children():
+			stack.append([ch, xf])
+	return box
+
+
+func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, rot: float, target_h: float) -> void:
+	var t := _template(MODELS[model])
+	if t.is_empty():
+		return
+	var box: AABB = t.aabb
+	var ca := absf(cos(rot))
+	var sa := absf(sin(rot))
+	var rw := ca * box.size.x + sa * box.size.z
+	var rd := sa * box.size.x + ca * box.size.z
+	var max_w := minf(27.5, x1 - x0)
+	var max_d := minf(27.5, z1 - z0)
+	var s := minf(target_h / maxf(box.size.y, 0.001), minf(max_w / maxf(rw, 0.001), max_d / maxf(rd, 0.001)))
+	var cx := (x0 + x1) / 2.0
+	var cz := (z0 + z1) / 2.0
+	var anchor := Node3D.new()
+	anchor.position = Vector3(cx, SIDEWALK_H, cz)
+	anchor.rotation.y = rot
+	var inst := (t.scene as PackedScene).instantiate() as Node3D
+	var c := box.get_center()
+	inst.scale = Vector3.ONE * s
+	inst.position = Vector3(-c.x * s, -box.position.y * s, -c.z * s)
+	anchor.add_child(inst)
+	add_child(anchor)
+	_set_visibility(inst, 1400.0)
+	# collision: the model's footprint, rotated like the model
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(box.size.x * s, box.size.y * s, box.size.z * s)
+	cs.shape = sh
+	cs.position = Vector3(0, box.size.y * s / 2.0, 0)
+	body.add_child(cs)
+	anchor.add_child(body)
+
+
+func _set_visibility(n: Node, dist: float) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).visibility_range_end = dist
+		(n as GeometryInstance3D).visibility_range_end_margin = 40.0
+		(n as GeometryInstance3D).visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	for ch in n.get_children():
+		_set_visibility(ch, dist)
+
+
+func _build_buildings() -> void:
+	var rotations := [0.0, PI / 2.0, PI, PI * 1.5]
+	for b in blocks:
+		if b.type == "park" or b.type == "stadium":
+			continue
+		for la in 2:
+			for lb in 2:
+				var lx0: float = b.x0 + 4.0 + la * 34.0
+				var lz0: float = b.z0 + 4.0 + lb * 34.0
+				var x0 := lx0 + _rng.randf() * 2.5
+				var z0 := lz0 + _rng.randf() * 2.5
+				var x1 := lx0 + 30.0 - _rng.randf() * 2.5
+				var z1 := lz0 + 30.0 - _rng.randf() * 2.5
+				var key := Vector4i(b.bx, b.bz, la, lb)
+				var seed := lot_seed(b.bx, b.bz, la, lb)
+				var zone: String = b.type
+				var model: String
+				var th: float
+				if SPECIAL_LOTS.has(key):
+					model = SPECIAL_LOTS[key]
+					th = {"police": 16.0, "hospital": 25.0, "gas": 15.0}.get(model, 14.0)
+				else:
+					var pool: Array = POOLS.get(zone, POOLS.out)
+					model = pool[seed % pool.size()]
+					th = 76.0 + seed % 29 if zone == "down" else (39.0 + seed % 22 if zone == "mid" else 24.0 + seed % 13)
+				_place_building(model, x0, z0, x1, z1, rotations[(seed >> 7) & 3], th)
+
+
+# ---------------------------------------------------------------- parks, trees, props
+## Trees are drawn as MultiMeshes, one set per 3x3 blocks so the far ones can be culled.
+var _tree_parts := {}      ## kind -> Array of [Mesh, Transform3D, Material]
+var _tree_xf := {}         ## "kind|chunk" -> Array of Transform3D
+
+
+func _tree_kind(kind: String) -> Array:
+	if _tree_parts.has(kind):
+		return _tree_parts[kind]
+	var parts: Array = []
+	var sc := load("res://assets/trees/" + kind + ".glb") as PackedScene
+	if sc:
+		var bark := StandardMaterial3D.new()
+		bark.albedo_texture = load("res://assets/trees/" + kind + "_bark.jpg")
+		bark.roughness = 0.95
+		var leaf := StandardMaterial3D.new()
+		leaf.albedo_texture = load("res://assets/trees/" + kind + "_leaf.webp")
+		leaf.albedo_color = Color(0.85, 0.89, 0.78)
+		leaf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		leaf.alpha_scissor_threshold = 0.5
+		leaf.cull_mode = BaseMaterial3D.CULL_DISABLED
+		leaf.roughness = 0.8
+		leaf.backlight_enabled = true
+		leaf.backlight = Color(0.35, 0.4, 0.2)
+		var holder := Node3D.new()
+		var root := sc.instantiate() as Node3D
+		holder.add_child(root)
+		for mi in Car._meshes(root):
+			var nm := (String(mi.name) + String(mi.get_parent().name)).to_lower()
+			parts.append([(mi as MeshInstance3D).mesh, Car._rel_xform(mi, holder), leaf if nm.contains("leaf") else bark])
+		holder.free()
+	_tree_parts[kind] = parts
+	return parts
+
+
+func _tree(pos: Vector3, s: float, kind := "") -> void:
+	if kind == "":
+		kind = "poplar" if _rng.randf() < 0.5 else "linden"
+	var base := 0.8 if kind == "poplar" else 0.82
+	var chunk := Vector2i(int(floor((pos.x - ORG) / (PITCH * 3.0))), int(floor((pos.z - ORG) / (PITCH * 3.0))))
+	var key := kind + "|" + str(chunk)
+	if not _tree_xf.has(key):
+		_tree_xf[key] = []
+	(_tree_xf[key] as Array).append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s * base), pos))
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = 0.25
+	sh.height = 4.0
+	cs.shape = sh
+	cs.position = Vector3(0, 2, 0)
+	body.add_child(cs)
+	body.position = pos
+	add_child(body)
+
+
+func _flush_trees() -> void:
+	for key in _tree_xf:
+		var kind: String = String(key).get_slice("|", 0)
+		var xfs: Array = _tree_xf[key]
+		for part in _tree_kind(kind):
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = part[0]
+			mm.instance_count = xfs.size()
+			for i in xfs.size():
+				mm.set_instance_transform(i, (xfs[i] as Transform3D) * (part[1] as Transform3D))
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = part[2]
+			mmi.visibility_range_end = 520.0
+			mmi.visibility_range_end_margin = 60.0
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			add_child(mmi)
+	_tree_xf.clear()
+
+
+func _build_parks() -> void:
+	var w := PITCH - 2.0 * RH
+	for b in blocks:
+		if b.type != "park" and b.type != "stadium":
+			continue
+		var lawn := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(w - 8.0, 0.04, w - 8.0)
+		lawn.mesh = bm
+		lawn.material_override = _mats["grass"]
+		lawn.position = Vector3(b.x0 + w / 2.0, SIDEWALK_H + 0.02, b.z0 + w / 2.0)
+		add_child(lawn)
+		if b.type == "park":
+			for k in 22:
+				_tree(Vector3(b.x0 + 8.0 + _rng.randf() * 56.0, SIDEWALK_H, b.z0 + 8.0 + _rng.randf() * 56.0), 0.9 + _rng.randf() * 0.5, "linden")
+
+
+var _prop_scenes := {}
+
+
+func _prop(file: String, pos: Vector3, yaw: float, solid_r := 0.0) -> void:
+	if not _prop_scenes.has(file):
+		_prop_scenes[file] = load("res://assets/props/" + file)
+	var sc: PackedScene = _prop_scenes[file]
+	if sc == null:
+		return
+	var p := sc.instantiate() as Node3D
+	p.position = pos
+	p.rotation.y = yaw
+	add_child(p)
+	_set_visibility(p, 160.0)
+	if solid_r > 0.0:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var sh := CylinderShape3D.new()
+		sh.radius = solid_r
+		sh.height = 1.2
+		cs.shape = sh
+		cs.position = Vector3(0, 0.6, 0)
+		body.add_child(cs)
+		body.position = pos
+		add_child(body)
+
+
+func _part(am: ArrayMesh, prim: PrimitiveMesh, off: Vector3, mat: Material) -> void:
+	var arr := prim.get_mesh_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	for i in v.size():
+		v[i] += off
+	arr[Mesh.ARRAY_VERTEX] = v
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.surface_set_material(am.get_surface_count() - 1, mat)
+
+
+func _lamp_mesh() -> Mesh:
+	var am := ArrayMesh.new()
+	var pole := CylinderMesh.new()
+	pole.top_radius = 0.07
+	pole.bottom_radius = 0.11
+	pole.height = 7.4
+	_part(am, pole, Vector3(0, 3.7, 0), _mats["metal"])
+	var arm := BoxMesh.new()
+	arm.size = Vector3(0.1, 0.1, 2.6)
+	_part(am, arm, Vector3(0, 7.35, 1.3), _mats["metal"])
+	var head := BoxMesh.new()
+	head.size = Vector3(0.36, 0.12, 0.7)
+	_part(am, head, Vector3(0, 7.25, 2.5), _mats["lamp"])
+	return am
+
+
+func _build_street_dressing() -> void:
+	var w := PITCH - 2.0 * RH
+	var lamps: Array = []
+	var lamp_body := StaticBody3D.new()
+	add_child(lamp_body)
+	for b in blocks:
+		var x0: float = b.x0
+		var z0: float = b.z0
+		var x1: float = x0 + w
+		var z1: float = z0 + w
+		# each side: [start, direction along the kerb, outward normal]
+		var sides := [
+			[Vector3(x0, 0, z0), Vector3(1, 0, 0), Vector3(0, 0, -1)],
+			[Vector3(x1, 0, z0), Vector3(0, 0, 1), Vector3(1, 0, 0)],
+			[Vector3(x1, 0, z1), Vector3(-1, 0, 0), Vector3(0, 0, 1)],
+			[Vector3(x0, 0, z1), Vector3(0, 0, -1), Vector3(-1, 0, 0)],
+		]
+		for sd in sides:
+			var o: Vector3 = sd[0]
+			var dir: Vector3 = sd[1]
+			var nrm: Vector3 = sd[2]
+			var yaw := atan2(-nrm.x, -nrm.z)
+			# street lamps every 24 m, 0.6 m in from the kerb, arm reaching over the road
+			for t in [12.0, 36.0, 60.0]:
+				var p: Vector3 = o + dir * t - nrm * 0.6 + Vector3(0, SIDEWALK_H, 0)
+				lamps.append(Transform3D(Basis(Vector3.UP, yaw + PI), p))
+				var cs := CollisionShape3D.new()
+				var sh := CylinderShape3D.new()
+				sh.radius = 0.15
+				sh.height = 7.0
+				cs.shape = sh
+				cs.position = p + Vector3(0, 3.5, 0)
+				lamp_body.add_child(cs)
+			if b.type == "park" or b.type == "stadium":
+				continue
+			# kerb-side trees between the lamps
+			for t in [24.0, 48.0]:
+				_tree(o + dir * t - nrm * 1.4 + Vector3(0, SIDEWALK_H, 0), 0.9 + _rng.randf() * 0.2, "poplar")
+			# hydrants, bins and benches
+			var r := _rng.randf()
+			if r < 0.35:
+				_prop("fire_hydrant.glb", o + dir * (16.0 + _rng.randf() * 40.0) - nrm * 0.7 + Vector3(0, SIDEWALK_H, 0), yaw, 0.2)
+			elif r < 0.7:
+				_prop("metal_trash_can.glb", o + dir * (18.0 + _rng.randf() * 36.0) - nrm * 0.8 + Vector3(0, SIDEWALK_H, 0), yaw, 0.3)
+			else:
+				_prop("painted_wooden_bench.glb", o + dir * (28.0 + _rng.randf() * 16.0) - nrm * 2.2 + Vector3(0, SIDEWALK_H, 0), yaw + PI)
+			# parking spots along the kerb on the road side
+			for t in [8.0, 30.0, 52.0]:
+				if _rng.randf() < 0.45:
+					var pp: Vector3 = o + dir * (t + _rng.randf() * 6.0) + nrm * 2.2
+					parking_spots.append([pp, atan2(dir.x, dir.z) + (PI if _rng.randf() < 0.0 else 0.0)])
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _lamp_mesh()
+	mm.instance_count = lamps.size()
+	for i in lamps.size():
+		mm.set_instance_transform(i, lamps[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+
+
+## night factor 0..1 lights the lamp heads
+func set_night(k: float) -> void:
+	(_mats["lamp"] as StandardMaterial3D).emission_energy_multiplier = k * 6.0

@@ -1,0 +1,53 @@
+name: Qirol Shahar Godot (Windows)
+
+# Builds the new Godot 4 desktop version and puts it on the rolling "godot-latest" release:
+# https://github.com/qirolshahar/qirolshahar.github.io/releases/download/godot-latest/QirolShahar-Godot-Windows.zip
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['godot/**', 'assets/**', 'hd/**', '.github/workflows/godot-windows.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: godot-windows
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.4.1
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Godot editor and export templates
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSLo godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          curl -sSLo tpl.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          unzip -q tpl.tpz 'templates/windows_release_x86_64.exe' 'templates/windows_debug_x86_64.exe' 'templates/version.txt'
+          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          echo "GODOT=$RUNNER_TEMP/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Build
+        run: godot/tools/build-windows.sh
+      - name: Publish to the godot-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd godot/build
+          zip -q QirolShahar-Godot-Windows.zip QirolShahar.exe
+          ls -la
+          if ! gh release view godot-latest >/dev/null 2>&1; then
+            gh release create godot-latest --title "Qirol Shahar - Godot (Windows)" --notes "Yangi Godot 4 kompyuter versiyasi." --prerelease
+          fi
+          gh release upload godot-latest QirolShahar-Godot-Windows.zip --clobber
+          gh release edit godot-latest --notes "Yangi Godot 4 kompyuter versiyasi (Windows 10/11, 64-bit). ZIP ni oching va QirolShahar.exe ni ishga tushiring. Versiya ${{ github.run_number }}, commit ${GITHUB_SHA::7}."

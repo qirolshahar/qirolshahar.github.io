@@ -1,0 +1,207 @@
+class_name Car
+extends VehicleBody3D
+## A drivable car built from one of the web game's OpenX vehicle GLBs (a "Body" plus wheel nodes W_<axle>_<side>).
+## The GLB's forward axis is +X, turned here to +Z, the forward direction of VehicleBody3D.
+
+const PAINTS := [Color(0.08, 0.08, 0.09), Color(0.85, 0.86, 0.87), Color(0.55, 0.56, 0.58), Color(0.6, 0.06, 0.06),
+	Color(0.07, 0.17, 0.4), Color(0.9, 0.9, 0.92), Color(0.2, 0.22, 0.2), Color(0.45, 0.35, 0.22)]
+
+var model_id := ""
+var driver: Node = null
+var max_engine := 5200.0
+var max_brake := 60.0
+var max_steer := 0.55
+var top_speed := 50.0
+var length := 4.5
+var half_width := 0.9
+var _steer := 0.0
+var _wheels: Array[VehicleWheel3D] = []
+
+
+static func create(id: String, paint := -1) -> Car:
+	var sc := load("res://assets/vehicles/" + id + ".glb") as PackedScene
+	if sc == null:
+		return null
+	var c := Car.new()
+	c.model_id = id
+	c._setup(sc.instantiate() as Node3D, paint)
+	return c
+
+
+func _setup(model: Node3D, paint: int) -> void:
+	mass = 1250.0
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	can_sleep = true
+	contact_monitor = true
+	max_contacts_reported = 4
+	model.rotation.y = -PI / 2.0
+	add_child(model)
+	var color: Color = PAINTS[paint if paint >= 0 else randi() % PAINTS.size()]
+	var box := AABB()
+	var first := true
+	var wheel_nodes: Array = []
+	for ch in model.get_children():
+		if ch is Node3D and ch.name.begins_with("W_"):
+			wheel_nodes.append(ch)
+	_tune_materials(model, color)
+	# overall size in the car's frame (after the -90 degree turn)
+	for mi in _meshes(model):
+		var xf: Transform3D = _rel_xform(mi, self)
+		var b: AABB = xf * (mi as MeshInstance3D).mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	length = box.size.z
+	half_width = box.size.x / 2.0
+	var ground := box.position.y
+	# wheels: a VehicleWheel3D at each wheel centre, the wheel mesh moved under it so it spins and steers
+	var radius := 0.33
+	for wn in wheel_nodes:
+		var wmesh_box := AABB()
+		var f2 := true
+		for mi in _meshes(wn):
+			var b2: AABB = _rel_xform(mi, wn) * mi.mesh.get_aabb()
+			wmesh_box = b2 if f2 else wmesh_box.merge(b2)
+			f2 = false
+		radius = maxf(0.25, wmesh_box.size.y / 2.0)
+		var centre: Vector3 = _rel_xform(wn, self).origin
+		var vw := VehicleWheel3D.new()
+		var front: bool = centre.z > 0.0
+		vw.use_as_steering = front
+		vw.use_as_traction = true
+		vw.wheel_radius = radius
+		vw.wheel_rest_length = 0.16
+		vw.suspension_travel = 0.2
+		vw.suspension_stiffness = 42.0
+		vw.suspension_max_force = 12000.0
+		vw.damping_compression = 2.4
+		vw.damping_relaxation = 3.0
+		vw.wheel_friction_slip = 2.6 if front else 2.4
+		vw.wheel_roll_influence = 0.12
+		vw.position = centre + Vector3(0, vw.wheel_rest_length * 0.75, 0)
+		add_child(vw)
+		wn.get_parent().remove_child(wn)
+		vw.add_child(wn)
+		(wn as Node3D).position = Vector3(0, -vw.wheel_rest_length * 0.75, 0)
+		(wn as Node3D).rotation = Vector3(0, -PI / 2.0, 0)
+		_wheels.append(vw)
+		ground = minf(ground, centre.y - radius)
+	# body collision: the hull from just above the wheels' contact to the roof
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	var bottom := ground + radius * 0.75
+	sh.size = Vector3(box.size.x * 0.96, box.end.y - bottom, box.size.z * 0.97)
+	cs.shape = sh
+	cs.position = Vector3(box.get_center().x, (bottom + box.end.y) / 2.0, box.get_center().z)
+	add_child(cs)
+	center_of_mass = Vector3(0, ground + radius + 0.15, box.get_center().z * 0.5)
+	# vans and SUVs: heavier and slower
+	var vol := box.size.x * box.size.y * box.size.z
+	if vol > 16.0:
+		mass = 2300.0
+		max_engine = 7400.0
+		top_speed = 38.0
+	elif box.size.y < 1.35:
+		max_engine = 6400.0
+		top_speed = 62.0
+
+
+static func _meshes(n: Node) -> Array:
+	var out: Array = []
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		out.append(n)
+	for ch in n.get_children():
+		out.append_array(_meshes(ch))
+	return out
+
+
+## transform of node relative to an ancestor, without needing the tree
+static func _rel_xform(n: Node, ancestor: Node) -> Transform3D:
+	var xf := Transform3D()
+	var cur: Node = n
+	while cur != null and cur != ancestor:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
+func _tune_materials(root: Node, paint: Color) -> void:
+	for mi in _meshes(root):
+		var m: MeshInstance3D = mi
+		for s in m.mesh.get_surface_count():
+			var mat := m.mesh.surface_get_material(s)
+			if not (mat is StandardMaterial3D):
+				continue
+			var nm := String(mat.resource_name)
+			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+			if nm == "Body" or nm == "Body_Alt":
+				sm.albedo_color = paint
+				sm.metallic = 0.35
+				sm.roughness = 0.32
+				sm.clearcoat_enabled = true
+				sm.clearcoat = 0.6
+				sm.clearcoat_roughness = 0.15
+			elif nm.contains("Glass") and not nm.contains("Mirror"):
+				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.78)
+				sm.metallic = 0.2
+				sm.roughness = 0.06
+			elif nm == "Lamp_Red":
+				sm.emission_enabled = true
+				sm.emission = Color(1, 0.1, 0.06)
+				sm.emission_energy_multiplier = 0.0
+				set_meta("brake_mat", sm)
+			else:
+				continue
+			m.set_surface_override_material(s, sm)
+
+
+func speed_kmh() -> float:
+	return linear_velocity.length() * 3.6
+
+
+## throttle -1..1 (negative brakes, then reverses), steer -1..1 (positive = left), handbrake
+func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void:
+	var fwd := global_transform.basis.z
+	var v := linear_velocity.dot(fwd)
+	var spd := linear_velocity.length()
+	# less steering lock at speed, like a real car (and like GTA's)
+	var lock := max_steer * lerpf(1.0, 0.35, clampf(spd / 35.0, 0.0, 1.0))
+	_steer = move_toward(_steer, steer_in * lock, dt * (2.2 if absf(steer_in) > 0.01 else 3.0))
+	steering = _steer
+	var eng := 0.0
+	var brk := 0.0
+	if throttle > 0.01:
+		if v < -1.0:
+			brk = max_brake * throttle
+		elif v < top_speed:
+			eng = max_engine * throttle * lerpf(1.0, 0.4, clampf(v / top_speed, 0.0, 1.0))
+	elif throttle < -0.01:
+		if v > 1.0:
+			brk = max_brake * -throttle
+		elif v > -12.0:
+			eng = max_engine * 0.55 * throttle
+	else:
+		brk = 2.0
+	for wh in _wheels:
+		wh.engine_force = eng / _wheels.size() * 2.0 if wh.use_as_traction else 0.0
+		wh.brake = brk
+		if handbrake and not wh.use_as_steering:
+			wh.brake = 40.0
+			wh.wheel_friction_slip = 1.1
+		elif not wh.use_as_steering:
+			wh.wheel_friction_slip = 2.4
+	if has_meta("brake_mat"):
+		(get_meta("brake_mat") as StandardMaterial3D).emission_energy_multiplier = 4.0 if (brk > 3.0 or handbrake) else 0.4
+
+
+func idle() -> void:
+	steering = move_toward(steering, 0.0, 0.05)
+	for wh in _wheels:
+		wh.engine_force = 0.0
+		wh.brake = 8.0
+
+
+## where a driver gets in / out: beside the left front door
+func door_point() -> Vector3:
+	return global_transform * Vector3(half_width + 0.7, 0.0, length * 0.08)
