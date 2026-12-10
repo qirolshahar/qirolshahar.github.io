@@ -19,6 +19,7 @@ var half_width := 0.9
 var turning := false
 var gap := 1e9         ## free road ahead, filled in by Traffic each tick
 var stuck := 0.0
+var where := Vector3(0, -400, 0)   ## where the car is now (global_transform lags a physics step behind)
 var _p0 := Vector3.ZERO
 var _p1 := Vector3.ZERO
 var _p2 := Vector3.ZERO
@@ -97,6 +98,7 @@ func place(a: int, ln: int, d: int, along: float) -> void:
 
 
 func _apply(pos: Vector3, fwd: Vector3) -> void:
+	where = pos
 	global_transform = Transform3D(Basis.looking_at(-fwd, Vector3.UP), pos + Vector3(0, City.ROAD_Y, 0))
 
 

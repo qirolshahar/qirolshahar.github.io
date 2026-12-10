@@ -64,9 +64,11 @@ func _new_pooled_car() -> void:
 
 
 func _park_car(t: TrafficCar) -> void:
+	# (not PROCESS_MODE_DISABLED: that takes the body out of physics, and on return the physics state would
+	# put the car back where it was parked)
 	t.visible = false
-	t.process_mode = Node.PROCESS_MODE_DISABLED
 	t.global_position = AWAY + Vector3(_car_pool.size() * 8.0, 0, 0)
+	t.where = t.global_position
 	_car_pool.append(t)
 
 
@@ -197,7 +199,7 @@ func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
 			continue
 		var clear := true
 		for o in cars:
-			if o.global_position.distance_to(pos) < 14.0:
+			if o.where.distance_to(pos) < 14.0:
 				clear = false
 				break
 		if not clear:
@@ -206,7 +208,6 @@ func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
 			return null
 		var t: TrafficCar = _car_pool.pop_at(_rng.randi() % _car_pool.size())
 		t.visible = true
-		t.process_mode = Node.PROCESS_MODE_INHERIT
 		t.place(ax, ln, d, along)
 		cars.append(t)
 		return t
@@ -258,7 +259,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	# what each car must keep clear of
 	var obstacles: Array = []
 	for o in cars:
-		obstacles.append([o.global_position, o.length * 0.5, o])
+		obstacles.append([o.where, o.length * 0.5, o])
 	for c in parked:
 		var cc: Car = c
 		if cc.global_position.distance_squared_to(focus) < 90000.0:
@@ -273,7 +274,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	var far := 260.0 if light else 330.0
 	for i in range(cars.size() - 1, -1, -1):
 		var t := cars[i]
-		var pos := t.global_position
+		var pos := t.where
 		var fwd := t.forward()
 		var right := Vector3(fwd.z, 0, -fwd.x)
 		var gap := 1e9
@@ -330,7 +331,7 @@ func near_car(p: Vector3, max_d: float) -> TrafficCar:
 	var best: TrafficCar = null
 	var bd := max_d
 	for t in cars:
-		var d := t.global_position.distance_to(p) - t.half_width
+		var d := t.where.distance_to(p) - t.half_width
 		if d < bd:
 			bd = d
 			best = t

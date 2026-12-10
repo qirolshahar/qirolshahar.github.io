@@ -49,6 +49,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if _pick_renderer():
 		return
+	_start_watchdog()
 	_inputs()
 	_environment()
 	city = City.new()
@@ -134,6 +135,65 @@ func _prewarm() -> void:
 		n.visible = false
 	_warming = false
 	layer.queue_free()
+
+
+# ---------------------------------------------------------------- hang watchdog
+## A side thread notices when the game stops ticking for 3 s and writes where it was to user://hang.txt
+## (and the log), so a freeze on the player's PC can be traced.
+var _beat := 0
+var _phase := "start"
+var _wd: Thread
+var _wd_quit := false
+var _wd_info := ""
+var _gpu := ""
+
+
+func _mark_render() -> void:
+	_phase = "render (drawing the frame / video driver)"
+	_wd_info = "hero=%s car=%s fps=%d draws=%d" % [str(hero.global_position.snappedf(0.1)) if hero else "-",
+		car.model_id if car else "none", Engine.get_frames_per_second(),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)]
+
+
+func _start_watchdog() -> void:
+	_gpu = RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name() + " " + \
+		str(OS.get_video_adapter_driver_info())
+	if OS.get_cmdline_user_args().has("--hangtest"):
+		get_tree().create_timer(4.0).timeout.connect(func(): OS.delay_msec(4500))
+	_wd = Thread.new()
+	_wd.start(_watchdog)
+
+
+func _watchdog() -> void:
+	var last := -1
+	var still := 0
+	var reported := false
+	while not _wd_quit:
+		OS.delay_msec(250)
+		if _beat != last:
+			if reported:
+				print("WATCHDOG: game moving again after ", still * 0.25, " s")
+			last = _beat
+			still = 0
+			reported = false
+			continue
+		still += 1
+		if still == 12 and not reported:
+			reported = true
+			var msg := "%s  HANG: no frame for 3 s, stuck in: %s | %s | %s %s" % [Time.get_datetime_string_from_system(),
+				_phase, _wd_info, _gpu, ""]
+			print(msg)
+			var f := FileAccess.open("user://hang.txt", FileAccess.READ_WRITE if FileAccess.file_exists("user://hang.txt") else FileAccess.WRITE)
+			if f:
+				f.seek_end()
+				f.store_line(msg)
+				f.close()
+
+
+func _exit_tree() -> void:
+	if _wd:
+		_wd_quit = true
+		_wd.wait_to_finish()
 
 
 func _inputs() -> void:
@@ -366,6 +426,8 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	_beat += 1
+	_phase = "physics"
 	if get_tree().paused:
 		return
 	if car:
@@ -384,8 +446,10 @@ func _physics_process(dt: float) -> void:
 	else:
 		hero.cam_yaw = cam_yaw
 		_prev_speed = 0.0
+	_phase = "physics: traffic"
 	if cam and not _warming:
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, cars)
+	_phase = "physics: parked cars"
 	# parked cars wake up when something comes near, and freeze again once they are far and still
 	var focus := car.global_position if car else hero.global_position
 	for c in cars:
@@ -400,6 +464,9 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
+	_beat += 1
+	_phase = "process"
+	call_deferred("_mark_render")
 	if get_tree().paused:
 		return
 	_time += dt
@@ -407,6 +474,8 @@ func _process(dt: float) -> void:
 		var now := Time.get_ticks_usec()
 		if _last_us > 0:
 			var ms := (now - _last_us) / 1000.0
+			if ms > 250.0:
+				print("SELFTEST STALL ", int(ms), " ms at hero=", hero.global_position.snappedf(0.1), " car=", car != null)
 			_spike = maxf(_spike, ms)
 			_frames += 1
 			_frame_sum += ms
@@ -561,6 +630,21 @@ func _show_menu(on: bool) -> void:
 # ---------------------------------------------------------------- automated check (godot -- --selftest)
 func _selftest() -> void:
 	var tree := get_tree()
+	if OS.get_cmdline_user_args().has("--soak"):
+		# wander the streets on foot for a long time, turning now and then, to catch hangs
+		for i in 30:
+			await tree.physics_frame
+		Input.action_press("move_fwd")
+		Input.action_press("sprint")
+		for k in 60 * 300:
+			if k % 240 == 0:
+				cam_yaw += randf_range(-1.6, 1.6)
+			if k % 1800 == 0:
+				print("SELFTEST soak t=", k / 60, "s hero=", hero.global_position.snappedf(0.1), " peds=", traffic.peds.size(), " cars=", traffic.cars.size(), " pool=", traffic._car_pool.size(), " pedpool=", traffic._ped_pool.size())
+			await tree.physics_frame
+		print("SELFTEST soak done")
+		tree.quit()
+		return
 	for i in 30:
 		await tree.physics_frame
 	var p0 := hero.global_position
