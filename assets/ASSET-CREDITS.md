@@ -79,3 +79,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - Both modified here: flattened into bark + leaf parts, scaled to metres, textures resized to 512 px (WebP / JPEG); drawn with a small wind sway.
 - `grass_tuft.webp`: grass clumps cut from Poly Haven "Grass Medium 01" (https://polyhaven.com/a/grass_medium_01), CC0.
 - Sound effects (assets/sfx/fx: pistol, rifle, shotgun, boom, crash, punch, door_open, door_shut, horn): generated for this game with ElevenLabs Sound Effects, trimmed and level-matched.
+
+## HD pack (hd/assets — used only by the desktop app on Ultra/4K)
+- hd/assets/vehicles/openx: the same OpenX and Sketchfab cars as above (same authors and licences), rebuilt from the originals without simplification (the Cobalt body at full detail).
+- hd/assets/props: the same CC0 Poly Haven props as above at full mesh detail with 1K textures.

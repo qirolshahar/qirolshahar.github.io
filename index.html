@@ -1465,6 +1465,8 @@ const VLOW=GFX==='vlow';
 /* ULTRA: for strong PCs and flagship phones - full resolution up to 2x, smoothing, every texture full size,
    more people and cars, real people further out, props drawn further */
 const ULTRA=GFX==='ultra'||GFX==='4k',FORCE_4K=GFX==='4k';
+/* HD pack (hd/assets, shipped only inside the desktop app): full-detail cars and street props, 1K prop textures */
+const HD_PACK=DESKTOP_APP&&ULTRA,HD='hd/';
 const IS_MOBILE=(GFX==='high'||ULTRA)?false:(GFX==='low'||VLOW||MOBILE_UA||IGPU);
 /* Realistic profiles use directional shadows; low-power profiles keep them disabled. */
 S.shadows=false; /* no shadows: the owner prefers the clean, matte look (and they cost a lot of frame time) */
@@ -2139,7 +2141,7 @@ function loadStreetProps(){
   const ld=new THREE.GLTFLoader(),names=['painted_wooden_bench','metal_trash_can','fire_hydrant','planter_box_01','utility_box_01','exterior_aircon_unit',
     'water_manhole_cover','trashbag','cardboard_box_01','wooden_crate_01','barrel_03','old_tyre','utility_box_02','concrete_road_barrier'];
   for(const r of ROOFS){const n=1+Math.floor(Math.random()*3);for(let k=0;k<n;k++)STREET_PROPS.push(['exterior_aircon_unit',r.x+(Math.random()-.5)*r.w*.6,r.z+(Math.random()-.5)*r.d*.6,Math.floor(Math.random()*4)*Math.PI/2,r.h+.9]);}
-  return Promise.all(names.map(n=>new Promise(res=>ld.load('assets/props/'+n+'.glb',g=>{
+  return Promise.all(names.map(n=>new Promise(res=>ld.load((HD_PACK?HD:'')+'assets/props/'+n+'.glb',g=>{
     const parts=[];g.scene.updateMatrixWorld(true);
     g.scene.traverse(o=>{if(o.isMesh){const geo=o.geometry.clone();geo.applyMatrix4(o.matrixWorld);parts.push([geo,o.material]);}});
     const box=new THREE.Box3();parts.forEach(([geo])=>{geo.computeBoundingBox();box.union(geo.boundingBox);});
@@ -4452,7 +4454,7 @@ const beamGeo=new THREE.PlaneGeometry(5,16);beamGeo.rotateX(-Math.PI/2);beamGeo.
 const matBeam=new THREE.MeshBasicMaterial({map:GLOW,color:0xfff0d0,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false});
 /* ---- OpenX vehicle library (37 real-world-style cars, CC-BY-4.0 / MPL-2.0, see assets/ASSET-CREDITS.md).
    Each GLB = one "Body" mesh + wheel nodes W_<axle>_<side> at wheel centres; loaded lazily the first time a car needs it. */
-const VEH_DIR='assets/vehicles/openx/';
+const VEH_DIR=(HD_PACK?HD:'')+'assets/vehicles/openx/',VEH_LOD_DIR='assets/vehicles/openx/lod/';
 const VEH_POOL={
   sedan:['chevrolet_cobalt_2014','chevrolet_cobalt_2014','chevrolet_cobalt_2014','generic_sedan_1990','generic_sedan_1991','generic_sedan_1994','generic_sedan_1995','generic_sedan_1998','generic_sedan_1999','generic_sedan_2003','toyota_corolla_2014','tesla_model3_2017','honda_prelude_1983','generic_wagon_1980','volvo_v60_polestar_2013'],
   hatch:['generic_compact_2007','generic_hatchback_2007','generic_hatchback_2011','mini_countryman_2017','volvo_ex30_2024','hyundai_ioniq_5_2022'],
@@ -4675,7 +4677,7 @@ function vehLodMaster(id){
   let v=VEH_LOD[id];if(v)return v.ready?v:null;
   v=VEH_LOD[id]={ready:false};
   if(!THREE.DRACOLoader){v.fail=true;return null;}
-  vehLoader().load(VEH_DIR+'lod/'+id+'.glb',gl=>{shrinkTextures(gl.scene);
+  vehLoader().load(VEH_LOD_DIR+id+'.glb',gl=>{shrinkTextures(gl.scene);
     const model=gl.scene;model.rotation.y=-Math.PI/2;
     model.traverse(n=>{if(!n.isMesh)return;n.castShadow=false;n.receiveShadow=false;const mt=n.material,nm=mt.name||'';
       if(nm==='Body')n.userData.paint=true;

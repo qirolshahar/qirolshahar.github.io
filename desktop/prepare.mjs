@@ -8,7 +8,7 @@ const game = path.join(here, 'game'), vendor = path.join(here, 'vendor');
 fs.rmSync(game, { recursive: true, force: true });
 fs.mkdirSync(game, { recursive: true });
 for (const f of ['index.html', 'manifest.json']) fs.copyFileSync(path.join(root, f), path.join(game, f));
-for (const d of ['assets', 'vox']) if (fs.existsSync(path.join(root, d))) fs.cpSync(path.join(root, d), path.join(game, d), { recursive: true });
+for (const d of ['assets', 'vox', 'hd']) if (fs.existsSync(path.join(root, d))) fs.cpSync(path.join(root, d), path.join(game, d), { recursive: true });
 
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const J = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
