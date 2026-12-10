@@ -311,7 +311,7 @@ try {
     throw new Error('Start button is covered or not clickable: ' + JSON.stringify(startHit));
   }
   await page.screenshot({ path: 'artifacts/menu-before-start.png' });
-  await page.locator('#go').click({ timeout: 15000, force: true, noWaitAfter: true });
+  await page.locator('#go').click({ timeout: 60000, force: true, noWaitAfter: true }); // the CI runner has no GPU: the page can be busy parsing city models for a while
   await page.waitForFunction(() => window.__game && window.__game.S?.state === 'play', null, { timeout: 20000 });
   if (await page.locator('#menu').isVisible()) throw new Error('Main menu did not close after starting.');
   if (!(await page.locator('#hud').isVisible())) throw new Error('In-game HUD did not become visible.');
