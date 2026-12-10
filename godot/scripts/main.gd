@@ -39,6 +39,8 @@ var police: Police
 var interiors: Interiors
 var money := 500
 var hud_money: Label
+var hud_mission: Label
+var missions: Missions
 var hud_msg: Label
 var _msg_t := 0.0
 var hud_stars: Label
@@ -117,7 +119,12 @@ func _ready() -> void:
 	interiors.robbed.connect(func(kind, amount):
 		money += amount
 		police.crime(3 if kind == "bank" else 2)
-		show_msg("+$%d   Politsiya yo'lda — qoching!" % amount))
+		show_msg("+$%d   Politsiya yo'lda — qoching!" % amount)
+		missions.on_robbed(kind))
+	missions = Missions.new()
+	missions.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(missions)
+	missions.setup(self)
 	police.busted.connect(func(): _respawn("QO'LGA OLINDINGIZ"))
 	police.wasted.connect(func(): _respawn("O'LDINGIZ"))
 	_hud()
@@ -598,6 +605,8 @@ func _process(dt: float) -> void:
 	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
+	missions.tick(dt)
+	hud_mission.text = missions.hud_text()
 	if _msg_t > 0.0:
 		_msg_t -= dt
 		hud_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)
@@ -646,6 +655,7 @@ func _respawn(caption: String) -> void:
 			hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 			hero.visible = true
 	police.reset()
+	missions.on_respawn()
 	_kills = 0
 	hero.global_position = city.spawn_point
 	hero.velocity = Vector3.ZERO
@@ -729,6 +739,15 @@ func _hud() -> void:
 	hud_money.size = Vector2(280, 44)
 	hud_money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	layer.add_child(hud_money)
+	hud_mission = Label.new()
+	hud_mission.add_theme_font_size_override("font_size", 22)
+	hud_mission.add_theme_color_override("font_color", Color(1.0, 0.88, 0.4))
+	hud_mission.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_mission.add_theme_constant_override("outline_size", 7)
+	hud_mission.position = Vector2(16, 48)
+	hud_mission.size = Vector2(620, 100)
+	hud_mission.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layer.add_child(hud_mission)
 	hud_msg = Label.new()
 	hud_msg.add_theme_font_size_override("font_size", 30)
 	hud_msg.add_theme_color_override("font_outline_color", Color.BLACK)
