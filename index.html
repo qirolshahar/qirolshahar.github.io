@@ -3181,7 +3181,36 @@ function dressSpecialFacade(g,s){
     const lamp=box(.18,.42,.2,face*.72,5.15,z*.62,glow);
   }
   // A distinct 3D emblem makes key services immediately recognisable.
-  if(s.k==='bank'){
+  if(s.k==='gun'){
+    const caseFrame=new THREE.MeshStandardMaterial({color:0x202a31,metalness:.72,roughness:.3});
+    const caseGlass=new THREE.MeshPhysicalMaterial({color:0x9ccbd8,metalness:.08,roughness:.12,transparent:true,opacity:.22,side:THREE.DoubleSide,depthWrite:false});
+    const display=new THREE.MeshStandardMaterial({color:0x6b4b2e,roughness:.48});
+    // Three lit display cabinets visible through the street-facing glass.
+    for(const z of [-3.15,0,3.15]){
+      box(.72,1.55,2.45,-.34,1.35,z,caseFrame);
+      box(.035,1.28,2.25,.055,1.38,z,caseGlass);
+      box(.78,.09,2.5,-.32,.62,z,gold);
+      box(.78,.09,2.5,-.32,2.1,z,gold);
+      for(let r=0;r<2;r++){
+        box(.48,.045,1.9,-.08,1.0+r*.58,z,display);
+        for(let q=0;q<3;q++)box(.12,.22,.52,-.035,1.16+r*.58,z-.62+q*.62,q===1?gold:stone);
+      }
+    }
+    // Recessed entrance, metal door frame, pull handle and illuminated threshold.
+    box(.16,3.0,1.55,.22,1.55,4.0,dark);
+    box(.035,2.72,1.28,.32,1.55,4.0,caseGlass);
+    box(.08,2.95,.12,.38,1.55,3.34,gold);
+    box(.08,2.95,.12,.38,1.55,4.66,gold);
+    box(.08,.08,1.42,.38,3.02,4.0,gold);
+    box(.08,.08,1.42,.38,.08,4.0,gold);
+    const handle=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.42,10),gold);handle.position.set(.43,1.55,4.42);g.add(handle);
+    // A slim striped canopy and downlights instead of one oversized blank slab.
+    for(let i=0;i<12;i++)box(.055,.12,.78,face*2.26,3.82,-4.28+i*.78,i%2?accent:gold);
+    for(const z of [-3.8,-1.3,1.3,3.8])box(.22,.1,.22,face*1.72,3.64,z,glow);
+    // Small product boxes and a wall-mounted CCTV camera complete the shopfront.
+    for(let i=0;i<5;i++)box(.36,.28,.38,-.42,.35,-4.1+i*1.55,i%2?display:stone);
+    const cam=new THREE.Mesh(new THREE.BoxGeometry(.28,.18,.32),dark);cam.position.set(-.1,3.15,-4.35);g.add(cam);
+  }else if(s.k==='bank'){
     const ring=new THREE.Mesh(new THREE.TorusGeometry(.72,.105,10,36),gold);
     ring.position.set(face*.52,6.05,0);ring.rotation.y=Math.PI/2;g.add(ring);
     box(.16,.9,.18,face*.54,6.05,0,gold);
@@ -3218,7 +3247,8 @@ function dressSpecialFacade(g,s){
     s.door={x:fx,z:zc};s.out={x:fx+face*2.2,z:zc};s.face=face;
     if(s.k==='hospital')try{buildHospital(s,L);}catch(e){console.warn('hospital',e);}
     const g=new THREE.Group();g.position.set(fx+face*.15,0,zc);
-    const gl_=new THREE.Mesh(new THREE.BoxGeometry(.3,3.4,10),matShopGlass);gl_.position.y=1.9;g.add(gl_);
+    const glMat=s.k==='gun'?new THREE.MeshPhysicalMaterial({color:0x9bc9d7,metalness:.12,roughness:.16,transparent:true,opacity:.28,side:THREE.DoubleSide,depthWrite:false}):matShopGlass;
+    const gl_=new THREE.Mesh(new THREE.BoxGeometry(.3,3.4,10),glMat);gl_.position.y=1.9;g.add(gl_);
     const sg=new THREE.Mesh(new THREE.PlaneGeometry(10,2.2),new THREE.MeshBasicMaterial({map:signTex(s.name,s.bg,s.fg,512,112)}));sg.position.set(face*.2,4.9,0);sg.rotation.y=face<0?-Math.PI/2:Math.PI/2;g.add(sg);
     const aw=new THREE.Mesh(new THREE.BoxGeometry(2.4,.25,10.4),new THREE.MeshStandardMaterial({color:new THREE.Color(s.bg),roughness:.8}));aw.position.set(face*1.1,3.8,0);aw.castShadow=true;if(s.k!=='hospital')g.add(aw);
     dressSpecialFacade(g,s);
@@ -3282,7 +3312,7 @@ function dressSpecialFacade(g,s){
         addCol(px-.2,pz-.2,px+.2,pz+.2,7.7);
         trafficStats.poles++;
         for(const [ax,dx,dz] of [['ew',sx,0],['ns',0,sz]]){
-          const faceX=-dx,faceZ=-dz;
+          const faceX=dx,faceZ=dz; /* face the approaching driver, not the junction */
           const yaw=Math.atan2(faceX,faceZ);
           TRAFFIC_LIGHTS.push({x:px,z:pz,yaw,axis:ax});
           const hx=px+faceX*.54,hz=pz+faceZ*.54;
@@ -3311,6 +3341,7 @@ function dressSpecialFacade(g,s){
       }
     }
     window.__trafficLightStats={...trafficStats,signalTypes:3,style:'three-aspect-hooded-led'};
+    window.__trafficFacingStats={orientation:'toward-approaching-traffic',approachesPerCorner:2,cornerSetbacks:10.4};
   }
   /* skyline backdrop */
   for(let k=0;k<170;k++){
@@ -3511,6 +3542,99 @@ function buildCityBusShelters(){
   window.__busStopStats={loaded:true,count,style:'glass-and-steel-covered-shelter',routes:true,streamed:true};
 }
 buildCityBusShelters();
+
+/* 3D retail frontage layer for the ordinary street blocks. The shopfronts sit on
+   the outer lot face, use shared merged geometry, and are split into streaming chunks. */
+function buildRetailStreetFronts(){
+  const frameMB=new MB(),glassMB=new MB(),interiorMB=new MB(),canopyMB=new MB(),signMB=new MB();
+  const frameMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,metalness:.58,roughness:.34});
+  const glassMat=new THREE.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,metalness:.08,roughness:.16,transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false});
+  const interiorMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.62});
+  const canopyMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,metalness:.24,roughness:.46});
+  const atlas=document.createElement('canvas');atlas.width=1024;atlas.height=512;
+  const ag=atlas.getContext('2d'),names=['MINI MARKET','DORIXONA','NON','KAFE','MOBILE','SARTAROSH','GULLAR','SAVDO'];
+  const palette=[['#173d36','#ffffff'],['#087a52','#ffffff'],['#8d431d','#fff1d6'],['#6a3824','#ffe2ad'],['#173b5b','#a8e2ff'],['#25282c','#ffffff'],['#315a3c','#fff1d6'],['#263847','#f5d89b']];
+  for(let i=0;i<8;i++){
+    const x=(i%4)*256,y=Math.floor(i/4)*256;
+    ag.fillStyle=palette[i][0];ag.fillRect(x+7,y+18,242,220);
+    ag.fillStyle='rgba(255,255,255,.16)';ag.fillRect(x+12,y+23,232,210);
+    ag.strokeStyle='#d7bd83';ag.lineWidth=7;ag.strokeRect(x+7,y+18,242,220);
+    ag.fillStyle=palette[i][1];ag.font='bold '+(names[i].length>10?28:36)+'px Arial';ag.textAlign='center';ag.textBaseline='middle';ag.fillText(names[i],x+128,y+128,220);
+  }
+  const atlasTex=new THREE.CanvasTexture(atlas);atlasTex.encoding=THREE.sRGBEncoding;atlasTex.anisotropy=MAXANI;
+  const signMat=new THREE.MeshStandardMaterial({map:atlasTex,vertexColors:true,metalness:.12,roughness:.42});
+  let built=0;
+  for(let i=0;i<PILOT_CITY_PLACEMENTS.length;i++){
+    const p=PILOT_CITY_PLACEMENTS[i],L=p.lot;if(!L)continue;
+    const ox=((L.x0-ORG)%PITCH),oz=((L.z0-ORG)%PITCH),west=ox<20,north=oz<20;
+    // One frontage per selected outer lot: a realistic mix without turning every wall into a shop.
+    const seed=(Math.floor(Math.abs(L.x0*13+L.z0*7))>>>0);
+    if(seed%5===0)continue;
+    const alongX=(seed%2)===0;
+    const nx=alongX?(west?-1:1):0,nz=alongX?0:(north?-1:1);
+    const yaw=Math.atan2(nx,nz),w=14.2,wall=1.42;
+    const cx=alongX?(west?L.x0+wall:L.x1-wall):(L.x0+L.x1)/2;
+    const cz=alongX?(L.z0+L.z1)/2:(north?L.z0+wall:L.z1-wall);
+    const fx=cx+nx*.16,fz=cz+nz*.16;
+    const bcol=[.22,.28,.32],metal=[.48,.53,.56],glass=[.58,.76,.81];
+    const box=(mb,x,y,z,sx,sy,sz,col,ry=yaw,uv=null)=>mb.box(x,y,z,sx,sy,sz,ry,col,uv,false);
+    // Granite sill, top lintel, vertical mullions and framed door.
+    box(frameMB,fx, .34,fz,w,.28,.42,bcol);
+    box(frameMB,fx,3.86,fz,w,.42,.42,bcol);
+    for(const u of [-w/2+.16,w/2-.16,0,4.95])box(frameMB,fx+Math.cos(yaw)*u,2.05,fz-Math.sin(yaw)*u,.2,3.0,.42,metal);
+    // Two broad display windows and a glazed entrance.
+    for(const u of [-3.75,.95]){
+      const x=fx+Math.cos(yaw)*u,z=fz-Math.sin(yaw)*u;
+      box(glassMB,x,2.02,z,3.55,2.48,.08,glass);
+      box(frameMB,x,2.02,z,3.72,2.66,.13,metal);
+    }
+    const dx=fx+Math.cos(yaw)*5.55,dz=fz-Math.sin(yaw)*5.55;
+    box(glassMB,dx,1.86,dz,1.25,2.72,.075,[.48,.66,.72]);
+    box(frameMB,dx,1.86,dz,1.43,2.9,.15,metal);
+    // A shallow weather canopy with slim fascia ribs and warm downlights.
+    const cy=4.18,ccx=fx+nx*.78,ccz=fz+nz*.78;
+    box(canopyMB,ccx,cy,ccz,w+.7,.18,1.62,[.22,.29,.32]);
+    for(let k=0;k<14;k++){
+      const u=-w/2+k*w/13,x=ccx+Math.cos(yaw)*u,z=ccz-Math.sin(yaw)*u;
+      box(canopyMB,x,cy-.12,z,.045,.06,1.5,k%2?[.76,.57,.27]:[.84,.85,.82]);
+    }
+    // Textured shop sign atlas; each sign is a real raised, framed 3D panel.
+    const label=i%8,tu=(label%4)*.25,tv=1-(Math.floor(label/4)+1)*.5;
+    const sx=fx+nx*.27,sz=fz+nz*.27,signX=sx,signZ=sz;
+    signMB.box(signX,4.72,signZ,9.6,.9,.2,yaw,[1,1,1],{su:1/9.6,sv:1/.9,ou:tu,ov:tv},false);
+    // Visible interior shelving and small product displays behind the glass.
+    for(const u of [-3.75,.95]){
+      const x=fx+Math.cos(yaw)*u-nx*.28,z=fz-Math.sin(yaw)*u-nz*.28;
+      box(interiorMB,x,.95,z,3.1,.12,.55,[.28,.2,.13]);
+      box(interiorMB,x,1.58,z,3.1,.1,.55,[.35,.26,.16]);
+      for(let q=0;q<7;q++){
+        const px=x+Math.cos(yaw)*(-1.35+q*.45),pz=z-Math.sin(yaw)*(-1.35+q*.45);
+        const colors=[[.82,.34,.19],[.2,.52,.76],[.88,.72,.28],[.28,.65,.42]];
+        box(interiorMB,px,1.28,pz,.22,.42,.28,colors[(q+label)%4]);
+      }
+    }
+    // Stone planters and short anti-ram posts make the pavement edge feel occupied.
+    for(const u of [-7.7,7.7]){
+      const px=fx+Math.cos(yaw)*u+nx*.95,pz=fz-Math.sin(yaw)*u+nz*.95;
+      box(frameMB,px,.32,pz,.95,.64,.95,[.58,.55,.48],0);
+      box(interiorMB,px,.78,pz,.58,.38,.58,[.18,.4,.24],0);
+    }
+    built++;
+  }
+  const add=(mb,mat,name,cast=true)=>{
+    if(!mb.i.length)return;
+    const mesh=mb.mesh(mat,cast,true);mesh.name=name;world.add(mesh);
+    if(!splitWorldMesh(mesh))addWorldObjectToChunk(mesh);
+  };
+  add(frameMB,frameMat,'retail-frontage-frames');
+  add(glassMB,glassMat,'retail-frontage-glass',false);
+  add(interiorMB,interiorMat,'retail-frontage-interiors');
+  add(canopyMB,canopyMat,'retail-frontage-canopies');
+  add(signMB,signMat,'retail-frontage-signs',false);
+  for(const chunk of WORLD_CHUNKS)if(!chunk.parent)world.add(chunk);
+  window.__retailFrontStats={built,style:'3d-glass-display-canopy-shopfronts',atlasLabels:names.length,streamed:true};
+}
+buildRetailStreetFronts();
 
 
 /* Load the real, self-contained CC0 GLB street and traffic lights. Each source mesh is instanced,
