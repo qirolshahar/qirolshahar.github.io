@@ -368,6 +368,12 @@ func _shoot() -> void:
 	if hit_officer:
 		best = null
 		best_t = off.hit_t
+	var inside_hit: Npc = main.interiors.shoot(start, fwd, best_t)
+	if inside_hit:
+		best = null
+		hit_officer = true
+		best_t = inside_hit.get_meta("hit_t")
+		main.police.crime(2)
 	var mz := _muzzle_world()
 	_flash.global_transform = mz
 	_flash.rotate_object_local(Vector3.BACK, _rng.randf() * TAU)

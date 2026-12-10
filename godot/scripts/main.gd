@@ -36,6 +36,11 @@ var _test_mode := false
 var traffic: Traffic
 var arsenal: Arsenal
 var police: Police
+var interiors: Interiors
+var money := 500
+var hud_money: Label
+var hud_msg: Label
+var _msg_t := 0.0
 var hud_stars: Label
 var hud_health: ProgressBar
 var hud_big: Label
@@ -100,6 +105,19 @@ func _ready() -> void:
 		_kills += 1
 		police.crime(clampi(1 + _kills, 2, 5)))
 	traffic.ped_hit.connect(func(_at): police.crime(1))
+	interiors = Interiors.new()
+	interiors.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(interiors)
+	interiors.setup(self)
+	for sp in city.special_places:
+		if sp[0] == "bank":
+			interiors.add_bank(sp[1], sp[2], sp[3], sp[4], sp[5])
+		else:
+			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
+	interiors.robbed.connect(func(kind, amount):
+		money += amount
+		police.crime(3 if kind == "bank" else 2)
+		show_msg("+$%d   Politsiya yo'lda — qoching!" % amount))
 	police.busted.connect(func(): _respawn("QO'LGA OLINDINGIZ"))
 	police.wasted.connect(func(): _respawn("O'LDINGIZ"))
 	_hud()
@@ -541,6 +559,7 @@ func _process(dt: float) -> void:
 		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
 		hud_speed.text = "%d km/soat" % int(car.speed_kmh())
 		arsenal.tick(dt, false)
+		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
 		hud_ammo.text = ""
 		hud_cross.visible = false
 		hud_hint.text = "F — mashinadan tushish   ·   Space — qo'l tormozi   ·   H — signal"
@@ -548,6 +567,7 @@ func _process(dt: float) -> void:
 		arsenal.aim_dir = -Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
 		arsenal.tick(dt, not menu.visible)
+		interiors.tick(dt, hero.global_position, arsenal.aim_from, arsenal.aim_dir if arsenal.aiming and arsenal.kind != 0 else Vector3.ZERO)
 		hero.aim_lock = arsenal.aiming
 		_aim_k = move_toward(_aim_k, 1.0 if arsenal.aiming else 0.0, dt * 5.0)
 		var ak := _aim_k * _aim_k * (3.0 - 2.0 * _aim_k)
@@ -577,6 +597,10 @@ func _process(dt: float) -> void:
 		hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 2.6) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
 	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	hud_stars.text = police.hud_text()
+	hud_money.text = "$%d" % money
+	if _msg_t > 0.0:
+		_msg_t -= dt
+		hud_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)
 	hud_stars.visible = police.stars_visible()
 	hud_health.value = police.health
 	(hud_health.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.35, 0.85, 0.35) if police.health > 35.0 else Color(0.9, 0.25, 0.2)
@@ -586,6 +610,24 @@ func _process(dt: float) -> void:
 		if _big_t <= 0.0:
 			hud_big.text = ""
 	_governor(dt)
+
+
+func show_msg(t: String, secs := 5.0) -> void:
+	hud_msg.text = t
+	hud_msg.modulate.a = 1.0
+	_msg_t = secs
+
+
+## tests: stand at a local point of an enterable building, looking into it (along its -Z)
+func _view_place(kind: String, local: Vector3, pitch: float) -> void:
+	for pl in interiors.places:
+		if pl.kind == kind:
+			var root: Node3D = pl.root
+			hero.global_position = root.to_global(local)
+			var f := -root.global_transform.basis.z
+			cam_yaw = atan2(-f.x, -f.z)
+			cam_pitch = pitch
+			return
 
 
 ## busted or wasted: a moment on the big caption, then back on the street by the spawn point with no stars
@@ -677,6 +719,25 @@ func _hud() -> void:
 	hud_stars.size = Vector2(280, 50)
 	hud_stars.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	layer.add_child(hud_stars)
+	hud_money = Label.new()
+	hud_money.add_theme_font_size_override("font_size", 34)
+	hud_money.add_theme_color_override("font_color", Color(0.45, 0.9, 0.45))
+	hud_money.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_money.add_theme_constant_override("outline_size", 8)
+	hud_money.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	hud_money.position = Vector2(-300, 56)
+	hud_money.size = Vector2(280, 44)
+	hud_money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	layer.add_child(hud_money)
+	hud_msg = Label.new()
+	hud_msg.add_theme_font_size_override("font_size", 30)
+	hud_msg.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_msg.add_theme_constant_override("outline_size", 8)
+	hud_msg.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	hud_msg.position = Vector2(-600, 90)
+	hud_msg.size = Vector2(1200, 44)
+	hud_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layer.add_child(hud_msg)
 	hud_health = ProgressBar.new()
 	hud_health.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hud_health.position = Vector2(24, -40)
@@ -936,6 +997,9 @@ func _shots(dir: String) -> void:
 			hero.global_position = best.origin + best.basis.z * 7.0 + best.basis.x * 3.0
 			var to := best.origin - hero.global_position
 			cam_yaw = atan2(-to.x, -to.z); cam_pitch = -0.05],
+		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
+		["bank", func(): _view_place("bank", Vector3(0, 0.2, 7.5), 0.02)],
+		["shop", func(): _view_place("shop", Vector3(-1.0, 0.2, 4.5), -0.05)],
 		["pistol", func():
 			hero.global_position = Vector3(11.0, 0.18, 30.0)
 			cam_yaw = 2.6; cam_pitch = -0.05

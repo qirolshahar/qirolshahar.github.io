@@ -33,8 +33,8 @@ const POOLS := {
 }
 ## special lots of the web game: [bx, bz, la, lb] -> model
 const SPECIAL_LOTS := {
-	Vector4i(5, 5, 0, 0): "police", Vector4i(6, 5, 1, 0): "hospital", Vector4i(5, 6, 0, 1): "commercial",
-	Vector4i(6, 6, 1, 1): "mall", Vector4i(5, 4, 0, 1): "commercial", Vector4i(6, 4, 1, 0): "office",
+	Vector4i(5, 5, 0, 0): "police", Vector4i(6, 5, 1, 0): "hospital", Vector4i(5, 6, 0, 1): "shop",
+	Vector4i(6, 6, 1, 1): "mall", Vector4i(5, 4, 0, 1): "commercial", Vector4i(6, 4, 1, 0): "bank",
 	Vector4i(4, 5, 1, 1): "commercial", Vector4i(4, 6, 0, 0): "commercial",
 	Vector4i(3, 8, 0, 0): "gas", Vector4i(8, 3, 1, 1): "gas", Vector4i(8, 8, 1, 0): "gas",
 }
@@ -42,6 +42,7 @@ const SPECIAL_LOTS := {
 var blocks: Array = []          ## {bx, bz, x0, z0, type}
 var parking_spots: Array = []   ## [Vector3 position, float yaw]
 var spawn_point := Vector3.ZERO
+var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z)] for buildings you can enter
 var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
 var _rng := RandomNumberGenerator.new()
@@ -508,6 +509,9 @@ func _build_buildings() -> void:
 				var zone: String = b.type
 				var model: String
 				var th: float
+				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] in ["bank", "shop"]:
+					special_places.append([SPECIAL_LOTS[key], lx0, lz0, lx0 + 30.0, lz0 + 30.0, -1 if lb == 0 else 1])
+					continue
 				if SPECIAL_LOTS.has(key):
 					model = SPECIAL_LOTS[key]
 					th = {"police": 16.0, "hospital": 25.0, "gas": 15.0}.get(model, 14.0)
