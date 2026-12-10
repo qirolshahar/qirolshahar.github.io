@@ -36,6 +36,9 @@ func _setup(model: Node3D, paint: int) -> void:
 	max_contacts_reported = 4
 	model.rotation.y = -PI / 2.0
 	add_child(model)
+	for mi in _meshes(model):
+		(mi as GeometryInstance3D).visibility_range_end = 260.0
+		(mi as GeometryInstance3D).visibility_range_end_margin = 20.0
 	var color: Color = PAINTS[paint if paint >= 0 else randi() % PAINTS.size()]
 	var box := AABB()
 	var first := true

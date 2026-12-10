@@ -19,8 +19,13 @@ var hud_speed: Label
 var hud_hint: Label
 var hud_fps: Label
 var menu: Control
-var quality := 2
-var shadows := true
+var quality := 1
+var shadows := false
+var _fps_acc := 0.0
+var _fps_n := 0
+var _fps_t := -8.0
+var _note_t := 0.0
+var _note := ""
 var cam_yaw := 0.0
 var cam_pitch := -0.18
 var cam_dist := 4.2
@@ -163,14 +168,18 @@ func _apply_quality() -> void:
 	env.volumetric_fog_length = 180.0
 	env.glow_enabled = quality >= 1
 	sun.shadow_enabled = shadows
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = [70.0, 90.0, 140.0, 200.0][quality]
+	env.fog_density = [0.0024, 0.0019, 0.0014, 0.0011][quality]
 	vp.use_taa = quality >= 2
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality < 2 else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.msaa_3d = Viewport.MSAA_DISABLED
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if quality == 0 else Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = 0.67 if quality == 0 else 1.0
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == 0 else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = 0.7 if quality == 0 else 1.0
 	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8][quality]
-	RenderingServer.directional_shadow_atlas_set_size(2048 if quality < 2 else 4096, true)
-	cam.far = [900.0, 1400.0, 2000.0, 2200.0][quality] if cam else 2000.0
+	RenderingServer.directional_shadow_atlas_set_size(2048 if quality < 3 else 4096, true)
+	if cam:
+		cam.far = [600.0, 850.0, 1100.0, 1500.0][quality]
 	_save_settings()
 	if menu:
 		_refresh_menu()
@@ -179,8 +188,8 @@ func _apply_quality() -> void:
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
-		quality = int(cf.get_value("gfx", "quality", 2))
-		shadows = bool(cf.get_value("gfx", "shadows", true))
+		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, 3)
+		shadows = bool(cf.get_value("gfx2", "shadows", false))
 		var fs := bool(cf.get_value("gfx", "fullscreen", false))
 		if fs:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -188,8 +197,8 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
-	cf.set_value("gfx", "quality", quality)
-	cf.set_value("gfx", "shadows", shadows)
+	cf.set_value("gfx2", "quality", quality)
+	cf.set_value("gfx2", "shadows", shadows)
 	cf.set_value("gfx", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
 	cf.save("user://settings.cfg")
 
@@ -201,7 +210,7 @@ func _spawn_cars() -> void:
 	rng.seed = 77
 	# the nearest spots to the start first, so there is always a car right next to the player
 	spots.sort_custom(func(a, b): return (a[0] as Vector3).distance_to(city.spawn_point) < (b[0] as Vector3).distance_to(city.spawn_point))
-	var count := mini(spots.size(), 90)
+	var count := mini(spots.size(), 50)
 	for i in count:
 		var s: Array = spots[i]
 		var id: String = CAR_IDS[rng.randi() % CAR_IDS.size()]
@@ -348,6 +357,7 @@ func _process(dt: float) -> void:
 		var near := _nearest_car(hero.global_position, 3.2)
 		hud_hint.text = "F — mashinaga o'tirish" if near else "WASD — yurish   ·   Shift — yugurish   ·   Space — sakrash   ·   Esc — menyu"
 	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
+	_governor(dt)
 
 
 # ---------------------------------------------------------------- HUD and menu
@@ -507,5 +517,40 @@ func _shots(dir: String) -> void:
 			await tree.process_frame
 		var img := get_viewport().get_texture().get_image()
 		img.save_jpg(dir + "/" + v[0] + ".jpg", 0.85)
-		print("SHOT ", v[0], " fps=", Engine.get_frames_per_second())
+		print("SHOT ", v[0], " tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+			" draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			" objs=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+			" vram=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576, "MB")
 	tree.quit()
+
+
+## If the PC cannot keep up, step the graphics down by itself: shadows first, then one quality level at a time.
+func _governor(dt: float) -> void:
+	_note_t -= dt
+	if _note_t > 0.0:
+		hud_hint.text = _note
+	if _test_mode:
+		return
+	_fps_t += dt
+	if _fps_t < 0.0:
+		return
+	_fps_acc += Engine.get_frames_per_second()
+	_fps_n += 1
+	if _fps_t < 5.0:
+		return
+	var avg := _fps_acc / maxf(_fps_n, 1)
+	_fps_t = 0.0
+	_fps_acc = 0.0
+	_fps_n = 0
+	if avg >= 28.0:
+		return
+	if shadows:
+		shadows = false
+		_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
+	elif quality > 0:
+		quality -= 1
+		_note = "Kompyuter sekin: grafika \"" + QUALITY_NAMES[quality] + "\" darajasiga tushirildi"
+	else:
+		return
+	_note_t = 5.0
+	_apply_quality()

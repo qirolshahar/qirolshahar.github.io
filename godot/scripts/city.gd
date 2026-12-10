@@ -11,6 +11,8 @@ const END := ORG + NB * PITCH
 const BOFF := 2
 const STADIUM := Vector2i(9, 6)
 const SIDEWALK_H := 0.18
+const TREE_RANGE := 260.0
+const BUILDING_RANGE := 950.0
 
 const MODELS := {
 	"apartment": "modern_apartment_building.glb", "tower": "apartment_tower_block.glb",
@@ -77,6 +79,7 @@ func build() -> void:
 	_build_parks()
 	_build_street_dressing()
 	_flush_trees()
+	_flush_props()
 	spawn_point = Vector3(gl(6) + RH + 2.0, SIDEWALK_H, gl(6) + 30.0)
 
 
@@ -305,7 +308,7 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	inst.position = Vector3(-c.x * s, -box.position.y * s, -c.z * s)
 	anchor.add_child(inst)
 	add_child(anchor)
-	_set_visibility(inst, 1400.0)
+	_set_visibility(inst, BUILDING_RANGE)
 	# collision: the model's footprint, rotated like the model
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -389,11 +392,22 @@ func _tree_kind(kind: String) -> Array:
 	return parts
 
 
+func _leaf_mat_of(kind: String) -> Material:
+	for part in _tree_kind(kind):
+		if (part[2] as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			return part[2]
+	return null
+
+
+static func _chunk(pos: Vector3) -> Vector2i:
+	return Vector2i(int(floor((pos.x - ORG) / PITCH)), int(floor((pos.z - ORG) / PITCH)))
+
+
 func _tree(pos: Vector3, s: float, kind := "") -> void:
 	if kind == "":
 		kind = "poplar" if _rng.randf() < 0.5 else "linden"
 	var base := 0.8 if kind == "poplar" else 0.82
-	var chunk := Vector2i(int(floor((pos.x - ORG) / (PITCH * 3.0))), int(floor((pos.z - ORG) / (PITCH * 3.0))))
+	var chunk := _chunk(pos)
 	var key := kind + "|" + str(chunk)
 	if not _tree_xf.has(key):
 		_tree_xf[key] = []
@@ -424,8 +438,10 @@ func _flush_trees() -> void:
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.material_override = part[2]
-			mmi.visibility_range_end = 520.0
-			mmi.visibility_range_end_margin = 60.0
+			if part[2] == _leaf_mat_of(kind):
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.visibility_range_end = TREE_RANGE
+			mmi.visibility_range_end_margin = 30.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			add_child(mmi)
 	_tree_xf.clear()
@@ -444,35 +460,67 @@ func _build_parks() -> void:
 		lawn.position = Vector3(b.x0 + w / 2.0, SIDEWALK_H + 0.02, b.z0 + w / 2.0)
 		add_child(lawn)
 		if b.type == "park":
-			for k in 22:
+			for k in 12:
 				_tree(Vector3(b.x0 + 8.0 + _rng.randf() * 56.0, SIDEWALK_H, b.z0 + 8.0 + _rng.randf() * 56.0), 0.9 + _rng.randf() * 0.5, "linden")
 
 
-var _prop_scenes := {}
+## Street props are batched too: one MultiMesh per prop part and block, keeping the GLB's own materials.
+var _prop_parts := {}   ## file -> Array of [Mesh, Transform3D]
+var _prop_xf := {}      ## "file|chunk" -> Array of Transform3D
+var _prop_body: StaticBody3D
+
+
+func _prop_kind(file: String) -> Array:
+	if _prop_parts.has(file):
+		return _prop_parts[file]
+	var parts: Array = []
+	var sc := load("res://assets/props/" + file) as PackedScene
+	if sc:
+		var holder := Node3D.new()
+		holder.add_child(sc.instantiate())
+		for mi in Car._meshes(holder):
+			parts.append([(mi as MeshInstance3D).mesh, Car._rel_xform(mi, holder)])
+		holder.free()
+	_prop_parts[file] = parts
+	return parts
 
 
 func _prop(file: String, pos: Vector3, yaw: float, solid_r := 0.0) -> void:
-	if not _prop_scenes.has(file):
-		_prop_scenes[file] = load("res://assets/props/" + file)
-	var sc: PackedScene = _prop_scenes[file]
-	if sc == null:
-		return
-	var p := sc.instantiate() as Node3D
-	p.position = pos
-	p.rotation.y = yaw
-	add_child(p)
-	_set_visibility(p, 160.0)
+	var key := file + "|" + str(_chunk(pos))
+	if not _prop_xf.has(key):
+		_prop_xf[key] = []
+	(_prop_xf[key] as Array).append(Transform3D(Basis(Vector3.UP, yaw), pos))
 	if solid_r > 0.0:
-		var body := StaticBody3D.new()
+		if _prop_body == null:
+			_prop_body = StaticBody3D.new()
+			add_child(_prop_body)
 		var cs := CollisionShape3D.new()
 		var sh := CylinderShape3D.new()
 		sh.radius = solid_r
 		sh.height = 1.2
 		cs.shape = sh
-		cs.position = Vector3(0, 0.6, 0)
-		body.add_child(cs)
-		body.position = pos
-		add_child(body)
+		cs.position = pos + Vector3(0, 0.6, 0)
+		_prop_body.add_child(cs)
+
+
+func _flush_props() -> void:
+	for key in _prop_xf:
+		var xfs: Array = _prop_xf[key]
+		for part in _prop_kind(String(key).get_slice("|", 0)):
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = part[0]
+			mm.instance_count = xfs.size()
+			for i in xfs.size():
+				mm.set_instance_transform(i, (xfs[i] as Transform3D) * (part[1] as Transform3D))
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.visibility_range_end = 110.0
+			mmi.visibility_range_end_margin = 15.0
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			add_child(mmi)
+	_prop_xf.clear()
 
 
 func _part(am: ArrayMesh, prim: PrimitiveMesh, off: Vector3, mat: Material) -> void:
@@ -537,7 +585,7 @@ func _build_street_dressing() -> void:
 			if b.type == "park" or b.type == "stadium":
 				continue
 			# kerb-side trees between the lamps
-			for t in [24.0, 48.0]:
+			for t in [36.0]:
 				_tree(o + dir * t - nrm * 1.4 + Vector3(0, SIDEWALK_H, 0), 0.9 + _rng.randf() * 0.2, "poplar")
 			# hydrants, bins and benches
 			var r := _rng.randf()
