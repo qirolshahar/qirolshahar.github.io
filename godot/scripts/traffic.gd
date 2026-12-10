@@ -341,6 +341,13 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 signal ped_hit(at: Vector3)
 
 
+## gunfire or a crash at pos: the people near enough to hear it run
+func panic(pos: Vector3, radius := 40.0) -> void:
+	for pd in peds:
+		if pd.position.distance_to(pos) < radius:
+			pd.flee(pos)
+
+
 func take(t: TrafficCar) -> void:
 	cars.erase(t)
 

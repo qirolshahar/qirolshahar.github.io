@@ -18,7 +18,7 @@ var bz := 0
 var p := 0.0
 var dir := 1
 var speed := 1.1
-var state := "walk"      ## walk, wait, cross, knocked
+var state := "walk"      ## walk, wait, cross, knocked, flee, dead
 var yaw := 0.0
 var vel := Vector3.ZERO
 var _cross_to := Vector3.ZERO
@@ -35,6 +35,7 @@ var _off: Array = []
 var _last: Array = []
 var _anim_skip := 0
 var _model_y := 0.0
+var _flee_t := 0.0
 
 
 static func side_len() -> float:
@@ -97,7 +98,7 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 ## allowed(axis): may a walker cross along that axis now (0 = along x, 1 = along z)
 func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 	match state:
-		"knocked":
+		"knocked", "dead":
 			_knock_t += dt
 			if vel != Vector3.ZERO:
 				vel.y -= 18.0 * dt
@@ -108,7 +109,15 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 					vel = Vector3.ZERO
 			model.rotation.x = lerpf(model.rotation.x, -PI / 2.0, 1.0 - exp(-7.0 * dt))
 			model.position.y = lerpf(model.position.y, 0.15, 1.0 - exp(-7.0 * dt))
-			return _knock_t < 12.0
+			return _knock_t < (45.0 if state == "dead" else 12.0)
+		"flee":
+			_flee_t -= dt
+			p += dir * speed * 3.2 * dt
+			var pos2 := ring_pos(bx, bz, p)
+			vel = (pos2 - position) / maxf(dt, 0.0001)
+			position = pos2
+			if _flee_t <= 0.0:
+				state = "walk"
 		"walk":
 			var L := side_len()
 			var before: float = floorf(p / L)
@@ -178,8 +187,33 @@ func _choose_crossing(corner: int) -> void:
 	state = "wait"
 
 
+## shot: falls where it stands and stays down
+func shot(from_dir: Vector3) -> void:
+	if state == "dead":
+		return
+	state = "dead"
+	_knock_t = 0.0
+	vel = from_dir * 1.5 + Vector3(0, 1.5, 0)
+	position.y += 0.02
+
+
+## run away from a danger at pos, the way round the block that leads away from it
+func flee(pos: Vector3) -> void:
+	if state == "dead" or state == "knocked":
+		return
+	if state != "flee":
+		var ahead := ring_pos(bx, bz, p + dir * 2.0) - position
+		if ahead.dot(position - pos) < 0.0:
+			dir = -dir
+		if state == "cross" or state == "wait":
+			# just get off the road the quickest way: back to the walk round the block
+			position = ring_pos(bx, bz, p)
+	state = "flee"
+	_flee_t = randf_range(7.0, 11.0)
+
+
 func knock(v: Vector3) -> void:
-	if state == "knocked":
+	if state == "knocked" or state == "dead":
 		return
 	state = "knocked"
 	_knock_t = 0.0
@@ -188,10 +222,10 @@ func knock(v: Vector3) -> void:
 
 
 func _animate(dt: float, walking: bool) -> void:
-	if skel == null or not Mocap.ready or state == "knocked":
+	if skel == null or not Mocap.ready or state == "knocked" or state == "dead":
 		return
 	var want := Vector2i(WALK_A, WALK_B) if walking else Vector2i(IDLE_A, IDLE_B)
-	var rate := speed / WALK_SPEED if walking else 1.0
+	var rate := (speed / WALK_SPEED if walking else 1.0) * (2.1 if state == "flee" else 1.0)
 	if want != _range:
 		_range = want
 		_jump(float(want.x) + randf() * 10.0)

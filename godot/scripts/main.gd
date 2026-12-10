@@ -34,6 +34,18 @@ var _sfx := {}
 var _time := 0.0
 var _test_mode := false
 var traffic: Traffic
+var arsenal: Arsenal
+var police: Police
+var hud_stars: Label
+var hud_health: ProgressBar
+var hud_big: Label
+var hud_hurt: ColorRect
+var _big_t := 0.0
+var _kills := 0
+var hud_ammo: Label
+var hud_cross: Control
+var _aim_k := 0.0
+var test_cam := false        ## tests: leave the camera where the test put it
 var _prev_speed := 0.0
 var _warming := false
 var _last_us := 0
@@ -74,16 +86,33 @@ func _ready() -> void:
 	cam.far = 2200.0
 	add_child(cam)
 	cam.make_current()
+	arsenal = Arsenal.new()
+	arsenal.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(arsenal)
+	arsenal.setup(self, hero, cam)
+	arsenal.shot_fired.connect(func(at): traffic.panic(at, 45.0))
+	police = Police.new()
+	police.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(police)
+	police.setup(self)
+	arsenal.shot_fired.connect(func(at): police.gunfire(at))
+	arsenal.ped_hit.connect(func(_p):
+		_kills += 1
+		police.crime(clampi(1 + _kills, 2, 5)))
+	traffic.ped_hit.connect(func(_at): police.crime(1))
+	police.busted.connect(func(): _respawn("QO'LGA OLINDINGIZ"))
+	police.wasted.connect(func(): _respawn("O'LDINGIZ"))
 	_hud()
 	_load_settings()
 	_apply_quality()
 	_prewarm()
-	for n in ["door_open", "door_shut", "horn", "crash", "punch"]:
+	for n in ["door_open", "door_shut", "horn", "crash", "punch", "pistol", "rifle"]:
 		var st := load("res://assets/sfx/" + n + ".mp3") as AudioStream
 		if st:
 			var p := AudioStreamPlayer3D.new()
 			p.stream = st
-			p.unit_size = 6.0
+			p.unit_size = 6.0 if not n in ["pistol", "rifle"] else 14.0
+			p.max_polyphony = 4 if n in ["pistol", "rifle"] else 1
 			add_child(p)
 			_sfx[n] = p
 	for a in OS.get_cmdline_user_args():
@@ -417,6 +446,14 @@ func _unhandled_input(e: InputEvent) -> void:
 		_show_menu(not menu.visible)
 	elif e.is_action_pressed("enter") and not menu.visible:
 		_toggle_car()
+	elif e is InputEventKey and e.pressed and not e.echo and car == null and not menu.visible and \
+			e.physical_keycode in [KEY_1, KEY_2, KEY_3, KEY_Q, KEY_R]:
+		match e.physical_keycode:
+			KEY_1: arsenal.select(0)
+			KEY_2: arsenal.select(1)
+			KEY_3: arsenal.select(2)
+			KEY_Q: arsenal.cycle(1)
+			KEY_R: arsenal.reload()
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
 	elif e is InputEventKey and e.pressed and e.physical_keycode == KEY_F11:
@@ -449,6 +486,9 @@ func _physics_process(dt: float) -> void:
 	_phase = "physics: traffic"
 	if cam and not _warming:
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, cars)
+	_phase = "physics: police"
+	if not _warming:
+		police.step(dt)
 	_phase = "physics: parked cars"
 	# parked cars wake up when something comes near, and freeze again once they are far and still
 	var focus := car.global_position if car else hero.global_position
@@ -500,25 +540,77 @@ func _process(dt: float) -> void:
 		cam.look_at(target + back * 2.0, Vector3.UP)
 		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
 		hud_speed.text = "%d km/soat" % int(car.speed_kmh())
+		arsenal.tick(dt, false)
+		hud_ammo.text = ""
+		hud_cross.visible = false
 		hud_hint.text = "F — mashinadan tushish   ·   Space — qo'l tormozi   ·   H — signal"
 	else:
-		var pivot := hero.global_position + Vector3(0, 1.55, 0)
+		arsenal.aim_dir = -Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
+		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
+		arsenal.tick(dt, not menu.visible)
+		hero.aim_lock = arsenal.aiming
+		_aim_k = move_toward(_aim_k, 1.0 if arsenal.aiming else 0.0, dt * 5.0)
+		var ak := _aim_k * _aim_k * (3.0 - 2.0 * _aim_k)
+		cam_pitch = clampf(cam_pitch + arsenal.recoil * dt * 6.0, -1.2, 0.6)
+		var pivot := hero.global_position + Vector3(0, lerpf(1.55, 1.62, ak), 0)
 		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
-		var want := pivot + dir * cam_dist + Basis(Vector3.UP, cam_yaw) * Vector3(0.45, 0, 0)
+		var want := pivot + dir * lerpf(cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
 		# keep the camera out of walls
 		var q := PhysicsRayQueryParameters3D.create(pivot, want)
 		q.exclude = [hero.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if hit:
 			want = (hit.position as Vector3) + (pivot - want).normalized() * 0.3
+		if test_cam:
+			want = cam.global_position
 		cam.global_position = want
-		cam.look_at(pivot, Vector3.UP)
-		cam.fov = lerpf(cam.fov, 62.0, 1.0 - exp(-3.0 * dt))
+		if test_cam:
+			pass
+		# look past the hero: what is under the crosshair is what a shot hits
+		if not test_cam:
+			cam.look_at(pivot.lerp(want - dir * 30.0, ak), Vector3.UP)
+		cam.fov = lerpf(cam.fov, lerpf(62.0, 48.0, ak), 1.0 - exp(-8.0 * dt))
 		hud_speed.text = ""
+		hud_ammo.text = arsenal.ammo_text()
+		hud_cross.visible = arsenal.kind != 0 and ak > 0.3
 		var near := _nearest_car(hero.global_position, 3.2)
-		hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 2.6) else "WASD — yurish   ·   Shift — yugurish   ·   Space — sakrash   ·   Esc — menyu"
+		hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 2.6) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
 	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
+	hud_stars.text = police.hud_text()
+	hud_stars.visible = police.stars_visible()
+	hud_health.value = police.health
+	(hud_health.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.35, 0.85, 0.35) if police.health > 35.0 else Color(0.9, 0.25, 0.2)
+	hud_hurt.color.a = police.hurt_flash() * 0.35 + (0.18 if police.health < 25.0 else 0.0)
+	if _big_t > 0.0:
+		_big_t -= dt
+		if _big_t <= 0.0:
+			hud_big.text = ""
 	_governor(dt)
+
+
+## busted or wasted: a moment on the big caption, then back on the street by the spawn point with no stars
+func _respawn(caption: String) -> void:
+	if _big_t > 0.0:
+		return
+	hud_big.text = caption
+	_big_t = 3.5
+	if _test_mode:
+		print("SELFTEST respawn: ", caption)
+	await get_tree().create_timer(2.2).timeout
+	if car:
+		_toggle_car()
+		if car:
+			car = null
+			hero.process_mode = Node.PROCESS_MODE_PAUSABLE
+			hero.visible = true
+	police.reset()
+	_kills = 0
+	hero.global_position = city.spawn_point
+	hero.velocity = Vector3.ZERO
+	arsenal.select(0)
+	if caption.begins_with("QO'LGA"):
+		# the police keep the guns' ammunition
+		arsenal.spare = [0, 17, 30]
 
 
 # ---------------------------------------------------------------- HUD and menu
@@ -543,6 +635,71 @@ func _hud() -> void:
 	hud_hint.size = Vector2(1000, 30)
 	hud_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	layer.add_child(hud_hint)
+	hud_ammo = Label.new()
+	hud_ammo.add_theme_font_size_override("font_size", 26)
+	hud_ammo.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_ammo.add_theme_constant_override("outline_size", 6)
+	hud_ammo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	hud_ammo.position = Vector2(-520, -140)
+	hud_ammo.size = Vector2(490, 40)
+	hud_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	layer.add_child(hud_ammo)
+	hud_cross = Control.new()
+	hud_cross.set_anchors_preset(Control.PRESET_CENTER)
+	hud_cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for r in [Rect2(-1, -1, 2, 2), Rect2(-12, -1, 7, 2), Rect2(5, -1, 7, 2), Rect2(-1, -12, 2, 7), Rect2(-1, 5, 2, 7)]:
+		var shade := ColorRect.new()
+		shade.color = Color(0, 0, 0, 0.5)
+		shade.position = r.position - Vector2(1, 1)
+		shade.size = r.size + Vector2(2, 2)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud_cross.add_child(shade)
+		var cr := ColorRect.new()
+		cr.color = Color(1, 1, 1, 0.9)
+		cr.position = r.position
+		cr.size = r.size
+		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud_cross.add_child(cr)
+	hud_cross.visible = false
+	layer.add_child(hud_cross)
+	hud_hurt = ColorRect.new()
+	hud_hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud_hurt.color = Color(0.7, 0.0, 0.0, 0.0)
+	hud_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(hud_hurt)
+	hud_stars = Label.new()
+	hud_stars.add_theme_font_size_override("font_size", 38)
+	hud_stars.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	hud_stars.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_stars.add_theme_constant_override("outline_size", 8)
+	hud_stars.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	hud_stars.position = Vector2(-300, 12)
+	hud_stars.size = Vector2(280, 50)
+	hud_stars.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	layer.add_child(hud_stars)
+	hud_health = ProgressBar.new()
+	hud_health.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	hud_health.position = Vector2(24, -40)
+	hud_health.size = Vector2(240, 14)
+	hud_health.show_percentage = false
+	hud_health.max_value = 100.0
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.35, 0.85, 0.35)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.55)
+	hud_health.add_theme_stylebox_override("fill", fill)
+	hud_health.add_theme_stylebox_override("background", bg)
+	layer.add_child(hud_health)
+	hud_big = Label.new()
+	hud_big.add_theme_font_size_override("font_size", 72)
+	hud_big.add_theme_color_override("font_color", Color(0.95, 0.25, 0.2))
+	hud_big.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_big.add_theme_constant_override("outline_size", 14)
+	hud_big.set_anchors_preset(Control.PRESET_CENTER)
+	hud_big.position = Vector2(-500, -60)
+	hud_big.size = Vector2(1000, 100)
+	hud_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layer.add_child(hud_big)
 	hud_fps = Label.new()
 	hud_fps.position = Vector2(14, 10)
 	hud_fps.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -727,6 +884,38 @@ func _selftest() -> void:
 	print("SELFTEST braked speed=", int(car.speed_kmh()))
 	_toggle_car()
 	print("SELFTEST out of car=", car == null, " hero visible=", hero.visible)
+	# guns and police: shoot the nearest person, see the stars come and a police car close in
+	var target: Ped = null
+	for pd in traffic.peds:
+		if target == null or pd.position.distance_to(hero.global_position) < target.position.distance_to(hero.global_position):
+			target = pd
+	if target:
+		hero.global_position = Ped.ring_pos(target.bx, target.bz, target.p - target.dir * 9.0) + Vector3(0, 0.1, 0)
+		arsenal.select(1)
+		arsenal.force_aim = true
+		for i in 30:
+			var to := target.position + Vector3(0, 1.1, 0) - arsenal.aim_from
+			cam_yaw = atan2(-to.x, -to.z)
+			cam_pitch = -asin(clampf(to.normalized().y, -1, 1))
+			await tree.physics_frame
+		arsenal.force_fire = true
+		for i in 20:
+			await tree.physics_frame
+		arsenal.force_fire = false
+		print("SELFTEST target dist=", target.position.distance_to(hero.global_position), " aim_from=", arsenal.aim_from, " aim=", arsenal.aim_dir, " to=", (target.position + Vector3(0, 1.1, 0) - arsenal.aim_from).normalized())
+		print("SELFTEST shot ped state=", target.state, " ammo=", arsenal.loaded[1], " stars=", police.stars)
+		var d0 := 1e9
+		for i in 1500:
+			await tree.physics_frame
+			if i % 120 == 0 and not police.units.is_empty():
+				var pc: Car = police.units[0].car
+				print("SELFTEST police at ", pc.global_position.snappedf(0.1), " v=", snappedf(pc.linear_velocity.length(), 0.1), " stuck=", police.units[0].stuck)
+			if not police.units.is_empty():
+				d0 = minf(d0, (police.units[0].car as Car).global_position.distance_to(hero.global_position))
+		print("SELFTEST police units=", police.units.size(), " closest=", snappedf(d0, 0.1), " officers=", police.officers.size(), " health=", police.health)
+		if not police.officers.is_empty():
+			print("SELFTEST officer dist=", snappedf((police.officers[0].node as Node3D).global_position.distance_to(hero.global_position), 0.1), " busted_caption=", hud_big.text)
+		arsenal.force_aim = false
 	tree.quit()
 
 
@@ -747,7 +936,29 @@ func _shots(dir: String) -> void:
 			hero.global_position = best.origin + best.basis.z * 7.0 + best.basis.x * 3.0
 			var to := best.origin - hero.global_position
 			cam_yaw = atan2(-to.x, -to.z); cam_pitch = -0.05],
+		["pistol", func():
+			hero.global_position = Vector3(11.0, 0.18, 30.0)
+			cam_yaw = 2.6; cam_pitch = -0.05
+			arsenal.select(1); arsenal.force_aim = true],
+		["rifle", func():
+			cam_yaw = 1.2
+			arsenal.select(2); arsenal.force_fire = true],
+		["gunside", func():
+			arsenal.force_fire = false
+			test_cam = true
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			cam.global_position = hero.global_position + Vector3(0, 1.6, 0) + f * 0.5 + r * 1.7
+			cam.look_at(hero.global_position + Vector3(0, 1.35, 0) + f * 0.3, Vector3.UP)],
+		["pistolside", func():
+			arsenal.select(1)
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			cam.global_position = hero.global_position + Vector3(0, 1.6, 0) + f * 0.5 - r * 1.7
+			cam.look_at(hero.global_position + Vector3(0, 1.35, 0) + f * 0.3, Vector3.UP)],
 		["car", func():
+			test_cam = false
+			arsenal.force_aim = false; arsenal.force_fire = false; arsenal.select(0)
 			var c := _nearest_car(hero.global_position, 999.0)
 			hero.global_position = c.door_point()
 			_toggle_car()],
@@ -760,6 +971,12 @@ func _shots(dir: String) -> void:
 		img.save_jpg(dir + "/" + v[0] + ".jpg", 0.85)
 		if v[0] == "street":
 			await _measure_parts()
+		if v[0] in ["gunside", "pistolside"]:
+			var g: Node3D = arsenal._guns[arsenal.kind]
+			var hb := hero.skel.get_bone_global_pose(hero.skel.find_bone("RightHand"))
+			print("GUN ", v[0], " gun_at=", g.global_position, " scale=", g.global_transform.basis.get_scale(), " vis=", g.is_visible_in_tree(),
+				" hand_at=", hero.skel.global_transform * hb.origin, " hero=", hero.global_position, " skel_scale=", hero.skel.global_transform.basis.get_scale(),
+				" barrel=", g.global_transform.basis.z.normalized(), " aim=", -cam.global_transform.basis.z)
 		print("SHOT ", v[0], " tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 			" draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			" objs=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),

@@ -14,6 +14,7 @@ var yaw := 0.0
 var cam_yaw := 0.0
 var want := Vector3.ZERO
 var walk_mode := false
+var aim_lock := false      ## aiming a gun: face where the camera looks, walk instead of run
 
 
 func _ready() -> void:
@@ -82,7 +83,7 @@ func _physics_process(dt: float) -> void:
 		return
 	var input := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
 	var sprint := Input.is_action_pressed("sprint")
-	var speed := WALK if walk_mode else (SPRINT if sprint else RUN)
+	var speed := WALK if walk_mode or aim_lock else (SPRINT if sprint else RUN)
 	# camera-relative direction
 	var basis := Basis(Vector3.UP, cam_yaw)
 	want = (basis * Vector3(input.x, 0, input.y)) * speed
@@ -98,8 +99,10 @@ func _physics_process(dt: float) -> void:
 	else:
 		velocity.y -= GRAVITY * dt
 	move_and_slide()
-	# turn towards travel in an arc rather than snapping
-	if want.length() > 0.3:
+	# turn towards travel in an arc rather than snapping; when aiming, towards the crosshair
+	if aim_lock:
+		yaw = lerp_angle(yaw, cam_yaw + PI, 1.0 - exp(-16.0 * dt))
+	elif want.length() > 0.3:
 		var target := atan2(want.x, want.z)
 		var turn_rate := lerpf(7.0, 4.5, clampf(hv.length() / SPRINT, 0.0, 1.0))
 		yaw = lerp_angle(yaw, target, 1.0 - exp(-turn_rate * dt))
