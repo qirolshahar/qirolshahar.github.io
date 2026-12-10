@@ -82,4 +82,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 
 ## HD pack (hd/assets — used only by the desktop app on Ultra/4K)
 - hd/assets/vehicles/openx: the same OpenX and Sketchfab cars as above (same authors and licences), rebuilt from the originals without simplification (the Cobalt body at full detail).
+- hd/assets/people: the same Rocketbox people (MIT) with the original 2048 px body and head textures from the Rocketbox repository (normal maps 1024 px), keeping the colour changes made for the game.
 - hd/assets/props: the same CC0 Poly Haven props as above at full mesh detail with 1K textures.
+- hd/assets/tex: ambientCG Facade017, Facade015 and Grass004 (CC0) at 2048 px, colour-matched to the game's versions; road and sidewalk tiles drawn at twice the resolution.
+- hd/assets/trees: the linden and poplar bark (same Sketchfab authors and CC-BY-4.0 licences as above) at 1024 px from the original downloads.

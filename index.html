@@ -2165,7 +2165,7 @@ function loadTrees(){
   const one=(n,sc)=>new Promise(res=>L.load('assets/trees/'+n+'.glb',g=>{
     const bark=new THREE.MeshStandardMaterial({roughness:.95,metalness:0});
     const leaf=new THREE.MeshStandardMaterial({roughness:.8,metalness:0,alphaTest:.5,side:THREE.DoubleSide,color:0xd8e2c8});
-    TL.load('assets/trees/'+n+'_bark.jpg',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;bark.map=t;bark.needsUpdate=true;});
+    TL.load((HD_PACK?HD:'')+'assets/trees/'+n+'_bark.jpg',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;bark.map=t;bark.needsUpdate=true;});
     TL.load('assets/trees/'+n+'_leaf.webp',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXANI;leaf.map=t;leaf.needsUpdate=true;});
     /* wind: the crown sways a little, more at the top, each tree on its own phase */
     leaf.onBeforeCompile=sh=>{sh.uniforms.uWind=treeWind;sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uWind;').replace('#include <begin_vertex>',
@@ -2242,9 +2242,11 @@ cutCards(matLeaf);cutCards(matBark);cutCards(matLeafDepth);
    If a file fails to load the procedural look simply stays. */
 (function(){
   const TLd=new THREE.TextureLoader();
-  const ld=(u,srgb)=>new Promise((res,rej)=>TLd.load('assets/tex/'+u,t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=MAXANI;if(srgb)t.encoding=THREE.sRGBEncoding;res(shrinkTex(t));},undefined,rej));
+  const HD_TEX=new Set(['of5_c.jpg','of5_n.jpg','of6_c.jpg','of6_n.jpg','grass_c.jpg']);
+  const ld=(u,srgb)=>new Promise((res,rej)=>TLd.load((HD_PACK&&HD_TEX.has(u)?HD:'')+'assets/tex/'+u,t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=MAXANI;if(srgb)t.encoding=THREE.sRGBEncoding;res(shrinkTex(t));},undefined,rej));
   const canvasTex=(c,srgb)=>{const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=MAXANI;if(srgb)t.encoding=THREE.sRGBEncoding;return t;};
-  const tile2=(img,dark)=>{const c=cv(1024,1024),g=c.getContext('2d');for(let y=0;y<2;y++)for(let x=0;x<2;x++)g.drawImage(img,x*512,y*512,512,512);if(dark){g.fillStyle='rgba(8,10,14,'+dark+')';g.fillRect(0,0,1024,1024);}return c;};
+  /* HD pack: a 2048 canvas drawn through a 2x transform, so the 1024 px photo keeps its full resolution per tile */
+  const RT=HD_PACK?2:1,tile2=(img,dark)=>{const c=cv(1024*RT,1024*RT),g=c.getContext('2d');g.setTransform(RT,0,0,RT,0,0);for(let y=0;y<2;y++)for(let x=0;x<2;x++)g.drawImage(img,x*512,y*512,512,512);if(dark){g.fillStyle='rgba(8,10,14,'+dark+')';g.fillRect(0,0,1024,1024);}return c;};
   const jobs=[];
   /* buildings */
   /* residential styles 0 and 3 are Uzbek facades (Tashkent balconies, Samarkand majolica): one tile = 3 bays x 2 floors of 3.2 m */
@@ -2271,7 +2273,7 @@ cutCards(matLeaf);cutCards(matBark);cutCards(matLeafDepth);
         g.fillStyle='rgba(225,228,226,.85)';g.fillRect(8*k,0,2*k,1024);g.fillRect(246*k,0,2*k,1024);
         for(let q=0;q<4;q++){g.fillRect(64*k,(q*64+8)*k,2*k,28*k);g.fillRect(190*k,(q*64+8)*k,2*k,28*k);}
         /* worn paint */
-        const R=rng(31);g.globalCompositeOperation='destination-out';for(let q=0;q<900;q++){g.fillStyle='rgba(0,0,0,'+(R()*.5)+')';g.fillRect(R()*1024,R()*1024,2+R()*5,2+R()*9);}g.globalCompositeOperation='destination-over';g.drawImage(tile2(c.image,.38),0,0);g.globalCompositeOperation='source-over';}
+        const R=rng(31);g.globalCompositeOperation='destination-out';for(let q=0;q<900;q++){g.fillStyle='rgba(0,0,0,'+(R()*.5)+')';g.fillRect(R()*1024,R()*1024,2+R()*5,2+R()*9);}g.globalCompositeOperation='destination-over';g.drawImage(tile2(c.image,.38),0,0,1024,1024);g.globalCompositeOperation='source-over';}
       roadWear(g,mark);
       return canvasTex(cc,true);};
     /* a lived-in street: repair patches, cracks, oil drips down the lanes and a manhole, painted into the
@@ -8096,7 +8098,7 @@ async function loadFreeRealAssets(){
   /* far-LOD cars first (37 small files, ~1 MB): every car on the street gets its real look right away */
   {const ids=[...new Set(Object.values(VEH_POOL).flat())];ids.forEach(id=>vehLodMaster(id));}
   const loaded=await Promise.all(peopleFiles.map(async name=>{
-      try{const g=await load('assets/people/'+name+'.glb');REAL_ASSETS.peopleDone=(REAL_ASSETS.peopleDone||0)+1;return{name,...g};}
+      try{const g=await load((HD_PACK?HD:'')+'assets/people/'+name+'.glb');REAL_ASSETS.peopleDone=(REAL_ASSETS.peopleDone||0)+1;return{name,...g};}
       catch(error){console.warn('Person asset unavailable:',name,error);return null;}
     }));
   REAL_ASSETS.people=loaded.filter(Boolean);
