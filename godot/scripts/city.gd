@@ -11,8 +11,11 @@ const END := ORG + NB * PITCH
 const BOFF := 2
 const STADIUM := Vector2i(9, 6)
 const SIDEWALK_H := 0.18
-const TREE_RANGE := 260.0
-const BUILDING_RANGE := 950.0
+## light = the OpenGL renderer for PCs without a graphics card: shorter draw distances
+var light := false
+var TREE_RANGE := 260.0
+var BUILDING_RANGE := 950.0
+var PROP_RANGE := 110.0
 
 const MODELS := {
 	"apartment": "modern_apartment_building.glb", "tower": "apartment_tower_block.glb",
@@ -64,6 +67,10 @@ static func lot_seed(bx: int, bz: int, la: int, lb: int) -> int:
 
 
 func build() -> void:
+	if light:
+		TREE_RANGE = 150.0
+		BUILDING_RANGE = 620.0
+		PROP_RANGE = 60.0
 	_rng.seed = 4242
 	_make_materials()
 	for bx in NB:
@@ -309,6 +316,7 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	anchor.add_child(inst)
 	add_child(anchor)
 	_set_visibility(inst, BUILDING_RANGE)
+	_cull_small_parts(inst, s)
 	# collision: the model's footprint, rotated like the model
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -318,6 +326,15 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	cs.position = Vector3(0, box.size.y * s / 2.0, 0)
 	body.add_child(cs)
 	anchor.add_child(body)
+
+
+## small parts of a building (rooftop units, planters, window frames...) are not drawn from far away: they are
+## most of a building's draw calls and invisible at that distance
+func _cull_small_parts(n: Node, s: float) -> void:
+	for mi in Car._meshes(n):
+		var sz: Vector3 = (mi as MeshInstance3D).mesh.get_aabb().size * s
+		if maxf(sz.x, maxf(sz.y, sz.z)) < 9.0:
+			(mi as GeometryInstance3D).visibility_range_end = 140.0 if light else 220.0
 
 
 func _set_visibility(n: Node, dist: float) -> void:
@@ -516,7 +533,7 @@ func _flush_props() -> void:
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mmi.visibility_range_end = 110.0
+			mmi.visibility_range_end = PROP_RANGE
 			mmi.visibility_range_end_margin = 15.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			add_child(mmi)
@@ -539,6 +556,10 @@ func _lamp_mesh() -> Mesh:
 	pole.top_radius = 0.07
 	pole.bottom_radius = 0.11
 	pole.height = 7.4
+	pole.radial_segments = 8
+	pole.rings = 1
+	pole.cap_top = false
+	pole.cap_bottom = false
 	_part(am, pole, Vector3(0, 3.7, 0), _mats["metal"])
 	var arm := BoxMesh.new()
 	arm.size = Vector3(0.1, 0.1, 2.6)
@@ -600,15 +621,28 @@ func _build_street_dressing() -> void:
 				if _rng.randf() < 0.45:
 					var pp: Vector3 = o + dir * (t + _rng.randf() * 6.0) + nrm * 2.2
 					parking_spots.append([pp, atan2(dir.x, dir.z) + (PI if _rng.randf() < 0.0 else 0.0)])
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = _lamp_mesh()
-	mm.instance_count = lamps.size()
-	for i in lamps.size():
-		mm.set_instance_transform(i, lamps[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	add_child(mmi)
+	# one MultiMesh per block so only the nearby lamps are drawn
+	var lamp_mesh := _lamp_mesh()
+	var by_chunk := {}
+	for xf in lamps:
+		var k := _chunk((xf as Transform3D).origin)
+		if not by_chunk.has(k):
+			by_chunk[k] = []
+		(by_chunk[k] as Array).append(xf)
+	for k in by_chunk:
+		var list: Array = by_chunk[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = lamp_mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.visibility_range_end = 220.0 if light else 400.0
+		mmi.visibility_range_end_margin = 20.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
 
 
 ## night factor 0..1 lights the lamp heads

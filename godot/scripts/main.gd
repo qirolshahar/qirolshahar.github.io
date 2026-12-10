@@ -40,9 +40,12 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		_test_mode = _test_mode or a.begins_with("--shots=")
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if _pick_renderer():
+		return
 	_inputs()
 	_environment()
 	city = City.new()
+	city.light = _light()
 	add_child(city)
 	city.build()
 	city.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -167,15 +170,22 @@ func _apply_quality() -> void:
 	env.volumetric_fog_density = 0.004
 	env.volumetric_fog_length = 180.0
 	env.glow_enabled = quality >= 1
+	if _light():
+		# the OpenGL renderer has no SSAO, SSR, SSIL, SDFGI, volumetric fog or TAA
+		env.ssao_enabled = false
+		env.ssil_enabled = false
+		env.ssr_enabled = false
+		env.sdfgi_enabled = false
+		env.volumetric_fog_enabled = false
 	sun.shadow_enabled = shadows
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [70.0, 90.0, 140.0, 200.0][quality]
 	env.fog_density = [0.0024, 0.0019, 0.0014, 0.0011][quality]
-	vp.use_taa = quality >= 2
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality < 2 else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.use_taa = quality >= 2 and not _light()
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if (quality < 2 or _light()) else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.msaa_3d = Viewport.MSAA_DISABLED
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == 0 else Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = 0.7 if quality == 0 else 1.0
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == 0 and not _light() else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = [0.7, 0.85, 1.0, 1.0][quality] if _light() else (0.7 if quality == 0 else 1.0)
 	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8][quality]
 	RenderingServer.directional_shadow_atlas_set_size(2048 if quality < 3 else 4096, true)
 	if cam:
@@ -423,6 +433,16 @@ func _hud() -> void:
 	sh.text = "Soyalar"
 	sh.toggled.connect(func(on): shadows = on; _apply_quality())
 	box.add_child(sh)
+	var rl := Label.new()
+	rl.text = "Render: " + ("Yengil (videokartasiz kompyuter)" if _light() else "To'liq (videokarta)")
+	box.add_child(rl)
+	var rb := Button.new()
+	rb.text = "To'liq renderga o'tish (videokarta kerak)" if _light() else "Yengil renderga o'tish (videokartasiz)"
+	rb.pressed.connect(func():
+		var m := "forward_plus" if _light() else "gl_compatibility"
+		_save_renderer(m)
+		_restart_with(m))
+	box.add_child(rb)
 	var fs := Button.new()
 	fs.text = "To'liq ekran (F11)"
 	fs.pressed.connect(func():
@@ -517,6 +537,8 @@ func _shots(dir: String) -> void:
 			await tree.process_frame
 		var img := get_viewport().get_texture().get_image()
 		img.save_jpg(dir + "/" + v[0] + ".jpg", 0.85)
+		if v[0] == "street":
+			await _measure_parts()
 		print("SHOT ", v[0], " tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 			" draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			" objs=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
@@ -554,3 +576,92 @@ func _governor(dt: float) -> void:
 		return
 	_note_t = 5.0
 	_apply_quality()
+
+
+# ---------------------------------------------------------------- renderer choice
+## The game starts on the light OpenGL renderer, which runs on built-in (integrated) graphics and old drivers.
+## On a PC with a real graphics card it switches itself once to the full Forward+ renderer (shadows, SSR, GI).
+## The choice is kept in settings and in override.cfg next to the .exe, so later starts open straight in it.
+static func _light() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
+func _has_graphics_card() -> bool:
+	if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
+		return true
+	var nm := (RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name()).to_lower()
+	for k in ["geforce", "rtx", "gtx", "quadro", "radeon rx", "radeon pro", "arc a", "arc b"]:
+		if nm.contains(k):
+			return true
+	return false
+
+
+func _save_renderer(m: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load("user://settings.cfg")
+	cf.set_value("gfx2", "renderer", m)
+	cf.save("user://settings.cfg")
+
+
+## true when the game is being restarted in the other renderer
+func _pick_renderer() -> bool:
+	if _test_mode or not OS.has_feature("template"):
+		return false
+	var cf := ConfigFile.new()
+	var want := ""
+	if cf.load("user://settings.cfg") == OK:
+		want = String(cf.get_value("gfx2", "renderer", ""))
+	if want == "":
+		want = "forward_plus" if _has_graphics_card() else "gl_compatibility"
+		_save_renderer(want)
+		if want == "gl_compatibility":
+			cf.load("user://settings.cfg")
+			cf.set_value("gfx2", "quality", 0)
+			cf.save("user://settings.cfg")
+	var cur := RenderingServer.get_current_rendering_method()
+	if want == cur or OS.get_cmdline_args().has("--rendering-method"):
+		return false
+	_restart_with(want)
+	return true
+
+
+func _restart_with(m: String) -> void:
+	var f := FileAccess.open(OS.get_executable_path().get_base_dir().path_join("override.cfg"), FileAccess.WRITE)
+	if f:
+		f.store_string("[rendering]\nrenderer/rendering_method=\"%s\"\n" % m)
+		f.close()
+	OS.create_process(OS.get_executable_path(), ["--rendering-method", m])
+	get_tree().quit()
+
+
+func _tris() -> String:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	return "%d tris %d draws" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)]
+
+
+func _measure_parts() -> void:
+	print("PART all ", await _tris())
+	for c in cars:
+		c.visible = false
+	print("PART -cars ", await _tris())
+	var mms: Array = []
+	for ch in city.get_children():
+		if ch is MultiMeshInstance3D:
+			mms.append(ch)
+			ch.visible = false
+	print("PART -multimeshes(trees,props,lamps,marks) ", await _tris())
+	for ch in city.get_children():
+		if ch is Node3D and not (ch is MultiMeshInstance3D) and not (ch is StaticBody3D) and ch.get_child_count() > 0:
+			ch.visible = false
+	print("PART -buildings ", await _tris())
+	hero.visible = false
+	print("PART -hero ", await _tris())
+	for ch in city.get_children():
+		if ch is Node3D:
+			ch.visible = true
+	for m in mms:
+		m.visible = true
+	for c in cars:
+		c.visible = true
+	hero.visible = true
