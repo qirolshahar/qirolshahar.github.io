@@ -10,7 +10,7 @@ var model_id := ""
 var paint_color := Color.BLACK
 var driver: Node = null
 var max_engine := 5200.0
-var max_brake := 60.0
+var max_brake := 110.0
 var max_steer := 0.55
 var top_speed := 50.0
 var length := 4.5
@@ -74,19 +74,21 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		vw.use_as_steering = front
 		vw.use_as_traction = true
 		vw.wheel_radius = radius
-		vw.wheel_rest_length = 0.16
-		vw.suspension_travel = 0.2
-		vw.suspension_stiffness = 42.0
-		vw.suspension_max_force = 12000.0
-		vw.damping_compression = 2.4
-		vw.damping_relaxation = 3.0
-		vw.wheel_friction_slip = 2.6 if front else 2.4
-		vw.wheel_roll_influence = 0.12
-		vw.position = centre + Vector3(0, vw.wheel_rest_length * 0.75, 0)
+		# suspension (Godot's scale: damping 0.3-0.5 for a road car; the old 2.4/3.0 made it shudder)
+		vw.wheel_rest_length = 0.14
+		vw.suspension_travel = 0.18
+		vw.suspension_stiffness = 38.0
+		vw.suspension_max_force = 14000.0
+		vw.damping_compression = 0.38
+		vw.damping_relaxation = 0.55
+		vw.wheel_friction_slip = 2.2 if front else 2.0
+		vw.wheel_roll_influence = 0.04   # small: the body leans in turns but does not tip over
+		# the VehicleWheel3D's own origin is the wheel centre (it hangs rest_length below its mount point)
+		vw.position = centre + Vector3(0, vw.wheel_rest_length, 0)
 		add_child(vw)
 		wn.get_parent().remove_child(wn)
 		vw.add_child(wn)
-		(wn as Node3D).position = Vector3(0, -vw.wheel_rest_length * 0.75, 0)
+		(wn as Node3D).position = Vector3.ZERO
 		(wn as Node3D).rotation = Vector3(0, -PI / 2.0, 0)
 		_wheels.append(vw)
 		ground = minf(ground, centre.y - radius)
@@ -98,7 +100,9 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	cs.shape = sh
 	cs.position = Vector3(box.get_center().x, (bottom + box.end.y) / 2.0, box.get_center().z)
 	add_child(cs)
-	center_of_mass = Vector3(0, ground + radius + 0.15, box.get_center().z * 0.5)
+	# low centre of mass: real cars keep it near axle height, which is what stops them rolling over in turns
+	center_of_mass = Vector3(0, ground + radius * 0.7, box.get_center().z * 0.5)
+	angular_damp = 0.6
 	# vans and SUVs: heavier and slower
 	var vol := box.size.x * box.size.y * box.size.z
 	if vol > 16.0:
@@ -207,6 +211,11 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 			wh.wheel_friction_slip = 1.1
 		elif not wh.use_as_steering:
 			wh.wheel_friction_slip = 2.4
+	# anti-roll bar: push the body back upright when it leans hard (keeps cars on four wheels in fast turns)
+	var up := global_transform.basis.y
+	if up.y > 0.3:
+		var lean := up.cross(Vector3.UP)
+		apply_torque(lean * mass * 9.0 * (1.0 if up.y < 0.97 else 0.4))
 	if has_meta("brake_mat"):
 		(get_meta("brake_mat") as StandardMaterial3D).emission_energy_multiplier = 4.0 if (brk > 3.0 or handbrake) else 0.4
 

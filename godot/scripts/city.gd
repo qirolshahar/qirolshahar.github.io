@@ -280,17 +280,17 @@ func _template(file: String) -> Dictionary:
 			var sz := (xf * m.get_aabb()).size
 			var groups: Dictionary = small if maxf(sz.x, maxf(sz.y, sz.z)) < 6.0 else big
 			for si in m.get_surface_count():
-				_bake_add(groups, m, si, (mi as MeshInstance3D).get_active_material(si), xf)
+				_bake_add(groups, m, si, (mi as MeshInstance3D).get_active_material(si), xf, String(mi.name))
 		inst.free()
 		t = {"aabb": box, "big": _bake_mesh(big), "small": _bake_mesh(small)}
 	_templates[file] = t
 	return t
 
 
-func _bake_add(groups: Dictionary, m: Mesh, si: int, mat: Material, xf: Transform3D) -> void:
+func _bake_add(groups: Dictionary, m: Mesh, si: int, mat: Material, xf: Transform3D, part := "") -> void:
 	var bm := mat as BaseMaterial3D
 	var plain := bm == null or (bm.albedo_texture == null and not bm.emission_enabled
-		and bm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED)
+		and bm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED) or part == "glass" or part.ends_with("_textured_panels")
 	var key: Variant = "vc" if plain else mat
 	if not groups.has(key):
 		groups[key] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "uv": PackedVector2Array(),
@@ -313,12 +313,16 @@ func _bake_add(groups: Dictionary, m: Mesh, si: int, mat: Material, xf: Transfor
 	g.c = PackedColorArray()
 	g.i = PackedInt32Array()
 	var base := gv.size()
-	var col := (bm.albedo_color if bm else Color(0.7, 0.7, 0.7)) * Color(0.76, 0.78, 0.82, 1.0)
+	var col := (bm.albedo_color if bm else Color(0.7, 0.7, 0.7)).srgb_to_linear()
+	# walls and panels take the building's colour, frames and fins its trim colour, windows are tinted glass
+	col.a = 1.0 if part in ["interior_core", "roof_penthouse", "concrete_edge", "stone_column", "metal_fin"] else \
+		(0.5 if part in ["metal", "bronze"] or part.ends_with("_textured_panels") else (0.25 if part == "glass" else 0.0))
 	var nb := xf.basis.inverse().transposed()
 	for k in verts.size():
 		gv.append(xf * verts[k])
 		gn.append((nb * (norms[k] as Vector3)).normalized() if norms != null else Vector3.UP)
-		guv.append(uvs[k] if uvs != null else Vector2.ZERO)
+		# plain parts carry their colour mask in UV.x (vertex colour alpha does not reach the shader)
+		guv.append(Vector2(col.a, 0.0) if plain else (uvs[k] if uvs != null else Vector2.ZERO))
 		if plain:
 			gc.append(col)
 	if idx != null and (idx as PackedInt32Array).size() > 0:
@@ -363,13 +367,28 @@ func _bake_mesh(groups: Dictionary) -> Mesh:
 
 func _building_vc_mat() -> Material:
 	if not _mats.has("bld_vc"):
-		var m := StandardMaterial3D.new()
-		m.vertex_color_use_as_albedo = true
-		m.vertex_color_is_srgb = true
-		m.roughness = 0.65
-		m.metallic = 0.3
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/building.gdshader")
 		_mats["bld_vc"] = m
 	return _mats["bld_vc"]
+
+
+## facade colours (sRGB): warm plaster, terracotta, sand, sky, mint, coral, mustard, brick, teal, white, slate...
+const FACADES := {
+	"down": [Color("dfe7ee"), Color("7ea6c4"), Color("c98f6b"), Color("4f7f8c"), Color("e2d3b5"), Color("9aa7b4"),
+		Color("6f9a8d"), Color("f1ede6"), Color("b5655a"), Color("3d5a80"), Color("d9b65c")],
+	"mid": [Color("e8c08a"), Color("c8664a"), Color("6fb3bd"), Color("e6dcc8"), Color("8fbf7f"), Color("e0905e"),
+		Color("e0b84a"), Color("a64b42"), Color("5f93c4"), Color("f0ebe1"), Color("7a6aa8")],
+	"out": [Color("f2c98a"), Color("e57a5a"), Color("7fcbb8"), Color("f3e1b5"), Color("b3d67f"), Color("eba24a"),
+		Color("d8697a"), Color("7fa8e0"), Color("c2764f"), Color("f5f0e6"), Color("a58ad0"), Color("4fb0a0")],
+}
+
+
+func _facade(zone: String, seed: int) -> Color:
+	var pal: Array = FACADES.get(zone, FACADES.out)
+	var c: Color = (pal[absi(seed >> 3) % pal.size()] as Color).srgb_to_linear()
+	c.a = [0.8, 0.8, 0.45, 0.1][absi(seed >> 11) & 3]   # trim: light, light, anthracite, deeper shade
+	return c
 
 
 static func _scene_aabb(root: Node3D) -> AABB:
@@ -391,7 +410,8 @@ static func _scene_aabb(root: Node3D) -> AABB:
 	return box
 
 
-func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, rot: float, target_h: float) -> void:
+func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, rot: float, target_h: float,
+		colour := Color(0.8, 0.8, 0.8, 0.12)) -> void:
 	var t := _template(MODELS[model])
 	if t.is_empty():
 		return
@@ -411,7 +431,7 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	var key: String = MODELS[model] + "|" + str(Vector2i(int(floor((cx - ORG) / (PITCH * 2.0))), int(floor((cz - ORG) / (PITCH * 2.0)))))
 	if not _bld_xf.has(key):
 		_bld_xf[key] = []
-	(_bld_xf[key] as Array).append(xf)
+	(_bld_xf[key] as Array).append([xf, colour])
 	# collision: the model's footprint, rotated like the model
 	var body := StaticBody3D.new()
 	body.transform = at
@@ -435,10 +455,12 @@ func _flush_buildings() -> void:
 				continue
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
 			mm.mesh = t[part]
 			mm.instance_count = xfs.size()
 			for i in xfs.size():
-				mm.set_instance_transform(i, xfs[i])
+				mm.set_instance_transform(i, xfs[i][0])
+				mm.set_instance_custom_data(i, xfs[i][1])
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.visibility_range_end = BUILDING_RANGE if part == "big" else (140.0 if light else 220.0)
@@ -489,7 +511,7 @@ func _build_buildings() -> void:
 					var pool: Array = POOLS.get(zone, POOLS.out)
 					model = pool[seed % pool.size()]
 					th = 76.0 + seed % 29 if zone == "down" else (39.0 + seed % 22 if zone == "mid" else 24.0 + seed % 13)
-				_place_building(model, x0, z0, x1, z1, rotations[(seed >> 7) & 3], th)
+				_place_building(model, x0, z0, x1, z1, rotations[(seed >> 7) & 3], th, _facade(zone, seed))
 
 
 # ---------------------------------------------------------------- parks, trees, props

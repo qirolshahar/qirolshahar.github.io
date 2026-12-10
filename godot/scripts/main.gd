@@ -710,11 +710,14 @@ func _selftest() -> void:
 	print("SELFTEST drove ", snappedf(c0.distance_to(c1), 0.1), " m, along fwd=", snappedf((c1 - c0).dot(fwd), 0.1),
 		" speed=", int(car.speed_kmh()), " km/h, up=", snappedf(car.global_transform.basis.y.y, 0.01), " y=", snappedf(c1.y, 0.01))
 	Input.action_press("move_left")
-	for i in 90:
+	var min_up := 1.0
+	for i in 150:
 		await tree.physics_frame
+		min_up = minf(min_up, car.global_transform.basis.y.y)
 	Input.action_release("move_left")
+	print("SELFTEST hard turn min_up=", snappedf(min_up, 0.01), " (1 = level, <0.5 = rolling over)")
 	Input.action_release("move_fwd")
-	print("SELFTEST turned yaw ", snappedf(rad_to_deg(car.rotation.y), 1.0), " speed=", int(car.speed_kmh()))
+	print("SELFTEST turned yaw ", snappedf(rad_to_deg(car.rotation.y), 1.0), " speed=", int(car.speed_kmh()), " up=", snappedf(car.global_transform.basis.y.y, 0.01))
 	Input.action_press("move_back")
 	for i in 240:
 		await tree.physics_frame
