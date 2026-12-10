@@ -335,7 +335,7 @@ try {
   // Exercise event-to-voice routing: a civilian hit, a nearby scare, and a police chase.
   const voiceProbe = await page.evaluate(() => {
     const game = window.__game, events = [], originalSay = game.VOX.say;
-    const oldWanted = game.me.wanted, oldSpeed = game.me.spd, oldWantedTimer = game.me.wT;
+    const oldWanted = game.me.wanted, oldSpeed = game.me.spd, oldWantedTimer = game.me.wT, oldWeapon = game.me.wi;
     const civilians = game.PEDS.filter(p => p.kind === 'civ' && !p.dead);
     const victim = civilians[0], runner = civilians[1];
     const snapshots = [victim, runner].filter(Boolean).map(p => ({
@@ -343,6 +343,7 @@ try {
     }));
     game.VOX.say = category => { events.push(category); return true; };
     try {
+      game.me.wi = 0; // a bare-handed hit: the hero may now start the game holding a pistol
       if (victim) { victim.hp = Math.max(20, victim.hp); victim.dead = false; game.damagePed(victim, 1, true, false); }
       if (runner) { runner.dead = false; runner.state = 'walk'; runner.x = game.me.x + 4; runner.z = game.me.z; runner.y = game.me.y; game.scare(runner.x, runner.z, 5); }
       game.me.wanted = 1; game.me.spd = 0;
@@ -353,7 +354,7 @@ try {
       if (officer.h.g.parent) officer.h.g.parent.remove(officer.h.g);
     } finally {
       for (const old of snapshots) Object.assign(old.p, {x:old.x,y:old.y,z:old.z,hp:old.hp,dead:old.dead,state:old.state,t:old.t,fx:old.fx,fz:old.fz});
-      game.me.wanted = oldWanted; game.me.spd = oldSpeed; game.me.wT = oldWantedTimer;
+      game.me.wanted = oldWanted; game.me.spd = oldSpeed; game.me.wT = oldWantedTimer; game.me.wi = oldWeapon;
       game.VOX.say = originalSay;
     }
     return events;
