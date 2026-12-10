@@ -1444,7 +1444,7 @@ const dist2=(ax,az,bx,bz)=>(ax-bx)*(ax-bx)+(az-bz)*(az-bz);
 const S={state:'menu',shadows:false,rain:false,sound:true,name:'',gender:'m',t:0,hour:10.5,paused:false};
 S.fps=true;S.steps=true;try{const sv=JSON.parse(localStorage.getItem('qirolshahar')||'{}');['rain','sound','name','gender','fps','steps'].forEach(k=>{if(sv[k]!==undefined)S[k]=sv[k];});}catch(e){}
 function save(){try{localStorage.setItem('qirolshahar',JSON.stringify({rain:S.rain,sound:S.sound,name:S.name,gender:S.gender,gfx:GFX_SAVED_NOW(),fps:S.fps,steps:S.steps}));}catch(e){}}
-let _gfxPick=null;const GFX_SAVED_NOW=()=>_gfxPick||(()=>{try{return JSON.parse(localStorage.getItem('qirolshahar')||'{}').gfx||'auto';}catch(e){return 'auto';}})();
+let _gfxPick=null;const GFX_SAVED_NOW=()=>_gfxPick||GFX_SAVED;
 
 /* ====================== RENDERER ====================== */
 const app=$('app'), glc=$('gl');
@@ -1455,7 +1455,9 @@ const MOBILE_UA=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(w
 const IGPU=/Intel|UHD|Iris|HD Graphics|Vega|Radeon\(TM\) Graphics|Radeon Graphics|Mali|Adreno|PowerVR|SwiftShader|llvmpipe|Microsoft Basic/i.test(GPU_NAME)&&!/RTX|GTX|Radeon RX|Arc\(TM\) A|Arc A/i.test(GPU_NAME);
 const SMOKE_TEST_MODE=new URLSearchParams(location.search).get('smoke')==='1';
 const QPARAM=new URLSearchParams(location.search).get('q');
-const GFX_SAVED=(()=>{try{return JSON.parse(localStorage.getItem('qirolshahar')||'{}').gfx||'auto';}catch(e){return 'auto';}})();
+/* the Windows/desktop app (desktop/main.js) adds QirolShaharDesktop to the user agent: there it starts on Ultra 4K */
+const DESKTOP_APP=/QirolShaharDesktop/.test(navigator.userAgent);
+const GFX_SAVED=(()=>{const dflt=DESKTOP_APP?'ultra':'auto';try{return JSON.parse(localStorage.getItem('qirolshahar')||'{}').gfx||dflt;}catch(e){return dflt;}})();
 /* Browser smoke tests use the lightest device profile so headless software rendering remains responsive;
    production visits keep their saved or explicitly requested graphics level, including GTA REALISTIK 4K. */
 const GFX=SMOKE_TEST_MODE?'vlow':(['vlow','low','high','ultra'].includes(QPARAM)?QPARAM:GFX_SAVED); // auto | vlow | low | high | ultra

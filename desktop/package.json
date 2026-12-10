@@ -1,0 +1,35 @@
+{
+  "name": "qirol-shahar",
+  "productName": "Qirol Shahar",
+  "version": "1.0.0",
+  "description": "Qirol Shahar - kompyuter versiyasi",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "prepare-game": "node prepare.mjs",
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:linux": "electron-builder --linux dir --publish never"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "io.github.qirolshahar.game",
+    "productName": "Qirol Shahar",
+    "copyright": "Qirol Shahar",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "package.json", "game/**/*", "vendor/**/*"],
+    "asar": false,
+    "win": { "target": ["nsis"], "icon": "build/icon.png", "artifactName": "QirolShahar-Setup.exe" },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Qirol Shahar"
+    },
+    "linux": { "target": ["dir"], "icon": "build/icon.png", "category": "Game" }
+  }
+}

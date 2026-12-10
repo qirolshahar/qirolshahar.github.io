@@ -1,0 +1,52 @@
+name: Qirol Shahar Windows app
+
+# Builds the Windows installer (desktop/, Electron) and puts it on the rolling "desktop-latest" release, so the
+# download link never changes:
+# https://github.com/qirolshahar/qirolshahar.github.io/releases/download/desktop-latest/QirolShahar-Setup.exe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['index.html', 'assets/**', 'vox/**', 'desktop/**', '.github/workflows/desktop-windows.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-windows
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Electron and the packager
+        run: npm ci --no-audit --no-fund
+      - name: Copy the game and bundle its CDN scripts and fonts
+        run: node prepare.mjs
+      - name: Version
+        shell: bash
+        run: npm pkg set version=1.0.${{ github.run_number }}
+      - name: Build the installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Publish to the desktop-latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          if ! gh release view desktop-latest >/dev/null 2>&1; then
+            gh release create desktop-latest --title "Qirol Shahar - Windows" --notes "Kompyuter versiyasi. QirolShahar-Setup.exe ni yuklab oling va o'rnating." --latest
+          fi
+          gh release upload desktop-latest dist/QirolShahar-Setup.exe --clobber
+          gh release edit desktop-latest --notes "Kompyuter versiyasi (Windows 10/11, 64-bit). QirolShahar-Setup.exe ni yuklab oling va o'rnating. Versiya 1.0.${{ github.run_number }}, commit ${GITHUB_SHA::7}."
