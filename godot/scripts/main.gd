@@ -736,6 +736,17 @@ func _shots(dir: String) -> void:
 	for i in 20:
 		await tree.process_frame
 	var views := [["street", func(): cam_yaw = 2.6; cam_pitch = -0.1],
+		["corner", func():
+			hero.global_position = Vector3(11.0, 0.18, 24.0)
+			cam_yaw = 0.0; cam_pitch = 0.12],
+		["stop", func():
+			var best: Transform3D = city.bus_stops[0]
+			for b in city.bus_stops:
+				if (b as Transform3D).origin.length() < best.origin.length():
+					best = b
+			hero.global_position = best.origin + best.basis.z * 7.0 + best.basis.x * 3.0
+			var to := best.origin - hero.global_position
+			cam_yaw = atan2(-to.x, -to.z); cam_pitch = -0.05],
 		["car", func():
 			var c := _nearest_car(hero.global_position, 999.0)
 			hero.global_position = c.door_point()

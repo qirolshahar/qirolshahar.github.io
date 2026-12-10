@@ -46,6 +46,9 @@ void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
+
+#include "res://shaders/sky_refl.gdshaderinc"
+
 void fragment() {
 	vec3 col = cust.rgb;
 	float rough = 0.88;
@@ -87,10 +90,17 @@ void fragment() {
 					bool glass = abs(q.x) < win.x * 0.5 && q.y > 0.0 && q.y < win.y;
 					if (glass) {
 						float h = hash(vec2(bi, k) + floor(wpos.xz * 0.02));
-						col = mix(vec3(0.035, 0.05, 0.07), vec3(0.16, 0.2, 0.26), h * 0.6 + 0.2 * (q.y / win.y));
-						rough = 0.1;
-						metal = 0.6;
-						emis = vec3(1.0, 0.78, 0.5) * night * step(0.55, h) * 0.9;
+						vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+						vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
+						float fres = 0.2 + 0.8 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+						vec3 room = mix(vec3(0.07, 0.065, 0.06), vec3(0.2, 0.18, 0.15), h) * (1.0 - night * 0.8);
+						// some rooms with the blinds down
+						room = mix(room, vec3(0.3, 0.29, 0.26), step(0.82, h) * step(win.y * (0.3 + h * 0.5), q.y));
+						emis = mix(room, sky_refl(reflect(-wv, wn)) * (0.75 - night * 0.55), fres);
+						emis += vec3(1.0, 0.78, 0.5) * night * step(0.55, h) * 0.9;
+						col = vec3(0.02, 0.025, 0.03);
+						rough = 0.05;
+						metal = 0.2;
 					} else {
 						col = frame_col;
 						rough = 0.5;

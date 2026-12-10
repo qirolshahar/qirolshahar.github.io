@@ -112,18 +112,20 @@ func _lamp_mat(c: Color) -> StandardMaterial3D:
 
 
 func _build_signals() -> void:
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.08, 0.08, 0.09)
-	dark.roughness = 0.6
 	for ax in 2:
 		_mats["r%d" % ax] = _lamp_mat(Color.RED)
 		_mats["a%d" % ax] = _lamp_mat(Color.ORANGE)
 		_mats["g%d" % ax] = _lamp_mat(Color.GREEN)
+		_mats["h%d" % ax] = _lamp_mat(Color.RED)     # don't walk
+		_mats["w%d" % ax] = _lamp_mat(Color.WHITE)   # walk
 	var poles: Array = []
-	var heads: Array = []
 	var lamps := {}
 	for k in _mats:
 		lamps[k] = []
+	var lamp_pos := StreetKit.signal_lamps()
+	var ped_pos := StreetKit.signal_ped_lamps()
+	var body := StaticBody3D.new()
+	add_child(body)
 	for i in City.NB + 1:
 		for j in City.NB + 1:
 			var c := Vector3(City.gl(i), 0, City.gl(j))
@@ -135,45 +137,59 @@ func _build_signals() -> void:
 						continue
 					var fwd := TrafficCar.fwd_of(ax, d)
 					var right := Vector3(0, 0, d) if ax == 0 else Vector3(-d, 0, 0)
-					var base := c - fwd * (City.RH + 0.7) + right * (City.RH + 0.7) + Vector3(0, City.SIDEWALK_H, 0)
-					var face := Basis.looking_at(fwd, Vector3.UP)   # -Z looks back at the cars
-					poles.append(Transform3D(Basis(), base))
-					heads.append(Transform3D(face, base + Vector3(0, 4.3, 0)))
+					# a mast arm on the far right corner, reaching back over the lanes towards the waiting cars
+					var base := c + fwd * (City.RH + 0.9) + right * (City.RH + 0.9) + Vector3(0, City.SIDEWALK_H, 0)
+					var xf := Transform3D(Basis.looking_at(fwd, Vector3.UP), base)
+					poles.append(xf)
 					for li in 3:
 						var key: String = ["r", "a", "g"][li] + str(ax)
-						(lamps[key] as Array).append(Transform3D(face, base + Vector3(0, 4.62 - li * 0.32, 0) - fwd * 0.16))
-	var pole := CylinderMesh.new()
-	pole.top_radius = 0.06
-	pole.bottom_radius = 0.08
-	pole.height = 4.4
-	pole.radial_segments = 8
-	pole.rings = 1
-	_mm(pole, dark, poles, Vector3(0, 2.2, 0))
-	var box := BoxMesh.new()
-	box.size = Vector3(0.34, 1.05, 0.26)
-	_mm(box, dark, heads, Vector3.ZERO)
-	var disc := QuadMesh.new()
-	disc.size = Vector2(0.22, 0.22)
+						for p in lamp_pos[li]:
+							(lamps[key] as Array).append(xf * Transform3D(Basis(), p))
+					# walkers along the arm cross the road of the other axis
+					var pax := 1 - ax
+					(lamps["h%d" % pax] as Array).append(xf * Transform3D(Basis(), ped_pos[0]))
+					(lamps["w%d" % pax] as Array).append(xf * Transform3D(Basis(), ped_pos[1]))
+					var cs := CollisionShape3D.new()
+					var sh := CylinderShape3D.new()
+					sh.radius = 0.2
+					sh.height = 7.0
+					cs.shape = sh
+					cs.position = base + Vector3(0, 3.5, 0)
+					body.add_child(cs)
+	_mm(StreetKit.signal_mesh(), null, poles, Vector3.ZERO)
+	var lens := StreetKit.lens_mesh()
+	var ped := StreetKit.ped_lens_mesh()
 	for k in lamps:
-		_mm(disc, _mats[k], lamps[k], Vector3.ZERO)
+		_mm(ped if (k as String).begins_with("h") or (k as String).begins_with("w") else lens, _mats[k], lamps[k], Vector3.ZERO)
 	_update_lamps()
 
 
+## one MultiMesh per city block, drawn only near the camera
 func _mm(mesh: Mesh, mat: Material, xfs: Array, off: Vector3, flip := false) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = xfs.size()
-	for i in xfs.size():
-		var xf: Transform3D = xfs[i]
-		if flip:
-			xf.basis = xf.basis * Basis(Vector3.UP, PI)
-		mm.set_instance_transform(i, xf.translated_local(off))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
+	var by_chunk := {}
+	for xf in xfs:
+		var k := City._chunk((xf as Transform3D).origin)
+		if not by_chunk.has(k):
+			by_chunk[k] = []
+		(by_chunk[k] as Array).append(xf)
+	for k in by_chunk:
+		var list: Array = by_chunk[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			var xf: Transform3D = list[i]
+			if flip:
+				xf.basis = xf.basis * Basis(Vector3.UP, PI)
+			mm.set_instance_transform(i, xf.translated_local(off))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 170.0 if light else 280.0
+		mmi.visibility_range_end_margin = 20.0
+		add_child(mmi)
 
 
 func _update_lamps() -> void:
@@ -182,6 +198,9 @@ func _update_lamps() -> void:
 		(_mats["r%d" % ax] as StandardMaterial3D).albedo_color = Color(1, 0.08, 0.05) if st == "r" else Color(0.18, 0.03, 0.03)
 		(_mats["a%d" % ax] as StandardMaterial3D).albedo_color = Color(1, 0.6, 0.05) if st == "a" else Color(0.18, 0.12, 0.02)
 		(_mats["g%d" % ax] as StandardMaterial3D).albedo_color = Color(0.1, 1, 0.35) if st == "g" else Color(0.02, 0.15, 0.05)
+		var walk := walk_allowed(ax)
+		(_mats["h%d" % ax] as StandardMaterial3D).albedo_color = Color(0.15, 0.04, 0.02) if walk else Color(1, 0.35, 0.08)
+		(_mats["w%d" % ax] as StandardMaterial3D).albedo_color = Color(0.9, 0.95, 1.0) if walk else Color(0.06, 0.07, 0.08)
 
 
 # ---------------------------------------------------------------- spawning

@@ -700,23 +700,51 @@ func _part(am: ArrayMesh, prim: PrimitiveMesh, off: Vector3, mat: Material) -> v
 
 
 func _lamp_mesh() -> Mesh:
-	var am := ArrayMesh.new()
-	var pole := CylinderMesh.new()
-	pole.top_radius = 0.07
-	pole.bottom_radius = 0.11
-	pole.height = 7.4
-	pole.radial_segments = 8
-	pole.rings = 1
-	pole.cap_top = false
-	pole.cap_bottom = false
-	_part(am, pole, Vector3(0, 3.7, 0), _mats["metal"])
-	var arm := BoxMesh.new()
-	arm.size = Vector3(0.1, 0.1, 2.6)
-	_part(am, arm, Vector3(0, 7.35, 1.3), _mats["metal"])
-	var head := BoxMesh.new()
-	head.size = Vector3(0.36, 0.12, 0.7)
-	_part(am, head, Vector3(0, 7.25, 2.5), _mats["lamp"])
-	return am
+	return StreetKit.street_light_mesh(_mats["lamp"])
+
+
+var _shelters: Array = []     ## [Transform3D, ad index]
+var bus_stops: Array = []     ## Transform3D of every shelter (+Z faces the road)
+var _drains: Array = []       ## Transform3D of kerb drain grates
+
+
+func _chunked_mm(mesh: Mesh, xfs: Array, range_end: float) -> void:
+	var by_chunk := {}
+	for xf in xfs:
+		var k := _chunk((xf as Transform3D).origin)
+		if not by_chunk.has(k):
+			by_chunk[k] = []
+		(by_chunk[k] as Array).append(xf)
+	for k in by_chunk:
+		var list: Array = by_chunk[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.visibility_range_end = range_end
+		mmi.visibility_range_end_margin = 15.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+
+
+func _flush_street_kit() -> void:
+	var ads := ["ad_muzbek", "ad_nonvoy", "ad_tezkor"]
+	for ai in ads.size():
+		var list: Array = []
+		for sh in _shelters:
+			if sh[1] == ai:
+				list.append(sh[0])
+		if list.is_empty():
+			continue
+		var tex := load("res://assets/decals/%s.webp" % ads[ai]) as Texture2D
+		_chunked_mm(StreetKit.shelter_mesh(StreetKit.ad_material(tex)), list, 120.0 if light else 200.0)
+	_chunked_mm(StreetKit.drain_mesh(), _drains, PROP_RANGE)
+	_shelters.clear()
+	_drains.clear()
 
 
 func _build_street_dressing() -> void:
@@ -757,12 +785,36 @@ func _build_street_dressing() -> void:
 			# kerb-side trees between the lamps
 			for t in [36.0]:
 				_tree(o + dir * t - nrm * 1.4 + Vector3(0, SIDEWALK_H, 0), 0.9 + _rng.randf() * 0.2, "poplar")
+			# manhole covers and drain grates on the road beside this kerb
+			if _rng.randf() < 0.6:
+				_prop("water_manhole_cover.glb", o + dir * (14.0 + _rng.randf() * 44.0) + nrm * (2.0 + _rng.randf() * 4.5) + Vector3(0, 0.012, 0), _rng.randf() * TAU)
+			for t in [20.0, 52.0]:
+				_drains.append(Transform3D(Basis(Vector3.UP, yaw), o + dir * t + nrm * 0.32 + Vector3(0, 0.006, 0)))
+			# a bus stop on some sides of the busier blocks
+			var stop_here: bool = b.type != "out" and _rng.randf() < 0.28
+			if stop_here:
+				var sp: Vector3 = o + dir * 47.0 - nrm * 2.4 + Vector3(0, SIDEWALK_H, 0)
+				_shelters.append([Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp), _rng.randi() % 3])
+				bus_stops.append(Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp))
+				var cs := CollisionShape3D.new()
+				var sh := BoxShape3D.new()
+				sh.size = Vector3(4.6, 2.6, 0.3)
+				cs.shape = sh
+				cs.transform = Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp - nrm * 0.0 + Vector3(0, 1.3, 0)).translated_local(Vector3(0, 0, -0.74))
+				lamp_body.add_child(cs)
+				continue
 			# hydrants, bins and benches
 			var r := _rng.randf()
 			if r < 0.35:
 				_prop("fire_hydrant.glb", o + dir * (16.0 + _rng.randf() * 40.0) - nrm * 0.7 + Vector3(0, SIDEWALK_H, 0), yaw, 0.2)
 			elif r < 0.7:
-				_prop("metal_trash_can.glb", o + dir * (18.0 + _rng.randf() * 36.0) - nrm * 0.8 + Vector3(0, SIDEWALK_H, 0), yaw, 0.3)
+				var bp: Vector3 = o + dir * (18.0 + _rng.randf() * 36.0) - nrm * 0.8 + Vector3(0, SIDEWALK_H, 0)
+				_prop("metal_trash_can.glb", bp, yaw, 0.3)
+				# bags and boxes waiting for the bin men
+				for k in _rng.randi_range(1, 3):
+					_prop("trashbag.glb", bp + dir * (0.6 + k * 0.45) - nrm * _rng.randf() * 0.4, _rng.randf() * TAU)
+				if _rng.randf() < 0.5:
+					_prop("cardboard_box_01.glb", bp - dir * (0.8 + _rng.randf() * 0.3) - nrm * 0.2, _rng.randf() * TAU)
 			else:
 				_prop("painted_wooden_bench.glb", o + dir * (28.0 + _rng.randf() * 16.0) - nrm * 2.2 + Vector3(0, SIDEWALK_H, 0), yaw + PI)
 			# parking spots along the kerb on the road side
@@ -770,6 +822,13 @@ func _build_street_dressing() -> void:
 				if _rng.randf() < 0.45:
 					var pp: Vector3 = o + dir * (t + _rng.randf() * 6.0) + nrm * 2.2
 					parking_spots.append([pp, atan2(dir.x, dir.z) + (PI if _rng.randf() < 0.0 else 0.0)])
+	# utility cabinets by the signal poles on some corners
+	for i in NB + 1:
+		for j in NB + 1:
+			if (i * 7 + j * 3) % 4 == 0:
+				var c := Vector3(gl(i), SIDEWALK_H, gl(j))
+				_prop("utility_box_01.glb" if (i + j) % 2 == 0 else "utility_box_02.glb", c + Vector3(RH + 2.6, 0, -RH - 0.9), PI * 0.5, 0.4)
+	_flush_street_kit()
 	# one MultiMesh per block so only the nearby lamps are drawn
 	var lamp_mesh := _lamp_mesh()
 	var by_chunk := {}

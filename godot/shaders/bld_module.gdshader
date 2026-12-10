@@ -22,11 +22,8 @@ void vertex() {
 	code = UV.x;
 }
 
-vec3 sky(vec3 d) {
-	float t = clamp(d.y * 1.4 + 0.25, 0.0, 1.0);
-	vec3 s = mix(vec3(0.62, 0.68, 0.72), vec3(0.32, 0.5, 0.75), t);
-	return mix(vec3(0.18, 0.17, 0.16), s, smoothstep(-0.15, 0.05, d.y));
-}
+#include "res://shaders/sky_refl.gdshaderinc"
+vec3 sky(vec3 d) { return sky_refl(d); }
 
 void fragment() {
 	vec3 col = COLOR.rgb;
@@ -78,11 +75,17 @@ void fragment() {
 		vec3 n = vec3(0.0, 0.0, 1.0);
 		float fres = 0.12 + 0.88 * pow(1.0 - abs(dot(-dir, n)), 4.0);
 		vec3 refl = sky(reflect(dir, n));
-		vec3 day_room = room * 0.3;
-		col = mix(day_room, refl * 0.75, fres);
-		emis = room * night * lit * 0.9;
-		rough = 0.05;
-		metal = 0.0;
+		// what the eye gets through glass is not lit by the sun on the facade: the room's own light and the
+		// mirrored sky both go out as emission, the surface itself is a dark specular sheet
+		float day = 1.0 - night;
+		vec3 room_light = room * (0.2 * day + night * lit * 0.95 + night * 0.03);
+		// window frame reflections: the facade opposite darkens the lower part of the mirror
+		vec3 rd = reflect(dir, n);
+		vec3 mirror = refl * mix(0.55, 0.9, smoothstep(-0.05, 0.25, rd.y)) * (0.25 + 0.75 * day);
+		emis = mix(room_light, mirror, fres);
+		col = vec3(0.02, 0.025, 0.03);
+		rough = 0.04;
+		metal = 0.2;
 	} else if (code > 0.2) {
 		rough = 0.35;
 		metal = 0.7;
