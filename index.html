@@ -1110,8 +1110,8 @@ function playRealHumanClip(h,requested,loop){
   action.enabled=true;
   action.setLoop(loop===false?THREE.LoopOnce:THREE.LoopRepeat,loop===false?1:Infinity);
   action.clampWhenFinished=loop===false;
-  action.fadeIn(.18).play();
-  if(h.activeAction&&h.activeAction!==action)h.activeAction.fadeOut(.16);
+  action.fadeIn(.24).play();
+  if(h.activeAction&&h.activeAction!==action)h.activeAction.fadeOut(.22);
   h.activeAction=action;h.activeClip=name;
 }
 /* ====================== REALISTIC WEAPON MODELS ======================
@@ -3143,6 +3143,66 @@ let AD_MAT=null;
     landmarkRing(spire,3.15,.09,dx,.24,dz,landmarkMats.cyanGlow);
   }
   
+
+/* Premium 3D entrance architecture for named city destinations.
+   The imported GLB remains the building shell; these shared low-poly details make each
+   entrance read as a real bank, police station, clinic, market or cafe from street level. */
+function dressSpecialFacade(g,s){
+  window.__specialFacadeStats=window.__specialFacadeStats||{built:0,types:[]};
+  window.__specialFacadeStats.built++;window.__specialFacadeStats.types.push(s.k);
+  const accent=new THREE.MeshStandardMaterial({color:new THREE.Color(s.bg),roughness:.42,metalness:.28});
+  const stone=new THREE.MeshStandardMaterial({color:0xd9d2c4,roughness:.82});
+  const dark=new THREE.MeshStandardMaterial({color:0x17232d,roughness:.34,metalness:.68});
+  const gold=new THREE.MeshStandardMaterial({color:0xd6ad62,roughness:.3,metalness:.78});
+  const glow=new THREE.MeshStandardMaterial({color:0xffe2a0,emissive:0xffb84c,emissiveIntensity:.8,roughness:.3});
+  const box=(w,h,d,x,y,z,mat)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m;};
+  const face=s.face<0?-1:1;
+  // Stone-clad pilasters, a deep lintel, and a proper raised entrance threshold.
+  for(const z of [-4.75,4.75]){
+    box(.48,4.8,.48,face*.42,2.4,z,stone);
+    box(.58,.22,.58,face*.42,4.92,z,gold);
+    box(.62,.18,.62,face*.42,.16,z,dark);
+    box(.12,2.6,.12,face*.72,2.7,z*1.18,accent);
+  }
+  box(.58,.38,10.3,face*.4,5.0,0,accent);
+  box(1.9,.2,5.8,face*1.05,.12,0,stone);
+  box(1.45,.12,5.35,face*1.25,.27,0,dark);
+  // Three stainless-steel security bollards and two planted stone planters.
+  for(const z of [-2.25,0,2.25]){
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(.12,.16,.82,12),dark);
+    post.position.set(face*2.45,.43,z);post.castShadow=true;g.add(post);
+    const cap=new THREE.Mesh(new THREE.SphereGeometry(.13,12,8),gold);cap.position.set(face*2.45,.87,z);g.add(cap);
+  }
+  for(const z of [-6.1,6.1]){
+    box(1.15,.62,1.35,face*1.25,.31,z,stone);
+    const shrub=new THREE.Mesh(new THREE.SphereGeometry(.55,12,9),new THREE.MeshStandardMaterial({color:0x39784b,roughness:.9}));
+    shrub.position.set(face*1.25,.95,z);shrub.scale.set(1,.85,1);shrub.castShadow=true;g.add(shrub);
+    box(.12,.12,.12,face*.7,5.5,z*.62,gold);
+    const lamp=box(.18,.42,.2,face*.72,5.15,z*.62,glow);
+  }
+  // A distinct 3D emblem makes key services immediately recognisable.
+  if(s.k==='bank'){
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(.72,.105,10,36),gold);
+    ring.position.set(face*.52,6.05,0);ring.rotation.y=Math.PI/2;g.add(ring);
+    box(.16,.9,.18,face*.54,6.05,0,gold);
+    box(.16,.16,.72,face*.54,6.05,0,gold);
+  }else if(s.k==='police'){
+    const shield=new THREE.Mesh(new THREE.CylinderGeometry(.58,.48,.16,6),accent);
+    shield.position.set(face*.55,6.0,0);shield.rotation.z=Math.PI/6;g.add(shield);
+    const badge=new THREE.Mesh(new THREE.TorusGeometry(.36,.07,8,24),gold);
+    badge.position.set(face*.66,6.0,0);badge.rotation.y=Math.PI/2;g.add(badge);
+  }else if(s.k==='hospital'){
+    const crossMat=new THREE.MeshStandardMaterial({color:0xc52d37,emissive:0x7a1010,emissiveIntensity:.28,roughness:.4});
+    box(.2,1.2,.34,face*.55,6.0,0,crossMat);
+    box(.2,.34,1.2,face*.55,6.0,0,crossMat);
+  }else if(s.k==='market'){
+    // A continuous canopy with slim alternating fascia strips, not blocky cubes.
+    for(let i=0;i<12;i++)box(.035,.22,.72,face*2.32,3.8,-4.62+i*.84,i%2?accent:stone);
+  }else if(s.k==='cafe'){
+    for(let i=0;i<8;i++)box(.035,.2,.9,face*2.32,3.8,-3.15+i*.9,i%2?accent:gold);
+  }
+}
+
   /* special buildings */
   for(const s of SPECIALS){
     const b=blockAt(s.bx,s.bz),L=lotRect(b,s.la,s.lb);
@@ -3161,6 +3221,7 @@ let AD_MAT=null;
     const gl_=new THREE.Mesh(new THREE.BoxGeometry(.3,3.4,10),matShopGlass);gl_.position.y=1.9;g.add(gl_);
     const sg=new THREE.Mesh(new THREE.PlaneGeometry(10,2.2),new THREE.MeshBasicMaterial({map:signTex(s.name,s.bg,s.fg,512,112)}));sg.position.set(face*.2,4.9,0);sg.rotation.y=face<0?-Math.PI/2:Math.PI/2;g.add(sg);
     const aw=new THREE.Mesh(new THREE.BoxGeometry(2.4,.25,10.4),new THREE.MeshStandardMaterial({color:new THREE.Color(s.bg),roughness:.8}));aw.position.set(face*1.1,3.8,0);aw.castShadow=true;if(s.k!=='hospital')g.add(aw);
+    dressSpecialFacade(g,s);
     world.add(g);
     /* marker */
     const col=new THREE.Color(s.bg).lerp(new THREE.Color(0xffffff),.35);
@@ -3395,6 +3456,62 @@ function updateWorldStreaming(dt){
 }
 buildWorldStreaming();
 buildDyn();
+
+/* Six fully modelled passenger shelters placed on the main pedestrian corridors.
+   Geometry and materials are shared; the shelters are streamed with their city chunks. */
+function buildCityBusShelters(){
+  const steel=new THREE.MeshStandardMaterial({color:0x263946,metalness:.82,roughness:.28});
+  const trim=new THREE.MeshStandardMaterial({color:0xd2aa62,metalness:.72,roughness:.3});
+  const glass=new THREE.MeshPhysicalMaterial({color:0x9bd5e2,metalness:.08,roughness:.12,transparent:true,opacity:.27,side:THREE.DoubleSide,depthWrite:false});
+  const bench=new THREE.MeshStandardMaterial({color:0x754a32,roughness:.62});
+  const concrete=new THREE.MeshStandardMaterial({color:0xaaa99f,roughness:.9});
+  const led=new THREE.MeshStandardMaterial({color:0x183e3d,emissive:0x1b8d83,emissiveIntensity:.55,roughness:.3});
+  const postGeo=new THREE.BoxGeometry(.14,3.05,.14),routeGeo=new THREE.BoxGeometry(.08,2.5,.08);
+  const stops=[[4,5],[5,4],[5,6],[6,5],[3,5],[7,5]];
+  const make=(parent,geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;};
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=256;
+  const c=canvas.getContext('2d');c.fillStyle='#102b38';c.fillRect(0,0,512,256);
+  c.fillStyle='#e8c783';c.font='bold 42px Arial';c.fillText('QIROL SHAHAR',24,58);
+  c.fillStyle='#ffffff';c.font='bold 30px Arial';c.fillText('AVTOBUS BEKATI',24,112);
+  c.fillStyle='#7ce0c7';c.font='bold 26px Arial';c.fillText('12  •  24  •  51',24,172);
+  c.fillStyle='#b8d5dc';c.font='20px Arial';c.fillText('Keyingi avtobus  4 daqiqa',24,218);
+  const signTex=new THREE.CanvasTexture(canvas);signTex.encoding=THREE.sRGBEncoding;signTex.anisotropy=MAXANI;
+  const signMat=new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide});
+  let count=0;
+  for(let i=0;i<stops.length;i++){
+    const b=blockAt(stops[i][0],stops[i][1]);if(!b)continue;
+    const x=b.x0+36,z=b.z0+2.5,y=hAt(x,z),g=new THREE.Group();
+    g.position.set(x,y,z);g.rotation.y=(i%2)*Math.PI/2;
+    // Raised stone platform, anti-slip edge and a covered, open-front shelter.
+    make(g,new THREE.BoxGeometry(8.2,.18,3.5),concrete,0,.09,0);
+    make(g,new THREE.BoxGeometry(8.2,.08,.12),trim,0,.2,1.68);
+    for(const sx of [-3.35,3.35])for(const sz of [-1.22,1.22])make(g,postGeo,steel,sx,1.72,sz);
+    make(g,new THREE.BoxGeometry(7.1,.3,2.85),steel,0,3.22,0);
+    make(g,new THREE.BoxGeometry(6.9,.09,2.68),trim,0,3.39,0);
+    // Rear and side safety-glass panels, with visible metal mullions.
+    make(g,new THREE.BoxGeometry(6.45,2.55,.055),glass,0,1.72,-1.2);
+    for(const sx of [-3.2,3.2])make(g,new THREE.BoxGeometry(.055,2.55,2.3),glass,sx,1.72,0);
+    for(let k=-2;k<=2;k++)make(g,new THREE.BoxGeometry(.045,2.55,.08),steel,k*1.06,1.72,-1.24);
+    // Timber bench with separate slats, legs and backrest.
+    for(const z0 of [.05,.22,.39])make(g,new THREE.BoxGeometry(5.1,.09,.13),bench,0,.76,z0);
+    for(const sx of [-2.25,2.25])make(g,new THREE.BoxGeometry(.12,.68,.48),steel,sx,.39,.23);
+    for(let k=0;k<4;k++)make(g,new THREE.BoxGeometry(5.1,.09,.12),bench,0,1.03+k*.17,-.28);
+    // Timetable, illuminated route display and a waste bin.
+    make(g,routeGeo,steel,-2.65,1.45,1.25);
+    make(g,new THREE.BoxGeometry(1.05,1.38,.12),steel,-2.65,2.28,1.25);
+    const sign=new THREE.Mesh(new THREE.PlaneGeometry(.94,1.22),signMat);sign.position.set(-2.65,2.28,1.32);g.add(sign);
+    make(g,new THREE.BoxGeometry(1.45,.42,.12),led,.55,2.7,1.32);
+    make(g,new THREE.BoxGeometry(1.25,.08,.08),trim,.55,2.7,1.4);
+    const bin=new THREE.Mesh(new THREE.CylinderGeometry(.24,.28,.82,12),steel);bin.position.set(2.72,.59,.55);g.add(bin);
+    make(g,new THREE.CylinderGeometry(.28,.28,.07,12),trim,2.72,1.02,.55);
+    // Warm roof lighting is emissive rather than extra point lights (keeps 4K draw cost low).
+    make(g,new THREE.BoxGeometry(5.8,.035,.045),led,0,3.02,1.18);
+    addWorldObjectToChunk(g);count++;
+  }
+  window.__busStopStats={loaded:true,count,style:'glass-and-steel-covered-shelter',routes:true,streamed:true};
+}
+buildCityBusShelters();
+
 
 /* Load the real, self-contained CC0 GLB street and traffic lights. Each source mesh is instanced,
    so hundreds of city fixtures share geometry/materials and do not create hundreds of draw calls. */
@@ -4055,8 +4172,11 @@ function locoPost(h,speed,dt,off,aim,air){
   const yr=clamp(wrapPi(yaw-h._ly)/dt,-8,8);h._ly=yaw;h._yr=damp(h._yr,yr,7,dt);
   const ac=clamp((speed-h._ps)/dt,-25,25);h._ps=speed;h._acc=damp(h._acc,ac,5,dt);
   const run=smooth01(3,5.5,speed);
-  /* the captured motion already leans and balances by itself: nothing is added on top */
-  const lean=0,tip=0;
+  /* Add only a restrained inertial response to the captured body motion: lean into turns,
+     pitch forward under acceleration and ease back under braking. Keep jumps, emotes and hit clips clean. */
+  const moveBlend=(off||air?0:smooth01(.35,1.8,speed))*(aim?.48:1);
+  const lean=clamp(-h._yr*.012,-.105,.105)*moveBlend;
+  const tip=clamp(h._acc*.0022,-.075,.075)*moveBlend;
   h._lean=damp(h._lean,lean,6,dt);h._tip=damp(h._tip,tip,5,dt);
   g.rotation.order='YXZ';g.rotation.z=h._lean;g.rotation.x=h._tip;
   /* longer strides at speed: the run clip has a jogger's stride, so rather than spinning the legs faster and faster
@@ -4133,7 +4253,10 @@ function animHuman(h,speed,dt,aim,pitch,dead,air){
     playRealHumanClip(h,clip,repeat);
     /* the gun goes away (holstered) while waving, cheering or dancing - a pistol in a waving hand looks wrong */
     if(h.gunG){if(activeEmote&&!h._emG){h._emG=true;h._emV=h.gunG.visible;h.gunG.visible=false;}else if(!activeEmote&&h._emG){h._emG=false;h.gunG.visible=h._emV;}}
-    if(h.activeAction&&h.activeAction.timeScale!==0)h.activeAction.timeScale=ts;
+    if(h.activeAction&&h.activeAction.timeScale!==0){
+      h._animRate=damp(h._animRate===undefined?1:h._animRate,ts,9,dt);
+      h.activeAction.timeScale=h._animRate;
+    }
     if(clip==='Jump start'&&h.activeAction&&!h._jsT){h._jsT=1;h.activeAction.time=.2;}/* takeoff: start at the push, the crouch already happened */
     if(clip!=='Jump start')h._jsT=0;
     /* running jump: start at the push-off and stretch the flight so the feet come down when the body lands (~.7 s in the air) */
