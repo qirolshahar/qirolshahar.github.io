@@ -30,6 +30,10 @@ try {
   try {
     await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
     await page.waitForFunction(() => window.__realAssetsReady === true, null, { timeout: 120000 });
+    await page.waitForFunction(() => {
+      const hero=window.__game?.CARS?.find(car=>car.heroShowcase);
+      return !!hero?.m?.real&&hero.m.wheels?.length===4;
+    }, null, { timeout: 45000 });
     await page.waitForFunction(() => window.__pilotCityReady === true, null, { timeout: 90000 });
   } catch (error) {
     throw new Error('Game or real GLB assets did not finish loading: ' + error.message +
@@ -39,8 +43,13 @@ try {
   }
 
   const pilotCity = await page.evaluate(() => window.__pilotCityStats || null);
-  if (!pilotCity || pilotCity.loaded !== 7 || pilotCity.failed !== 0) {
-    throw new Error('Realistic city GLB pilot did not load all seven models: ' + JSON.stringify(pilotCity));
+  if (!pilotCity || pilotCity.loaded !== 552 || pilotCity.failed !== 0 || pilotCity.modelInstances !== 552) {
+    throw new Error('The full city must load all 552 realistic 3D building placements: ' + JSON.stringify(pilotCity));
+  }
+  if (pilotCity.regularBuildings !== 541 || pilotCity.specialBuildings !== 8 ||
+      pilotCity.gasStations !== 3 || pilotCity.uniqueAssetsLoaded !== 11 ||
+      pilotCity.uniqueAssetsExpected !== 11) {
+    throw new Error('The full city is missing an expected building zone or model template: ' + JSON.stringify(pilotCity));
   }
   if (!(await page.locator('#menu').isVisible())) throw new Error('Main menu is not visible on first load.');
   const menuBackdrop = await page.locator('#menu').evaluate(el => {
@@ -109,8 +118,9 @@ try {
   if (!realModels.player) throw new Error('The player is not using a rigged, animated GLB character.');
   if (!realModels.civilian) throw new Error('Street pedestrians are not using the imported human GLB models.');
   if (!realModels.car) throw new Error('The nearby hero vehicle is not using the real CC0 sports-car GLB.');
-  if (realModels.wheelAxis !== 'z' || !realModels.wheelSpinWorks || realModels.wheelParts.some(n => n < 12)) {
-    throw new Error('The real car wheel assemblies are not spinning around their GLB axle axis.');
+  if (realModels.wheelAxis !== 'z' || !realModels.wheelSpinWorks ||
+      realModels.wheelParts.length !== 4 || realModels.wheelParts.some(n => n < 4)) {
+    throw new Error('The real car wheel assemblies must have four GLB wheel modules with tire/rim/brake geometry and rotate on the axle: ' + JSON.stringify(realModels));
   }
   const renderQuality = await page.evaluate(() => {
     const game = window.__game;
@@ -175,6 +185,85 @@ try {
     throw new Error('Production pedestrian, moving-traffic or parked-car targets were not raised.');
   }
 
+  const trafficAI = await page.evaluate(() => {
+    const game = window.__game;
+    const car = { x:0, z:0, h:0, vx:0, vz:12, fwd:12, T:{W:1.9,L:4.6} };
+    const leadStopped = { fwd:0, T:{L:4.6} };
+    return {
+      detectsPedestrianAhead: game.pedestrianInTrafficPath(car,{x:.5,z:12,kind:'civ',state:'walk'}),
+      ignoresPedestrianOutsideLane: !game.pedestrianInTrafficPath(car,{x:2.7,z:12,kind:'civ',state:'walk'}),
+      ignoresPedestrianBehind: !game.pedestrianInTrafficPath(car,{x:.5,z:-5,kind:'civ',state:'walk'}),
+      ignoresSlowMovingVehicle: !game.pedestrianInTrafficPath({...car,vx:0,vz:2,fwd:2},{x:.5,z:8,kind:'civ',state:'walk'}),
+      followsStoppedTrafficSafely: game.aiFollowSpeed(car,leadStopped,12) < game.aiFollowSpeed(car,leadStopped,30),
+      brakesForNearbyPedestrian: game.aiPedStopSpeed(car,8) < game.aiPedStopSpeed(car,18),
+      nearPedestrianTargetSpeed: game.aiPedStopSpeed(car,8),
+      farPedestrianTargetSpeed: game.aiPedStopSpeed(car,18)
+    };
+  });
+  if (!trafficAI.detectsPedestrianAhead || !trafficAI.ignoresPedestrianOutsideLane ||
+      !trafficAI.ignoresPedestrianBehind || !trafficAI.ignoresSlowMovingVehicle ||
+      !trafficAI.followsStoppedTrafficSafely || !trafficAI.brakesForNearbyPedestrian) {
+    throw new Error('Traffic AI safety behaviour failed: ' + JSON.stringify(trafficAI));
+  }
+
+  const signalAI = await page.evaluate(() => {
+    const game = window.__game;
+    const speed = (light, distance, requested=14, current=requested) => game.aiSignalApproachSpeed(light, distance, requested, current);
+    return {
+      redSlowsBeforeLine: speed(0,20)<14,
+      redStopsAtLine: speed(0,12.5)===0,
+      redStaysStoppedAtJunction: speed(0,4)===0,
+      farYellowPreparesToStop: speed(.5,20,14,4)<14,
+      closeYellowClearsJunction: speed(.5,10)===14,
+      greenKeepsRequestedSpeed: speed(1,10)===14,
+      redCannotEnter: !game.aiSignalAllowsEntry(0,4,14),
+      yellowFarAndSlowWaits: !game.aiSignalAllowsEntry(.5,25,4),
+      yellowFarAndFastClears: game.aiSignalAllowsEntry(.5,25,14),
+      yellowNearCanClear: game.aiSignalAllowsEntry(.5,13,4),
+      greenCanEnter: game.aiSignalAllowsEntry(1,4,0)
+    };
+  });
+  if (Object.values(signalAI).some(value => !value)) {
+    throw new Error('Traffic light AI failed to stop/clear intersections safely: ' + JSON.stringify(signalAI));
+  }
+
+  await page.waitForFunction(
+    () => window.__game?.lightingStats?.().models?.ready === true,
+    null,
+    { timeout: 30000 }
+  );
+  const lightingModels = await page.evaluate(() => {
+    const game = window.__game;
+    const stats = game.lightingStats();
+    return {
+      traffic: stats.traffic,
+      street: stats.street,
+      models: stats.models,
+      streetInstances: game.DYN?.lampModelInstanceCount || 0,
+      streetMeshes: game.DYN?.lampMeshes?.length || 0,
+      streetChunks: new Set((game.DYN?.lampMeshes || []).map(mesh => mesh.parent)).size,
+      dynamicPropsReady: !!game.DYN?.ready,
+      trafficFallbackHidden: (window.__trafficFallbackMeshes || []).every(mesh => !mesh.visible)
+    };
+  });
+  if (!lightingModels.traffic || lightingModels.traffic.poles !== 676 ||
+      lightingModels.traffic.heads !== 1352 || lightingModels.traffic.ledLenses !== 4056 ||
+      lightingModels.traffic.signalTypes !== 3) {
+    throw new Error('Traffic signal layout and live signal phases are missing: ' + JSON.stringify(lightingModels));
+  }
+  if (!lightingModels.models?.ready ||
+      !lightingModels.models.traffic?.loaded ||
+      lightingModels.models.traffic.instances !== 1352 ||
+      !lightingModels.models.street?.loaded ||
+      lightingModels.models.street.instances < 500 ||
+      lightingModels.streetInstances !== lightingModels.models.street.instances ||
+      lightingModels.streetMeshes < 2 ||
+      lightingModels.streetChunks < 2 ||
+      !lightingModels.dynamicPropsReady ||
+      !lightingModels.trafficFallbackHidden) {
+    throw new Error('Imported CC0 traffic-light/street-light GLB models did not load and instance across the city: ' + JSON.stringify(lightingModels));
+  }
+
   if (worldLandmarks.spawn.x !== -90 || worldLandmarks.spawn.z !== 90) {
     throw new Error('The player did not spawn at the cinematic city viewpoint.');
   }
@@ -211,7 +300,7 @@ try {
       loopsPerChannel: engine?.channels?.map(channel => channel.loops.length) || []
     };
   });
-  if (!engineAudio.ready || engineAudio.samples !== 6 || engineAudio.channels !== 4 ||
+  if (!engineAudio.ready || engineAudio.samples !== 6 || engineAudio.channels !== 5 ||
       engineAudio.loopsPerChannel.some(count => count !== 6)) {
     throw new Error('Spatial multi-RPM engine samples did not initialise correctly: ' + JSON.stringify(engineAudio));
   }
