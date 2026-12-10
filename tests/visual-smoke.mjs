@@ -18,7 +18,9 @@ try {
     if (!url.includes('fonts.googleapis.com') &&
         !url.includes('fonts.gstatic.com') &&
         !url.includes('peerjs.com') &&
-        !url.startsWith('wss:')) {
+        !url.startsWith('wss:') &&
+        /* a song or sound streamed by an <audio> element is cut off when the track changes: not a failure */
+        !(/\.(mp3|ogg|m4a|wav)$/.test(url.split('?')[0]) && request.failure()?.errorText === 'net::ERR_ABORTED')) {
       failedRequests.push(url + ': ' + (request.failure()?.errorText || 'request failed'));
     }
   });
