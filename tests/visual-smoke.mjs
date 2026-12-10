@@ -339,7 +339,10 @@ try {
     const game = window.__game, events = [], originalSay = game.VOX.say;
     const oldWanted = game.me.wanted, oldSpeed = game.me.spd, oldWantedTimer = game.me.wT, oldWeapon = game.me.wi;
     const civilians = game.PEDS.filter(p => p.kind === 'civ' && !p.dead);
-    const victim = civilians[0], runner = civilians[1];
+    const victim = civilians[0];
+    // only men shout while running away, so the scared civilian is made a man
+    const runner = civilians[1];
+    if (runner) runner.gender = 'm';
     const snapshots = [victim, runner].filter(Boolean).map(p => ({
       p, x:p.x, y:p.y, z:p.z, hp:p.hp, dead:p.dead, state:p.state, t:p.t, fx:p.fx, fz:p.fz
     }));
