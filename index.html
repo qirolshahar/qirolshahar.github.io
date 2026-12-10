@@ -1455,19 +1455,19 @@ const MOBILE_UA=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(w
 const IGPU=/Intel|UHD|Iris|HD Graphics|Vega|Radeon\(TM\) Graphics|Radeon Graphics|Mali|Adreno|PowerVR|SwiftShader|llvmpipe|Microsoft Basic/i.test(GPU_NAME)&&!/RTX|GTX|Radeon RX|Arc\(TM\) A|Arc A/i.test(GPU_NAME);
 const SMOKE_TEST_MODE=new URLSearchParams(location.search).get('smoke')==='1';
 const QPARAM=new URLSearchParams(location.search).get('q');
-/* the Windows/desktop app (desktop/main.js) adds QirolShaharDesktop to the user agent: there it starts on Ultra 4K */
+/* the Windows/desktop app (desktop/main.js) adds QirolShaharDesktop to the user agent: there it starts on Ultra */
 const DESKTOP_APP=/QirolShaharDesktop/.test(navigator.userAgent);
 const GFX_SAVED=(()=>{const dflt=DESKTOP_APP?'ultra':'auto';try{return JSON.parse(localStorage.getItem('qirolshahar')||'{}').gfx||dflt;}catch(e){return dflt;}})();
 /* Browser smoke tests use the lightest device profile so headless software rendering remains responsive;
    production visits keep their saved or explicitly requested graphics level, including GTA REALISTIK 4K. */
-const GFX=SMOKE_TEST_MODE?'vlow':(['vlow','low','high','ultra'].includes(QPARAM)?QPARAM:GFX_SAVED); // auto | vlow | low | high | ultra
+const GFX=SMOKE_TEST_MODE?'vlow':(['vlow','low','high','ultra','4k'].includes(QPARAM)?QPARAM:GFX_SAVED); // auto | vlow | low | high | ultra
 const VLOW=GFX==='vlow';
 /* ULTRA: for strong PCs and flagship phones - full resolution up to 2x, smoothing, every texture full size,
    more people and cars, real people further out, props drawn further */
-const ULTRA=GFX==='ultra';
+const ULTRA=GFX==='ultra'||GFX==='4k',FORCE_4K=GFX==='4k';
 const IS_MOBILE=(GFX==='high'||ULTRA)?false:(GFX==='low'||VLOW||MOBILE_UA||IGPU);
 /* Realistic profiles use directional shadows; low-power profiles keep them disabled. */
-S.shadows=ULTRA||GFX==='high'||(!IS_MOBILE&&GFX==='auto');
+S.shadows=false; /* no shadows: the owner prefers the clean, matte look (and they cost a lot of frame time) */
 /* Weak phones: a 1024² texture costs ~5 MB of GPU memory once mipmapped, and a person carries five or six of them.
    On phones textures are redrawn at TEX_CAP (a quarter of the memory) before they reach the GPU. */
 /* phones with plenty of memory (6 GB+) keep sharper 1024 px textures */
@@ -1490,11 +1490,10 @@ const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:ULTRA||!IS_MOBILE||
 glc.addEventListener('webglcontextlost',e=>{e.preventDefault();try{toast('Grafika qayta yuklanmoqda...',3);}catch(_){} },false);
 glc.addEventListener('webglcontextrestored',()=>{try{sessionStorage.setItem('qs_restore','1');}catch(_){}location.reload();},false);
 /* phones render sharper (up to 1.5x); the governor below lowers it again if the frame rate drops */
-/* Ultra renders a 4K picture (3840x2160 pixels) whatever the screen: on a 1080p monitor that is 2x supersampling,
-   the browser averages four pixels into one, so edges, wires, leaves and far signs stay clean. If frames get slow
-   the adaptive scale below steps down. */
-const ULTRA_DPR=Math.min(3.25,Math.max(window.devicePixelRatio||1,3840/Math.max(1,app.clientWidth||innerWidth),2160/Math.max(1,app.clientHeight||innerHeight)));
-const MAX_DPR=ULTRA?ULTRA_DPR:Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=ULTRA?1.0:(VLOW?.5:.7);let adaptiveDPR=MAX_DPR,adaptiveQTime=0,slowTime=0,fastTime=0;
+/* (no longer a forced 4K: that was 4-9x the pixels of a normal screen and made ordinary PCs stutter) Ultra starts at the
+   screen's own resolution and the governor below may raise it to 1.5x supersampling only while frames stay fast. */
+const ULTRA_DPR=FORCE_4K?Math.min(3.25,Math.max(window.devicePixelRatio||1,3840/Math.max(1,app.clientWidth||innerWidth),2160/Math.max(1,app.clientHeight||innerHeight))):Math.min(1.5,Math.max(1,window.devicePixelRatio||1)*1.5);
+const MAX_DPR=ULTRA?ULTRA_DPR:Math.min(window.devicePixelRatio||1,VLOW?.62:(IS_MOBILE?(MOBILE_UA?(GFX==='low'?1.0:(BIG_PHONE?1.5:1.3)):(GFX==='low'?.85:1.0)):1.5));const DPR_FLOOR=ULTRA?.8:(VLOW?.5:.7);let adaptiveDPR=ULTRA&&!FORCE_4K?Math.min(MAX_DPR,Math.max(1,window.devicePixelRatio||1)):MAX_DPR,adaptiveQTime=0,slowTime=0,fastTime=0;
 renderer.setPixelRatio(adaptiveDPR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
@@ -7874,7 +7873,7 @@ $('setp').addEventListener('pointerdown',e=>{if(e.target.id==='setp')closeSettin
 $('shopx').onclick=closeShop;
 function chips(id,items,get,set){const el=$(id);const draw=()=>{el.innerHTML='';items.forEach(([lab,val])=>{const b=document.createElement('button');b.type='button';b.className='chip'+(get()===val?' sel':'');b.textContent=lab;b.onclick=()=>{set(val);draw();save();};el.appendChild(b);});};draw();}
 function applyShadows(){renderer.shadowMap.enabled=S.shadows;sun.castShadow=S.shadows;scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true);}});}
-chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high'],['GTA REALISTIK 4K','ultra']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
+chips('oGfx',[['Avto','auto'],['Juda past','vlow'],['Past','low'],['Yuqori','high'],['Ultra','ultra'],['4K (kuchli kompyuter)','4k']],()=>GFX_SAVED_NOW(),v=>{_gfxPick=v;save();toast('Grafika o‘zgardi: o‘yin qayta yuklanmoqda...',2);setTimeout(()=>location.reload(),700);});
 chips('oStep',[['Yoqilgan',true],['O‘chiq',false]],()=>S.steps!==false,v=>{S.steps=v;save();});
 chips('oFps',[['Ha',true],['Yo‘q',false]],()=>!!S.fps,v=>{S.fps=v;save();$('fps').hidden=!v;});
 
