@@ -64,6 +64,20 @@ try {
       !['police','hospital','bank','market','cafe'].every(k => cityDetails.specialFacades.types.includes(k))) {
     throw new Error('Named service buildings are missing their custom 3D entrance architecture: ' + JSON.stringify(cityDetails.specialFacades));
   }
+
+  const streetDetailStats = await page.evaluate(() => ({
+    retail: window.__retailFrontStats || null,
+    signalFacing: window.__trafficFacingStats || null
+  }));
+  if (!streetDetailStats.retail || streetDetailStats.retail.built < 80 ||
+      !streetDetailStats.retail.streamed || streetDetailStats.retail.atlasLabels !== 8) {
+    throw new Error('Real 3D retail storefronts are missing or not streamed: ' + JSON.stringify(streetDetailStats.retail));
+  }
+  if (!streetDetailStats.signalFacing ||
+      streetDetailStats.signalFacing.orientation !== 'toward-approaching-traffic' ||
+      streetDetailStats.signalFacing.approachesPerCorner !== 2) {
+    throw new Error('Traffic signals are not oriented toward their approaching road lanes: ' + JSON.stringify(streetDetailStats.signalFacing));
+  }
   if (!(await page.locator('#menu').isVisible())) throw new Error('Main menu is not visible on first load.');
   const menuBackdrop = await page.locator('#menu').evaluate(el => {
     const canvas = document.querySelector('#gl');
