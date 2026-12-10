@@ -1,0 +1,104 @@
+shader_type spatial;
+// Facade modules (windows, balconies, shopfronts). Vertex colour is the base colour; UV.x says what a part is:
+// 0 solid, 0.25 metal, 0.5 glass (a room behind it by interior mapping, sky reflected on top), 0.75 shop photo,
+// 0.9 awning (colour from INSTANCE_CUSTOM.yzw). INSTANCE_CUSTOM.x picks the shop photo / the room's look.
+render_mode cull_back;
+
+uniform sampler2D shop_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D shop_e : source_color, filter_linear_mipmap, repeat_enable;
+uniform float night = 0.0;
+
+varying vec3 opos;      // position in the module's frame
+varying vec3 ocam;      // camera in the module's frame
+varying vec4 cust;
+varying float code;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+void vertex() {
+	opos = VERTEX;
+	ocam = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+	cust = INSTANCE_CUSTOM;
+	code = UV.x;
+}
+
+vec3 sky(vec3 d) {
+	float t = clamp(d.y * 1.4 + 0.25, 0.0, 1.0);
+	vec3 s = mix(vec3(0.62, 0.68, 0.72), vec3(0.32, 0.5, 0.75), t);
+	return mix(vec3(0.18, 0.17, 0.16), s, smoothstep(-0.15, 0.05, d.y));
+}
+
+void fragment() {
+	vec3 col = COLOR.rgb;
+	float rough = 0.8;
+	float metal = 0.0;
+	vec3 emis = vec3(0.0);
+	if (code > 0.85) {
+		col = cust.yzw;
+		// canvas stripes
+		col *= 0.88 + 0.12 * step(0.5, fract(opos.x * 2.2));
+		rough = 0.9;
+	} else if (code > 0.6) {
+		// shop photo: a 36 m strip of 14 shops, each module shows one of them
+		vec2 uv = vec2(cust.x + (opos.x / 3.4 + 0.5) / 14.0, 1.0 - clamp((opos.y - 0.1) / 3.3, 0.0, 1.0));
+		col = texture(shop_c, uv).rgb;
+		rough = 0.35;
+		emis = texture(shop_e, uv).rgb * (0.2 + night * 1.8);
+	} else if (code > 0.4) {
+		// interior mapping: trace the view ray into a box room behind the glass
+		vec3 dir = normalize(opos - ocam);
+		vec3 ro = opos;
+		float room_w = 3.4, room_d = 4.0, floor_y = 0.0, ceil_y = 2.9;
+		float tx = (dir.x > 0.0 ? (room_w * 0.5 - ro.x) : (-room_w * 0.5 - ro.x)) / dir.x;
+		float ty = (dir.y > 0.0 ? (ceil_y - ro.y) : (floor_y - ro.y)) / dir.y;
+		float tz = (-room_d - ro.z) / dir.z;
+		float t = min(min(tx, ty), tz);
+		vec3 hit = ro + dir * t;
+		float pick = hash(vec2(cust.x * 91.0, cust.y * 57.0));
+		vec3 wall = mix(vec3(0.75, 0.72, 0.66), vec3(0.62, 0.66, 0.7), pick);
+		vec3 room;
+		if (t == tz) {
+			room = wall * 0.8;
+			// a picture or a shelf on the back wall
+			if (abs(hit.x - (pick - 0.5)) < 0.45 && hit.y > 1.2 && hit.y < 1.9) room = mix(vec3(0.25, 0.3, 0.35), vec3(0.6, 0.4, 0.25), pick);
+		} else if (t == tx) {
+			room = wall * 0.62;
+		} else if (dir.y < 0.0) {
+			room = mix(vec3(0.36, 0.25, 0.16), vec3(0.5, 0.48, 0.45), step(0.5, pick)) * 0.8;
+		} else {
+			room = vec3(0.85);
+		}
+		// darker deeper in, a lamp in some rooms at night
+		room *= mix(1.0, 0.45, clamp(-hit.z / room_d, 0.0, 1.0));
+		float lit = step(0.5, cust.y);
+		// blinds pulled down part of the way in some windows
+		float blind = step(0.7, pick) * step(opos.y, 2.6) * step(2.6 - (0.4 + pick * 1.2), opos.y);
+		room = mix(room, vec3(0.82, 0.8, 0.74), blind);
+		// glass: reflection by Fresnel over the room
+		vec3 n = vec3(0.0, 0.0, 1.0);
+		float fres = 0.12 + 0.88 * pow(1.0 - abs(dot(-dir, n)), 4.0);
+		vec3 refl = sky(reflect(dir, n));
+		vec3 day_room = room * 0.3;
+		col = mix(day_room, refl * 0.75, fres);
+		emis = room * night * lit * 0.9;
+		rough = 0.05;
+		metal = 0.0;
+	} else if (code > 0.2) {
+		rough = 0.35;
+		metal = 0.7;
+	} else if (code > 0.02 && code < 0.1) {
+		// wrought iron balusters: drawn, not modelled
+		if (fract(opos.x / 0.13) > 0.22 && opos.y > 0.16 && opos.y < 0.96) discard;
+		rough = 0.5;
+		metal = 0.6;
+	} else if (code > 0.1) {
+		// balcony glass: a pale green-blue sheet that mirrors the sky
+		vec3 dir = normalize(opos - ocam);
+		col = mix(vec3(0.42, 0.52, 0.55), sky(reflect(dir, vec3(0.0, 0.0, 1.0))), 0.45);
+		rough = 0.08;
+	}
+	ALBEDO = col;
+	ROUGHNESS = rough;
+	METALLIC = metal;
+	EMISSION = emis;
+}

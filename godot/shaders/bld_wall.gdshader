@@ -1,0 +1,114 @@
+shader_type spatial;
+// Building walls. The mesh is a unit box (x,z -0.5..0.5, y 0..1) scaled per instance; INSTANCE_CUSTOM rgb is the
+// colour and a the role: 0.1 the main mass (paints its window grid, which the 3D windows cover up close),
+// 0.5 trim (bands, plinth, cornice, pilasters), 0.9 roof plant.
+// kind: 0 render/plaster, 0.33 brick, 0.66 glass-and-panel office.
+render_mode cull_back;
+
+uniform float kind = 0.0;
+uniform float floor_h = 3.1;
+uniform float ground_h = 4.6;
+uniform float bay = 3.6;
+uniform vec2 win = vec2(1.8, 1.75);
+uniform float sill = 0.85;
+uniform vec3 frame_col : source_color = vec3(0.1);
+uniform float detail_range = 140.0;
+uniform float night = 0.0;
+
+varying vec2 m;       // metres along the face from its corner, metres up
+varying float face_w;
+varying float top;
+varying float is_roof;
+varying vec4 cust;
+varying vec3 wpos;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+
+void vertex() {
+	vec3 sc = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+	vec3 p = (VERTEX + vec3(0.5, 0.0, 0.5)) * sc;
+	is_roof = NORMAL.y > 0.5 ? 1.0 : 0.0;
+	if (abs(NORMAL.x) > 0.5) {
+		m = vec2(NORMAL.x > 0.0 ? sc.z - p.z : p.z, p.y);
+		face_w = sc.z;
+	} else {
+		m = vec2(NORMAL.z > 0.0 ? p.x : sc.x - p.x, p.y);
+		face_w = sc.x;
+	}
+	if (is_roof > 0.5) m = p.xz;
+	top = sc.y;
+	cust = INSTANCE_CUSTOM;
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec3 col = cust.rgb;
+	float rough = 0.88;
+	float metal = 0.0;
+	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	vec3 emis = vec3(0.0);
+	if (is_roof > 0.5) {
+		col = vec3(0.30, 0.30, 0.31) * (0.85 + 0.3 * noise(m * 0.7));
+		rough = 0.95;
+	} else {
+		// surface: render with soft blotches, brick courses, or smooth panels
+		float fade = clamp(1.0 - dist / 160.0, 0.0, 1.0);
+		if (kind < 0.2) {
+			col *= 0.93 + 0.1 * noise(m * 1.3) + 0.04 * noise(m * 9.0) * fade;
+		} else if (kind < 0.5 && cust.a < 0.3) {
+			vec2 b = vec2(m.x / 0.25, m.y / 0.075);
+			b.x += 0.5 * mod(floor(b.y), 2.0);
+			vec2 f = fract(b);
+			float mortar = (step(f.x, 0.06) + step(f.y, 0.14)) * fade;
+			col *= 0.85 + 0.3 * hash(floor(b));
+			col = mix(col, vec3(0.55, 0.52, 0.48), clamp(mortar, 0.0, 1.0) * 0.8);
+		} else if (kind > 0.5 && cust.a < 0.3) {
+			rough = 0.35;
+			metal = 0.3;
+		}
+		// weathering: darker at street level and streaks below the windows
+		col *= 0.82 + 0.18 * smoothstep(0.0, 6.0, m.y);
+		if (cust.a < 0.3) {
+			// the window grid (whole bays, a 0.6 m margin at each corner) for distances where the 3D windows are gone
+			float n = floor((face_w - 1.2) / bay + 0.5);
+			float bx = m.x - 0.6;
+			float bi = floor(bx / bay);
+			float yy = m.y - ground_h;
+			float k = floor(yy / floor_h);
+			if (bi >= 0.0 && bi < n && yy > 0.0 && m.y < top - 0.35) {
+				vec2 q = vec2(bx - bi * bay - bay * 0.5, yy - k * floor_h - sill);
+				float frame_w = 0.09;
+				if (abs(q.x) < win.x * 0.5 + frame_w && q.y > -frame_w && q.y < win.y + frame_w) {
+					bool glass = abs(q.x) < win.x * 0.5 && q.y > 0.0 && q.y < win.y;
+					if (glass) {
+						float h = hash(vec2(bi, k) + floor(wpos.xz * 0.02));
+						col = mix(vec3(0.035, 0.05, 0.07), vec3(0.16, 0.2, 0.26), h * 0.6 + 0.2 * (q.y / win.y));
+						rough = 0.1;
+						metal = 0.6;
+						emis = vec3(1.0, 0.78, 0.5) * night * step(0.55, h) * 0.9;
+					} else {
+						col = frame_col;
+						rough = 0.5;
+					}
+				}
+				// streaks under each window
+				float under = q.y < 0.0 && q.y > -1.6 && abs(q.x) < win.x * 0.45 ? 1.0 : 0.0;
+				col *= 1.0 - under * 0.06 * (1.0 + q.y / 1.6);
+			}
+		}
+		if (cust.a > 0.8) {
+			col = cust.rgb;
+			rough = 0.6;
+			metal = 0.4;
+		}
+	}
+	ALBEDO = col;
+	ROUGHNESS = rough;
+	METALLIC = metal;
+	EMISSION = emis;
+}

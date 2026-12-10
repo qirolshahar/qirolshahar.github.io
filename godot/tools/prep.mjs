@@ -17,7 +17,11 @@ for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+
 for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
 for(const f of list('assets/props'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/props',f),path.join(OUT,'props',f)]);
 for(const f of ['linden.glb','poplar.glb','linden_bark.jpg','poplar_bark.jpg','linden_leaf.webp','poplar_leaf.webp','grass_tuft.webp'])if(fs.existsSync(path.join(R,'assets/trees',f)))add('assets/trees/'+f,'trees/'+f);
-for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','grass_c.jpg'])add('assets/tex/'+f,'tex/'+f);
+for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','grass_c.jpg','shops_c.jpg','shops_e.jpg','sky_env.jpg'])add('assets/tex/'+f,'tex/'+f);
+/* photographed building facades: colour, night-window emission and normal map per style */
+for(const s of ['uz0','f1','f2','uz1','gl0','of5','of6','gl1','rs0','lf0','rs1','gd0','tc0','bk0','lf1'])
+  for(const k of ['_c','_e','_n'])if(fs.existsSync(path.join(R,'assets/tex',s+k+'.jpg')))add('assets/tex/'+s+k+'.jpg','tex/'+s+k+'.jpg');
+for(const f of list('assets/decals'))if(f.startsWith('ad_'))add('assets/decals/'+f,'decals/'+f);
 for(const f of list('assets/sfx/fx'))add('assets/sfx/fx/'+f,'sfx/'+f);
 let n=0,dec=0;
 for(const [src,dst] of jobs){
@@ -31,6 +35,13 @@ for(const [src,dst] of jobs){
   }else fs.copyFileSync(src,dst);
   n++;
 }
+/* textures used on 3D surfaces: GPU-compressed with mipmaps (Godot cannot tell for textures loaded from code,
+   and without this they import uncompressed and without mipmaps: more VRAM and shimmering in the distance) */
+for(const d of ['tex','decals']){const dir=path.join(OUT,d);if(!fs.existsSync(dir))continue;
+  for(const f of fs.readdirSync(dir)){if(!/\.(jpg|png|webp)$/.test(f))continue;const imp=path.join(dir,f+'.import');
+    const want='compress/mode=2\nmipmaps/generate=true\ncompress/normal_map='+(/_n\.jpg$/.test(f)?1:0)+'\n';
+    if(fs.existsSync(imp)&&fs.readFileSync(imp,'utf8').includes('compress/mode=2'))continue;
+    fs.writeFileSync(imp,'[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n\n'+want);}}
 /* motion-capture database: unpacked to plain float32 so GDScript can slice it without a per-value loop.
    Layout: Q (n*bones*4 quaternions), HP (n*3 hip offsets), F (n*27 search features), SPD (n). */
 {const m=JSON.parse(fs.readFileSync(path.join(R,'assets/anim/mm_walk.json'))),b=fs.readFileSync(path.join(R,'assets/anim/mm_walk.bin'));

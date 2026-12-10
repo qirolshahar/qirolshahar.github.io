@@ -486,7 +486,11 @@ func _set_visibility(n: Node, dist: float) -> void:
 		_set_visibility(ch, dist)
 
 
+var _gen: BldGen
+
+
 func _build_buildings() -> void:
+	_gen = BldGen.new(self, light)
 	var rotations := [0.0, PI / 2.0, PI, PI * 1.5]
 	for b in blocks:
 		if b.type == "park" or b.type == "stadium":
@@ -511,7 +515,12 @@ func _build_buildings() -> void:
 					var pool: Array = POOLS.get(zone, POOLS.out)
 					model = pool[seed % pool.size()]
 					th = 76.0 + seed % 29 if zone == "down" else (39.0 + seed % 22 if zone == "mid" else 24.0 + seed % 13)
+					# most lots: a generated block with real 3D facades; the landmark models stay for variety
+					if not (model in ["mall", "cinema", "university"]):
+						_gen.building(x0, z0, x1, z1, zone, absi(seed))
+						continue
 				_place_building(model, x0, z0, x1, z1, rotations[(seed >> 7) & 3], th, _facade(zone, seed))
+	_gen.flush(BUILDING_RANGE)
 
 
 # ---------------------------------------------------------------- parks, trees, props
