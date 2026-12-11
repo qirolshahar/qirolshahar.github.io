@@ -56,47 +56,73 @@ func _glow_mat(c: Color) -> StandardMaterial3D:
 	return m
 
 
-## a glowing ring on the ground, a soft column above it and a thin beam seen from far away
+## a glowing ring on the ground, a low soft glow above it that fades upward, and a thin beam seen from far away
 func _marker(mat: StandardMaterial3D, r: float) -> Node3D:
 	var n := Node3D.new()
 	var col := CylinderMesh.new()
 	col.top_radius = r
 	col.bottom_radius = r
-	col.height = 2.2
-	col.radial_segments = 24
+	col.height = 1.4
+	col.radial_segments = 32
 	col.cap_top = false
 	col.cap_bottom = false
 	var mi := MeshInstance3D.new()
 	mi.mesh = col
-	mi.material_override = mat
-	mi.position.y = 1.1
+	mi.material_override = _fade_mat(mat)
+	mi.position.y = 0.7
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(mi)
-	var disc := CylinderMesh.new()
-	disc.top_radius = r
-	disc.bottom_radius = r
-	disc.height = 0.02
-	disc.radial_segments = 24
+	var ring := TorusMesh.new()
+	ring.inner_radius = r - 0.12
+	ring.outer_radius = r
+	ring.rings = 40
+	ring.ring_segments = 6
 	var d := MeshInstance3D.new()
-	d.mesh = disc
+	d.mesh = ring
 	d.material_override = mat
-	d.position.y = 0.03
+	d.scale = Vector3(1, 0.25, 1)
+	d.position.y = 0.04
 	d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(d)
 	var beam := CylinderMesh.new()
-	beam.top_radius = 0.25
-	beam.bottom_radius = 0.25
-	beam.height = 70.0
+	beam.top_radius = 0.06
+	beam.bottom_radius = 0.12
+	beam.height = 60.0
 	beam.radial_segments = 6
 	beam.cap_top = false
 	beam.cap_bottom = false
 	var bm := MeshInstance3D.new()
 	bm.mesh = beam
-	bm.material_override = mat
-	bm.position.y = 35.0
+	bm.material_override = _fade_mat(mat)
+	bm.position.y = 30.0
 	bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(bm)
 	return n
+
+
+var _fades := {}
+
+
+## the same glow, fading out towards the top of the mesh
+func _fade_mat(base: StandardMaterial3D) -> ShaderMaterial:
+	if _fades.has(base):
+		return _fades[base]
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+uniform vec4 col : source_color;
+varying float h;
+void vertex() { h = UV.y; }
+void fragment() {
+	float edge = pow(1.0 - abs(dot(NORMAL, VIEW)), 0.6);
+	ALBEDO = col.rgb;
+	ALPHA = col.a * h * h * (0.35 + 0.65 * edge);
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("col", base.albedo_color)
+	_fades[base] = m
+	return m
 
 
 func _add_start(kind: String, p: Vector3) -> void:
@@ -105,12 +131,15 @@ func _add_start(kind: String, p: Vector3) -> void:
 	add_child(n)
 	var l := Label3D.new()
 	l.text = TITLES[kind]
-	l.font_size = 64
-	l.outline_size = 14
-	l.modulate = Color(1.0, 0.9, 0.4)
+	l.font_size = 40
+	l.outline_size = 10
+	l.outline_modulate = Color(0.05, 0.05, 0.06, 0.85)
+	l.modulate = Color(1.0, 0.86, 0.42)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.position = Vector3(0, 3.2, 0)
-	l.visibility_range_end = 120.0
+	l.position = Vector3(0, 2.3, 0)
+	l.pixel_size = 0.004
+	l.visibility_range_begin = 3.5
+	l.visibility_range_end = 70.0
 	n.add_child(l)
 	_starts.append({"kind": kind, "pos": p, "node": n})
 
@@ -200,6 +229,8 @@ func tick(dt: float) -> void:
 	var pulse := 0.45 + 0.15 * sin(_t * 3.0)
 	_mat_start.albedo_color.a = pulse
 	_mat_goal.albedo_color.a = pulse
+	for base in _fades:
+		(_fades[base] as ShaderMaterial).set_shader_parameter("col", (base as StandardMaterial3D).albedo_color)
 	for k in _done_t.keys():
 		_done_t[k] -= dt
 		if _done_t[k] <= 0.0:
@@ -238,6 +269,21 @@ func tick(dt: float) -> void:
 					_end(false, "vaqt tugadi")
 				elif main.car != null and _flat_d(pp, _goal_pos) < 3.5 and main.car.linear_velocity.length() < 4.0:
 					_end(true)
+
+
+## where the jobs start, for the map (none while a job runs)
+func starts_for_map() -> Array:
+	var out: Array = []
+	if active != "":
+		return out
+	for st in _starts:
+		if not _done_t.has(st.kind):
+			out.append(st.pos)
+	return out
+
+
+func goal_for_map() -> Variant:
+	return _goal_pos if _goal and _goal.visible else null
 
 
 func hud_text() -> String:

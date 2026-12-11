@@ -1,0 +1,72 @@
+shader_type sky;
+// The city's sky: a clear blue overhead that pales towards the horizon, the sun's disc and glow, and soft
+// fair-weather clouds. The clouds don't move (TIME is not used), so the sky's lighting is rebuilt only when the
+// time of day changes its colours, as with the built-in sky.
+
+uniform vec3 sky_top_color : source_color = vec3(0.16, 0.4, 0.8);
+uniform vec3 sky_horizon_color : source_color = vec3(0.62, 0.77, 0.92);
+uniform vec3 ground_horizon_color : source_color = vec3(0.6, 0.62, 0.64);
+uniform vec3 ground_bottom_color : source_color = vec3(0.2, 0.2, 0.22);
+uniform float sky_curve = 0.14;
+uniform float sun_angle_max = 20.0;
+uniform float sun_curve = 0.15;
+uniform vec3 cloud_color : source_color = vec3(1.0, 1.0, 1.0);
+uniform vec3 cloud_shade : source_color = vec3(0.72, 0.78, 0.88);
+uniform float cloud_cover = 0.55;
+uniform float night = 0.0;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 5; i++) {
+		v += a * noise(p);
+		p = p * 2.03 + vec2(1.7, 9.2);
+		a *= 0.5;
+	}
+	return v;
+}
+
+void sky() {
+	vec3 d = EYEDIR;
+	vec3 col;
+	if (d.y >= 0.0) {
+		float c = clamp(1.0 - pow(1.0 - d.y, 1.0 / max(sky_curve, 0.01)), 0.0, 1.0);
+		col = mix(sky_horizon_color, sky_top_color, c);
+	} else {
+		float c = clamp(-d.y * 6.0, 0.0, 1.0);
+		col = mix(ground_horizon_color, ground_bottom_color, c);
+	}
+	// the sun
+	if (LIGHT0_ENABLED) {
+		float a = acos(clamp(dot(d, LIGHT0_DIRECTION), -1.0, 1.0));
+		float disc = 1.0 - smoothstep(LIGHT0_SIZE * 0.5, LIGHT0_SIZE * 0.5 + 0.004, a);
+		float glow = pow(clamp(1.0 - a / radians(sun_angle_max), 0.0, 1.0), 1.0 / max(sun_curve, 0.01) * 0.25);
+		col += LIGHT0_COLOR * LIGHT0_ENERGY * (disc * 12.0 + glow * 0.25) * step(0.0, d.y + 0.02);
+	}
+	// clouds: a layer seen on a plane overhead, thinning towards the horizon so it doesn't band
+	if (d.y > 0.02 && !AT_CUBEMAP_PASS) {
+		vec2 uv = d.xz / (d.y + 0.08) * 0.9;
+		float n = fbm(uv * 1.6 + vec2(3.1, 7.4));
+		float cov = smoothstep(1.0 - cloud_cover, 1.0 - cloud_cover + 0.18, n);
+		float thick = fbm(uv * 3.2 + vec2(8.0, 2.0));
+		vec3 cc = mix(cloud_shade, cloud_color, smoothstep(0.35, 0.8, thick));
+		// the sun's side of each cloud is brighter
+		if (LIGHT0_ENABLED) {
+			cc += LIGHT0_COLOR * 0.15 * pow(max(dot(d, LIGHT0_DIRECTION), 0.0), 6.0);
+		}
+		cc = mix(cc, col * 0.6, night * 0.85);
+		float fade = smoothstep(0.02, 0.25, d.y);
+		col = mix(col, cc, cov * fade * 0.92);
+	} else if (d.y > 0.02) {
+		// the lighting pass gets the clouds' average, so the ambient doesn't flicker
+		col = mix(col, mix(cloud_shade, col * 0.6, night), cloud_cover * 0.35 * smoothstep(0.02, 0.25, d.y));
+	}
+	COLOR = col;
+}

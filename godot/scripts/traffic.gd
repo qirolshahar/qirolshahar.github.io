@@ -29,8 +29,9 @@ var _refill := 2.0
 
 func setup(is_light: bool) -> void:
 	light = is_light
-	car_count = 18 if light else 32
-	ped_count = 14 if light else 28
+	# a busier street: more cars and people, kept closer to the player so the cost stays about the same
+	car_count = 22 if light else 40
+	ped_count = 22 if light else 44
 	_rng.randomize()
 	_build_signals()
 	var names: Array = PEOPLE.slice(0, 8 if light else PEOPLE.size())
@@ -213,7 +214,7 @@ func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
 		var along := City.gl(seg) + City.RH + 7.0 + _rng.randf() * (City.PITCH - 2.0 * City.RH - 14.0)
 		var pos := TrafficCar.lane_pos(ax, ln, d, along)
 		var dist := pos.distance_to(Vector3(focus.x, 0, focus.z))
-		var far := 230.0 if light else 300.0
+		var far := 200.0 if light else 260.0
 		if dist > far or (not near_ok and (dist < 90.0 or (dist < 160.0 and (pos - focus).dot(look) > 0.0))):
 			continue
 		var clear := true
@@ -242,7 +243,7 @@ func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
 		var pp := _rng.randf() * 4.0 * Ped.side_len()
 		var pos := Ped.ring_pos(bx, bz, pp)
 		var dist := pos.distance_to(focus)
-		if dist > 150.0 or (not near_ok and (dist < 45.0 or (dist < 90.0 and (pos - focus).dot(look) > 0.0))):
+		if dist > 120.0 or (not near_ok and (dist < 45.0 or (dist < 90.0 and (pos - focus).dot(look) > 0.0))):
 			continue
 		var pd: Ped = _ped_pool.pop_at(_rng.randi() % _ped_pool.size())
 		pd.place(bx, bz, pp, 1 if _rng.randf() < 0.5 else -1)
@@ -290,7 +291,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	for pd in peds:
 		if pd.state != "knocked":
 			obstacles.append([pd.position, 0.4, pd])
-	var far := 260.0 if light else 330.0
+	var far := 230.0 if light else 290.0
 	for i in range(cars.size() - 1, -1, -1):
 		var t := cars[i]
 		var pos := t.where
@@ -333,7 +334,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 					and local.y > -1.0 and local.y < 2.0 and player_car.linear_velocity.length() > 3.0:
 				pd.knock(player_car.linear_velocity)
 				emit_signal("ped_hit", pd.position)
-		if not alive or d > 190.0:
+		if not alive or d > 150.0:
 			peds.remove_at(i)
 			_park_ped(pd)
 

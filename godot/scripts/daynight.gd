@@ -10,7 +10,7 @@ const LAMP_RANGE := 22.0
 
 var main: Node
 var mode := 0
-var hours := 15.0
+var hours := 16.5
 var night := 0.0                   ## 0 day .. 1 full night
 var _sky_t := 0.0
 var _light_t := 0.0
@@ -23,8 +23,9 @@ static var sky_updates := 0
 
 func setup(m: Node) -> void:
 	main = m
-	var sm := main.env.sky.sky_material as ProceduralSkyMaterial
-	_day_sky = {"top": sm.sky_top_color, "hor": sm.sky_horizon_color, "gh": sm.ground_horizon_color, "gb": sm.ground_bottom_color}
+	var sm := main.env.sky.sky_material as ShaderMaterial
+	_day_sky = {"top": sm.get_shader_parameter("sky_top_color"), "hor": sm.get_shader_parameter("sky_horizon_color"),
+		"gh": sm.get_shader_parameter("ground_horizon_color"), "gb": sm.get_shader_parameter("ground_bottom_color")}
 	if not main._light():
 		# the sky's lighting is rebuilt over a few frames instead of in one go when its colours change
 		main.env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -70,21 +71,21 @@ static func sun_elevation(h: float) -> float:
 func apply(force: bool) -> void:
 	var h := hours
 	if mode == 1:
-		h = 13.0
+		h = 16.5
 	elif mode == 2:
 		h = 23.0
 	var e := sun_elevation(h)
 	night = 1.0 - smoothstep(-8.0, 3.0, e)
 	var day := smoothstep(-4.0, 12.0, e)
-	var gold := (1.0 - smoothstep(3.0, 24.0, e)) * smoothstep(-7.0, 1.0, e)
+	var gold := (1.0 - smoothstep(3.0, 30.0, e)) * smoothstep(-7.0, 1.0, e)
 	var sun: DirectionalLight3D = main.sun
 	var env: Environment = main.env
 	if e > -3.0:
 		# the sun: east in the morning, west in the evening
 		var az := lerpf(-110.0, 110.0, clampf((h - 6.0) / 13.0, 0.0, 1.0)) - 35.0
 		sun.rotation = Vector3(deg_to_rad(-maxf(e, 1.5)), deg_to_rad(az), 0)
-		sun.light_energy = 1.9 * smoothstep(-3.0, 10.0, e)
-		sun.light_color = Color(1.0, 0.95, 0.86).lerp(Color(1.0, 0.62, 0.34), gold)
+		sun.light_energy = 2.2 * smoothstep(-3.0, 10.0, e)
+		sun.light_color = Color(1.0, 0.93, 0.8).lerp(Color(1.0, 0.62, 0.34), gold)
 	else:
 		# the moon: a cool, faint light high in the south-east
 		sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(150.0), 0)
@@ -96,26 +97,32 @@ func apply(force: bool) -> void:
 	env.glow_intensity = lerpf(0.35, 0.9, night)
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
 	env.glow_bloom = lerpf(0.04, 0.08, night)
-	var fog_day := Color(0.7, 0.73, 0.77).lerp(Color(0.92, 0.66, 0.48), gold)
+	var fog_day := Color(0.72, 0.82, 0.94).lerp(Color(0.92, 0.66, 0.48), gold)
 	env.fog_light_color = fog_day.lerp(Color(0.05, 0.065, 0.1), night)
 	# the sky: only when its colours really change. Every change re-lights the whole sky (its light and reflections),
 	# which the light renderer does in one frame: done every few seconds, that was a regular hitch. In full daylight
 	# and deep night the colours stay the same, so nothing is redone at all.
 	if force or absf(h - _sky_hours) > (0.15 if main._light() else 0.05):
 		_sky_hours = h
-		var sm := env.sky.sky_material as ProceduralSkyMaterial
+		var sm := env.sky.sky_material as ShaderMaterial
 		var top: Color = (_day_sky.top as Color).lerp(Color(0.22, 0.28, 0.5), gold).lerp(Color(0.008, 0.012, 0.035), night)
 		var hor: Color = (_day_sky.hor as Color).lerp(Color(0.98, 0.56, 0.3), gold).lerp(Color(0.04, 0.05, 0.09), night)
 		var gh: Color = (_day_sky.gh as Color).lerp(hor * 0.8, gold).lerp(Color(0.03, 0.035, 0.05), night)
 		var gb: Color = (_day_sky.gb as Color).lerp(Color(0.01, 0.01, 0.015), night)
-		if force or _col_d(top, sm.sky_top_color) + _col_d(hor, sm.sky_horizon_color) + _col_d(gh, sm.ground_horizon_color) > 0.004:
+		var cur_top: Color = sm.get_shader_parameter("sky_top_color")
+		var cur_hor: Color = sm.get_shader_parameter("sky_horizon_color")
+		var cur_gh: Color = sm.get_shader_parameter("ground_horizon_color")
+		if force or _col_d(top, cur_top) + _col_d(hor, cur_hor) + _col_d(gh, cur_gh) > 0.004:
 			sky_updates += 1
-			sm.sky_top_color = top
-			sm.sky_horizon_color = hor
-			sm.ground_horizon_color = gh
-			sm.ground_bottom_color = gb
-			sm.sun_angle_max = lerpf(20.0, 3.0, night)
-			sm.sun_curve = lerpf(0.15, 0.05, night)
+			sm.set_shader_parameter("sky_top_color", top)
+			sm.set_shader_parameter("sky_horizon_color", hor)
+			sm.set_shader_parameter("ground_horizon_color", gh)
+			sm.set_shader_parameter("ground_bottom_color", gb)
+			sm.set_shader_parameter("sun_angle_max", lerpf(20.0, 3.0, night))
+			sm.set_shader_parameter("sun_curve", lerpf(0.15, 0.05, night))
+			sm.set_shader_parameter("night", night)
+			sm.set_shader_parameter("cloud_color", Color(1, 1, 1).lerp(Color(1.0, 0.78, 0.6), gold))
+			sm.set_shader_parameter("cloud_shade", Color(0.72, 0.78, 0.88).lerp(Color(0.62, 0.48, 0.5), gold))
 	main.city.set_night(night)
 	Car.night_k = night
 	for hm in Car.head_mats:

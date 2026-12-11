@@ -11,11 +11,11 @@ var DETAIL_RANGE := 140.0     ## 3D windows/balconies are drawn up to here; furt
 const STYLES := {
 	"modern": {"kind": 0.0, "floor": 3.1, "ground": 4.6, "bay": 3.6, "win": Vector2(1.8, 1.75), "sill": 0.85,
 		"frame": Color("2b2d30"), "frame_w": 0.09, "balcony": 0.45, "rail": "glass", "band": true, "pilaster": false,
-		"walls": ["d9d2c4", "cbbfa9", "b98a72", "a9adab", "b4ad9a", "c49a7e", "d2c6a6", "e2ddd3", "a39d96", "bfc3c4"],
+		"walls": ["f2d4b6", "ead9b8", "e9a98f", "a9d3c8", "f3dc9a", "d9b3a0", "efe3c8", "f2c9b0", "b9d4e6", "e6e0d2"],
 		"trim": ["f4f1ea", "3a3d42", "f4f1ea"]},
 	"classic": {"kind": 0.0, "floor": 3.4, "ground": 4.8, "bay": 3.3, "win": Vector2(1.25, 2.05), "sill": 0.7,
 		"frame": Color("f2efe8"), "frame_w": 0.16, "balcony": 0.22, "rail": "iron", "band": true, "pilaster": true,
-		"walls": ["e6d8bd", "efe2c4", "e9cfa9", "dcc6a8", "e8d3c8", "d8d2c4", "f0e6cc", "cfd8d2"],
+		"walls": ["efe3c8", "f2e9d6", "f3d6a8", "e9c9a0", "f0d2c4", "f6ecd4", "f4dfb0", "cfe3da"],
 		"trim": ["f5f0e4", "efe7d6"]},
 	"brick": {"kind": 0.33, "floor": 3.6, "ground": 4.8, "bay": 3.8, "win": Vector2(2.1, 2.3), "sill": 0.7,
 		"frame": Color("1d1f22"), "frame_w": 0.08, "balcony": 0.0, "rail": "iron", "band": true, "pilaster": false,
@@ -23,12 +23,12 @@ const STYLES := {
 		"trim": ["d9d2c3", "cfc8b8"]},
 	"office": {"kind": 0.66, "floor": 3.7, "ground": 5.2, "bay": 1.9, "win": Vector2(1.78, 2.7), "sill": 0.35,
 		"frame": Color("a7adb3"), "frame_w": 0.06, "balcony": 0.0, "rail": "glass", "band": false, "pilaster": false,
-		"walls": ["5d7486", "6f8a8f", "8a929c", "4f6a7d", "7d8f86", "a3a9ae", "c2b8a8", "3f5566"],
+		"walls": ["6f93ad", "7fb0b0", "9aa8b8", "5f8fa8", "8fb59e", "b8bec4", "d8c9b0", "4f7a94"],
 		"trim": ["b9c0c6", "8e969d"]},
 	"fins": {"kind": 0.0, "floor": 3.3, "ground": 5.0, "bay": 2.6, "win": Vector2(1.9, 2.35), "sill": 0.45,
 		"frame": Color("4a3a2c"), "frame_w": 0.07, "balcony": 0.0, "rail": "glass", "band": false, "pilaster": true,
 		"walls": ["f2ede4", "e3d5c0", "d8d0c6", "c9c2b8"],
-		"trim": ["b8643c", "9c6b43", "c7a37a", "6e7f63", "3f4b5c"]},
+		"trim": ["b8643c", "1f8a9a", "c7a37a", "2a5a9a", "3f4b5c"]},
 }
 const ZONE_STYLES := {
 	"down": ["office", "office", "fins", "modern", "office", "brick"],

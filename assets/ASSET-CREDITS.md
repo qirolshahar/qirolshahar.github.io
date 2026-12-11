@@ -94,3 +94,12 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - hd/assets/props: the same CC0 Poly Haven props as above at full mesh detail with 1K textures.
 - hd/assets/tex: ambientCG Facade017, Facade015 and Grass004 (CC0) at 2048 px, colour-matched to the game's versions; road and sidewalk tiles drawn at twice the resolution.
 - hd/assets/trees: the linden and poplar bark (same Sketchfab authors and CC-BY-4.0 licences as above) at 1024 px from the original downloads.
+
+
+## Radio music (godot/radio/)
+- lazgi.ogg ("Lazgi ritmi"), kechki.ogg ("Kechki shahar"), yol.ogg ("Katta yo'l"): composed and synthesized for this game
+  by tools/make_radio.py (no samples or outside recordings). Part of the game; no third-party licence.
+
+## Landmarks, sky, shrubs, shop goods
+- Madrasa, mosque, the sky with clouds, shrubs and the labels on the shop goods are built from code and shaders
+  (scripts/landmarks.gd, shaders/koshin.gdshader, dome.gdshader, sky.gdshader, bush.gdshader, goods.gdshader).

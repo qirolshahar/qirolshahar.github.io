@@ -1,0 +1,149 @@
+class_name Minimap
+extends Control
+## The round map in the bottom-left corner. It turns with the camera (what is ahead is up), draws the blocks,
+## parks and roads straight from the city grid, and marks the jobs, the goal, the bank and shop, the police and
+## the player. Drawn with a handful of rects per frame: no extra viewport, no render of the 3D city.
+
+const R := 96.0                 ## radius in pixels
+const PARK := Color(0.33, 0.5, 0.33)
+const BLOCK := Color(0.82, 0.78, 0.7)
+const ROAD := Color(0.2, 0.22, 0.25)
+
+var main: Node
+var metres_per_px := 1.6
+var _inner: Control
+
+
+func setup(m: Node) -> void:
+	main = m
+	custom_minimum_size = Vector2(R * 2.0, R * 2.0)
+	size = custom_minimum_size
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# the round mask: this control draws a disc and clips its child to it
+	clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	_inner = Control.new()
+	_inner.size = size
+	_inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inner.draw.connect(_draw_map)
+	add_child(_inner)
+	var ring := Control.new()
+	ring.size = size
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ring.draw.connect(func():
+		ring.draw_arc(Vector2(R, R), R - 1.5, 0.0, TAU, 64, Color(0.05, 0.06, 0.07, 0.9), 3.0, true)
+		ring.draw_arc(Vector2(R, R), R - 4.0, 0.0, TAU, 64, Hud.ACCENT * Color(1, 1, 1, 0.55), 1.5, true)
+		# north
+		var n := _to_screen(Vector3(0, 0, -1e6), Vector3.ZERO)
+		var dir := (n - Vector2(R, R)).normalized()
+		var at := Vector2(R, R) + dir * (R - 12.0)
+		ring.draw_circle(at, 9.0, Color(0.06, 0.07, 0.08, 0.95))
+		ring.draw_string(ThemeDB.fallback_font, at + Vector2(-5, 5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1)))
+	add_child(ring)
+
+
+func _draw() -> void:
+	draw_circle(Vector2(R, R), R, Color(1, 1, 1, 1))
+
+
+var _heading := 0.0
+var _centre := Vector3.ZERO
+
+
+func _process(_dt: float) -> void:
+	if main == null or main.cam == null:
+		return
+	var f: Vector3 = -main.cam.global_transform.basis.z
+	if Vector2(f.x, f.z).length() > 0.05:
+		_heading = atan2(f.x, -f.z)     # 0 = looking north (-z)
+	_centre = main.car.global_position if main.car else main.hero.global_position
+	var want := 1.6
+	if main.car:
+		want = 1.6 + clampf(main.car.linear_velocity.length() / 30.0, 0.0, 1.0) * 1.4
+	metres_per_px = lerpf(metres_per_px, want, 0.05)
+	_inner.queue_redraw()
+	(get_child(1) as Control).queue_redraw()
+
+
+## world point to map pixels: the camera's heading is up
+func _to_screen(p: Vector3, c: Vector3) -> Vector2:
+	var d := Vector2(p.x - c.x, p.z - c.z) / metres_per_px
+	return Vector2(R, R) + d.rotated(-_heading)
+
+
+func _draw_map() -> void:
+	var c := _centre
+	_inner.draw_rect(Rect2(Vector2.ZERO, size), ROAD)
+	# map space: translate so the player is at the centre, turn with the camera, scale metres to pixels
+	_inner.draw_set_transform(Vector2(R, R), -_heading, Vector2.ONE / metres_per_px)
+	var w := City.PITCH - 2.0 * City.RH
+	var view := R * metres_per_px * 1.45
+	for b in main.city.blocks:
+		var x0: float = b.x0 - c.x
+		var z0: float = b.z0 - c.z
+		if x0 > view or z0 > view or x0 + w < -view or z0 + w < -view:
+			continue
+		var col := PARK if b.type == "park" or b.type == "stadium" else BLOCK
+		_inner.draw_rect(Rect2(x0, z0, w, w), col)
+		if b.type != "park" and b.type != "stadium":
+			# lots: four buildings with a little courtyard between them
+			_inner.draw_rect(Rect2(x0 + w * 0.5 - 1.5, z0, 3.0, w), col.darkened(0.12))
+			_inner.draw_rect(Rect2(x0, z0 + w * 0.5 - 1.5, w, 3.0), col.darkened(0.12))
+	# landmarks
+	for lm in main.city.landmarks:
+		var p: Vector3 = lm - c
+		_inner.draw_circle(Vector2(p.x, p.z), 9.0 * metres_per_px / 1.6, Color(0.18, 0.62, 0.78))
+	_inner.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# places you can go in
+	for pl in main.interiors.places:
+		var at := _to_screen((pl.root as Node3D).global_position, c)
+		_icon(at, Color(0.95, 0.78, 0.3) if pl.kind == "bank" else Color(0.4, 0.85, 0.55), "B" if pl.kind == "bank" else "D")
+	# jobs and the goal
+	for s in main.missions.starts_for_map():
+		_pin(_to_screen(s, c), Color(1.0, 0.82, 0.2))
+	var g: Variant = main.missions.goal_for_map()
+	if g != null:
+		_pin(_to_screen(g, c), Color(0.3, 0.75, 1.0), true)
+	# the police
+	for u in main.police.units:
+		var pc: Node3D = u.car
+		if is_instance_valid(pc):
+			var at := _to_screen(pc.global_position, c)
+			if at.distance_to(Vector2(R, R)) < R - 4.0:
+				_inner.draw_circle(at, 4.0, Color(0.95, 0.2, 0.2) if int(main._time * 4.0) % 2 == 0 else Color(0.25, 0.45, 1.0))
+	# the player: an arrow pointing where they face
+	var face := _heading
+	if main.car:
+		var fz: Vector3 = main.car.global_transform.basis.z
+		face = atan2(fz.x, -fz.z)
+	elif main.hero.velocity.length() > 0.5:
+		var v: Vector3 = main.hero.velocity
+		face = atan2(v.x, -v.z)
+	var a := face - _heading
+	var tip := Vector2(R, R) + Vector2(0, -9).rotated(a)
+	var l := Vector2(R, R) + Vector2(-6, 7).rotated(a)
+	var r := Vector2(R, R) + Vector2(6, 7).rotated(a)
+	var m := Vector2(R, R) + Vector2(0, 3).rotated(a)
+	_inner.draw_colored_polygon(PackedVector2Array([tip, r, m, l]), Color(0.05, 0.05, 0.05))
+	var s := 0.7
+	var tip2 := Vector2(R, R) + Vector2(0, -9 * s).rotated(a)
+	_inner.draw_colored_polygon(PackedVector2Array([tip2, Vector2(R, R) + Vector2(5 * s, 6 * s).rotated(a),
+		Vector2(R, R) + Vector2(0, 3 * s).rotated(a), Vector2(R, R) + Vector2(-5 * s, 6 * s).rotated(a)]), Color(1, 1, 1))
+
+
+## a marker that stays on the rim when its place is off the map
+func _pin(at: Vector2, col: Color, big := false) -> void:
+	var d := at - Vector2(R, R)
+	var lim := R - 9.0
+	if d.length() > lim:
+		at = Vector2(R, R) + d.normalized() * lim
+	var rad := 6.5 if big else 5.0
+	_inner.draw_circle(at, rad + 1.5, Color(0, 0, 0, 0.8))
+	_inner.draw_circle(at, rad, col)
+
+
+func _icon(at: Vector2, col: Color, letter: String) -> void:
+	if at.distance_to(Vector2(R, R)) > R - 8.0:
+		return
+	_inner.draw_circle(at, 8.0, Color(0, 0, 0, 0.8))
+	_inner.draw_circle(at, 6.5, col)
+	_inner.draw_string(ThemeDB.fallback_font, at + Vector2(-4, 4.5), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.08, 0.08, 0.08))

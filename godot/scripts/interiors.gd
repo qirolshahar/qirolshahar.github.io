@@ -455,37 +455,81 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	for sx in [-1.0, 1.0]:
 		b.box(true, "matte", Vector3(sx * (W * 0.5 - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), K.lin("ecebe6"))
 	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), K.lin("ecebe6"))
-	# shelves: three gondolas of goods
+	# shelves: three gondolas of goods: boxes, packets and cans with printed labels, price tags on the shelf edges
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 41
 	var goods := ["e63946", "f1c40f", "2a9d8f", "3a86ff", "ff7f11", "8338ec", "06d6a0", "ef476f", "ffffff", "264653", "b5651d"]
+	var packs: Array = []    ## [Transform3D, Color]
+	var cans: Array = []
+	var bottles: Array = []
+	var sections := ["SHIRINLIKLAR", "NON VA YORMA", "MAISHIY"]
 	for gi in 3:
 		var gx := -3.5 + gi * 3.5
 		var gc := Vector3(gx, F, -0.8)
-		b.solid(true, "paint", gc + Vector3(0, 0.85, 0), Vector3(0.7, 1.7, 5.6), K.lin("dfe2e4"))
+		b.solid(true, "paint", gc + Vector3(0, 0.85, 0), Vector3(0.7, 1.7, 5.6), K.lin("2f7a80"))
 		for lv in 4:
 			var y := 0.18 + lv * 0.42
 			for side in [-1.0, 1.0]:
-				b.box(true, "paint", gc + Vector3(side * 0.42, y, 0), Vector3(0.18, 0.03, 5.6), K.lin("c8ccd0"))
+				b.box(true, "paint", gc + Vector3(side * 0.42, y, 0), Vector3(0.18, 0.03, 5.6), K.lin("e9e4da"))
+				# the price strip along the shelf edge, a yellow tag under each product group
+				b.box(true, "paint", gc + Vector3(side * 0.515, y - 0.01, 0), Vector3(0.01, 0.045, 5.6), K.lin("f4f4f2"))
 				var z := -2.65
-				while z < 2.6:
-					var w := rng.randf_range(0.12, 0.3)
-					var h := rng.randf_range(0.16, 0.34)
-					var col := K.lin(goods[rng.randi() % goods.size()])
-					b.box(true, "paint", gc + Vector3(side * 0.43, y + 0.015 + h * 0.5, z + w * 0.5), Vector3(0.15, h, w - 0.02), col)
-					z += w
+				while z < 2.55:
+					var design := rng.randi() % 64
+					var col := Color(goods[rng.randi() % goods.size()])
+					var use_can := gi == 1 and lv == 0 or (gi == 2 and lv >= 2) or rng.randf() < 0.12
+					var w := rng.randf_range(0.14, 0.26) if not use_can else 0.09
+					var h := rng.randf_range(0.18, 0.32) if not use_can else 0.13
+					var count := rng.randi_range(2, 4)
+					b.box(true, "glow", gc + Vector3(side * 0.522, y - 0.01, z + 0.06), Vector3(0.01, 0.04, 0.08), K.lin("ffd84a"))
+					for k in count:
+						if z >= 2.6:
+							break
+						var at := gc + Vector3(side * 0.43, y + 0.015 + h * 0.5, z + w * 0.5)
+						var yaw := 0.0 if side > 0 else PI
+						if use_can:
+							cans.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(w, h, w)), at), col, design])
+						else:
+							packs.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(0.15, h, w - 0.012)), at), col, design])
+						z += w + 0.004
+					z += 0.02
 		b.box(true, "glow", gc + Vector3(0, 1.95, 2.85), Vector3(0.7, 0.3, 0.04), K.lin(goods[gi * 3]))
-	# fridges along the back wall: glass doors, lit inside, rows of bottles
+		_label(b.root, sections[gi], gc + Vector3(0, 1.95, 2.88), 9, Color(1, 1, 1))
+	# fridges along the back wall: glass doors, lit inside, rows of drinks
 	for fi in 5:
 		var fc := Vector3(-6.0 + fi * 2.0, F, -fz + 0.65)
 		b.solid(true, "paint", fc + Vector3(0, 1.05, 0), Vector3(1.9, 2.1, 0.9), K.lin("d9dde0"))
 		b.box(true, "glow", fc + Vector3(0, 1.05, 0.3), Vector3(1.7, 1.8, 0.02), K.lin("eef6fb"))
 		for lv in 4:
+			var col := Color(goods[(fi * 3 + lv) % goods.size()])
+			var design := (fi * 7 + lv * 3) % 64
 			for k in 9:
 				var bp := fc + Vector3(-0.75 + k * 0.19, 0.3 + lv * 0.45, 0.36)
-				K.tube(b.st(true, "glass"), bp, bp + Vector3(0, 0.28, 0), 0.04, 0.03, 6, K.lin(goods[(fi * 3 + lv + k) % goods.size()]), 0.15)
+				if (fi + lv) % 3 == 0:
+					cans.append([Transform3D(Basis().scaled(Vector3(0.07, 0.13, 0.07)), bp + Vector3(0, 0.065, 0)), col, design])
+				else:
+					bottles.append([Transform3D(Basis().scaled(Vector3(0.075, 0.24, 0.075)), bp + Vector3(0, 0.12, 0)), col, design])
 		b.box(true, "glass", fc + Vector3(0, 1.05, 0.46), Vector3(1.8, 1.9, 0.02), K.lin("dfeef5"))
 		b.box(true, "steel", fc + Vector3(0, 1.05, 0.48), Vector3(0.04, 1.9, 0.04), K.lin("9aa1a8"))
+	_label(b.root, "ICHIMLIKLAR", Vector3(0, 2.45, -fz + 0.25), 30, Color(0.12, 0.35, 0.6))
+	# a fruit stand by the window: pomegranates, apples and melons in wooden crates
+	var fruit: Array = []
+	for ci in 3:
+		var cp := Vector3(-6.4 + ci * 1.0, F, fz - 1.3)
+		b.solid(true, "wood", cp + Vector3(0, 0.35, 0), Vector3(0.9, 0.7, 0.7), K.lin("8a6240"))
+		var fcol: Color = [Color("8e1b24"), Color("c8d64a"), Color("e8c04a")][ci]
+		var r: float = [0.05, 0.045, 0.11][ci]
+		var n: int = [5, 5, 3][ci]
+		for ix in n:
+			for iz in (4 if ci < 2 else 2):
+				var fp := cp + Vector3(-0.36 + (ix + 0.5) * 0.72 / n + rng.randf_range(-0.01, 0.01), 0.72 + r, -0.26 + (iz + 0.5) * 0.52 / (4 if ci < 2 else 2))
+				var sc := Vector3(r, r, r) * 2.0 * (Vector3(1.0, 1.0, 1.35) if ci == 2 else Vector3.ONE)
+				fruit.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(sc), fp), fcol.lerp(Color(0.3, 0.6, 0.1), rng.randf() * (0.15 if ci == 1 else 0.05))])
+	_label(b.root, "MEVALAR", Vector3(-5.4, 0.45, fz - 1.67), 20, Color(1.0, 0.95, 0.8), PI)
+	_goods_mm(b.root, packs, 0)
+	_goods_mm(b.root, cans, 1)
+	_goods_mm(b.root, bottles, 2)
+	_fruit_mm(b.root, fruit)
 	# cashier's counter by the window, with the till, a screen and racks of sweets
 	var cc := Vector3(5.6, F, 3.0)
 	b.solid(true, "wood", cc + Vector3(0, 0.5, 0), Vector3(1.0, 1.0, 3.2), K.lin("5b4636"))
@@ -516,11 +560,91 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	places.append(place)
 
 
+## the shop's products: one MultiMesh per shape, the label drawn by shaders/goods.gdshader
+func _goods_mm(root: Node3D, items: Array, shape: int) -> void:
+	if items.is_empty():
+		return
+	var mesh: Mesh
+	if shape == 0:
+		var bm := BoxMesh.new()
+		bm.size = Vector3.ONE
+		mesh = bm
+	else:
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.5 if shape == 1 else 0.3
+		cm.bottom_radius = 0.5
+		cm.height = 1.0
+		cm.radial_segments = 12
+		cm.rings = 1 if shape == 1 else 3
+		mesh = cm
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/goods.gdshader")
+	mat.set_shader_parameter("shape", shape)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = items.size()
+	for i in items.size():
+		var it: Array = items[i]
+		mm.set_instance_transform(i, it[0])
+		var c: Color = it[1]
+		mm.set_instance_custom_data(i, Color(c.r, c.g, c.b, (float(it[2]) + 0.5) / 64.0))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = 70.0
+	root.add_child(mmi)
+
+
+func _fruit_mm(root: Node3D, items: Array) -> void:
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 10
+	sm.rings = 6
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.45
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = sm
+	mm.instance_count = items.size()
+	for i in items.size():
+		mm.set_instance_transform(i, items[i][0])
+		mm.set_instance_color(i, items[i][1])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = 70.0
+	root.add_child(mmi)
+
+
 # ---------------------------------------------------------------- update
 func inside(place: Dictionary, p: Vector3) -> bool:
 	var l: Vector3 = (place.root as Node3D).to_local(p)
 	var h: Vector3 = place.half
 	return absf(l.x) < h.x and absf(l.z) < h.z and l.y < h.y
+
+
+## the third-person camera stays inside the room while the player is inside: without this it backs out through the
+## shopfront or the doorway and shows the frames and walls from behind. Returns where the camera may go.
+func keep_camera_in(pivot: Vector3, want: Vector3) -> Vector3:
+	for place in places:
+		if not inside(place, pivot):
+			continue
+		var root: Node3D = place.root
+		var h: Vector3 = place.half
+		var l := root.to_local(want)
+		var m := 0.55
+		l.x = clampf(l.x, -h.x + m, h.x - m)
+		l.z = clampf(l.z, -h.z + m, h.z - m)
+		l.y = clampf(l.y, 0.6, h.y - 0.45)
+		return root.to_global(l)
+	return want
 
 
 ## hero_pos: where the player is; aim_from/aim_dir: the crosshair ray while a gun is raised (aim_dir zero if not)

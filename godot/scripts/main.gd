@@ -38,6 +38,7 @@ var traffic: Traffic
 var arsenal: Arsenal
 var police: Police
 var sound: Soundscape
+var radio: Radio
 var interiors: Interiors
 var money := 500
 var hud_money: Label
@@ -57,6 +58,17 @@ var _big_t := 0.0
 var _kills := 0
 var hud_ammo: Label
 var hud_cross: Control
+var hud_layer: CanvasLayer
+var minimap: Minimap
+var show_fps := false
+var _p_mission: Control
+var _p_msg: Control
+var _p_hint: Control
+var _p_speed: Control
+var _p_ammo: Control
+var _mission_title: Label
+var _hint_t := 0.0
+var _hint_last := ""
 var _aim_k := 0.0
 var test_cam := false        ## tests: leave the camera where the test put it
 var _prev_speed := 0.0
@@ -162,6 +174,9 @@ func _ready() -> void:
 	add_child(sound)
 	var t_snd := Time.get_ticks_msec()
 	sound.setup(self)
+	radio = Radio.new()
+	add_child(radio)
+	radio.setup(self)
 	if _test_mode:
 		print("SELFTEST sound made in ", Time.get_ticks_msec() - t_snd, " ms")
 	_prewarm()
@@ -367,14 +382,14 @@ func _environment() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	# a hazy city sky: a soft blue overhead that pales to grey-white at the horizon (a saturated blue reads as a cartoon)
-	sm.sky_top_color = Color(0.27, 0.43, 0.66)
-	sm.sky_horizon_color = Color(0.72, 0.78, 0.85)
-	sm.ground_horizon_color = Color(0.62, 0.64, 0.66)
-	sm.ground_bottom_color = Color(0.2, 0.2, 0.22)
-	sm.sun_angle_max = 20.0
-	sm.sky_curve = 0.12
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/sky.gdshader")
+	# a clear, sunny sky: deep blue overhead, paling towards a bright horizon, with fair-weather clouds
+	sm.set_shader_parameter("sky_top_color", Color(0.16, 0.4, 0.8))
+	sm.set_shader_parameter("sky_horizon_color", Color(0.64, 0.8, 0.95))
+	sm.set_shader_parameter("ground_horizon_color", Color(0.62, 0.66, 0.7))
+	sm.set_shader_parameter("ground_bottom_color", Color(0.2, 0.2, 0.22))
+	sm.set_shader_parameter("sky_curve", 0.22)
 	sky.sky_material = sm
 	if _light():
 		# the light renderer rebuilds the sky's lighting in one frame: a smaller map makes that quick
@@ -382,8 +397,8 @@ func _environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	# fill light mostly neutral: all-sky fill tints grey asphalt and pavements blue
-	env.ambient_light_sky_contribution = 0.35
-	env.ambient_light_color = Color(0.66, 0.65, 0.62)
+	env.ambient_light_sky_contribution = 0.45
+	env.ambient_light_color = Color(0.68, 0.68, 0.66)
 	env.ambient_light_energy = 0.8
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
@@ -396,21 +411,21 @@ func _environment() -> void:
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.7, 0.73, 0.77)
-	env.fog_density = 0.0011
+	env.fog_light_color = Color(0.72, 0.82, 0.94)
+	env.fog_density = 0.0009
 	env.fog_aerial_perspective = 0.4
 	env.fog_sky_affect = 0.25
 	env.adjustment_enabled = true
-	# a little more contrast and less colour: the muted, filmic grade of a real street rather than toy colours
-	env.adjustment_contrast = 1.12
-	env.adjustment_saturation = 1.0
+	# a sunny, clean grade: a little more contrast and colour
+	env.adjustment_contrast = 1.1
+	env.adjustment_saturation = 1.2
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(-35.0), 0)
-	sun.light_energy = 1.9
-	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 2.2
+	sun.light_color = Color(1.0, 0.93, 0.8)
 	sun.directional_shadow_max_distance = 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.shadow_bias = 0.04
@@ -818,6 +833,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_R: arsenal.reload()
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_R and car and not menu.visible:
+		radio.next()
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F3:
+		show_fps = not show_fps
+		hud_fps.visible = show_fps
 	elif e is InputEventKey and e.pressed and e.physical_keycode == KEY_F11:
 		var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -919,12 +939,12 @@ func _process(dt: float) -> void:
 			look = cur.lerp(look, lerpf(0.15, 1.0, _cam_k * _cam_k))
 		cam.look_at(look, Vector3.UP)
 		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
-		hud_speed.text = "%d km/soat" % int(car.speed_kmh())
+		hud_speed.text = "%d" % int(car.speed_kmh())
 		arsenal.tick(dt, false)
 		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
 		hud_ammo.text = ""
 		hud_cross.visible = false
-		hud_hint.text = "F — mashinadan tushish   ·   Space — qo'l tormozi   ·   H — signal"
+		hud_hint.text = "F — mashinadan tushish   ·   Space — qo'l tormozi   ·   H — signal   ·   R — radio"
 	else:
 		arsenal.aim_dir = -Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
@@ -943,6 +963,7 @@ func _process(dt: float) -> void:
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if hit:
 			want = (hit.position as Vector3) + (pivot - want).normalized() * 0.3
+		want = interiors.keep_camera_in(pivot, want)
 		if test_cam:
 			want = cam.global_position
 		cam.global_position = want
@@ -957,20 +978,39 @@ func _process(dt: float) -> void:
 		hud_cross.visible = arsenal.kind != 0 and ak > 0.3
 		var near := _nearest_car(hero.global_position, 4.5)
 		hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
-	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
+	if show_fps:
+		hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
+	_p_speed.visible = car != null
+	_p_ammo.visible = car == null and hud_ammo.text != ""
+	# the key hints: shown when they change, then they fade away
+	if hud_hint.text != _hint_last:
+		_hint_last = hud_hint.text
+		_hint_t = 6.0
+	_hint_t -= dt
+	if hud_hint.text.begins_with("F — mashinaga"):
+		_hint_t = maxf(_hint_t, 1.0)
+	_p_hint.modulate.a = clampf(_hint_t, 0.0, 1.0)
+	_p_hint.visible = _hint_t > 0.0 and hud_hint.text != ""
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
 	daynight.step(dt)
 	sound.step(dt)
+	radio.step(dt, car != null)
 	hud_clock.text = daynight.clock_text() if time_mode == 0 else ""
 	missions.tick(dt)
-	hud_mission.text = missions.hud_text()
+	var mt := missions.hud_text()
+	_p_mission.visible = mt != ""
+	if mt != "":
+		var nl := mt.find("\n")
+		_mission_title.text = mt.substr(0, nl) if nl >= 0 else mt
+		hud_mission.text = mt.substr(nl + 1) if nl >= 0 else ""
 	if _msg_t > 0.0:
 		_msg_t -= dt
-		hud_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)
+		_p_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)
+	_p_msg.visible = _msg_t > 0.0 and hud_msg.text != ""
 	hud_stars.visible = police.stars_visible()
 	hud_health.value = police.health
-	(hud_health.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.35, 0.85, 0.35) if police.health > 35.0 else Color(0.9, 0.25, 0.2)
+	(hud_health.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.36, 0.84, 0.45) if police.health > 35.0 else Color(0.92, 0.3, 0.25)
 	hud_hurt.color.a = police.hurt_flash() * 0.35 + (0.18 if police.health < 25.0 else 0.0)
 	if _big_t > 0.0:
 		_big_t -= dt
@@ -981,7 +1021,7 @@ func _process(dt: float) -> void:
 
 func show_msg(t: String, secs := 5.0) -> void:
 	hud_msg.text = t
-	hud_msg.modulate.a = 1.0
+	_p_msg.modulate.a = 1.0
 	_msg_t = secs
 
 
@@ -1042,116 +1082,146 @@ func _hud() -> void:
 	sl.add_child(_sharpen)
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	hud_speed = Label.new()
-	hud_speed.add_theme_font_size_override("font_size", 40)
-	hud_speed.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_speed.add_theme_constant_override("outline_size", 8)
-	hud_speed.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hud_speed.position = Vector2(-320, -90)
-	hud_speed.size = Vector2(290, 60)
-	hud_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	layer.add_child(hud_speed)
-	hud_hint = Label.new()
-	hud_hint.add_theme_font_size_override("font_size", 20)
-	hud_hint.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_hint.add_theme_constant_override("outline_size", 6)
-	hud_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hud_hint.position = Vector2(-500, -46)
-	hud_hint.size = Vector2(1000, 30)
-	hud_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	layer.add_child(hud_hint)
-	hud_ammo = Label.new()
-	hud_ammo.add_theme_font_size_override("font_size", 26)
-	hud_ammo.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_ammo.add_theme_constant_override("outline_size", 6)
-	hud_ammo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hud_ammo.position = Vector2(-520, -140)
-	hud_ammo.size = Vector2(490, 40)
-	hud_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	layer.add_child(hud_ammo)
-	hud_cross = Control.new()
-	hud_cross.set_anchors_preset(Control.PRESET_CENTER)
-	hud_cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for r in [Rect2(-1, -1, 2, 2), Rect2(-12, -1, 7, 2), Rect2(5, -1, 7, 2), Rect2(-1, -12, 2, 7), Rect2(-1, 5, 2, 7)]:
-		var shade := ColorRect.new()
-		shade.color = Color(0, 0, 0, 0.5)
-		shade.position = r.position - Vector2(1, 1)
-		shade.size = r.size + Vector2(2, 2)
-		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hud_cross.add_child(shade)
-		var cr := ColorRect.new()
-		cr.color = Color(1, 1, 1, 0.9)
-		cr.position = r.position
-		cr.size = r.size
-		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hud_cross.add_child(cr)
-	hud_cross.visible = false
-	layer.add_child(hud_cross)
+	hud_layer = layer
+	# red flash when hurt: under everything else
 	hud_hurt = ColorRect.new()
 	hud_hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud_hurt.color = Color(0.7, 0.0, 0.0, 0.0)
 	hud_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud_hurt)
-	hud_stars = Label.new()
-	hud_stars.add_theme_font_size_override("font_size", 38)
-	hud_stars.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-	hud_stars.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_stars.add_theme_constant_override("outline_size", 8)
-	hud_stars.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	hud_stars.position = Vector2(-300, 12)
-	hud_stars.size = Vector2(280, 50)
+
+	# top centre: the compass strip
+	var compass := Compass.new()
+	compass.setup(self)
+	compass.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	compass.offset_left = -Compass.W * 0.5
+	compass.offset_right = Compass.W * 0.5
+	compass.offset_top = 12
+	compass.offset_bottom = 12 + Compass.H
+	layer.add_child(compass)
+	# bottom left: the round map, the health bar under it
+	minimap = Minimap.new()
+	minimap.setup(self)
+	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	minimap.position = Vector2(24, -24 - 30 - Minimap.R * 2.0)
+	layer.add_child(minimap)
+	var hp := Hud.panel(8, 8)
+	hp.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	hp.position = Vector2(24, -46)
+	hp.size = Vector2(Minimap.R * 2.0, 22)
+	hp.custom_minimum_size = Vector2(Minimap.R * 2.0, 22)
+	layer.add_child(hp)
+	hud_health = Hud.bar(Color(0.36, 0.84, 0.45), 8)
+	hud_health.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp.add_child(hud_health)
+
+	# top right: wanted stars, money, the clock
+	var tr := VBoxContainer.new()
+	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tr.position = Vector2(-284, 18)
+	tr.size = Vector2(260, 0)
+	tr.alignment = BoxContainer.ALIGNMENT_BEGIN
+	tr.add_theme_constant_override("separation", 6)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(tr)
+	hud_stars = Hud.label(30, Hud.ACCENT, 6)
 	hud_stars.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	layer.add_child(hud_stars)
-	hud_money = Label.new()
-	hud_money.add_theme_font_size_override("font_size", 34)
-	hud_money.add_theme_color_override("font_color", Color(0.45, 0.9, 0.45))
-	hud_money.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_money.add_theme_constant_override("outline_size", 8)
-	hud_money.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	hud_money.position = Vector2(-300, 56)
-	hud_money.size = Vector2(280, 44)
+	tr.add_child(hud_stars)
+	var mp := Hud.panel(12, 14)
+	mp.size_flags_horizontal = Control.SIZE_SHRINK_END
+	tr.add_child(mp)
+	var mrow := VBoxContainer.new()
+	mrow.add_theme_constant_override("separation", 0)
+	mp.add_child(mrow)
+	hud_money = Hud.label(28, Color(0.55, 0.93, 0.6))
 	hud_money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	layer.add_child(hud_money)
-	hud_clock = Label.new()
-	hud_clock.add_theme_font_size_override("font_size", 26)
-	hud_clock.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_clock.add_theme_constant_override("outline_size", 6)
-	hud_clock.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	hud_clock.position = Vector2(-300, 98)
-	hud_clock.size = Vector2(280, 36)
+	mrow.add_child(hud_money)
+	hud_clock = Hud.label(16, Hud.MUTED)
 	hud_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	layer.add_child(hud_clock)
-	hud_mission = Label.new()
-	hud_mission.add_theme_font_size_override("font_size", 22)
-	hud_mission.add_theme_color_override("font_color", Color(1.0, 0.88, 0.4))
-	hud_mission.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_mission.add_theme_constant_override("outline_size", 7)
-	hud_mission.position = Vector2(16, 48)
-	hud_mission.size = Vector2(620, 100)
+	mrow.add_child(hud_clock)
+
+	# top left: the job, in a panel that is only there while there is a job
+	_p_mission = Hud.panel(12, 16)
+	_p_mission.position = Vector2(24, 20)
+	_p_mission.custom_minimum_size = Vector2(300, 0)
+	layer.add_child(_p_mission)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 2)
+	_p_mission.add_child(mv)
+	var stripe := ColorRect.new()
+	stripe.color = Hud.ACCENT
+	stripe.custom_minimum_size = Vector2(36, 3)
+	stripe.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mv.add_child(stripe)
+	_mission_title = Hud.label(19, Hud.ACCENT)
+	mv.add_child(_mission_title)
+	hud_mission = Hud.label(17, Hud.TEXT)
 	hud_mission.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	layer.add_child(hud_mission)
-	hud_msg = Label.new()
-	hud_msg.add_theme_font_size_override("font_size", 30)
-	hud_msg.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_msg.add_theme_constant_override("outline_size", 8)
-	hud_msg.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	hud_msg.position = Vector2(-600, 90)
-	hud_msg.size = Vector2(1200, 44)
+	hud_mission.custom_minimum_size = Vector2(300, 0)
+	mv.add_child(hud_mission)
+
+	# top centre: short messages
+	_p_msg = Hud.panel(20, 22)
+	_p_msg.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_p_msg.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_p_msg.position = Vector2(0, 86)
+	layer.add_child(_p_msg)
+	hud_msg = Hud.label(24, Hud.TEXT)
 	hud_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	layer.add_child(hud_msg)
-	hud_health = ProgressBar.new()
-	hud_health.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hud_health.position = Vector2(24, -40)
-	hud_health.size = Vector2(240, 14)
-	hud_health.show_percentage = false
-	hud_health.max_value = 100.0
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.35, 0.85, 0.35)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0, 0, 0, 0.55)
-	hud_health.add_theme_stylebox_override("fill", fill)
-	hud_health.add_theme_stylebox_override("background", bg)
-	layer.add_child(hud_health)
+	_p_msg.add_child(hud_msg)
+
+	# bottom centre: the keys you can press now. It fades after a few seconds and comes back when it changes.
+	_p_hint = Hud.panel(16, 16)
+	_p_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_p_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_p_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_p_hint.position = Vector2(0, -24)
+	layer.add_child(_p_hint)
+	hud_hint = Hud.label(16, Hud.MUTED)
+	hud_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_p_hint.add_child(hud_hint)
+
+	# bottom right: speed in the car, the gun and its rounds on foot
+	_p_speed = Hud.panel(14, 18)
+	_p_speed.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_p_speed.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_p_speed.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_p_speed.position = Vector2(-24, -24)
+	layer.add_child(_p_speed)
+	var srow := HBoxContainer.new()
+	srow.add_theme_constant_override("separation", 8)
+	srow.alignment = BoxContainer.ALIGNMENT_END
+	_p_speed.add_child(srow)
+	hud_speed = Hud.label(46, Hud.TEXT)
+	hud_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	srow.add_child(hud_speed)
+	var unit := Hud.label(16, Hud.MUTED)
+	unit.text = "km/soat"
+	unit.size_flags_vertical = Control.SIZE_SHRINK_END
+	srow.add_child(unit)
+	_p_ammo = Hud.panel(14, 18)
+	_p_ammo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_p_ammo.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_p_ammo.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_p_ammo.position = Vector2(-24, -24)
+	layer.add_child(_p_ammo)
+	hud_ammo = Hud.label(24, Hud.TEXT)
+	hud_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_p_ammo.add_child(hud_ammo)
+
+	# crosshair: a small ring with a dot, readable on any background
+	hud_cross = Control.new()
+	hud_cross.set_anchors_preset(Control.PRESET_CENTER)
+	hud_cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_cross.draw.connect(func():
+		hud_cross.draw_arc(Vector2.ZERO, 9.0, 0.0, TAU, 32, Color(0, 0, 0, 0.55), 3.5, true)
+		hud_cross.draw_arc(Vector2.ZERO, 9.0, 0.0, TAU, 32, Color(1, 1, 1, 0.92), 1.6, true)
+		hud_cross.draw_circle(Vector2.ZERO, 2.4, Color(0, 0, 0, 0.6))
+		hud_cross.draw_circle(Vector2.ZERO, 1.5, Color(1, 1, 1)))
+	hud_cross.visible = false
+	layer.add_child(hud_cross)
+
 	hud_big = Label.new()
 	hud_big.add_theme_font_size_override("font_size", 72)
 	hud_big.add_theme_color_override("font_color", Color(0.95, 0.25, 0.2))
@@ -1162,15 +1232,17 @@ func _hud() -> void:
 	hud_big.size = Vector2(1000, 100)
 	hud_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	layer.add_child(hud_big)
-	hud_fps = Label.new()
-	hud_fps.position = Vector2(14, 10)
-	hud_fps.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_fps.add_theme_constant_override("outline_size", 4)
+	# frame rate: off unless F3 turns it on
+	hud_fps = Hud.label(13, Hud.MUTED, 3)
+	hud_fps.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	hud_fps.position = Vector2(-90, 2)
+	hud_fps.visible = show_fps
 	layer.add_child(hud_fps)
 	menu = PanelContainer.new()
 	menu.set_anchors_preset(Control.PRESET_CENTER)
 	menu.custom_minimum_size = Vector2(420, 0)
 	menu.position = Vector2(-210, -200)
+	menu.theme = Hud.theme()
 	menu.visible = false
 	layer.add_child(menu)
 	var box := VBoxContainer.new()
@@ -1179,6 +1251,7 @@ func _hud() -> void:
 	var title := Label.new()
 	title.text = "QIROL SHAHAR"
 	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_color_override("font_color", Hud.ACCENT)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var resume := Button.new()
@@ -1484,6 +1557,16 @@ func _shots(dir: String) -> void:
 			hero.reset_physics_interpolation()
 			var to := best.origin - hero.global_position
 			cam_yaw = atan2(-to.x, -to.z); cam_pitch = -0.05],
+		["sky", func():
+			hero.global_position = Vector3(11.0, 0.18, 30.0)
+			hero.reset_physics_interpolation()
+			cam_yaw = 1.0; cam_pitch = -0.7],
+		["landmark", func(): _view_landmark(1, 45.0)],
+		["mosque", func(): _view_landmark(0, 45.0)],
+		["boulevard", func():
+			hero.global_position = Vector3(City.gl(3) + City.RH + 1.0, 0.18, City.gl(6) + 60.0)
+			hero.reset_physics_interpolation()
+			cam_yaw = 0.25; cam_pitch = -0.05],
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
 		["bank", func(): _view_place("bank", Vector3(0, 0.2, 7.5), 0.02)],
 		["shop", func(): _view_place("shop", Vector3(-1.0, 0.2, 4.5), -0.05)],
@@ -1620,6 +1703,16 @@ func _shots(dir: String) -> void:
 
 
 var _shot_car: Car = null
+
+
+## tests: stand at an offset from one of the landmarks and look at it
+func _view_landmark(i: int, dist: float) -> void:
+	var c: Vector3 = city.landmarks[i]
+	var f: Vector3 = city.landmark_fronts[i]
+	hero.global_position = c + f * dist + f.cross(Vector3.UP) * 9.0 + Vector3(0, 0.2, 0)
+	hero.reset_physics_interpolation()
+	var to := c + Vector3(0, 8, 0) - hero.global_position
+	cam_yaw = atan2(-to.x, -to.z); cam_pitch = 0.18
 var parked: Array[Car] = []      ## the cars parked along the kerbs at the start
 
 

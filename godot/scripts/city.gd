@@ -43,6 +43,8 @@ var blocks: Array = []          ## {bx, bz, x0, z0, type}
 var parking_spots: Array = []   ## [Vector3 position, float yaw]
 var spawn_point := Vector3.ZERO
 var lamp_heads := PackedVector3Array()   ## where each street lamp's light is, for the night lights near the player
+var landmarks: Array = []       ## centres of the madrasas and mosques, for the minimap
+var landmark_fronts: Array = [] ## the way each one faces
 var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z)] for buildings you can enter
 var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
@@ -91,6 +93,7 @@ func build() -> void:
 	_build_parks()
 	_build_street_dressing()
 	_flush_trees()
+	_flush_bushes()
 	_flush_props()
 	spawn_point = Vector3(gl(6) + RH + 2.0, SIDEWALK_H, gl(6) + 30.0)
 
@@ -106,7 +109,7 @@ func _make_materials() -> void:
 	asphalt.normal_enabled = true
 	asphalt.normal_texture = _tex("asphalt_n.jpg")
 	asphalt.normal_scale = 0.7
-	asphalt.albedo_color = Color(0.78, 0.78, 0.8)
+	asphalt.albedo_color = Color(0.66, 0.67, 0.7)
 	asphalt.roughness = 0.92
 	asphalt.uv1_triplanar = true
 	asphalt.uv1_world_triplanar = true
@@ -118,8 +121,8 @@ func _make_materials() -> void:
 	pave.albedo_texture = _tex("pave_c.jpg")
 	pave.normal_enabled = true
 	pave.normal_texture = _tex("pave_n.jpg")
-	# the paving photo is very light; real pavement is a mid grey that has seen some dirt
-	pave.albedo_color = Color(0.8, 0.79, 0.76)
+	# warm, rosy paving slabs, as on a sunny southern boulevard
+	pave.albedo_color = Color(0.94, 0.8, 0.74)
 	pave.roughness = 0.85
 	pave.uv1_triplanar = true
 	pave.uv1_world_triplanar = true
@@ -129,7 +132,7 @@ func _make_materials() -> void:
 
 	var grass := StandardMaterial3D.new()
 	grass.albedo_texture = _tex("grass_c.jpg")
-	grass.albedo_color = Color(0.82, 0.9, 0.78)
+	grass.albedo_color = Color(0.72, 0.98, 0.58)
 	grass.roughness = 0.95
 	grass.uv1_triplanar = true
 	grass.uv1_world_triplanar = true
@@ -138,7 +141,7 @@ func _make_materials() -> void:
 	_mats["grass"] = grass
 
 	var curb := StandardMaterial3D.new()
-	curb.albedo_color = Color(0.62, 0.62, 0.6)
+	curb.albedo_color = Color(0.86, 0.86, 0.83)
 	curb.roughness = 0.8
 	_mats["curb"] = curb
 
@@ -162,6 +165,14 @@ func _make_materials() -> void:
 	lamp.emission = Color(1, 0.9, 0.7)
 	lamp.emission_energy_multiplier = 0.0
 	_mats["lamp"] = lamp
+
+	var bush := ShaderMaterial.new()
+	bush.shader = load("res://shaders/bush.gdshader")
+	_mats["bush"] = bush
+	var bush_fl := ShaderMaterial.new()
+	bush_fl.shader = bush.shader
+	bush_fl.set_shader_parameter("flowers", 1.0)
+	_mats["bush_fl"] = bush_fl
 
 
 # ---------------------------------------------------------------- ground
@@ -234,35 +245,147 @@ func _quad_mm(mat: Material, xforms: Array, size: Vector2) -> void:
 
 
 func _build_markings() -> void:
-	var dashes: Array = []
+	var yel: Array = []
+	var edges: Array = []
 	var stripes: Array = []
 	var stops: Array = []
 	var y := 0.012
 	for i in NB + 1:
 		var c := gl(i)
+		var avenue := AVENUES.has(i)
 		for j in NB:
-			var a := gl(j) + RH + 6.0
-			var e := gl(j + 1) - RH - 6.0
-			var t := a
-			while t < e:
-				# dashed centre line along z (road at x = c) and along x (road at z = c)
-				dashes.append(Transform3D(Basis(), Vector3(c, y, t + 1.5)))
-				dashes.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(t + 1.5, y, c)))
-				t += 7.0
-		# zebra crossings on all four arms of every crossing, plus stop lines
+			var a := gl(j) + RH + 5.0
+			var e := gl(j + 1) - RH - 5.0
+			var L := e - a
+			var m := (a + e) * 0.5
+			# the middle: two solid yellow lines, or on the boulevards a yellow line along each side of the planted strip
+			for off in ([-1.15, 1.15] if avenue else [-0.14, 0.14]):
+				yel.append(Transform3D(Basis().scaled(Vector3(0.12, 1, L)), Vector3(c + off, y, m)))
+				yel.append(Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3(0.12, 1, L)), Vector3(m, y, c + off)))
+			# solid white lines along both kerbs
+			for off in [-(RH - 0.55), RH - 0.55]:
+				edges.append(Transform3D(Basis().scaled(Vector3(0.14, 1, L)), Vector3(c + off, y, m)))
+				edges.append(Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3(0.14, 1, L)), Vector3(m, y, c + off)))
+		# zebra crossings across the whole road on all four arms of every crossing, plus stop lines
 		for j in NB + 1:
 			var x := gl(i)
 			var z := gl(j)
 			for s in [-1.0, 1.0]:
-				for k in range(-3, 4):
-					var off: float = k * 1.2
+				for k in range(-6, 7):
+					var off: float = k * 1.3
 					stripes.append(Transform3D(Basis(), Vector3(x + off, y, z + s * (RH + 2.2))))
 					stripes.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x + s * (RH + 2.2), y, z + off)))
-				stops.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x - s * RH / 2.0, y, z + s * (RH + 4.2))))
-				stops.append(Transform3D(Basis(), Vector3(x + s * (RH + 4.2), y, z + s * RH / 2.0)))
-	_quad_mm(_mats["paint"], dashes, Vector2(0.16, 3.0))
-	_quad_mm(_mats["paint"], stripes, Vector2(0.6, 3.6))
-	_quad_mm(_mats["paint"], stops, Vector2(RH - 0.4, 0.4))
+				stops.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x - s * RH / 2.0, y, z + s * (RH + 4.4))))
+				stops.append(Transform3D(Basis(), Vector3(x + s * (RH + 4.4), y, z + s * RH / 2.0)))
+	_quad_mm(_mats["yellow"], yel, Vector2(1, 1))
+	_quad_mm(_mats["paint"], edges, Vector2(1, 1))
+	_quad_mm(_mats["paint"], stripes, Vector2(0.65, 3.6))
+	_quad_mm(_mats["paint"], stops, Vector2(RH - 0.4, 0.45))
+	_build_medians()
+
+
+## The boulevards' middle strips: a low kerb with grass on top, trees and clipped shrubs, broken at each crossing.
+func _build_medians() -> void:
+	var kerbs: Array = []
+	var tops: Array = []
+	for i in AVENUES:
+		var c := gl(i)
+		for j in NB:
+			var a := gl(j) + RH + 6.0
+			var e := gl(j + 1) - RH - 6.0
+			var L := e - a
+			var m := (a + e) * 0.5
+			for ax in 2:
+				var rot := Basis() if ax == 0 else Basis(Vector3.UP, PI / 2.0)
+				var at := Vector3(c, 0, m) if ax == 0 else Vector3(m, 0, c)
+				kerbs.append(Transform3D(rot.scaled(Vector3(1.9, 0.16, L)), at + Vector3(0, 0.08, 0)))
+				tops.append(Transform3D(rot.scaled(Vector3(1.6, 1, L - 0.3)), at + Vector3(0, 0.165, 0)))
+				var along := Vector3(0, 0, 1) if ax == 0 else Vector3(1, 0, 0)
+				var t := 4.0
+				while t < L - 3.0:
+					var p := at + along * (t - L * 0.5) + Vector3(0, 0.16, 0)
+					if int(t) % 12 == 4:
+						_tree(p, 0.8 + _rng.randf() * 0.2, "linden" if (i + j) % 2 == 0 else "poplar")
+					else:
+						_bush(p + along * (_rng.randf() - 0.5), Vector3(1.5 + _rng.randf() * 0.6, 0.7 + _rng.randf() * 0.4, 1.3), _rng.randf() < 0.25)
+					t += 4.0
+	var bm := BoxMesh.new()
+	bm.size = Vector3.ONE
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = bm
+	mm.instance_count = kerbs.size()
+	for k in kerbs.size():
+		mm.set_instance_transform(k, kerbs[k])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _mats["curb"]
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	_quad_mm(_mats["grass"], tops, Vector2(1, 1))
+
+
+static var _bush_mesh_cache: Mesh
+
+## a lumpy shrub: a few squashed spheres, their surfaces pushed in and out a little, baked into one mesh of unit size
+static func _bush_mesh() -> Mesh:
+	if _bush_mesh_cache:
+		return _bush_mesh_cache
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lumps := [[Vector3(0, 0.42, 0), 0.5], [Vector3(0.28, 0.36, 0.1), 0.36], [Vector3(-0.26, 0.34, -0.08), 0.36],
+		[Vector3(0.05, 0.6, -0.05), 0.32], [Vector3(-0.08, 0.3, 0.26), 0.3]]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	for l in lumps:
+		var sm := SphereMesh.new()
+		sm.radius = l[1]
+		sm.height = l[1] * 1.6
+		sm.radial_segments = 12
+		sm.rings = 6
+		var arr := sm.get_mesh_arrays()
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for k in v.size():
+			var d := 1.0 + (sin(v[k].x * 17.0 + v[k].z * 11.0) * 0.5 + 0.5) * 0.12
+			v[k] = (l[0] as Vector3) + v[k] * d
+			v[k].y = maxf(v[k].y, 0.0)
+		for k in idx:
+			st.set_normal(n[k])
+			st.add_vertex(v[k])
+	_bush_mesh_cache = st.commit()
+	return _bush_mesh_cache
+
+
+func _bush(pos: Vector3, size: Vector3, flowering := false) -> void:
+	var key := ("bush_fl" if flowering else "bush") + "|" + str(_chunk(pos))
+	if not _bush_xf.has(key):
+		_bush_xf[key] = []
+	(_bush_xf[key] as Array).append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(size), pos))
+
+
+func _flush_bushes() -> void:
+	var mesh := _bush_mesh()
+	for key in _bush_xf:
+		var xfs: Array = _bush_xf[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = xfs.size()
+		for i in xfs.size():
+			mm.set_instance_transform(i, xfs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = _mats[String(key).get_slice("|", 0)]
+		mmi.visibility_range_end = TREE_RANGE * 0.7
+		mmi.visibility_range_end_margin = 20.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not light else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+	_bush_xf.clear()
+	if not _verges.is_empty():
+		_quad_mm(_mats["grass"], _verges, Vector2(1, 1))
 
 
 # ---------------------------------------------------------------- buildings
@@ -542,6 +665,11 @@ func _build_buildings() -> void:
 ## Trees are drawn as MultiMeshes, one set per 3x3 blocks so the far ones can be culled.
 var _tree_parts := {}      ## kind -> Array of [Mesh, Transform3D, Material]
 var _tree_xf := {}         ## "kind|chunk" -> Array of Transform3D
+var _tree_body: StaticBody3D
+var _tree_shape: CylinderShape3D
+var _bush_xf := {}         ## "mat|chunk" -> Array of Transform3D
+var _verges: Array = []    ## Transform3D of the grass strips (a unit quad scaled to size)
+const AVENUES := [3, 6, 9] ## the grid lines that are boulevards with a planted middle strip
 
 
 func _tree_kind(kind: String) -> Array:
@@ -555,7 +683,7 @@ func _tree_kind(kind: String) -> Array:
 		bark.roughness = 0.95
 		var leaf := StandardMaterial3D.new()
 		leaf.albedo_texture = load("res://assets/trees/" + kind + "_leaf.webp")
-		leaf.albedo_color = Color(0.85, 0.89, 0.78)
+		leaf.albedo_color = Color(0.58, 0.76, 0.46)
 		leaf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		leaf.alpha_scissor_threshold = 0.5
 		leaf.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -593,16 +721,16 @@ func _tree(pos: Vector3, s: float, kind := "") -> void:
 	if not _tree_xf.has(key):
 		_tree_xf[key] = []
 	(_tree_xf[key] as Array).append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s * base), pos))
-	var body := StaticBody3D.new()
+	if _tree_body == null:
+		_tree_body = StaticBody3D.new()
+		add_child(_tree_body)
+		_tree_shape = CylinderShape3D.new()
+		_tree_shape.radius = 0.25
+		_tree_shape.height = 4.0
 	var cs := CollisionShape3D.new()
-	var sh := CylinderShape3D.new()
-	sh.radius = 0.25
-	sh.height = 4.0
-	cs.shape = sh
-	cs.position = Vector3(0, 2, 0)
-	body.add_child(cs)
-	body.position = pos
-	add_child(body)
+	cs.shape = _tree_shape
+	cs.position = pos + Vector3(0, 2, 0)
+	_tree_body.add_child(cs)
 
 
 func _flush_trees() -> void:
@@ -641,8 +769,32 @@ func _build_parks() -> void:
 		lawn.position = Vector3(b.x0 + w / 2.0, SIDEWALK_H + 0.02, b.z0 + w / 2.0)
 		add_child(lawn)
 		if b.type == "park":
-			for k in 12:
-				_tree(Vector3(b.x0 + 8.0 + _rng.randf() * 56.0, SIDEWALK_H, b.z0 + 8.0 + _rng.randf() * 56.0), 0.9 + _rng.randf() * 0.5, "linden")
+			# some parks hold a madrasa or a mosque in the middle, with the trees round it
+			var centre := Vector3(b.x0 + w / 2.0, SIDEWALK_H, b.z0 + w / 2.0)
+			var key := Vector2i(b.bx, b.bz)
+			var clear := 0.0
+			var rng_end := 600.0 if light else 1100.0
+			var face := 0.0
+			if key == Vector2i(4, 7) or key == Vector2i(7, 4):
+				face = 0.0 if key.x == 4 else PI * 0.5
+				Landmarks.madrasa(self, Transform3D(Basis(Vector3.UP, face), centre), rng_end)
+				clear = 27.0
+			elif key == Vector2i(1, 9) or key == Vector2i(10, 2):
+				face = PI if key.x == 1 else -PI * 0.5
+				Landmarks.mosque(self, Transform3D(Basis(Vector3.UP, face), centre), rng_end)
+				clear = 17.0
+			if clear > 0.0:
+				landmarks.append(centre)
+				landmark_fronts.append(Basis(Vector3.UP, face) * Vector3(0, 0, 1))
+			var placed := 0
+			var tries := 0
+			while placed < (12 if clear == 0.0 else 9) and tries < 60:
+				tries += 1
+				var tp := Vector3(b.x0 + 8.0 + _rng.randf() * 56.0, SIDEWALK_H, b.z0 + 8.0 + _rng.randf() * 56.0)
+				if clear > 0.0 and absf(tp.x - centre.x) < clear and absf(tp.z - centre.z) < clear:
+					continue
+				_tree(tp, 0.9 + _rng.randf() * 0.5, "linden")
+				placed += 1
 
 
 ## Street props are batched too: one MultiMesh per prop part and block, keeping the GLB's own materials.
@@ -798,9 +950,17 @@ func _build_street_dressing() -> void:
 				lamp_body.add_child(cs)
 			if b.type == "park" or b.type == "stadium":
 				continue
-			# kerb-side trees between the lamps
-			for t in [36.0]:
-				_tree(o + dir * t - nrm * 1.4 + Vector3(0, SIDEWALK_H, 0), 0.9 + _rng.randf() * 0.2, "poplar")
+			# a grass strip along the kerb between the lamps, planted with plane trees and shrubs
+			for seg in [[15.0, 33.0], [39.0, 57.0]]:
+				var sa: float = seg[0]
+				var se: float = seg[1]
+				var mid: Vector3 = o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H + 0.012, 0)
+				var yaw_b := Basis(Vector3.UP, atan2(dir.x, dir.z))
+				_verges.append(Transform3D(yaw_b.scaled(Vector3(1.4, 1, se - sa)), mid))
+				_tree(o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H, 0), 0.72 + _rng.randf() * 0.15, "linden")
+				for bt in [sa + 2.5, se - 2.5]:
+					if _rng.randf() < 0.75:
+						_bush(o + dir * bt - nrm * 1.05 + Vector3(0, SIDEWALK_H, 0), Vector3(1.4, 0.8 + _rng.randf() * 0.3, 1.1), _rng.randf() < 0.3)
 			# manhole covers and drain grates on the road beside this kerb
 			if _rng.randf() < 0.6:
 				_prop("water_manhole_cover.glb", o + dir * (14.0 + _rng.randf() * 44.0) + nrm * (2.0 + _rng.randf() * 4.5) + Vector3(0, 0.012, 0), _rng.randf() * TAU)
@@ -872,5 +1032,6 @@ func _build_street_dressing() -> void:
 ## night factor 0..1 lights the lamp heads
 func set_night(k: float) -> void:
 	(_mats["lamp"] as StandardMaterial3D).emission_energy_multiplier = k * 6.0
+	Landmarks.set_night(k)
 	if _gen:
 		_gen.set_night(k)

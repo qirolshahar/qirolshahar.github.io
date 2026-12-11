@@ -341,7 +341,7 @@ func _tick_city(dt: float, car: Car) -> void:
 	var night: float = main.daynight.night if main.daynight else 0.0
 	var inside: bool = car != null
 	# a car's cabin muffles the street
-	_city.volume_db = lerpf(_city.volume_db, lerpf(-17.0, -26.0, night) - (6.0 if inside else 0.0), 1.0 - exp(-2.0 * dt))
+	_city.volume_db = lerpf(_city.volume_db, lerpf(-13.0, -24.0, night) - (6.0 if inside else 0.0), 1.0 - exp(-2.0 * dt))
 	_night.volume_db = lerpf(_night.volume_db, linear_to_db(clampf(night * 1.4 - 0.4, 0.0, 1.0) * 0.5 + 0.0001) - (8.0 if inside else 0.0),
 		1.0 - exp(-1.0 * dt))
 	var at: Vector3 = main.cam.global_position
