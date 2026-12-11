@@ -31,7 +31,7 @@ func _draw() -> void:
 		return
 	var center: Vector3 = game.car.global_position if game.car else game.hero.global_position
 	var half := size * 0.5
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.035, 0.055, 0.07, 0.86), true, true, 8.0)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.035, 0.055, 0.07, 0.86), true)
 	# Park blocks are visible as green squares beneath the road grid.
 	for b in game.city.blocks:
 		if b.type != "park" and b.type != "stadium":
@@ -76,4 +76,4 @@ func _draw() -> void:
 	var rear := half - fwd * 5.0
 	draw_colored_polygon(PackedVector2Array([tip, rear + right * 4.5, rear - right * 4.5]), Color("fff1cf"))
 	draw_arc(half, 7.0, 0.0, TAU, 28, Color("101820"), 2.0, true)
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.75, 0.78, 0.76, 0.65), false, true, 1.2)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.75, 0.78, 0.76, 0.65), false, 1.2, true)
