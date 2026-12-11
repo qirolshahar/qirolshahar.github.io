@@ -83,7 +83,7 @@ func apply(force: bool) -> void:
 		# the sun: east in the morning, west in the evening
 		var az := lerpf(-110.0, 110.0, clampf((h - 6.0) / 13.0, 0.0, 1.0)) - 35.0
 		sun.rotation = Vector3(deg_to_rad(-maxf(e, 1.5)), deg_to_rad(az), 0)
-		sun.light_energy = 1.7 * smoothstep(-3.0, 10.0, e)
+		sun.light_energy = 1.9 * smoothstep(-3.0, 10.0, e)
 		sun.light_color = Color(1.0, 0.95, 0.86).lerp(Color(1.0, 0.62, 0.34), gold)
 	else:
 		# the moon: a cool, faint light high in the south-east
