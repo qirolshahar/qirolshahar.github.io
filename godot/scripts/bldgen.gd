@@ -5,7 +5,7 @@ extends RefCounted
 ## behind it), with balconies, shopfronts under awnings, floor bands, corner pilasters, a parapet and roof plant.
 ## Everything is instanced (MultiMesh per style and area), so a street of tower blocks costs a few dozen draws.
 
-var DETAIL_RANGE := 140.0     ## 3D windows/balconies are drawn up to here; further away the wall paints them
+var DETAIL_RANGE := 160.0     ## 3D windows/balconies are drawn up to here; further away the wall paints them
 
 ## Styles. Colours are sRGB. bay: window spacing, win: window w/h, sill: height of the sill above the floor.
 const STYLES := {
@@ -57,7 +57,7 @@ func _init(c: Node3D, is_light: bool) -> void:
 	city = c
 	light = is_light
 	if light:
-		DETAIL_RANGE = 105.0
+		DETAIL_RANGE = 115.0
 	bodies = StaticBody3D.new()
 	city.add_child(bodies)
 	_unit_box = _box_mesh()
