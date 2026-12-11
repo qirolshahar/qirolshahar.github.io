@@ -114,6 +114,7 @@ func _ready() -> void:
 	police.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(police)
 	police.setup(self)
+	police.prebuild()
 	arsenal.shot_fired.connect(func(at): police.gunfire(at))
 	arsenal.ped_hit.connect(func(_p):
 		_kills += 1
@@ -226,6 +227,13 @@ func _prewarm() -> void:
 		add_child(o)
 		o.global_position = xf.origin + fwd * 7.0 + right * (4.0 + k * 1.2) - Vector3(0, 1.0, 0)
 		extra.append(o)
+	arsenal.warm(true, xf)
+	for nm in _sfx:
+		var sp: AudioStreamPlayer3D = _sfx[nm]
+		var vol := sp.volume_db
+		sp.volume_db = -80.0
+		sp.play()
+		sp.set_meta("vol", vol)
 	var lamp := OmniLight3D.new()
 	lamp.omni_range = 30.0
 	lamp.light_energy = 0.5
@@ -245,6 +253,11 @@ func _prewarm() -> void:
 		await get_tree().process_frame
 	for e in extra:
 		e.queue_free()
+	arsenal.warm(false, xf)
+	for nm in _sfx:
+		var sp: AudioStreamPlayer3D = _sfx[nm]
+		sp.stop()
+		sp.volume_db = sp.get_meta("vol", 0.0)
 	for k in items.size():
 		var n: Node3D = items[k]
 		n.global_position = spots[k]
@@ -1298,16 +1311,63 @@ func _hitch() -> void:
 	var tree := get_tree()
 	for i in 60:
 		await tree.process_frame
-	var c := _nearest_car(hero.global_position, 999.0)
-	hero.global_position = c.door_point()
-	hero.reset_physics_interpolation()
-	_toggle_car()
-	Input.action_press("move_fwd")
+	var shoot := OS.get_environment("HITCH_MODE") == "shoot"
+	if OS.get_environment("HITCH_MODE") == "jack":
+		for k in 4:
+			var t: TrafficCar = null
+			for tc in traffic.cars:
+				if (tc as Node3D).visible:
+					t = tc
+					break
+			var t0 := Time.get_ticks_usec()
+			var pc := Car.create(t.model_id, -1, t.paint)
+			var t1 := Time.get_ticks_usec()
+			add_child(pc)
+			var t2 := Time.get_ticks_usec()
+			var d := JackedDriver.new()
+			add_child(d)
+			d.start(self, pc, traffic._people[k % traffic._people.size()])
+			var t3 := Time.get_ticks_usec()
+			print("HITCH jack create_ms=", (t1 - t0) / 1000.0, " add_ms=", (t2 - t1) / 1000.0, " driver_ms=", (t3 - t2) / 1000.0, " model=", t.model_id)
+			await tree.process_frame
+			var t4 := Time.get_ticks_usec()
+			print("HITCH jack next_frame_ms=", (t4 - t3) / 1000.0)
+			pc.queue_free(); d.queue_free()
+			await tree.process_frame
+		var tp := Time.get_ticks_usec()
+		police._spawn_unit()
+		print("HITCH police_spawn_ms=", (Time.get_ticks_usec() - tp) / 1000.0)
+		tree.quit()
+		return
+	if shoot:
+		arsenal.select(2)
+		arsenal.force_aim = true
+		police.crime(3)
+	else:
+		var c := _nearest_car(hero.global_position, 999.0)
+		hero.global_position = c.door_point()
+		hero.reset_physics_interpolation()
+		_toggle_car()
+		Input.action_press("move_fwd")
 	var times: PackedFloat32Array = []
 	var marks: Array[String] = []
 	var last := Time.get_ticks_usec()
 	var n := int(OS.get_environment("HITCH_FRAMES")) if OS.get_environment("HITCH_FRAMES") != "" else 900
 	for i in n:
+		if shoot:
+			# bursts of fire while turning round, so police come and officers step out
+			arsenal.force_fire = (i % 120) < 50
+			cam_yaw += 0.012
+			var u0: int = police.units.size() + police.officers.size() * 100
+			await tree.process_frame
+			var now0 := Time.get_ticks_usec()
+			times.append((now0 - last) / 1000.0)
+			_hp += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+			_hph += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+			var u1: int = police.units.size() + police.officers.size() * 100
+			marks.append(("police " if u1 != u0 else "") + ("fire " if arsenal.force_fire else ""))
+			last = now0
+			continue
 		# steer now and then so the drive turns corners and passes new streets
 		var phase := (i / 90) % 6
 		Input.action_release("move_left"); Input.action_release("move_right")
@@ -1341,6 +1401,8 @@ func _hitch() -> void:
 	print("HITCH cpu process_ms=", snappedf(_hp / n, 0.01), " physics_ms=", snappedf(_hph / n, 0.01),
 		" objects=", Performance.get_monitor(Performance.OBJECT_NODE_COUNT), " bodies=", Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS),
 		" pairs=", Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS), " islands=", Performance.get_monitor(Performance.PHYSICS_3D_ISLAND_COUNT))
+	if shoot:
+		print("HITCH shoot stars=", police.stars, " units=", police.units.size(), " officers=", police.officers.size(), " ammo=", arsenal.loaded, arsenal.spare)
 	print("HITCH summary frames=", times.size(), " median_ms=", snappedf(med, 0.1), " p99_ms=", snappedf(p99, 0.1),
 		" worst_ms=", snappedf(sorted[-1], 0.1), " spikes=", spikes, " sky_updates=", DayNight.sky_updates)
 	tree.quit()

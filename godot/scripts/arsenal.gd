@@ -185,8 +185,9 @@ func _effects() -> void:
 	_flash_light = OmniLight3D.new()
 	_flash_light.light_color = Color(1.0, 0.7, 0.35)
 	_flash_light.omni_range = 5.0
-	_flash_light.light_energy = 0.0
+	_flash_light.light_energy = 2.5
 	_flash_light.shadow_enabled = false
+	_flash_light.visible = false            # off between shots: no extra light pass on everything near the hero
 	add_child(_flash_light)
 	# tracers
 	var tm := _unshaded(Color(1.0, 0.85, 0.5, 0.9))
@@ -226,6 +227,35 @@ func _effects() -> void:
 	for i in 6:
 		_sparks.append(_burst(Color(1.0, 0.75, 0.35), Color(0.55, 0.5, 0.45), 14, 4.0))
 		_blood.append(_burst(Color(0.45, 0.02, 0.02), Color(0.3, 0.0, 0.0), 18, 2.2))
+
+
+## while the game loads: show every shot effect and both guns once in front of the camera, so their shaders are
+## built then and not on the first shot
+func warm(on: bool, at: Transform3D) -> void:
+	var fwd := -at.basis.z
+	var right := at.basis.x
+	var base := at.origin + fwd * 3.0
+	for k in [1, 2]:
+		if _guns[k]:
+			(_guns[k] as Node3D).visible = on or k == kind
+	_flash.visible = on
+	_flash_light.visible = on
+	if on:
+		_flash.global_transform = Transform3D(at.basis, base - right * 0.8)
+		_flash_light.global_position = base
+	var t: MeshInstance3D = _tracers[0][0]
+	t.visible = on
+	if on:
+		t.global_transform = Transform3D(at.basis, base + right * 0.5)
+		t.scale = Vector3(1, 1, 1.5)
+	var h: MeshInstance3D = _holes[_holes.size() - 1]
+	h.visible = on
+	if on:
+		h.global_transform = Transform3D(at.basis, base + right * 0.2)
+		(_sparks[0] as CPUParticles3D).global_transform = Transform3D(at.basis, base + right * 0.3)
+		(_sparks[0] as CPUParticles3D).restart()
+		(_blood[0] as CPUParticles3D).global_transform = Transform3D(at.basis, base - right * 0.3)
+		(_blood[0] as CPUParticles3D).restart()
 
 
 func _burst(c1: Color, c2: Color, n: int, speed: float) -> CPUParticles3D:
@@ -380,7 +410,7 @@ func _shoot() -> void:
 	_flash.scale = Vector3.ONE * (1.0 if kind == 2 else 0.7)
 	_flash.visible = true
 	_flash_light.global_position = mz.origin
-	_flash_light.light_energy = 2.5
+	_flash_light.visible = true
 	_flash_t = 0.05
 	if best or hit_officer:
 		end = start + fwd * best_t
@@ -432,7 +462,7 @@ func _tick_effects(dt: float) -> void:
 		_flash_t -= dt
 		if _flash_t <= 0.0:
 			_flash.visible = false
-			_flash_light.light_energy = 0.0
+			_flash_light.visible = false
 	for t in _tracers:
 		if t[1] > 0.0:
 			t[1] -= dt

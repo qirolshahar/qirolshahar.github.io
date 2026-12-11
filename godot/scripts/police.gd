@@ -26,6 +26,10 @@ var _hood_mat: StandardMaterial3D
 var _red: StandardMaterial3D
 var _blue: StandardMaterial3D
 var _officer_scenes: Array = []
+var _car_pool: Array = []      ## ready police cars (dressed, siren attached), parked out of the world
+var _cop_pool: Array = []      ## ready officers: [holder node, model, skeleton]
+const POOL_CARS := 5
+const POOL_COPS := 6
 var _blink := 0.0
 var _hurt_t := 0.0
 var _regen_t := 0.0
@@ -50,6 +54,56 @@ func setup(m: Node) -> void:
 		var sc := load("res://assets/people_sd/%s.glb" % n) as PackedScene
 		if sc:
 			_officer_scenes.append(sc)
+
+
+## build the police cars and officers once while loading, so a chase never stops the game to make them
+func prebuild() -> void:
+	for i in POOL_CARS:
+		var c := Car.create(CAR_ID, -1, Color(0.93, 0.94, 0.95))
+		if c == null:
+			break
+		c.top_speed = 46.0
+		c.max_engine = 6200.0
+		add_child(c)
+		var bar := _dress(c)
+		var sp := AudioStreamPlayer3D.new()
+		sp.stream = _siren
+		sp.unit_size = 18.0
+		sp.max_db = -4.0
+		c.add_child(sp)
+		_park_car({"car": c, "bar": bar, "siren": sp})
+	for i in POOL_COPS:
+		if _officer_scenes.is_empty():
+			break
+		var n := Node3D.new()
+		add_child(n)
+		var model := (_officer_scenes[i % _officer_scenes.size()] as PackedScene).instantiate() as Node3D
+		n.add_child(model)
+		var sk := Hero._find_skel(model)
+		if sk:
+			Hero.fit_rig(model, sk, n)
+		_park_cop([n, model, sk, model.transform])
+
+
+func _park_car(u: Dictionary) -> void:
+	var c: Car = u.car
+	(u.siren as AudioStreamPlayer3D).stop()
+	((u.bar as Array)[2] as OmniLight3D).light_energy = 0.0
+	c.linear_velocity = Vector3.ZERO
+	c.angular_velocity = Vector3.ZERO
+	c.visible = false
+	c.process_mode = Node.PROCESS_MODE_DISABLED
+	c.global_position = Vector3(0, -500.0 - _car_pool.size() * 10.0, 0)
+	_car_pool.append({"car": c, "bar": u.bar, "siren": u.siren})
+
+
+func _park_cop(entry: Array) -> void:
+	var n: Node3D = entry[0]
+	(entry[1] as Node3D).transform = entry[3]
+	n.visible = false
+	n.process_mode = Node.PROCESS_MODE_DISABLED
+	n.global_position = Vector3(0, -500.0, 0)
+	_cop_pool.append(entry)
 
 
 func _glow(c: Color) -> StandardMaterial3D:
@@ -130,26 +184,22 @@ func _spawn_unit() -> void:
 		var to := pos - cam.global_position
 		if to.length() < 140.0 and to.normalized().dot(-cam.global_transform.basis.z) > 0.3:
 			continue
-		var c := Car.create(CAR_ID, -1, Color(0.93, 0.94, 0.95))
-		if c == null:
+		if _car_pool.is_empty():
 			return
-		c.process_mode = Node.PROCESS_MODE_PAUSABLE
-		add_child(c)
+		var pu: Dictionary = _car_pool.pop_back()
+		var c: Car = pu.car
 		var fwd := TrafficCar.fwd_of(ax, d)
-		c.global_position = pos + Vector3(0, 0.4, 0)
-		c.rotation.y = atan2(fwd.x, fwd.z)
-		c.top_speed = 46.0
-		c.max_engine = 6200.0
+		c.global_transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), pos + Vector3(0, 0.4, 0))
+		c.process_mode = Node.PROCESS_MODE_PAUSABLE
+		c.visible = true
+		c.freeze = false
+		c.sleeping = false
 		c.linear_velocity = fwd * 14.0
+		c.angular_velocity = Vector3.ZERO
 		c.reset_physics_interpolation()
-		var bar := _dress(c)
-		var sp := AudioStreamPlayer3D.new()
-		sp.stream = _siren
-		sp.unit_size = 18.0
-		sp.max_db = -4.0
-		c.add_child(sp)
+		var sp: AudioStreamPlayer3D = pu.siren
 		sp.play(_rng.randf() * 2.0)
-		units.append({"car": c, "stuck": 0.0, "reverse": 0.0, "bar": bar, "siren": sp, "out": false})
+		units.append({"car": c, "stuck": 0.0, "reverse": 0.0, "bar": pu.bar, "siren": sp, "out": false})
 		return
 
 
@@ -277,17 +327,19 @@ func _officer_out(u: Dictionary) -> void:
 	u.out = true
 	var c: Car = u.car
 	for i in (2 if stars >= 3 else 1):
-		var n := Node3D.new()
-		add_child(n)
-		var model := (_officer_scenes[i % _officer_scenes.size()] as PackedScene).instantiate() as Node3D
-		n.add_child(model)
-		var sk := Hero._find_skel(model)
-		if sk:
-			Hero.fit_rig(model, sk, n)
+		if _cop_pool.is_empty():
+			return
+		var entry: Array = _cop_pool.pop_back()
+		var n: Node3D = entry[0]
+		var model: Node3D = entry[1]
+		var sk: Skeleton3D = entry[2]
+		n.visible = true
+		n.process_mode = Node.PROCESS_MODE_INHERIT
+		n.rotation = Vector3.ZERO
 		n.global_position = c.global_transform * Vector3((c.half_width + 0.6) * (1 if i == 0 else -1), 0, 0.3)
 		n.global_position.y = City.ROAD_Y if not _on_pavement(n.global_position) else City.SIDEWALK_H
 		n.reset_physics_interpolation()
-		var o := {"node": n, "model": model, "skel": sk, "hp": 60.0, "fire": 1.0 + _rng.randf(), "i": 538.0,
+		var o := {"node": n, "model": model, "skel": sk, "entry": entry, "hp": 60.0, "fire": 1.0 + _rng.randf(), "i": 538.0,
 			"dead": false, "t": 0.0, "arm": sk.find_bone("RightArm") if sk else -1, "fore": sk.find_bone("RightForeArm") if sk else -1}
 		officers.append(o)
 
@@ -456,7 +508,7 @@ func step(dt: float) -> void:
 		if stars == 0 and siren.playing:
 			siren.stop()
 		if (stars == 0 and d > 120.0) or d > 380.0:
-			c.queue_free()
+			_park_car(u)
 			units.remove_at(i)
 	for i in range(officers.size() - 1, -1, -1):
 		var o: Dictionary = officers[i]
@@ -465,7 +517,7 @@ func step(dt: float) -> void:
 		if od < 40.0 and not o.dead:
 			seen = true
 		if od > 160.0 or (o.dead and o.t > 40.0) or (stars == 0 and od > 50.0):
-			(o.node as Node3D).queue_free()
+			_park_cop(o.entry)
 			officers.remove_at(i)
 	if stars > 0:
 		if seen:
@@ -484,10 +536,10 @@ func reset() -> void:
 	_unseen = 0.0
 	cool_down = 6.0
 	for u in units:
-		(u.car as Car).queue_free()
+		_park_car(u)
 	units.clear()
 	for o in officers:
-		(o.node as Node3D).queue_free()
+		_park_cop(o.entry)
 	officers.clear()
 
 
