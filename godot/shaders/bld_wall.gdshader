@@ -14,6 +14,10 @@ uniform float sill = 0.85;
 uniform vec3 frame_col : source_color = vec3(0.1);
 uniform float detail_range = 140.0;
 uniform float night = 0.0;
+uniform bool use_facade_texture = false;
+uniform sampler2D facade_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D facade_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D facade_emission : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
 varying vec2 m;       // metres along the face from its corner, metres up
 varying float face_w;
@@ -73,6 +77,17 @@ void fragment() {
 		} else if (kind > 0.5 && cust.a < 0.3) {
 			rough = 0.35;
 			metal = 0.3;
+		}
+		// Photographic facade PBR: the source pack provides matched colour, normal and emissive maps.
+		// Tile at architectural scale; keep the procedural window grid for distant LODs.
+		if (use_facade_texture && cust.a < 0.8) {
+			vec2 facade_uv = m / vec2(7.0, 7.0);
+			vec4 photo = texture(facade_albedo, facade_uv);
+			col = mix(col, photo.rgb * cust.rgb * 1.35, 0.72);
+			NORMAL_MAP = texture(facade_normal, facade_uv).rgb;
+			NORMAL_MAP_DEPTH = 0.42;
+			emis += texture(facade_emission, facade_uv).rgb * (0.35 + night * 0.65);
+			rough = mix(rough, 0.72, 0.55);
 		}
 		// weathering: darker at street level, large damp and soot patches, and rain streaks running down from the
 		// roof line. Without this a facade is one flat colour, which is what makes a city look like a toy.
