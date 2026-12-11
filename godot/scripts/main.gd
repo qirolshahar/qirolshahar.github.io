@@ -1216,6 +1216,12 @@ func _hud() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if f else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		_save_settings())
 	box.add_child(fs)
+	var cr := Label.new()   # CC-BY 4.0 asks for this credit
+	cr.text = "Motor ovozi: CryHam, Stunt Rally 3 (engine-sim), CC-BY 4.0"
+	cr.add_theme_font_size_override("font_size", 12)
+	cr.modulate = Color(1, 1, 1, 0.6)
+	cr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(cr)
 	var quit := Button.new()
 	quit.text = "Chiqish"
 	quit.pressed.connect(func(): get_tree().quit())

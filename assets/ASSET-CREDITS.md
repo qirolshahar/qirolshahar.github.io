@@ -35,6 +35,13 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - Bundled files: `assets/audio/engine/loop_0.wav`, `loop_1_0.wav`, `loop_2_0.wav`, `loop_3_0.wav`, `loop_4_0.wav`, and `loop_5_0.wav`.
 - Runtime: the six recorded RPM layers are crossfaded by vehicle speed and throttle, spatialized around the player, with a quieter procedural layer retained for low-frequency body and fallback.
 
+## Desktop (Godot) engine sound — inline six
+
+- Source: Stunt Rally 3 (https://github.com/stuntrally/stuntrally3), files `data/sounds/engines/b-i6r-1.wav` to `b-i6r-8.wav`.
+- Author: CryHam. Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Recorded by the author in engine-sim (https://github.com/ange-yaghi/engine-sim) at steady rpm, then cut and equalised.
+- Changes for this game (`godot/tools/import_engine.py`): each layer shifted to the game's rpm points by resampling, cut into seamless loops, and a softer off-throttle copy made with a lowpass. Output: `godot/sfx/engine_on_*.wav`, `engine_off_*.wav`.
+- The credit is also shown in the game's pause menu.
+
 ## Runtime
 
 - Three.js and its GLTFLoader are distributed under their own upstream licence.

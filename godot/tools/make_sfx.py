@@ -12,6 +12,7 @@ crunching noise, glass tinkles and a short street echo. Fixed seeds: running it 
 """
 import os
 import struct
+import sys
 import numpy as np
 
 SR = 32000
@@ -461,7 +462,8 @@ def bump(seed):
 def main():
     os.makedirs(OUT, exist_ok=True)
     report = []
-    for i, rpm in enumerate(ENGINE_RPMS):
+    # the engine loops now come from recordings (tools/import_engine.py); --synth-engine makes the synthetic ones
+    for i, rpm in enumerate(ENGINE_RPMS if "--synth-engine" in sys.argv else []):
         for on in (True, False):
             y, real = engine_loop_wg(rpm, on, 100 + i * 2 + (0 if on else 1))
             nm = "engine_%s_%d" % ("on" if on else "off", rpm)
