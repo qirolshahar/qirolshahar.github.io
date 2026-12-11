@@ -141,6 +141,7 @@ func _spawn_unit() -> void:
 		c.top_speed = 46.0
 		c.max_engine = 6200.0
 		c.linear_velocity = fwd * 14.0
+		c.reset_physics_interpolation()
 		var bar := _dress(c)
 		var sp := AudioStreamPlayer3D.new()
 		sp.stream = _siren
@@ -285,6 +286,7 @@ func _officer_out(u: Dictionary) -> void:
 			Hero.fit_rig(model, sk, n)
 		n.global_position = c.global_transform * Vector3((c.half_width + 0.6) * (1 if i == 0 else -1), 0, 0.3)
 		n.global_position.y = City.ROAD_Y if not _on_pavement(n.global_position) else City.SIDEWALK_H
+		n.reset_physics_interpolation()
 		var o := {"node": n, "model": model, "skel": sk, "hp": 60.0, "fire": 1.0 + _rng.randf(), "i": 538.0,
 			"dead": false, "t": 0.0, "arm": sk.find_bone("RightArm") if sk else -1, "fore": sk.find_bone("RightForeArm") if sk else -1}
 		officers.append(o)

@@ -93,6 +93,7 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 	model.rotation = Vector3.ZERO
 	model.position.y = _model_y
 	visible = true
+	reset_physics_interpolation()
 
 
 ## allowed(axis): may a walker cross along that axis now (0 = along x, 1 = along z)
@@ -146,6 +147,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 				p = _next[2] * side_len()
 				dir = 1 if randf() < 0.5 else -1
 				position = ring_pos(bx, bz, p)
+				reset_physics_interpolation()
 				state = "walk"
 			else:
 				vel = to.normalized() * speed * 1.3
@@ -180,6 +182,7 @@ func _choose_crossing(corner: int) -> void:
 		return
 	p = corner * side_len()
 	position = ring_pos(bx, bz, p)
+	reset_physics_interpolation()
 	_cross_to = ring_pos(nbx, nbz, float(o[2]) * side_len())
 	_cross_axis = 1 if o[1] != 0 else 0
 	_next = [nbx, nbz, o[2]]
@@ -208,6 +211,7 @@ func flee(pos: Vector3) -> void:
 		if state == "cross" or state == "wait":
 			# just get off the road the quickest way: back to the walk round the block
 			position = ring_pos(bx, bz, p)
+			reset_physics_interpolation()
 	state = "flee"
 	_flee_t = randf_range(7.0, 11.0)
 

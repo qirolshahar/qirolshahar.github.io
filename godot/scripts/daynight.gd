@@ -1,0 +1,211 @@
+class_name DayNight
+extends Node
+## Time of day: the sun crosses the sky, dusk turns the sky orange, at night the moon lights the city blue,
+## street lamps, windows and car lights come on. Lights are a small pool moved to the lamps and cars nearest
+## the player, so a night street costs a handful of lights however big the city is.
+
+const MODE_NAMES := ["Avto", "Kun", "Tun"]
+const SECONDS_PER_HOUR := 90.0     ## a whole day in 36 minutes
+const LAMP_RANGE := 22.0
+
+var main: Node
+var mode := 0
+var hours := 15.0
+var night := 0.0                   ## 0 day .. 1 full night
+var _sky_t := 0.0
+var _light_t := 0.0
+var _sky_hours := -100.0
+var _lamps: Array[OmniLight3D] = []
+var _heads: Array[SpotLight3D] = []
+var _day_sky := {}
+
+
+func setup(m: Node) -> void:
+	main = m
+	var sm := main.env.sky.sky_material as ProceduralSkyMaterial
+	_day_sky = {"top": sm.sky_top_color, "hor": sm.sky_horizon_color, "gh": sm.ground_horizon_color, "gb": sm.ground_bottom_color}
+	if not main._light():
+		# the sky's lighting is rebuilt over a few frames instead of in one go when its colours change
+		main.env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	apply(true)
+
+
+## how many lamp and headlight lights: the light renderer pays for every light on every object it touches
+func _pool_sizes() -> Vector2i:
+	var q: int = main.quality
+	if main._light():
+		return Vector2i([2, 4, 4, 6, 6][q], 2)
+	return Vector2i([4, 8, 12, 18, 24][q], [2, 4, 6, 10, 14][q])
+
+
+func set_mode(m: int) -> void:
+	mode = m
+	apply(true)
+
+
+func clock_text() -> String:
+	var h := int(hours) % 24
+	var mi := int((hours - floor(hours)) * 60.0)
+	return "%02d:%02d" % [h, mi]
+
+
+func step(dt: float) -> void:
+	if mode == 0:
+		hours = fmod(hours + dt / SECONDS_PER_HOUR, 24.0)
+	_light_t -= dt
+	if _light_t <= 0.0:
+		_light_t = 0.25
+		apply(false)
+
+
+## sun height in degrees: up at 6:00, highest at 12:30, down at 19:00; below the horizon at night
+static func sun_elevation(h: float) -> float:
+	if h >= 6.0 and h <= 19.0:
+		return 64.0 * sin(PI * (h - 6.0) / 13.0)
+	var t := h - 19.0 if h > 19.0 else h + 5.0
+	return -40.0 * sin(PI * t / 11.0)
+
+
+func apply(force: bool) -> void:
+	var h := hours
+	if mode == 1:
+		h = 13.0
+	elif mode == 2:
+		h = 23.0
+	var e := sun_elevation(h)
+	night = 1.0 - smoothstep(-8.0, 3.0, e)
+	var day := smoothstep(-4.0, 12.0, e)
+	var gold := (1.0 - smoothstep(3.0, 24.0, e)) * smoothstep(-7.0, 1.0, e)
+	var sun: DirectionalLight3D = main.sun
+	var env: Environment = main.env
+	if e > -3.0:
+		# the sun: east in the morning, west in the evening
+		var az := lerpf(-110.0, 110.0, clampf((h - 6.0) / 13.0, 0.0, 1.0)) - 35.0
+		sun.rotation = Vector3(deg_to_rad(-maxf(e, 1.5)), deg_to_rad(az), 0)
+		sun.light_energy = 1.45 * smoothstep(-3.0, 10.0, e)
+		sun.light_color = Color(1.0, 0.96, 0.9).lerp(Color(1.0, 0.62, 0.34), gold)
+	else:
+		# the moon: a cool, faint light high in the south-east
+		sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(150.0), 0)
+		sun.light_energy = 0.22 * (1.0 - smoothstep(-10.0, -3.0, e))
+		sun.light_color = Color(0.55, 0.66, 1.0)
+	env.ambient_light_energy = lerpf(0.45, 0.8, day)
+	env.tonemap_exposure = lerpf(1.55, 1.0, day)
+	env.glow_intensity = lerpf(0.35, 0.9, night)
+	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
+	env.glow_bloom = lerpf(0.04, 0.08, night)
+	var fog_day := Color(0.66, 0.72, 0.8).lerp(Color(0.92, 0.66, 0.48), gold)
+	env.fog_light_color = fog_day.lerp(Color(0.05, 0.065, 0.1), night)
+	# the sky: only when the hour moved enough (changing it re-lights the whole sky)
+	if force or absf(h - _sky_hours) > 0.04:
+		_sky_hours = h
+		var sm := env.sky.sky_material as ProceduralSkyMaterial
+		var top: Color = (_day_sky.top as Color).lerp(Color(0.22, 0.28, 0.5), gold).lerp(Color(0.008, 0.012, 0.035), night)
+		var hor: Color = (_day_sky.hor as Color).lerp(Color(0.98, 0.56, 0.3), gold).lerp(Color(0.04, 0.05, 0.09), night)
+		sm.sky_top_color = top
+		sm.sky_horizon_color = hor
+		sm.ground_horizon_color = (_day_sky.gh as Color).lerp(hor * 0.8, gold).lerp(Color(0.03, 0.035, 0.05), night)
+		sm.ground_bottom_color = (_day_sky.gb as Color).lerp(Color(0.01, 0.01, 0.015), night)
+		sm.sun_angle_max = lerpf(20.0, 3.0, night)
+		sm.sun_curve = lerpf(0.15, 0.05, night)
+	main.city.set_night(night)
+	Car.night_k = night
+	for hm in Car.head_mats:
+		(hm as StandardMaterial3D).emission_energy_multiplier = night * 5.0
+	_place_lights()
+
+
+func _place_lights() -> void:
+	var want := _pool_sizes()
+	# a beam rides on its car; a car that was removed took its beam with it
+	_heads.assign(_heads.filter(func(x): return is_instance_valid(x) and not x.is_queued_for_deletion()))
+	while _lamps.size() < want.x:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.76, 0.46)
+		l.omni_range = LAMP_RANGE
+		l.omni_attenuation = 0.9
+		l.shadow_enabled = false
+		l.light_specular = 0.6
+		l.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		l.visible = false
+		main.add_child(l)
+		_lamps.append(l)
+	while _heads.size() < want.y:
+		var s := SpotLight3D.new()
+		s.light_color = Color(1.0, 0.95, 0.85)
+		s.spot_range = 38.0
+		s.spot_angle = 28.0
+		s.spot_attenuation = 1.2
+		s.spot_angle_attenuation = 1.6
+		s.shadow_enabled = false
+		s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		s.visible = false
+		main.add_child(s)
+		_heads.append(s)
+	var lit := night > 0.05
+	var focus: Vector3 = main.cam.global_position if main.cam else Vector3.ZERO
+	# street lamps: the nearest ones to the camera
+	var near: Array = []
+	if lit:
+		var heads: PackedVector3Array = main.city.lamp_heads
+		var r2 := 70.0 * 70.0
+		for p in heads:
+			var d := p.distance_squared_to(focus)
+			if d < r2:
+				near.append([d, p])
+		near.sort_custom(func(a, b): return a[0] < b[0])
+	for i in _lamps.size():
+		var l := _lamps[i]
+		if i < want.x and i < near.size():
+			l.global_position = near[i][1]
+			l.light_energy = 4.5 * night
+			# the farthest of the pool fade out, so a light moving to another lamp does not pop
+			l.distance_fade_enabled = true
+			l.distance_fade_begin = 45.0
+			l.distance_fade_length = 20.0
+			l.visible = true
+		else:
+			l.visible = false
+	# headlights: the player's car first (two beams), then the nearest moving cars (one beam each)
+	var cars: Array = []
+	if lit:
+		if main.car:
+			cars.append([-1.0, main.car])
+		for t in main.traffic.cars:
+			var d: float = (t as Node3D).global_position.distance_squared_to(focus)
+			if d < 90.0 * 90.0:
+				cars.append([d, t])
+		for u in main.police.units:
+			var c: Node3D = u.car
+			if is_instance_valid(c):
+				cars.append([c.global_position.distance_squared_to(focus), c])
+		cars.sort_custom(func(a, b): return a[0] < b[0])
+	var used := 0
+	for entry in cars:
+		var c: Node3D = entry[1]
+		if c.is_queued_for_deletion():
+			continue
+		var beams := 2 if c == main.car else 1
+		var clen: float = c.length
+		var hw: float = c.half_width
+		for b in beams:
+			if used >= want.y or used >= _heads.size():
+				break
+			var s := _heads[used]
+			used += 1
+			if s.get_parent() != c:
+				s.get_parent().remove_child(s)
+				c.add_child(s)
+			var x := 0.0 if beams == 1 else (hw * 0.62 if b == 0 else -hw * 0.62)
+			# a TrafficCar's forward is +Z like Car's; the beam points forward and a little down
+			s.position = Vector3(x, 0.75, clen * 0.5 - 0.1)
+			s.rotation = Vector3(deg_to_rad(-6.0), PI, 0)
+			s.light_energy = night * (5.0 if beams == 2 else 3.5)
+			s.shadow_enabled = beams == 2 and main.quality >= 3 and not main._light()
+			s.visible = true
+	for i in range(used, _heads.size()):
+		var s := _heads[i]
+		s.visible = false
+		if s.get_parent() != main:
+			s.get_parent().remove_child(s)
+			main.add_child(s)

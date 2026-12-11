@@ -354,7 +354,7 @@ func _shoot() -> void:
 	# people are not physics bodies: test the ray against each one's body as a capsule
 	var best: Ped = null
 	var best_t := dist
-	for p in main.traffic.peds:
+	for p in main.shootable_peds():
 		var pd: Ped = p
 		if not pd.visible or pd.state == "dead":
 			continue

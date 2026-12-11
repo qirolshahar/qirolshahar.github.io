@@ -17,6 +17,11 @@ var length := 4.5
 var half_width := 0.9
 var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
+var _mis: Array = []
+static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glow, headlights are on
+static var head_mats: Array = []        ## every headlight material, lit together at dusk
+static var _head_cache := {}
+var _shadow := true
 
 
 static func create(id: String, paint := -1, color := Color(0, 0, 0, 0)) -> Car:
@@ -37,7 +42,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	max_contacts_reported = 4
 	model.rotation.y = -PI / 2.0
 	add_child(model)
-	for mi in _meshes(model):
+	_mis = _meshes(model)
+	for mi in _mis:
 		(mi as GeometryInstance3D).visibility_range_end = Car.draw_range
 		(mi as GeometryInstance3D).visibility_range_end_margin = 20.0
 	var color: Color = forced if forced.a > 0.0 else PAINTS[paint if paint >= 0 else randi() % PAINTS.size()]
@@ -164,6 +170,17 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.78)
 				sm.metallic = 0.2
 				sm.roughness = 0.06
+			elif nm == "Lamp_White":
+				# headlights: one shared copy of each model's lamp material, lit by DayNight
+				if not _head_cache.has(mat.get_instance_id()):
+					var hm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					hm.emission_enabled = true
+					hm.emission = Color(1.0, 0.95, 0.85)
+					hm.emission_energy_multiplier = night_k * 5.0
+					_head_cache[mat.get_instance_id()] = hm
+					head_mats.append(hm)
+				m.set_surface_override_material(s, _head_cache[mat.get_instance_id()])
+				continue
 			elif nm == "Lamp_Red":
 				sm.emission_enabled = true
 				sm.emission = Color(1, 0.1, 0.06)
@@ -217,7 +234,7 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		var lean := up.cross(Vector3.UP)
 		apply_torque(lean * mass * 9.0 * (1.0 if up.y < 0.97 else 0.4))
 	if has_meta("brake_mat"):
-		(get_meta("brake_mat") as StandardMaterial3D).emission_energy_multiplier = 4.0 if (brk > 3.0 or handbrake) else 0.4
+		(get_meta("brake_mat") as StandardMaterial3D).emission_energy_multiplier = 4.0 if (brk > 3.0 or handbrake) else 0.4 + night_k * 1.4
 
 
 func idle() -> void:
@@ -230,3 +247,13 @@ func idle() -> void:
 ## where a driver gets in / out: beside the left front door
 func door_point() -> Vector3:
 	return global_transform * Vector3(half_width + 0.7, 0.0, length * 0.08)
+
+
+## Only nearby cars cast a shadow: a far car's shadow is a few pixels but costs as much as the car itself.
+func set_shadow(on: bool) -> void:
+	if on == _shadow:
+		return
+	_shadow = on
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for mi in _mis:
+		(mi as GeometryInstance3D).cast_shadow = mode

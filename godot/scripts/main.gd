@@ -6,7 +6,7 @@ const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_coro
 	"dacia_duster_2010", "generic_hatchback_2011", "mini_countryman_2017", "volvo_ex30_2024", "hyundai_ioniq_5_2022",
 	"mercedes_g_class_2008", "nissan_350z_2003", "audi_tt_2014_roadster", "mercedes_sprinter_2006",
 	"volvo_v60_polestar_2013", "generic_sedan_1995", "honda_prelude_1983", "nissan_skyline_gtr_1989"]
-const QUALITY_NAMES := ["Past", "O'rta", "Yuqori", "Ultra"]
+const QUALITY_NAMES := ["Past", "O'rta", "Yuqori", "Ultra", "Ultra 4K"]
 
 var city: City
 var hero: Hero
@@ -39,6 +39,10 @@ var police: Police
 var interiors: Interiors
 var money := 500
 var hud_money: Label
+var hud_clock: Label
+var daynight: DayNight
+var drivers: Array[JackedDriver] = []   ## people the player pulled out of their cars
+var time_mode := 0           ## 0 the clock runs, 1 always day, 2 always night
 var hud_mission: Label
 var missions: Missions
 var hud_msg: Label
@@ -62,7 +66,7 @@ var _frame_sum := 0.0
 
 
 func _ready() -> void:
-	_test_mode = OS.get_cmdline_user_args().has("--selftest")
+	_test_mode = OS.get_cmdline_user_args().has("--selftest") or OS.get_cmdline_user_args().has("--measure")
 	for a in OS.get_cmdline_user_args():
 		_test_mode = _test_mode or a.begins_with("--shots=")
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -80,6 +84,7 @@ func _ready() -> void:
 	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(hero)
 	hero.global_position = city.spawn_point
+	hero.reset_physics_interpolation()
 	Car.draw_range = 130.0 if _light() else 260.0
 	_spawn_cars()
 	traffic = Traffic.new()
@@ -91,10 +96,13 @@ func _ready() -> void:
 	cam.fov = 62.0
 	cam.near = 0.08
 	cam.far = 2200.0
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	cam.make_current()
 	arsenal = Arsenal.new()
 	arsenal.process_mode = Node.PROCESS_MODE_PAUSABLE
+	# muzzle flashes, tracers and holes are placed every drawn frame: not smoothed between physics ticks
+	arsenal.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(arsenal)
 	arsenal.setup(self, hero, cam)
 	arsenal.shot_fired.connect(func(at): traffic.panic(at, 45.0))
@@ -109,6 +117,7 @@ func _ready() -> void:
 	traffic.ped_hit.connect(func(_at): police.crime(1))
 	interiors = Interiors.new()
 	interiors.process_mode = Node.PROCESS_MODE_PAUSABLE
+	interiors.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(interiors)
 	interiors.setup(self)
 	for sp in city.special_places:
@@ -123,6 +132,7 @@ func _ready() -> void:
 		missions.on_robbed(kind))
 	missions = Missions.new()
 	missions.process_mode = Node.PROCESS_MODE_PAUSABLE
+	missions.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(missions)
 	missions.setup(self)
 	police.busted.connect(func(): _respawn("QO'LGA OLINDINGIZ"))
@@ -130,6 +140,14 @@ func _ready() -> void:
 	_hud()
 	_load_settings()
 	_apply_quality()
+	daynight = DayNight.new()
+	daynight.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(daynight)
+	if _test_mode:
+		# tests and screenshots: a fixed time of day (TIME=night for the night look)
+		time_mode = 2 if OS.get_environment("TIME") == "night" else 1
+	daynight.mode = time_mode
+	daynight.setup(self)
 	_prewarm()
 	for n in ["door_open", "door_shut", "horn", "crash", "punch", "pistol", "rifle"]:
 		var st := load("res://assets/sfx/" + n + ".mp3") as AudioStream
@@ -144,7 +162,9 @@ func _ready() -> void:
 		if a.begins_with("--shots="):
 			_test_mode = true
 			_shots(a.substr(8))
-	if OS.get_cmdline_user_args().has("--selftest"):
+	if OS.get_cmdline_user_args().has("--measure"):
+		_measure()
+	elif OS.get_cmdline_user_args().has("--selftest"):
 		_selftest()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -180,12 +200,47 @@ func _prewarm() -> void:
 		spots.append(n.global_position)
 		var row := k / 6
 		n.global_position = xf.origin + fwd * (9.0 + row * 5.0) + right * ((k % 6) - 2.5) * 3.2 - Vector3(0, 0.5, 0)
+		n.reset_physics_interpolation()
 		n.visible = true
+	# also what only shows up later: a police car with its light bar, the officers, and a street lamp's and a
+	# headlight's light falling on all of it (each kind of light needs its own shader version on the light renderer)
+	var extra: Array[Node3D] = []
+	var pc := Car.create(Police.CAR_ID, -1, Color(0.93, 0.94, 0.95))
+	if pc:
+		add_child(pc)
+		pc.freeze = true
+		pc.global_position = xf.origin + fwd * 7.0 - right * 5.0
+		pc.reset_physics_interpolation()
+		police._dress(pc)
+		extra.append(pc)
+	for k in police._officer_scenes.size():
+		var o := (police._officer_scenes[k] as PackedScene).instantiate() as Node3D
+		add_child(o)
+		o.global_position = xf.origin + fwd * 7.0 + right * (4.0 + k * 1.2) - Vector3(0, 1.0, 0)
+		extra.append(o)
+	var lamp := OmniLight3D.new()
+	lamp.omni_range = 30.0
+	lamp.light_energy = 0.5
+	add_child(lamp)
+	lamp.global_position = xf.origin + fwd * 10.0 + Vector3(0, 3.0, 0)
+	extra.append(lamp)
+	var beam := SpotLight3D.new()
+	beam.spot_range = 40.0
+	beam.light_energy = 0.5
+	add_child(beam)
+	beam.global_transform = xf
+	extra.append(beam)
 	for f in 4:
 		await get_tree().process_frame
+	beam.shadow_enabled = not _light()
+	for f in 2:
+		await get_tree().process_frame
+	for e in extra:
+		e.queue_free()
 	for k in items.size():
 		var n: Node3D = items[k]
 		n.global_position = spots[k]
+		n.reset_physics_interpolation()
 		n.visible = false
 	_warming = false
 	layer.queue_free()
@@ -348,17 +403,30 @@ func _apply_quality() -> void:
 		env.volumetric_fog_enabled = false
 	sun.shadow_enabled = shadows
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = [70.0, 90.0, 140.0, 200.0][quality]
-	env.fog_density = [0.0024, 0.0019, 0.0014, 0.0011][quality]
+	sun.directional_shadow_max_distance = [70.0, 90.0, 140.0, 200.0, 280.0][quality]
+	sun.directional_shadow_blend_splits = quality >= 4
+	env.fog_density = [0.0024, 0.0019, 0.0014, 0.0011, 0.0009][quality]
+	env.sdfgi_cascades = 6 if quality >= 4 else 4
+	env.ssr_max_steps = 96 if quality >= 4 else 48
+	# screen-space effects: cheap half-size versions below Ultra, the full ones on Ultra 4K
+	RenderingServer.environment_set_ssao_quality(
+		[RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
+		RenderingServer.ENV_SSAO_QUALITY_HIGH, RenderingServer.ENV_SSAO_QUALITY_ULTRA][quality], quality < 3, 0.5, 2, 50.0, 300.0)
+	RenderingServer.environment_set_ssr_roughness_quality(
+		RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_HIGH if quality >= 4 else RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_LOW)
 	vp.use_taa = quality >= 2 and not _light()
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if (quality < 2 or _light()) else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == 0 and not _light() else Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = [0.7, 0.85, 1.0, 1.0][quality] if _light() else (0.7 if quality == 0 else 1.0)
-	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8][quality]
-	RenderingServer.directional_shadow_atlas_set_size(2048 if quality < 3 else 4096, true)
+	vp.scaling_3d_scale = [0.7, 0.85, 1.0, 1.0, 1.0][quality] if _light() else (0.7 if quality == 0 else 1.0)
+	if quality >= 4 and not _light():
+		# Ultra 4K: draws the picture at (about) 4K and shrinks it to the screen, so edges and far detail stay sharp
+		var h := float(DisplayServer.window_get_size().y)
+		vp.scaling_3d_scale = clampf(2160.0 / maxf(h, 1.0), 1.0, 1.5)
+	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8, 0.4][quality]
+	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:
-		cam.far = [600.0, 850.0, 1100.0, 1500.0][quality]
+		cam.far = [600.0, 850.0, 1100.0, 1500.0, 2000.0][quality]
 	_save_settings()
 	if menu:
 		_refresh_menu()
@@ -367,8 +435,9 @@ func _apply_quality() -> void:
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
-		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, 3)
+		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, QUALITY_NAMES.size() - 1)
 		shadows = bool(cf.get_value("gfx2", "shadows", false))
+		time_mode = clampi(int(cf.get_value("world", "time", 0)), 0, 2)
 		var fs := bool(cf.get_value("gfx", "fullscreen", false))
 		if fs:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -378,6 +447,7 @@ func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("gfx2", "quality", quality)
 	cf.set_value("gfx2", "shadows", shadows)
+	cf.set_value("world", "time", time_mode)
 	cf.set_value("gfx", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
 	cf.save("user://settings.cfg")
 
@@ -399,7 +469,9 @@ func _spawn_cars() -> void:
 		c.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(c)
 		c.global_position = (s[0] as Vector3) + Vector3(0, 0.25, 0)
+		c.reset_physics_interpolation()
 		c.rotation.y = s[1]
+		c.reset_physics_interpolation()
 		c.freeze = true
 		cars.append(c)
 
@@ -425,6 +497,10 @@ func _toggle_car() -> void:
 				return
 			c = _to_physical(t)
 			c.linear_velocity = Vector3.ZERO
+			_spawn_driver(c)
+		elif c.driver is JackedDriver:
+			# the owner is driving it away: out they go again
+			(c.driver as JackedDriver).eject()
 		car = c
 		car.freeze = false
 		car.sleeping = false
@@ -435,16 +511,74 @@ func _toggle_car() -> void:
 	else:
 		if car.linear_velocity.length() > 6.0:
 			return
-		var p := car.door_point()
-		hero.process_mode = Node.PROCESS_MODE_PAUSABLE
-		hero.visible = true
-		hero.global_position = p + Vector3(0, 0.3, 0)
-		hero.velocity = Vector3.ZERO
-		hero.yaw = car.rotation.y + PI / 2.0
-		cam_yaw = car.rotation.y + PI
-		car.idle()
-		_play("door_open", car.global_position)
-		car = null
+		_leave_car(0.0)
+
+
+## the hero gets out (pushed: how far from the door the owner shoves them)
+func _leave_car(pushed: float) -> void:
+	var p := car.door_point() + (car.door_point() - car.global_position).normalized() * pushed
+	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
+	hero.visible = true
+	hero.global_position = p + Vector3(0, 0.3, 0)
+	hero.reset_physics_interpolation()
+	hero.velocity = Vector3.ZERO
+	hero.yaw = car.rotation.y + PI / 2.0
+	cam_yaw = car.rotation.y + PI
+	car.idle()
+	_play("door_open", car.global_position)
+	car = null
+
+
+func _spawn_driver(c: Car) -> void:
+	if traffic._people.is_empty():
+		return
+	var d := JackedDriver.new()
+	d.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(d)
+	d.start(self, c, traffic._people[randi() % traffic._people.size()])
+	drivers.append(d)
+
+
+## the owner reached the door while the car stood still: the player is pulled out, the owner drives off
+func driver_took_back(d: JackedDriver) -> void:
+	if car == d.car:
+		_leave_car(1.4)
+		show_msg("Egasi mashinasini qaytarib oldi!")
+	d.car.freeze = false
+	d.car.sleeping = false
+	_play("door_shut", d.car.global_position)
+
+
+func remove_car(c: Car) -> void:
+	if c == car:
+		return
+	cars.erase(c)
+	c.queue_free()
+
+
+## everyone a bullet can hit on the street
+func shootable_peds() -> Array:
+	var a: Array = []
+	a.append_array(traffic.peds)
+	a.append_array(drivers)
+	return a
+
+
+func _step_drivers(dt: float) -> void:
+	for i in range(drivers.size() - 1, -1, -1):
+		var d := drivers[i]
+		# run over by the player's car
+		if car and d.visible and d.state != "dead" and d.mood != "drive":
+			var local := car.global_transform.affine_inverse() * d.position
+			if absf(local.x) < car.half_width + 0.35 and absf(local.z) < car.length * 0.5 + 0.35 \
+					and local.y > -1.0 and local.y < 2.0 and car.linear_velocity.length() > 3.0:
+				d.knock(car.linear_velocity)
+				police.crime(1)
+		if not d.step(dt):
+			drivers.remove_at(i)
+			if is_instance_valid(d.car) and d.car.driver == d:
+				d.car.driver = null
+			d.queue_free()
 
 
 func _play(n: String, at: Vector3) -> void:
@@ -497,6 +631,7 @@ func _physics_process(dt: float) -> void:
 		var st := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
 		car.drive(dt, th, st, Input.is_action_pressed("handbrake"))
 		hero.global_position = car.global_position
+		hero.reset_physics_interpolation()
 		# bumping a traffic car turns it into a real one that can be pushed and wrecked
 		for b in car.get_colliding_bodies():
 			if b is TrafficCar:
@@ -514,11 +649,18 @@ func _physics_process(dt: float) -> void:
 	_phase = "physics: police"
 	if not _warming:
 		police.step(dt)
+	_phase = "physics: drivers"
+	if not _warming:
+		_step_drivers(dt)
 	_phase = "physics: parked cars"
 	# parked cars wake up when something comes near, and freeze again once they are far and still
 	var focus := car.global_position if car else hero.global_position
+	var shadow_d: float = [30.0, 40.0, 60.0, 90.0, 120.0][quality]
+	var shadow_pass := _beat % 15 == 0
 	for c in cars:
-		if c == car:
+		if shadow_pass:
+			c.set_shadow(c == car or c.global_position.distance_to(focus) < shadow_d)
+		if c == car or c.driver != null:
 			continue
 		var d := c.global_position.distance_to(focus)
 		if c.freeze and d < 14.0 and car != null:
@@ -550,16 +692,18 @@ func _process(dt: float) -> void:
 		_last_us = now
 	if car:
 		# chase camera: swings in behind the car, the mouse can look around and it drifts back
-		var target_yaw := car.rotation.y
+		# the car as drawn this frame (between two physics ticks), so it does not judder against the camera
+		var cxf := car.get_global_transform_interpolated()
+		var target_yaw := cxf.basis.get_euler().y
 		var v := car.linear_velocity
-		if v.length() > 2.0 and v.dot(car.global_transform.basis.z) < -1.0:
+		if v.length() > 2.0 and v.dot(cxf.basis.z) < -1.0:
 			target_yaw += PI
 		var free_look := Input.get_last_mouse_velocity().length() > 5.0
 		if not free_look:
 			_car_cam_yaw = lerp_angle(_car_cam_yaw, target_yaw, 1.0 - exp(-2.4 * dt))
 		var dist := 6.2 + car.length * 0.35 + clampf(v.length() / 30.0, 0.0, 1.0) * 1.6
 		var back := Vector3(sin(_car_cam_yaw), 0, cos(_car_cam_yaw))
-		var target := car.global_position + Vector3(0, 1.3, 0)
+		var target := cxf.origin + Vector3(0, 1.3, 0)
 		var want := target - back * dist + Vector3(0, 1.6 + cam_pitch * -2.0, 0)
 		cam.global_position = cam.global_position.lerp(want, 1.0 - exp(-10.0 * dt))
 		cam.look_at(target + back * 2.0, Vector3.UP)
@@ -579,7 +723,7 @@ func _process(dt: float) -> void:
 		_aim_k = move_toward(_aim_k, 1.0 if arsenal.aiming else 0.0, dt * 5.0)
 		var ak := _aim_k * _aim_k * (3.0 - 2.0 * _aim_k)
 		cam_pitch = clampf(cam_pitch + arsenal.recoil * dt * 6.0, -1.2, 0.6)
-		var pivot := hero.global_position + Vector3(0, lerpf(1.55, 1.62, ak), 0)
+		var pivot := hero.get_global_transform_interpolated().origin + Vector3(0, lerpf(1.55, 1.62, ak), 0)
 		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		var want := pivot + dir * lerpf(cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
 		# keep the camera out of walls
@@ -605,6 +749,8 @@ func _process(dt: float) -> void:
 	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
+	daynight.step(dt)
+	hud_clock.text = daynight.clock_text() if time_mode == 0 else ""
 	missions.tick(dt)
 	hud_mission.text = missions.hud_text()
 	if _msg_t > 0.0:
@@ -633,6 +779,7 @@ func _view_place(kind: String, local: Vector3, pitch: float) -> void:
 		if pl.kind == kind:
 			var root: Node3D = pl.root
 			hero.global_position = root.to_global(local)
+			hero.reset_physics_interpolation()
 			var f := -root.global_transform.basis.z
 			cam_yaw = atan2(-f.x, -f.z)
 			cam_pitch = pitch
@@ -658,6 +805,7 @@ func _respawn(caption: String) -> void:
 	missions.on_respawn()
 	_kills = 0
 	hero.global_position = city.spawn_point
+	hero.reset_physics_interpolation()
 	hero.velocity = Vector3.ZERO
 	arsenal.select(0)
 	if caption.begins_with("QO'LGA"):
@@ -739,6 +887,15 @@ func _hud() -> void:
 	hud_money.size = Vector2(280, 44)
 	hud_money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	layer.add_child(hud_money)
+	hud_clock = Label.new()
+	hud_clock.add_theme_font_size_override("font_size", 26)
+	hud_clock.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_clock.add_theme_constant_override("outline_size", 6)
+	hud_clock.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	hud_clock.position = Vector2(-300, 98)
+	hud_clock.size = Vector2(280, 36)
+	hud_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	layer.add_child(hud_clock)
 	hud_mission = Label.new()
 	hud_mission.add_theme_font_size_override("font_size", 22)
 	hud_mission.add_theme_color_override("font_color", Color(1.0, 0.88, 0.4))
@@ -821,6 +978,23 @@ func _hud() -> void:
 	sh.text = "Soyalar"
 	sh.toggled.connect(func(on): shadows = on; _apply_quality())
 	box.add_child(sh)
+	var tl := Label.new()
+	tl.text = "Vaqt"
+	box.add_child(tl)
+	var trow := HBoxContainer.new()
+	trow.name = "T"
+	box.add_child(trow)
+	for i in DayNight.MODE_NAMES.size():
+		var tb := Button.new()
+		tb.text = DayNight.MODE_NAMES[i]
+		tb.toggle_mode = true
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.pressed.connect(func():
+			time_mode = i
+			daynight.set_mode(i)
+			_save_settings()
+			_refresh_menu())
+		trow.add_child(tb)
 	var rl := Label.new()
 	rl.text = "Render: " + ("Yengil (videokartasiz kompyuter)" if _light() else "To'liq (videokarta)")
 	box.add_child(rl)
@@ -856,6 +1030,10 @@ func _refresh_menu() -> void:
 	var sh := menu.find_child("SH", true, false) as CheckButton
 	if sh:
 		sh.set_pressed_no_signal(shadows)
+	var trow := menu.find_child("T", true, false)
+	if trow:
+		for i in trow.get_child_count():
+			(trow.get_child(i) as Button).button_pressed = i == time_mode
 
 
 func _show_menu(on: bool) -> void:
@@ -929,12 +1107,37 @@ func _selftest() -> void:
 	var tc: TrafficCar = traffic.cars[0] if traffic.cars.size() > 0 else null
 	if tc:
 		hero.global_position = tc.global_position + tc.global_transform.basis.x * (tc.half_width + 1.0)
+		hero.reset_physics_interpolation()
 		await tree.physics_frame
 		_toggle_car()
 		print("SELFTEST jacked traffic car=", car != null, " model=", car.model_id if car else "", " cars=", cars.size())
-		_toggle_car()
+		# sit still: the driver gets up, runs back and pulls the player out
+		var jd: JackedDriver = drivers[-1] if not drivers.is_empty() else null
+		var took := false
+		for k in 600:
+			await tree.physics_frame
+			if car == null:
+				took = true
+				break
+		var moods := ""
+		for k in 120:
+			await tree.physics_frame
+		if jd and is_instance_valid(jd):
+			moods = jd.mood
+		print("SELFTEST driver took the car back=", took, " driver=", moods, " hero visible=", hero.visible,
+			" car moved=", snappedf(jd.car.global_position.distance_to(hero.global_position), 0.1) if jd and is_instance_valid(jd) and is_instance_valid(jd.car) else -1.0)
+		if car:
+			_toggle_car()
+		for d in drivers:
+			if is_instance_valid(d.car):
+				d.car.driver = null
+				remove_car(d.car)
+			d.queue_free()
+		drivers.clear()
+		await tree.physics_frame
 	var c := _nearest_car(hero.global_position, 999.0)
 	hero.global_position = c.door_point()
+	hero.reset_physics_interpolation()
 	await tree.physics_frame
 	_toggle_car()
 	print("SELFTEST in car=", car != null, " model=", car.model_id if car else "")
@@ -971,6 +1174,7 @@ func _selftest() -> void:
 			target = pd
 	if target:
 		hero.global_position = Ped.ring_pos(target.bx, target.bz, target.p - target.dir * 9.0) + Vector3(0, 0.1, 0)
+		hero.reset_physics_interpolation()
 		arsenal.select(1)
 		arsenal.force_aim = true
 		for i in 30:
@@ -1007,6 +1211,7 @@ func _shots(dir: String) -> void:
 	var views := [["street", func(): cam_yaw = 2.6; cam_pitch = -0.1],
 		["corner", func():
 			hero.global_position = Vector3(11.0, 0.18, 24.0)
+			hero.reset_physics_interpolation()
 			cam_yaw = 0.0; cam_pitch = 0.12],
 		["stop", func():
 			var best: Transform3D = city.bus_stops[0]
@@ -1014,6 +1219,7 @@ func _shots(dir: String) -> void:
 				if (b as Transform3D).origin.length() < best.origin.length():
 					best = b
 			hero.global_position = best.origin + best.basis.z * 7.0 + best.basis.x * 3.0
+			hero.reset_physics_interpolation()
 			var to := best.origin - hero.global_position
 			cam_yaw = atan2(-to.x, -to.z); cam_pitch = -0.05],
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
@@ -1021,6 +1227,7 @@ func _shots(dir: String) -> void:
 		["shop", func(): _view_place("shop", Vector3(-1.0, 0.2, 4.5), -0.05)],
 		["pistol", func():
 			hero.global_position = Vector3(11.0, 0.18, 30.0)
+			hero.reset_physics_interpolation()
 			cam_yaw = 2.6; cam_pitch = -0.05
 			arsenal.select(1); arsenal.force_aim = true],
 		["rifle", func():
@@ -1044,6 +1251,7 @@ func _shots(dir: String) -> void:
 			arsenal.force_aim = false; arsenal.force_fire = false; arsenal.select(0)
 			var c := _nearest_car(hero.global_position, 999.0)
 			hero.global_position = c.door_point()
+			hero.reset_physics_interpolation()
 			_toggle_car()],
 		["drive", func(): Input.action_press("move_fwd")]]
 	var only := OS.get_environment("SHOTS_ONLY").split(",", false)
@@ -1067,6 +1275,45 @@ func _shots(dir: String) -> void:
 			" draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			" objs=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
 			" vram=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576, "MB")
+	tree.quit()
+
+
+## Development check (godot -- --measure): how much the GPU is asked to draw at two busy spots, for every
+## graphics level with and without shadows. Draws, objects and triangles of the camera pass and the shadow pass.
+func _measure() -> void:
+	var tree := get_tree()
+	for i in 30:
+		await tree.process_frame
+	var vp := get_viewport()
+	_tri_budget(Vector3(11.0, 0.18, 24.0))
+	var spots := [["corner", Vector3(11.0, 0.18, 24.0), 0.0, 0.12], ["avenue", Vector3(11.0, 0.18, 30.0), 2.6, -0.05]]
+	var only := OS.get_environment("MEASURE_Q").split(",", false)
+	for s in spots:
+		hero.global_position = s[1]
+		hero.reset_physics_interpolation()
+		cam_yaw = s[2]
+		cam_pitch = s[3]
+		for q in QUALITY_NAMES.size():
+			if not only.is_empty() and not only.has(str(q)):
+				continue
+			for sh in [false, true]:
+				quality = q
+				shadows = sh
+				_apply_quality()
+				for i in 8:
+					await tree.process_frame
+				var t0 := Time.get_ticks_usec()
+				for i in 4:
+					await tree.process_frame
+				var ms := (Time.get_ticks_usec() - t0) / 4000.0
+				print("MEASURE %s q=%d shadows=%s | cam draws=%d objs=%d tris=%d | shadow draws=%d objs=%d tris=%d | total draws=%d | %.0f ms/frame (software GPU)" % [s[0], q, sh,
+					vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+					vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
+					vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+					vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+					vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
+					vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), ms])
 	tree.quit()
 
 
@@ -1211,6 +1458,38 @@ func _to_physical(t: TrafficCar) -> Car:
 	c.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(c)
 	c.global_transform = Transform3D(xf.basis, xf.origin + Vector3(0, 0.3, 0))
+	c.reset_physics_interpolation()
 	c.linear_velocity = v
 	cars.append(c)
 	return c
+
+## triangles each kind of multimesh puts within its draw distance of a point (frustum ignored), biggest first
+func _tri_budget(at: Vector3) -> void:
+	var rows := {}
+	var stack: Array = [city, traffic]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		if not (n is MultiMeshInstance3D):
+			continue
+		var mmi := n as MultiMeshInstance3D
+		var mm := mmi.multimesh
+		if mm == null or mm.mesh == null:
+			continue
+		var tris := 0
+		for si in mm.mesh.get_surface_count():
+			var a := mm.mesh.surface_get_arrays(si)
+			var idx = a[Mesh.ARRAY_INDEX]
+			tris += (idx.size() if idx != null and idx.size() > 0 else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+		var rng := mmi.visibility_range_end if mmi.visibility_range_end > 0.0 else 1e9
+		var cnt := 0
+		for i in mm.instance_count:
+			if (mmi.global_transform * mm.get_instance_transform(i)).origin.distance_to(at) < rng:
+				cnt += 1
+		var lods := (RenderingServer.mesh_get_surface(mm.mesh.get_rid(), 0).get("lods", []) as Array).size()
+		var key := "%s (%d tris, %d surf, %d lods, shadow=%d)" % [mm.mesh.resource_name if mm.mesh.resource_name != "" else str(mm.mesh.get_rid().get_id()), tris, mm.mesh.get_surface_count(), lods, mmi.cast_shadow]
+		rows[key] = int(rows.get(key, 0)) + tris * cnt
+	var keys := rows.keys()
+	keys.sort_custom(func(a, b): return rows[a] > rows[b])
+	for k in keys.slice(0, 25):
+		print("TRIS ", rows[k], "  ", k)

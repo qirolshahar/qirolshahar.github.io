@@ -42,6 +42,7 @@ const SPECIAL_LOTS := {
 var blocks: Array = []          ## {bx, bz, x0, z0, type}
 var parking_spots: Array = []   ## [Vector3 position, float yaw]
 var spawn_point := Vector3.ZERO
+var lamp_heads := PackedVector3Array()   ## where each street lamp's light is, for the night lights near the player
 var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z)] for buildings you can enter
 var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
@@ -442,6 +443,13 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	cs.shape = sh
 	cs.position = Vector3(0, box.size.y * s / 2.0, 0)
 	body.add_child(cs)
+	# occluder: the core of the model (models have setbacks and balconies, so well inside its box)
+	var oc := OccluderInstance3D.new()
+	var ob := BoxOccluder3D.new()
+	ob.size = Vector3(box.size.x * s * 0.7, box.size.y * s * 0.75, box.size.z * s * 0.7)
+	oc.occluder = ob
+	oc.position = Vector3(0, box.size.y * s * 0.375, 0)
+	body.add_child(oc)
 	add_child(body)
 
 
@@ -777,6 +785,7 @@ func _build_street_dressing() -> void:
 			for t in [12.0, 36.0, 60.0]:
 				var p: Vector3 = o + dir * t - nrm * 0.6 + Vector3(0, SIDEWALK_H, 0)
 				lamps.append(Transform3D(Basis(Vector3.UP, yaw + PI), p))
+				lamp_heads.append(Transform3D(Basis(Vector3.UP, yaw + PI), p) * Vector3(0, 8.45, 2.55))
 				var cs := CollisionShape3D.new()
 				var sh := CylinderShape3D.new()
 				sh.radius = 0.15
@@ -860,3 +869,5 @@ func _build_street_dressing() -> void:
 ## night factor 0..1 lights the lamp heads
 func set_night(k: float) -> void:
 	(_mats["lamp"] as StandardMaterial3D).emission_energy_multiplier = k * 6.0
+	if _gen:
+		_gen.set_night(k)

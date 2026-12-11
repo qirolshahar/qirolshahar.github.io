@@ -127,6 +127,13 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	cs.shape = sh
 	cs.position = base + Vector3(0, (H + 1.3) / 2.0, 0)
 	bodies.add_child(cs)
+	# occluder: a slightly smaller solid box, so whatever stands behind the building is not drawn at all
+	var oc := OccluderInstance3D.new()
+	var ob := BoxOccluder3D.new()
+	ob.size = Vector3(maxf(W - 1.0, 1.0), maxf(H - 0.5, 1.0), maxf(D - 1.0, 1.0))
+	oc.occluder = ob
+	oc.position = base + Vector3(0, (H - 0.5) / 2.0, 0)
+	city.add_child(oc)
 	# facades: each side's frame (corner where u = 0, right along the wall, out of the wall)
 	var mchunk := _chunk(base, 1)
 	var faces := [
