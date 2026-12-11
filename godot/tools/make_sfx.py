@@ -142,6 +142,128 @@ def engine_loop(rpm, on_load, seed):
     return y, cycles * SR / n * 120.0
 
 
+def onepole(a):
+    """y += a*(x-y): a closure keeping its own state"""
+    st = [0.0]
+
+    def f(x):
+        st[0] += a * (x - st[0])
+        return st[0]
+    return f
+
+
+def engine_loop_wg(rpm, on_load, seed):
+    """A straight six simulated as gas waves in pipes (a digital waveguide model of the exhaust).
+
+    Each cylinder's exhaust valve opens once every two turns and lets out a pulse of pressure (a hard blowdown, then the
+    piston pushing the rest out, with turbulence riding on the flow). The pulse runs down that cylinder's own runner
+    (six slightly different lengths), meets the others at the collector, travels the long pipe to the muffler, part of it
+    bounces back and part goes through to the tailpipe, whose open end radiates the sound we hear and reflects the rest.
+    Waves coming back to a cylinder bounce off its closed valve or soak into the open one. All that back and forth is what
+    gives a real exhaust its hollow, throaty, uneven voice.
+    """
+    rng = np.random.default_rng(seed)
+    fc = rpm / 120.0
+    cycles = max(3, int(round(1.25 * fc)))
+    n = int(round(cycles * SR / fc))
+    warm = int(SR * 0.4)
+    fade = int(SR * 0.04)
+    total = warm + n + fade
+    c = 520.0                                                    # speed of sound in hot exhaust gas, m/s
+    runners = [0.44, 0.50, 0.55, 0.47, 0.52, 0.58]
+    rd = [max(2, int(round(L / c * SR))) for L in runners]
+    de = int(round(2.4 / c * SR))                                # collector to muffler
+    dt_ = int(round(0.9 / c * SR))                               # muffler to the tailpipe's end
+    order = [0, 4, 2, 5, 1, 3]                                   # firing order 1-5-3-6-2-4
+    phase = np.zeros(6)
+    for slot, cyl in enumerate(order):
+        phase[cyl] = slot * 120.0
+    # crank angle of every sample (degrees within the 720 cycle)
+    deg = (np.arange(total) * fc / SR * 720.0) % 720.0
+    cyc = (np.arange(total) * fc / SR).astype(int)
+    amp = 1.0 if on_load else 0.28
+    # per-cycle, per-cylinder variation (combustion is never quite the same twice)
+    ncy = cyc[-1] + 2
+    var = 1 + (0.06 if on_load else 0.2) * rng.standard_normal((ncy, 6))
+    src = np.zeros((6, total))
+    open_mask = np.zeros((6, total), dtype=bool)
+    turb = rng.standard_normal((6, total))
+    for i in range(6):                                           # gas turbulence is a rush, not a hiss
+        turb[i] = shape(turb[i], lambda ff: lowpass_resp(ff, 900, 2), pad=0.05)
+        turb[i] /= np.std(turb[i]) + 1e-9
+    for i in range(6):
+        th = (deg - phase[i] - 130.0) % 720.0                    # exhaust valve opens 130 deg after firing
+        u = th / 240.0
+        m = u < 1.0
+        open_mask[i] = m
+        uu = np.where(m, u, 0.0)
+        blow = np.exp(-uu * 9.0) * np.sin(np.pi * np.clip(uu * 4.0, 0, 1)) * 1.0        # the blowdown
+        push = np.sin(np.pi * uu) ** 2 * 0.22                                           # the piston's sweep
+        b = (blow + push) * m
+        src[i] = amp * var[cyc, i] * b * (1 + (0.16 if on_load else 0.3) * turb[i] * np.sqrt(b))
+    # waveguide state: ring buffers
+    fwd = [np.zeros(d) for d in rd]; bwd = [np.zeros(d) for d in rd]; pos_r = [0] * 6
+    fe = np.zeros(de); be = np.zeros(de); pe = 0
+    ft = np.zeros(dt_); bt = np.zeros(dt_); pt = 0
+    lp_m = onepole(0.35); lp_t = onepole(0.25); lp_v = [onepole(0.6) for _ in range(6)]
+    Ye = 2.6
+    out = np.zeros(total)
+    for k in range(total):
+        aJ = 0.0
+        aC = [0.0] * 6
+        for i in range(6):
+            p = pos_r[i]
+            aJi = fwd[i][p]
+            aC[i] = bwd[i][p]
+            aJ += aJi
+        aJe = be[pe]
+        P = 2.0 * (aJ + Ye * aJe) / (6.0 + Ye)
+        for i in range(6):
+            p = pos_r[i]
+            back = P - fwd[i][p]
+            # the cylinder end: a closed valve reflects almost all, an open one lets much of it into the cylinder
+            r = 0.25 if open_mask[i][k] else 0.92
+            fwd[i][p] = src[i][k] + r * lp_v[i](aC[i]) * 0.98
+            bwd[i][p] = back * 0.985
+            pos_r[i] = (p + 1) % rd[i]
+        aM = fe[pe]
+        aBT = bt[pt]
+        # the muffler: part reflects (inverted, dulled), part passes on to the tailpipe
+        be[pe] = (-0.45 * lp_m(aM) + 0.35 * aBT) * 0.98
+        fe[pe] = (P - aJe) * 0.985
+        pe = (pe + 1) % de
+        aT = ft[pt]
+        refl = -0.62 * lp_t(aT)                  # the open end: low notes bounce back, high ones escape
+        out[k] = aT + refl
+        ft[pt] = 0.55 * aM + 0.35 * aBT
+        bt[pt] = refl * 0.98
+        pt = (pt + 1) % dt_
+    y = out - 0.94 * np.concatenate([[0.0], out[:-1]])   # an open pipe radiates the change in flow (gently, heard from a distance)
+    y = y[warm - fade: warm + n]                  # (fade before the loop, n after)
+    head = y[:fade].copy()
+    y = y[fade:]
+    w = np.linspace(0, 1, fade)
+    y[-fade:] = y[-fade:] * (1 - w) + head * w    # the end of the loop runs into its start
+    f = freqs(n)
+    body = 1.0 + peak(f, 70, 1.2, 1.6) + peak(f, 140, 1.6, 0.6)    # the car body and the ground boost the low end
+    bright = (1700 + rpm * 0.45) if on_load else (900 + rpm * 0.2)
+    y = shape_circular(y, body * lowpass_resp(f, bright, 4) * highpass_resp(f, 28, 3))
+    y /= np.sqrt(np.mean(y * y)) + 1e-9
+    drive = (1.6 + rpm / 4000.0) if on_load else 1.1
+    y = np.tanh(drive * y + 0.2) - np.tanh(0.2)
+    y = shape_circular(y, highpass_resp(f, 25, 2) * lowpass_resp(f, 9000, 2))
+    if not on_load:
+        pops = int(cycles * (0.1 + rpm / 10000.0))
+        for _ in range(pops):
+            p0 = rng.integers(0, n)
+            cl = int(SR * rng.uniform(0.004, 0.01))
+            tt = np.arange(cl) / SR
+            pop = rng.standard_normal(cl) * np.exp(-tt / rng.uniform(0.001, 0.0025)) * rng.uniform(1.0, 2.5)
+            pop = np.fft.irfft(np.fft.rfft(pop) * lowpass_resp(freqs(cl), 2500), cl)
+            y[(p0 + np.arange(cl)) % n] += pop * np.std(y)
+    return y, cycles * SR / n * 120.0
+
+
 # ------------------------------------------------------------------------------------------------ tyres, wind, scrape
 def skid_loop(seed):
     rng = np.random.default_rng(seed)
@@ -341,7 +463,7 @@ def main():
     report = []
     for i, rpm in enumerate(ENGINE_RPMS):
         for on in (True, False):
-            y, real = engine_loop(rpm, on, 100 + i * 2 + (0 if on else 1))
+            y, real = engine_loop_wg(rpm, on, 100 + i * 2 + (0 if on else 1))
             nm = "engine_%s_%d" % ("on" if on else "off", rpm)
             write_loop(nm, y, 0.24 if on else 0.17)
             report.append("%s %.1f rpm %.2fs" % (nm, real, len(y) / SR))
