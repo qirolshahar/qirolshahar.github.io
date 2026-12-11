@@ -4,6 +4,8 @@ name: Qirol Shahar Godot (Windows)
 # https://github.com/qirolshahar/qirolshahar.github.io/releases/download/godot-latest/QirolShahar-Godot-Windows.zip
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['godot/**', 'assets/**', 'hd/**', '.github/workflows/godot-windows.yml']
   push:
     branches: [main]
     paths: ['godot/**', 'assets/**', 'hd/**', '.github/workflows/godot-windows.yml']
