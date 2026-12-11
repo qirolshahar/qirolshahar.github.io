@@ -29,8 +29,8 @@ var _refill := 2.0
 
 func setup(is_light: bool) -> void:
 	light = is_light
-	car_count = 18 if light else 32
-	ped_count = 14 if light else 28
+	car_count = 22 if light else 36
+	ped_count = 18 if light else 32
 	_rng.randomize()
 	_build_signals()
 	var names: Array = PEOPLE.slice(0, 8 if light else PEOPLE.size())
@@ -324,7 +324,9 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	for i in range(peds.size() - 1, -1, -1):
 		var pd := peds[i]
 		var d := pd.position.distance_to(focus)
-		var near_cam := cam != null and pd.position.distance_to(cam.global_position) < 45.0
+		# Full-rate skeletal animation is expensive: reserve it for the immediate foreground.
+		# Mid-distance pedestrians still animate, but on the existing staggered cadence.
+		var near_cam := cam != null and pd.position.distance_squared_to(cam.global_position) < 576.0
 		var alive := pd.tick(dt, walk_allowed, near_cam)
 		# the player's car runs people over
 		if player_car and pd.state != "knocked":

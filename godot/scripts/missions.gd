@@ -62,14 +62,14 @@ func _marker(mat: StandardMaterial3D, r: float) -> Node3D:
 	var col := CylinderMesh.new()
 	col.top_radius = r
 	col.bottom_radius = r
-	col.height = 2.2
+	col.height = 1.25
 	col.radial_segments = 24
 	col.cap_top = false
 	col.cap_bottom = false
 	var mi := MeshInstance3D.new()
 	mi.mesh = col
 	mi.material_override = mat
-	mi.position.y = 1.1
+	mi.position.y = 0.65
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(mi)
 	var disc := CylinderMesh.new()
@@ -86,27 +86,27 @@ func _marker(mat: StandardMaterial3D, r: float) -> Node3D:
 	var beam := CylinderMesh.new()
 	beam.top_radius = 0.25
 	beam.bottom_radius = 0.25
-	beam.height = 70.0
+	beam.height = 8.0
 	beam.radial_segments = 6
 	beam.cap_top = false
 	beam.cap_bottom = false
 	var bm := MeshInstance3D.new()
 	bm.mesh = beam
 	bm.material_override = mat
-	bm.position.y = 35.0
+	bm.position.y = 4.0
 	bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(bm)
 	return n
 
 
 func _add_start(kind: String, p: Vector3) -> void:
-	var n := _marker(_mat_start, 1.3)
+	var n := _marker(_mat_start, 0.95)
 	n.position = p
 	add_child(n)
 	var l := Label3D.new()
 	l.text = TITLES[kind]
-	l.font_size = 64
-	l.outline_size = 14
+	l.font_size = 38
+	l.outline_size = 8
 	l.modulate = Color(1.0, 0.9, 0.4)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.position = Vector3(0, 3.2, 0)

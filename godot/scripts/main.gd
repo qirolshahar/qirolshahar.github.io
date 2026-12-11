@@ -21,7 +21,7 @@ var hud_fps: Label
 var menu: Control
 var _sharpen: ColorRect
 var quality := 1
-var shadows := false
+var shadows := true
 var _fps_acc := 0.0
 var _fps_n := 0
 var _fps_t := -8.0
@@ -369,12 +369,26 @@ func _environment() -> void:
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
 	# a hazy city sky: a soft blue overhead that pales to grey-white at the horizon (a saturated blue reads as a cartoon)
-	sm.sky_top_color = Color(0.27, 0.43, 0.66)
-	sm.sky_horizon_color = Color(0.72, 0.78, 0.85)
+	sm.sky_top_color = Color(0.30, 0.47, 0.70)
+	sm.sky_horizon_color = Color(0.78, 0.81, 0.86)
 	sm.ground_horizon_color = Color(0.62, 0.64, 0.66)
 	sm.ground_bottom_color = Color(0.2, 0.2, 0.22)
 	sm.sun_angle_max = 20.0
 	sm.sky_curve = 0.12
+	# Procedural high-altitude cloud cover breaks up the flat blue dome; the sky keeps its time-of-day tint.
+	var cloud_noise := FastNoiseLite.new()
+	cloud_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	cloud_noise.seed = 721
+	cloud_noise.frequency = 0.012
+	cloud_noise.fractal_octaves = 4
+	cloud_noise.fractal_gain = 0.48
+	var cloud_tex := NoiseTexture2D.new()
+	cloud_tex.noise = cloud_noise
+	cloud_tex.width = 512
+	cloud_tex.height = 256
+	cloud_tex.seamless = true
+	sm.sky_cover = cloud_tex
+	sm.sky_cover_modulate = Color(0.94, 0.96, 1.0, 0.42)
 	sky.sky_material = sm
 	if _light():
 		# the light renderer rebuilds the sky's lighting in one frame: a smaller map makes that quick
@@ -384,15 +398,15 @@ func _environment() -> void:
 	# fill light mostly neutral: all-sky fill tints grey asphalt and pavements blue
 	env.ambient_light_sky_contribution = 0.35
 	env.ambient_light_color = Color(0.66, 0.65, 0.62)
-	env.ambient_light_energy = 0.8
+	env.ambient_light_energy = 0.78
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.0
 	env.ssao_enabled = true
 	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.6
+	env.ssao_intensity = 1.85
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
+	env.glow_intensity = 0.28
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
@@ -403,19 +417,19 @@ func _environment() -> void:
 	env.adjustment_enabled = true
 	# a little more contrast and less colour: the muted, filmic grade of a real street rather than toy colours
 	env.adjustment_contrast = 1.12
-	env.adjustment_saturation = 1.0
+	env.adjustment_saturation = 1.08
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(-35.0), 0)
-	sun.light_energy = 1.9
+	sun.light_energy = 1.6
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.directional_shadow_max_distance = 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.2
-	sun.shadow_blur = 0.8
+	sun.shadow_bias = 0.025
+	sun.shadow_normal_bias = 0.8
+	sun.shadow_blur = 0.42
 	add_child(sun)
 
 
@@ -478,8 +492,8 @@ func _apply_quality() -> void:
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
-		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, QUALITY_NAMES.size() - 1)
-		shadows = bool(cf.get_value("gfx2", "shadows", false))
+		quality = clampi(int(cf.get_value("gfx2", "quality", 2)), 0, QUALITY_NAMES.size() - 1)
+		shadows = bool(cf.get_value("gfx2", "shadows", not _light()))
 		time_mode = clampi(int(cf.get_value("world", "time", 0)), 0, 2)
 		var fs := bool(cf.get_value("gfx", "fullscreen", false))
 		if fs:
@@ -850,6 +864,23 @@ func _physics_process(dt: float) -> void:
 			c.freeze = true
 
 
+func _camera_safe_position(pivot: Vector3, desired: Vector3, exclude: Array[RID]) -> Vector3:
+	var shape := SphereShape3D.new()
+	shape.radius = 0.22
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(Basis(), pivot)
+	query.motion = desired - pivot
+	query.margin = 0.04
+	query.exclude = exclude
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	var hit := get_world_3d().direct_space_state.cast_motion(query)
+	if hit.size() >= 2 and hit[0] < 0.999:
+		return pivot + query.motion * maxf(hit[0] - 0.035, 0.0)
+	return desired
+
+
 func _process(dt: float) -> void:
 	_beat += 1
 	_phase = "process"
@@ -889,6 +920,7 @@ func _process(dt: float) -> void:
 		var back := Vector3(sin(_car_cam_yaw), 0, cos(_car_cam_yaw))
 		var target := cxf.origin + Vector3(0, 1.3, 0)
 		var want := target - back * dist + Vector3(0, 1.6 + cam_pitch * -2.0, 0)
+		want = _camera_safe_position(target, want, [car.get_rid()])
 		# just in: the camera eases round from the walking view instead of jumping behind the car
 		_cam_k = minf(_cam_k + dt / 0.9, 1.0)
 		cam.global_position = cam.global_position.lerp(want, 1.0 - exp(-lerpf(3.0, 10.0, _cam_k) * dt))
@@ -916,12 +948,8 @@ func _process(dt: float) -> void:
 		var pivot := hero.get_global_transform_interpolated().origin + Vector3(0, lerpf(1.55, 1.62, ak), 0)
 		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		var want := pivot + dir * lerpf(cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
-		# keep the camera out of walls
-		var q := PhysicsRayQueryParameters3D.create(pivot, want)
-		q.exclude = [hero.get_rid()]
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if hit:
-			want = (hit.position as Vector3) + (pivot - want).normalized() * 0.3
+		# A swept sphere, not a thin ray: prevents the camera entering shop and bank walls at oblique angles.
+		want = _camera_safe_position(pivot, want, [hero.get_rid()])
 		if test_cam:
 			want = cam.global_position
 		cam.global_position = want
@@ -1101,13 +1129,14 @@ func _hud() -> void:
 	hud_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	layer.add_child(hud_clock)
 	hud_mission = Label.new()
-	hud_mission.add_theme_font_size_override("font_size", 22)
-	hud_mission.add_theme_color_override("font_color", Color(1.0, 0.88, 0.4))
-	hud_mission.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_mission.add_theme_constant_override("outline_size", 7)
-	hud_mission.position = Vector2(16, 48)
-	hud_mission.size = Vector2(620, 100)
+	hud_mission.add_theme_font_size_override("font_size", 18)
+	hud_mission.add_theme_color_override("font_color", Color("f2dfb5"))
+	hud_mission.add_theme_color_override("font_outline_color", Color("171c22"))
+	hud_mission.add_theme_constant_override("outline_size", 5)
+	hud_mission.position = Vector2(22, 54)
+	hud_mission.size = Vector2(760, 86)
 	hud_mission.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hud_mission.clip_text = false
 	layer.add_child(hud_mission)
 	hud_msg = Label.new()
 	hud_msg.add_theme_font_size_override("font_size", 30)
@@ -1120,8 +1149,8 @@ func _hud() -> void:
 	layer.add_child(hud_msg)
 	hud_health = ProgressBar.new()
 	hud_health.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hud_health.position = Vector2(24, -40)
-	hud_health.size = Vector2(240, 14)
+	hud_health.position = Vector2(204, -34)
+	hud_health.size = Vector2(220, 12)
 	hud_health.show_percentage = false
 	hud_health.max_value = 100.0
 	var fill := StyleBoxFlat.new()
@@ -1131,8 +1160,16 @@ func _hud() -> void:
 	hud_health.add_theme_stylebox_override("fill", fill)
 	hud_health.add_theme_stylebox_override("background", bg)
 	layer.add_child(hud_health)
+	var minimap_script = load("res://scripts/minimap.gd")
+	if minimap_script:
+		var minimap = minimap_script.new()
+		minimap.setup(self)
+		minimap.custom_minimum_size = Vector2(172, 172)
+		minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		minimap.position = Vector2(18, -194)
+		layer.add_child(minimap)
 	hud_big = Label.new()
-	hud_big.add_theme_font_size_override("font_size", 72)
+	hud_big.add_theme_font_size_override("font_size", 54)
 	hud_big.add_theme_color_override("font_color", Color(0.95, 0.25, 0.2))
 	hud_big.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud_big.add_theme_constant_override("outline_size", 14)
@@ -1145,6 +1182,7 @@ func _hud() -> void:
 	hud_fps.position = Vector2(14, 10)
 	hud_fps.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud_fps.add_theme_constant_override("outline_size", 4)
+	hud_fps.visible = _test_mode
 	layer.add_child(hud_fps)
 	menu = PanelContainer.new()
 	menu.set_anchors_preset(Control.PRESET_CENTER)

@@ -458,7 +458,8 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	# shelves: three gondolas of goods
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 41
-	var goods := ["e63946", "f1c40f", "2a9d8f", "3a86ff", "ff7f11", "8338ec", "06d6a0", "ef476f", "ffffff", "264653", "b5651d"]
+	# restrained real-world packaging palette; products are small tins, cartons and bottles, not neon cubes.
+	var goods := ["b7a58b", "d8cbb5", "718b7b", "b56e52", "d4b86a", "657f9a", "e8e1d2", "8c6f5c", "aeb7b2", "59666a", "c2a38b"]
 	for gi in 3:
 		var gx := -3.5 + gi * 3.5
 		var gc := Vector3(gx, F, -0.8)
@@ -469,10 +470,18 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 				b.box(true, "paint", gc + Vector3(side * 0.42, y, 0), Vector3(0.18, 0.03, 5.6), K.lin("c8ccd0"))
 				var z := -2.65
 				while z < 2.6:
-					var w := rng.randf_range(0.12, 0.3)
-					var h := rng.randf_range(0.16, 0.34)
+					var w := rng.randf_range(0.22, 0.34)
+					var h := rng.randf_range(0.2, 0.36)
 					var col := K.lin(goods[rng.randi() % goods.size()])
-					b.box(true, "paint", gc + Vector3(side * 0.43, y + 0.015 + h * 0.5, z + w * 0.5), Vector3(0.15, h, w - 0.02), col)
+					var product_at := gc + Vector3(side * 0.43, y + 0.015, z + w * 0.5)
+					if rng.randf() < 0.48:
+						# cans and bottles: round silhouettes with a small contrasting cap.
+						K.tube(b.st(true, "paint"), product_at, product_at + Vector3(0, h, 0), 0.075, 0.065, 8, col, 0.0)
+						K.tube(b.st(true, "paint"), product_at + Vector3(0, h, 0), product_at + Vector3(0, h + 0.035, 0), 0.045, 0.045, 8, K.lin("d7d2c6"), 0.0)
+					else:
+						# cartons and packets with a narrow paper label band.
+						b.box(true, "paint", product_at + Vector3(0, h * 0.5, 0), Vector3(0.15, h, w - 0.035), col)
+						b.box(true, "matte", product_at + Vector3(0.078, h * 0.52, 0), Vector3(0.012, 0.055, w * 0.48), K.lin("e9e1cf"))
 					z += w
 		b.box(true, "glow", gc + Vector3(0, 1.95, 2.85), Vector3(0.7, 0.3, 0.04), K.lin(goods[gi * 3]))
 	# fridges along the back wall: glass doors, lit inside, rows of bottles

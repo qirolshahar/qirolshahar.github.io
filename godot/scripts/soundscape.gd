@@ -34,6 +34,8 @@ var _wind: AudioStreamPlayer
 var _skid: AudioStreamPlayer
 var _scrape: AudioStreamPlayer
 var _city: AudioStreamPlayer
+var _crowd: AudioStreamPlayer
+var _radio: AudioStreamPlayer
 var _night: AudioStreamPlayer
 var _horn: AudioStreamPlayer3D
 var _bird: AudioStreamPlayer3D
@@ -98,8 +100,12 @@ func setup(m: Node) -> void:
 		add_child(sp)
 		_shots.append(sp)
 	_city = _player2d(_make_city(), -20.0)
+	_crowd = _player2d(_make_crowd(), -34.0)
+	_radio = _player2d(_make_radio(), -80.0)
 	_night = _player2d(_make_crickets(), -60.0)
 	_city.play()
+	_crowd.play()
+	_radio.play()
 	_night.play()
 	var by: AudioStream = _engine_sfx(DEFAULT_ENGINE, "on", 1500.0)
 	for i in 3:
@@ -342,6 +348,9 @@ func _tick_city(dt: float, car: Car) -> void:
 	var inside: bool = car != null
 	# a car's cabin muffles the street
 	_city.volume_db = lerpf(_city.volume_db, lerpf(-17.0, -26.0, night) - (6.0 if inside else 0.0), 1.0 - exp(-2.0 * dt))
+	_crowd.volume_db = lerpf(_crowd.volume_db, -32.0 - (5.0 if inside else 0.0), 1.0 - exp(-1.5 * dt))
+	# The radio is a quiet original instrumental loop, audible only from inside a driven car.
+	_radio.volume_db = lerpf(_radio.volume_db, -23.0 if inside else -80.0, 1.0 - exp(-2.0 * dt))
 	_night.volume_db = lerpf(_night.volume_db, linear_to_db(clampf(night * 1.4 - 0.4, 0.0, 1.0) * 0.5 + 0.0001) - (8.0 if inside else 0.0),
 		1.0 - exp(-1.0 * dt))
 	var at: Vector3 = main.cam.global_position
@@ -471,6 +480,41 @@ func _make_city() -> AudioStreamWAV:
 		var t := float(i) / n
 		var swell := 0.75 + 0.25 * sin(TAU * 3.0 * t) * sin(TAU * 2.0 * t + 1.0)
 		s[i] = low[i] * 2.2 * swell + (mid[i] - mid2[i]) * 0.5 * (0.8 + 0.2 * sin(TAU * 5.0 * t))
+	return _wav(s, true)
+
+
+## distant pedestrians: soft, overlapping filtered voices without intelligible words.
+func _make_crowd() -> AudioStreamWAV:
+	var n := RATE * 8
+	var low := _noise(n, 0.055)
+	var mid := _noise(n, 0.19)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var pulse := 0.55 + 0.45 * sin(TAU * (0.17 * t + 0.025 * sin(TAU * 0.07 * t)))
+		var chatter := 0.5 + 0.5 * sin(TAU * 2.7 * t + sin(TAU * 0.31 * t) * 2.0)
+		s[i] = (low[i] * 0.7 + mid[i] * 0.22) * pulse * (0.25 + chatter * 0.75)
+	return _wav(s, true)
+
+
+## Original, quiet plucked-string radio motif in a Central Asian pentatonic colour; no licensed song is used.
+func _make_radio() -> AudioStreamWAV:
+	var n := RATE * 12
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var notes := [293.66, 349.23, 392.0, 440.0, 523.25, 440.0, 392.0, 349.23,
+		293.66, 392.0, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0]
+	var beat := 0.75
+	for k in notes.size():
+		var start := int(float(k) * beat * RATE)
+		var finish := mini(n, start + int(beat * RATE))
+		var freq: float = notes[k]
+		for j in range(start, finish):
+			var t := float(j - start) / RATE
+			var env := exp(-t * 3.8) * minf(t * 55.0, 1.0)
+			var tone := sin(TAU * freq * t) + 0.28 * sin(TAU * freq * 2.0 * t) + 0.08 * sin(TAU * freq * 3.0 * t)
+			s[j] += tone * env * 0.12
 	return _wav(s, true)
 
 

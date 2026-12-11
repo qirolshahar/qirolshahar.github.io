@@ -5,7 +5,7 @@ extends RefCounted
 ## behind it), with balconies, shopfronts under awnings, floor bands, corner pilasters, a parapet and roof plant.
 ## Everything is instanced (MultiMesh per style and area), so a street of tower blocks costs a few dozen draws.
 
-var DETAIL_RANGE := 140.0     ## 3D windows/balconies are drawn up to here; further away the wall paints them
+var DETAIL_RANGE := 180.0     ## 3D windows/balconies are drawn up to here; further away the wall paints them
 
 ## Styles. Colours are sRGB. bay: window spacing, win: window w/h, sill: height of the sill above the floor.
 const STYLES := {
@@ -29,11 +29,15 @@ const STYLES := {
 		"frame": Color("4a3a2c"), "frame_w": 0.07, "balcony": 0.0, "rail": "glass", "band": false, "pilaster": true,
 		"walls": ["f2ede4", "e3d5c0", "d8d0c6", "c9c2b8"],
 		"trim": ["b8643c", "9c6b43", "c7a37a", "6e7f63", "3f4b5c"]},
+	"uzbek": {"kind": 0.0, "floor": 3.25, "ground": 5.0, "bay": 3.15, "win": Vector2(1.55, 2.0), "sill": 0.65,
+		"frame": Color("31576a"), "frame_w": 0.13, "balcony": 0.18, "rail": "iron", "band": true, "pilaster": true,
+		"walls": ["e8dcc6", "d9c8aa", "f0e6d2", "c9b99c", "e2d6c0"],
+		"trim": ["1d7183", "c39a52", "28586b", "efe4d0"]},
 }
 const ZONE_STYLES := {
-	"down": ["office", "office", "fins", "modern", "office", "brick"],
-	"mid": ["modern", "classic", "brick", "fins", "modern", "office"],
-	"out": ["modern", "classic", "modern", "classic", "brick", "modern"],
+	"down": ["office", "office", "fins", "modern", "office", "brick", "uzbek"],
+	"mid": ["modern", "classic", "brick", "fins", "modern", "office", "uzbek", "uzbek"],
+	"out": ["modern", "classic", "modern", "classic", "brick", "modern", "uzbek"],
 }
 const FLOORS := {"down": Vector2i(14, 26), "mid": Vector2i(7, 13), "out": Vector2i(4, 8)}
 
@@ -53,7 +57,7 @@ func _init(c: Node3D, is_light: bool) -> void:
 	city = c
 	light = is_light
 	if light:
-		DETAIL_RANGE = 105.0
+		DETAIL_RANGE = 130.0
 	bodies = StaticBody3D.new()
 	city.add_child(bodies)
 	_unit_box = _box_mesh()
@@ -79,7 +83,7 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	var st: Dictionary = STYLES[sname]
 	var fr: Vector2i = FLOORS.get(zone, FLOORS.out)
 	var floors := rng.randi_range(fr.x, fr.y)
-	if sname == "classic":
+	if sname == "classic" or sname == "uzbek":
 		floors = mini(floors, 7)
 	var fh: float = st.floor
 	var gh: float = st.ground
@@ -229,7 +233,7 @@ func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float) -> vo
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.visibility_range_end = range_end
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	city.add_child(mmi)
 
 
@@ -247,6 +251,25 @@ func _wall_material(sname: String) -> ShaderMaterial:
 	m.set_shader_parameter("sill", st.sill)
 	m.set_shader_parameter("frame_col", (st.frame as Color).srgb_to_linear())
 	m.set_shader_parameter("detail_range", DETAIL_RANGE)
+	# Real photographed facade PBR sets are staged by tools/prep.mjs from the HD asset pack.
+	# Each family gets a matching colour, emission and tangent-space normal map.
+	var facade_sets := {
+		"uzbek": ["uz0", "uz1"], "classic": ["f1", "f2"],
+		"modern": ["gl0", "gl1"], "office": ["of5", "of6"],
+		"brick": ["bk0", "rs0"], "fins": ["tc0", "lf0"]
+	}
+	var variants: Array = facade_sets.get(sname, ["uz0"])
+	var variant: String = variants[absi(sname.hash()) % variants.size()]
+	var albedo := load("res://assets/tex/" + variant + "_c.jpg") as Texture2D
+	var emission := load("res://assets/tex/" + variant + "_e.jpg") as Texture2D
+	var normal := load("res://assets/tex/" + variant + "_n.jpg") as Texture2D
+	if albedo:
+		m.set_shader_parameter("facade_albedo", albedo)
+		m.set_shader_parameter("use_facade_texture", true)
+	if emission:
+		m.set_shader_parameter("facade_emission", emission)
+	if normal:
+		m.set_shader_parameter("facade_normal", normal)
 	_wall_mat[sname] = m
 	return m
 
