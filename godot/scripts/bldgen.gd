@@ -233,7 +233,7 @@ func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float) -> vo
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.visibility_range_end = range_end
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	city.add_child(mmi)
 
 
