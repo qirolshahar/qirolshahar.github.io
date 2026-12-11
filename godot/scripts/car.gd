@@ -24,6 +24,15 @@ static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glo
 static var head_mats: Array = []        ## every headlight material, lit together at dusk
 static var _head_cache := {}
 var _shadow := true
+## the driver's door (the model's D_L), swung on its hinge: 0 shut .. 1 open
+var door_open := 0.0
+var door_want := 0.0
+var _door: Node3D = null
+var _door_rest := Basis()
+var _hinge := Vector3.ZERO            ## the door's hinge in the car's frame
+var _door_len := 1.1
+var _door_shut_t := -1.0              ## seconds until the door swings shut by itself (swing_door)
+const DOOR_ANGLE := 1.1               ## about 63 degrees
 
 
 static func create(id: String, paint := -1, color := Color(0, 0, 0, 0)) -> Car:
@@ -57,6 +66,17 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		if ch is Node3D and ch.name.begins_with("W_"):
 			wheel_nodes.append(ch)
 	tune_materials(model, color, self)
+	_door = model.get_node_or_null("D_L") as Node3D
+	if _door:
+		_door_rest = _door.basis
+		_hinge = _rel_xform(_door, self).origin
+		var db := AABB()
+		var df := true
+		for mi in _meshes(_door):
+			var b3: AABB = _rel_xform(mi, self) * (mi as MeshInstance3D).mesh.get_aabb()
+			db = b3 if df else db.merge(b3)
+			df = false
+		_door_len = clampf(_hinge.z - db.position.z, 0.7, 1.6)
 	# overall size in the car's frame (after the -90 degree turn)
 	for mi in _meshes(model):
 		var xf: Transform3D = _rel_xform(mi, self)
@@ -66,6 +86,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	length = box.size.z
 	half_width = box.size.x / 2.0
 	var ground := box.position.y
+	set_process(false)
 	# wheels: a VehicleWheel3D at each wheel centre, the wheel mesh moved under it so it spins and steers
 	var radius := 0.33
 	for wn in wheel_nodes:
@@ -83,12 +104,14 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		vw.use_as_traction = true
 		vw.wheel_radius = radius
 		# suspension (Godot's scale: damping 0.3-0.5 for a road car; the old 2.4/3.0 made it shudder)
-		vw.wheel_rest_length = 0.14
-		vw.suspension_travel = 0.18
-		vw.suspension_stiffness = 38.0
-		vw.suspension_max_force = 14000.0
-		vw.damping_compression = 0.38
-		vw.damping_relaxation = 0.55
+		# firm enough that the car sits on its tyres with only a few centimetres of sag and settles at once after a
+		# bump (the old 38 let it sink 11 cm and float up and down)
+		vw.wheel_rest_length = 0.12
+		vw.suspension_travel = 0.14
+		vw.suspension_stiffness = 115.0
+		vw.suspension_max_force = 30000.0
+		vw.damping_compression = 0.75
+		vw.damping_relaxation = 1.05
 		vw.wheel_friction_slip = 2.2 if front else 2.0
 		vw.wheel_roll_influence = 0.04   # small: the body leans in turns but does not tip over
 		# the VehicleWheel3D's own origin is the wheel centre (it hangs rest_length below its mount point)
@@ -232,6 +255,9 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 			wh.wheel_friction_slip = 1.1
 		elif not wh.use_as_steering:
 			wh.wheel_friction_slip = 2.4
+	# keeps the tyres pressed to the road as speed builds (aerodynamic downforce), so the car does not go light
+	if _wheels.size() > 0 and _wheels[0].is_in_contact():
+		apply_central_force(-global_transform.basis.y * mass * minf(spd * spd * 0.0045, 6.0))
 	# anti-roll bar: push the body back upright when it leans hard (keeps cars on four wheels in fast turns)
 	var up := global_transform.basis.y
 	if up.y > 0.3:
@@ -264,9 +290,38 @@ func tyre_slip() -> float:
 	return clampf(maxf((1.0 - grip) * 1.3, (side - 2.5) / 6.0), 0.0, 1.0)
 
 
-## where a driver gets in / out: beside the left front door
+## where a driver gets in / out: beside the driver's door, just behind where it swings open
 func door_point() -> Vector3:
+	if _door:
+		return global_transform * Vector3(half_width + 0.5, 0.0, _hinge.z - _door_len * 0.95)
 	return global_transform * Vector3(half_width + 0.7, 0.0, length * 0.08)
+
+
+## open the driver's door, and shut it again after hold seconds (someone pulled out or pushed out)
+func swing_door(hold: float) -> void:
+	door_want = 1.0
+	_door_shut_t = hold
+	set_process(_door != null)
+
+
+func set_door(open: bool) -> void:
+	door_want = 1.0 if open else 0.0
+	_door_shut_t = -1.0
+	set_process(_door != null)
+
+
+func _process(dt: float) -> void:
+	if _door_shut_t >= 0.0:
+		_door_shut_t -= dt
+		if _door_shut_t < 0.0 and door_open > 0.9:
+			door_want = 0.0
+	# opening eases out of the latch; shutting swings faster and stops dead
+	door_open = move_toward(door_open, door_want, dt * (2.2 if door_want > door_open else 3.4))
+	var e := door_open * door_open * (3.0 - 2.0 * door_open) if door_want > 0.5 else door_open * (2.0 - door_open)
+	if _door:
+		_door.basis = Basis(Vector3.UP, -DOOR_ANGLE * e) * _door_rest
+	if door_open == door_want and _door_shut_t < 0.0:
+		set_process(false)
 
 
 ## Only nearby cars cast a shadow: a far car's shadow is a few pixels but costs as much as the car itself.

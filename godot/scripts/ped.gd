@@ -32,6 +32,7 @@ var _wait := 0.0
 var _knock_t := 0.0
 var _idx := PackedInt32Array()
 var _hips := -1
+var _shaper: Mocap.Shaper = null     ## made the first time this person runs
 var _k := 1.0
 var _i := 538.0
 var _range := Vector2i(WALK_A, WALK_B)
@@ -301,7 +302,7 @@ func _animate(dt: float, walking: bool) -> void:
 	var run := walking and v > 1.9
 	var loop: Array = RUN_LOOP if run else WALKS[_walk]
 	var want := Vector2i(loop[0], loop[1]) if walking else Vector2i(IDLE_A, IDLE_B)
-	var rate := clampf(v / float(loop[2]), 0.6, 2.4) if walking else 1.0
+	var rate := clampf(v / (float(loop[2]) * (1.0 + 0.5 * clampf((v - 2.2) / 1.4, 0.0, 1.0) if run else 1.0)), 0.6, 2.4) if walking else 1.0
 	if want != _range:
 		_range = want
 		_jump(float(want.x) + randf() * 10.0)
@@ -311,12 +312,15 @@ func _animate(dt: float, walking: bool) -> void:
 	var i0 := int(_i)
 	var fr := _i - float(i0)
 	var decay := 1.0 - exp(-dt * 6.9)
+	var rk := clampf((v - 2.2) / 1.4, 0.0, 1.0) if run else 0.0
+	if rk > 0.0 and _shaper == null:
+		_shaper = Mocap.Shaper.new(skel, _idx)
 	for b in Mocap.nb:
 		_off[b] = (_off[b] as Quaternion).slerp(Quaternion.IDENTITY, decay)
 		_last[b] = ((_off[b] as Quaternion) * Mocap.pose(i0, fr, b)).normalized()
 		var bi := _idx[b]
 		if bi >= 0:
-			skel.set_bone_pose_rotation(bi, _last[b])
+			skel.set_bone_pose_rotation(bi, _last[b] if rk <= 0.0 else _shaper.shape(b, _last[b], rk))
 	if _hips >= 0:
 		var j0 := mini(i0 + 1, Mocap.n - 1)
 		var hp := Vector3(Mocap.HP[i0 * 3], Mocap.HP[i0 * 3 + 1], Mocap.HP[i0 * 3 + 2]).lerp(

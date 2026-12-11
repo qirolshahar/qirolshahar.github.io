@@ -119,6 +119,92 @@ static func pose(i: int, f: float, b: int) -> Quaternion:
 	return qa.slerp(qb, f)
 
 
+## The capture's running is a light jog: short strides, upright, feet barely off the ground. Running fast, the
+## pose is pushed towards a real run around the jog's own average pose: longer leg swing and knee drive, bigger arm
+## swing with the elbows bent, the body leaning into the run. RUN_A..RUN_B is one cycle of the jog.
+const RUN_A := 5139
+const RUN_B := 5163
+## how much each bone's swing is enlarged at a full run (bones not listed keep the capture's motion)
+const RUN_GAIN := {"LeftUpLeg": 1.6, "RightUpLeg": 1.6, "LeftLeg": 1.45, "RightLeg": 1.45, "LeftFoot": 1.2,
+	"RightFoot": 1.2, "LeftArm": 1.55, "RightArm": 1.55, "LeftForeArm": 1.3, "RightForeArm": 1.3, "Hips": 1.25}
+static var run_mean: Array = []          ## per database bone: the jog's average rotation
+
+
+static func _run_means() -> void:
+	run_mean = []
+	for b in nb:
+		var acc := Vector4.ZERO
+		var ref := pose(RUN_A, 0.0, b)
+		for i in range(RUN_A, RUN_B):
+			var q := pose(i, 0.0, b)
+			if q.dot(ref) < 0.0:
+				q = -q
+			acc += Vector4(q.x, q.y, q.z, q.w)
+		acc = acc.normalized()
+		run_mean.append(Quaternion(acc.x, acc.y, acc.z, acc.w))
+
+
+## Turns the jog into a run on one skeleton (made once per character).
+class Shaper:
+	var gain := PackedFloat32Array()
+	var knee_min := PackedFloat32Array()      ## the smallest knee bend in the jog, so a knee is never pushed straighter
+	var rest := []
+	var lean := {}                            ## database bone -> extra local rotation leaning into the run
+
+	func _init(skel: Skeleton3D, idx: PackedInt32Array) -> void:
+		if Mocap.run_mean.is_empty():
+			Mocap._run_means()
+		var up := Vector3.UP
+		var fwd := Vector3.BACK
+		var hips := skel.find_bone("Hips")
+		var head := skel.find_bone("Head")
+		var foot := skel.find_bone("LeftFoot")
+		var toe := skel.find_bone("LeftToeBase")
+		if hips >= 0 and head >= 0 and foot >= 0 and toe >= 0:
+			up = (skel.get_bone_global_rest(head).origin - skel.get_bone_global_rest(hips).origin).normalized()
+			fwd = skel.get_bone_global_rest(toe).origin - skel.get_bone_global_rest(foot).origin
+			fwd = (fwd - up * fwd.dot(up)).normalized()
+		var axis := up.cross(fwd).normalized()
+		for b in Mocap.nb:
+			var bname: String = Mocap.bones[b]
+			gain.append(float(RUN_GAIN.get(bname, 1.0)))
+			var bi := idx[b]
+			var r := skel.get_bone_rest(bi).basis.get_rotation_quaternion() if bi >= 0 else Quaternion.IDENTITY
+			rest.append(r)
+			var mn := 0.0
+			if bname.ends_with("Leg") and not bname.ends_with("UpLeg"):
+				mn = 10.0
+				for i in range(RUN_A, RUN_B):
+					mn = minf(mn, Shaper._angle(r.inverse() * Mocap.pose(i, 0.0, b)))
+			knee_min.append(mn)
+			var tilt: float = {"Spine": 0.13, "Spine1": 0.08, "Neck": -0.1, "Head": -0.06}.get(bname, 0.0)
+			if tilt != 0.0 and bi >= 0:
+				var par := skel.get_bone_parent(bi)
+				var pq := skel.get_bone_global_rest(par).basis.get_rotation_quaternion() if par >= 0 else Quaternion.IDENTITY
+				lean[b] = pq.inverse() * Quaternion(axis, tilt) * pq
+
+	static func _angle(q: Quaternion) -> float:
+		return 2.0 * acos(clampf(absf(q.normalized().w), 0.0, 1.0))
+
+	## q: the bone's local rotation from the capture; k: 0 walking/jogging .. 1 running fast
+	func shape(b: int, q: Quaternion, k: float) -> Quaternion:
+		var g := 1.0 + (gain[b] - 1.0) * k
+		var out := q
+		if g != 1.0:
+			var m: Quaternion = Mocap.run_mean[b]
+			var d := (m.inverse() * q).normalized()
+			if d.w < 0.0:
+				d = -d
+			var a := 2.0 * acos(clampf(d.w, -1.0, 1.0))
+			if a > 0.0001:
+				out = (m * Quaternion(d.get_axis(), a * g)).normalized()
+			if knee_min[b] > 0.0 and Shaper._angle((rest[b] as Quaternion).inverse() * out) < knee_min[b] * 0.85:
+				out = q
+		if lean.has(b):
+			out = Quaternion.IDENTITY.slerp(lean[b], k) * out
+		return out
+
+
 ## Per-character player of the database.
 class Player:
 	var skel: Skeleton3D
@@ -134,6 +220,8 @@ class Player:
 	var last_h := Vector3.ZERO
 	var interval := 0.1
 	var _q := PackedFloat32Array()
+	var shaper: Shaper = null
+	var run_k := 0.0           ## 0 .. 1: how much of a real run is laid over the captured jog
 
 	func _init(s: Skeleton3D) -> void:
 		skel = s
@@ -143,6 +231,7 @@ class Player:
 			idx.append(s.find_bone(name))
 			off.append(Quaternion.IDENTITY)
 			last.append(Quaternion.IDENTITY)
+		shaper = Shaper.new(s, idx)
 		hips = s.find_bone("Hips")
 		if hips >= 0:
 			var p := s.get_bone_parent(hips)
@@ -212,7 +301,11 @@ class Player:
 				i = float(best)
 		# play on at a rate that keeps the feet planted for the speed actually moved
 		var ds: float = Mocap.SPD[int(i)]
-		var rate := clampf(speed / ds, 0.75, 1.7 if ds > 1.2 else 1.35) if ds > 0.35 and speed > 0.2 else 1.0
+		var kk := clampf((speed - 2.0) / 1.6, 0.0, 1.0)
+		run_k = lerpf(run_k, kk * kk * (3.0 - 2.0 * kk), 1.0 - exp(-6.0 * dt))
+		# the longer strides of the run cover more ground per step, so the steps come less often than a sped-up jog
+		var stride := 1.0 + 0.5 * run_k
+		var rate := clampf(speed / (ds * stride), 0.75, lerpf(1.7, 2.1, run_k) if ds > 1.2 else 1.35) if ds > 0.35 and speed > 0.2 else 1.0
 		i += dt * 30.0 * rate
 		var i0 := mini(int(i), Mocap.n - 1)
 		var fr := i - float(i0)
@@ -224,7 +317,8 @@ class Player:
 			last[b] = ((off[b] as Quaternion) * qc).normalized()
 			var bi := idx[b]
 			if bi >= 0:
-				skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(last[b], w))
+				var lq: Quaternion = last[b] if run_k < 0.01 else shaper.shape(b, last[b], run_k)
+				skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(lq, w))
 		off_h *= 1.0 - decay
 		var hp0 := Vector3(Mocap.HP[i0 * 3], Mocap.HP[i0 * 3 + 1], Mocap.HP[i0 * 3 + 2])
 		var hp1 := Vector3(Mocap.HP[j0 * 3], Mocap.HP[j0 * 3 + 1], Mocap.HP[j0 * 3 + 2])

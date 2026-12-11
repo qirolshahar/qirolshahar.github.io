@@ -511,12 +511,19 @@ func _spawn_cars() -> void:
 			continue
 		c.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(c)
-		c.global_position = (s[0] as Vector3) + Vector3(0, 0.25, 0)
+		# set down on its wheels and left to settle on its springs for a moment, then held still (frozen cars cost
+		# nothing); the old 0.25 m drop was frozen in mid-air, so parked cars hung above the road
+		c.global_position = (s[0] as Vector3) + Vector3(0, 0.02, 0)
 		c.reset_physics_interpolation()
 		c.rotation.y = s[1]
 		c.reset_physics_interpolation()
-		c.freeze = true
+		c.idle()
 		cars.append(c)
+		parked.append(c)
+	get_tree().create_timer(1.5, false, true).timeout.connect(func():
+		for pc in parked:
+			if is_instance_valid(pc) and pc != car and pc.driver == null and pc.linear_velocity.length() < 0.3:
+				pc.freeze = true)
 
 
 func _nearest_car(p: Vector3, max_d: float) -> Car:
@@ -614,6 +621,7 @@ func _tick_entry(dt: float) -> void:
 			elif d < 0.3 or (_entry.t > 3.0 and d < 1.0):
 				_entry.phase = "open"
 				_entry.t = 0.0
+				c.set_door(true)
 				_play("door_open", door)
 				if _entry.jack:
 					_spawn_driver(c)
@@ -622,14 +630,15 @@ func _tick_entry(dt: float) -> void:
 					(c.driver as JackedDriver).eject()
 		"open":
 			# turned to the door, the hand on the handle; pulling someone out takes a moment longer
-			if _entry.t > (0.75 if _entry.jack else 0.35):
+			# the door swings open first (and the driver is pulled out of a car from the traffic)
+			if _entry.t > (0.85 if _entry.jack else 0.5) and c.door_open > 0.85:
 				_entry.phase = "in"
 				_entry.t = 0.0
 				_entry.from = hero.global_position
 				hero.auto = false
 				hero.hold = true
 		"in":
-			var k := clampf(_entry.t / 0.5, 0.0, 1.0)
+			var k := clampf(_entry.t / 0.6, 0.0, 1.0)
 			var e := k * k * (3.0 - 2.0 * k)
 			var seat := seat_point(c)
 			hero.global_position = (_entry.from as Vector3).lerp(seat, e)
@@ -646,7 +655,8 @@ func _tick_entry(dt: float) -> void:
 				hero.process_mode = Node.PROCESS_MODE_DISABLED
 				_car_cam_yaw = car.rotation.y
 				_cam_k = 0.0
-				_play("door_shut", car.global_position)
+				car.set_door(false)
+				_play_later("door_shut", car, 0.28)
 
 
 ## E in a slow car: the door opens, the hero climbs out beside it, the door shuts behind
@@ -667,6 +677,7 @@ func _begin_exit() -> void:
 	hero.reset_physics_interpolation()
 	hero.yaw = c.global_rotation.y
 	cam_yaw = c.rotation.y + PI
+	c.set_door(true)
 	_play("door_open", c.global_position)
 	_exit = {"car": c, "t": 0.0, "shut": false}
 
@@ -678,7 +689,8 @@ func _tick_exit(dt: float) -> void:
 		_exit = {}
 		return
 	_exit.t += dt
-	var k := clampf(_exit.t / 0.55, 0.0, 1.0)
+	# the door opens, then the hero climbs out past it
+	var k := clampf((_exit.t - 0.3) / 0.6, 0.0, 1.0)
 	var e := k * k * (3.0 - 2.0 * k)
 	var out := c.door_point() + Vector3(0, 0.05, 0)
 	hero.global_position = seat_point(c).lerp(out, e)
@@ -688,8 +700,9 @@ func _tick_exit(dt: float) -> void:
 		_exit.shut = true
 		hero.hold = false
 		hero.reset_physics_interpolation()
-	if _exit.t > 0.9:
-		_play("door_shut", c.global_position)
+	if _exit.t > 1.15:
+		c.set_door(false)
+		_play_later("door_shut", c, 0.28)
 		_exit = {}
 
 
@@ -704,8 +717,16 @@ func _leave_car(pushed: float) -> void:
 	hero.yaw = car.rotation.y + PI / 2.0
 	cam_yaw = car.rotation.y + PI
 	car.idle()
+	car.swing_door(0.9)
 	_play("door_open", car.global_position)
 	car = null
+
+
+## a sound a moment from now, where the car is then (a door that is still swinging shut)
+func _play_later(n: String, c: Node3D, after: float) -> void:
+	get_tree().create_timer(after, false).timeout.connect(func():
+		if is_instance_valid(c):
+			_play(n, c.global_position))
 
 
 func _spawn_driver(c: Car) -> void:
@@ -1505,12 +1526,73 @@ func _shots(dir: String) -> void:
 			hero.global_position = c.door_point()
 			hero.reset_physics_interpolation()
 			_toggle_car()],
-		["drive", func(): Input.action_press("move_fwd")]]
+		["drive", func(): Input.action_press("move_fwd")],
+		["parked", func():
+			Input.action_release("move_fwd")
+			test_cam = true
+			var c: Car = null
+			for pc in cars:
+				if pc != car and pc.freeze and (c == null or pc.global_position.distance_to(Vector3(11, 0, 30)) < c.global_position.distance_to(Vector3(11, 0, 30))):
+					c = pc
+			var side := c.global_transform.basis.x
+			cam.global_position = c.global_position + side * 4.2 + c.global_transform.basis.z * 0.6 + Vector3(0, 0.55, 0)
+			cam.look_at(c.global_position + Vector3(0, 0.45, 0), Vector3.UP)],
+		["run", func():
+			test_cam = false
+			if car:
+				_leave_car(0.0)
+			hero.global_position = Vector3(11.0, 0.18, 24.0)
+			hero.reset_physics_interpolation()
+			cam_yaw = 0.0; cam_pitch = 0.0
+			Input.action_press("move_fwd")
+			Input.action_press("sprint")],
+		["door", func():
+			Input.action_release("move_fwd")
+			Input.action_release("sprint")
+			test_cam = false
+			var c := _nearest_car(hero.global_position, 999.0)
+			var o := c.door_point() - c.global_position
+			o.y = 0.0
+			hero.global_position = c.door_point() + o.normalized() * 2.0 + Vector3(0, 0.2, 0)
+			hero.reset_physics_interpolation()
+			_shot_car = c
+			_begin_entry()]]
 	var only := OS.get_environment("SHOTS_ONLY").split(",", false)
 	for v in views:
 		if not only.is_empty() and not only.has(v[0]):
 			continue
 		(v[1] as Callable).call()
+		if v[0] == "run":
+			# a side view following the runner: a few frames across one stride
+			test_cam = true
+			for i in 75:
+				await tree.process_frame
+				_side_cam(3.6)
+			for f in 8:
+				for i in 2:
+					await tree.process_frame
+					_side_cam(3.6)
+				get_viewport().get_texture().get_image().save_jpg(dir + "/run%d.jpg" % f, 0.85)
+			Input.action_release("move_fwd")
+			Input.action_release("sprint")
+			continue
+		if v[0] == "door":
+			# the driver's door half open, then fully open, seen from behind the hero
+			for i in 400:
+				await tree.process_frame
+				if _entry.is_empty() or _entry.phase != "walk":
+					break
+			test_cam = true
+			var c: Car = _shot_car
+			var at := c.global_position + c.global_transform.basis.x * 4.5 - c.global_transform.basis.z * 3.0 + Vector3(0, 1.7, 0)
+			for f in 4:
+				for i in 4:
+					await tree.process_frame
+					cam.global_position = at
+					cam.look_at(c.global_position + c.global_transform.basis.x * 1.0 + Vector3(0, 0.8, 0), Vector3.UP)
+				get_viewport().get_texture().get_image().save_jpg(dir + "/door%d.jpg" % f, 0.85)
+				print("SHOT door", f, " phase=", _entry.get("phase", "done"), " open=", c.door_open if "door_open" in c else -1.0)
+			continue
 		if v[0] == "entry":
 			# the moment the door is open and the hero turns to climb in
 			for i in 400:
@@ -1535,6 +1617,18 @@ func _shots(dir: String) -> void:
 			" objs=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
 			" vram=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576, "MB")
 	tree.quit()
+
+
+var _shot_car: Car = null
+var parked: Array[Car] = []      ## the cars parked along the kerbs at the start
+
+
+## tests: a camera level with the hero's middle, off to their side, following them
+func _side_cam(dist: float) -> void:
+	var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+	var r := f.cross(Vector3.UP)
+	cam.global_position = hero.global_position + Vector3(0, 1.0, 0) + r * dist + f * 0.3
+	cam.look_at(hero.global_position + Vector3(0, 0.9, 0), Vector3.UP)
 
 
 ## Development check (godot -- --hitch): drives through the city and lists the frames that took much longer than
