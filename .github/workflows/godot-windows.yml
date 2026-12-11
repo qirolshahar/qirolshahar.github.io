@@ -42,6 +42,7 @@ jobs:
       - name: Build
         run: godot/tools/build-windows.sh
       - name: Publish to the godot-latest release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
