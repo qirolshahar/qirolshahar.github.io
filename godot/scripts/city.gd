@@ -644,7 +644,7 @@ func _flush_trees() -> void:
 			mmi.multimesh = mm
 			mmi.material_override = part[2]
 			if part[2] == _leaf_mat_of(kind):
-				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if light else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mmi.visibility_range_end = TREE_RANGE
 			mmi.visibility_range_end_margin = 30.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
