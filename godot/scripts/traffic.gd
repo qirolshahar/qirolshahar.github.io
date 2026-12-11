@@ -29,8 +29,8 @@ var _refill := 2.0
 
 func setup(is_light: bool) -> void:
 	light = is_light
-	car_count = 24 if light else 42
-	ped_count = 20 if light else 40
+	car_count = 22 if light else 36
+	ped_count = 18 if light else 32
 	_rng.randomize()
 	_build_signals()
 	var names: Array = PEOPLE.slice(0, 8 if light else PEOPLE.size())
