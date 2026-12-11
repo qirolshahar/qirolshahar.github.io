@@ -80,53 +80,66 @@ def colored_loop(rng, secs, resp_fn, n=None):
 
 # ------------------------------------------------------------------------------------------------ engine
 def engine_loop(rpm, on_load, seed):
+    """A sporty straight six (the BMW kind): three firings a turn of the crank, through a big-bore exhaust.
+
+    The pulses are mostly regular (an inline six is smooth), with a small difference between the two banks of three
+    so there is a deep growl at 1.5x the crank speed under the firing note. The exhaust's resonances stay where they
+    are as the revs change, which is what gives an engine its own voice. Hard (asymmetric) saturation, as in a real
+    exhaust, makes it punchy; on the throttle it's louder, rougher and brighter, off the throttle it burbles and pops.
+    """
     rng = np.random.default_rng(seed)
-    fc = rpm / 120.0                                 # whole engine cycles (two turns of the crank) a second
-    cycles = max(2, int(round(1.25 * fc)))
+    fc = rpm / 120.0                                  # one engine cycle = two turns
+    cycles = max(3, int(round(1.25 * fc)))
     n = int(round(cycles * SR / fc))
-    true_rpm = cycles * SR / n * 120.0
-    fires = cycles * 4
-    x = np.zeros(n)
-    tau = np.interp(rpm, [800, 6200], [0.0045, 0.0016])   # each pulse is shorter at high revs
-    plen = int(SR * tau * 7)
-    t = np.arange(plen) / SR
-    cyl = np.array([1.0, 0.86, 0.95, 0.8]) * (1 + 0.04 * rng.standard_normal(4))
-    for j in range(fires):
-        pos = j * n / fires + rng.normal(0, SR * 0.00012)
-        a = cyl[j % 4] * (1 + (0.09 if on_load else 0.16) * rng.standard_normal())
-        if not on_load:
-            a *= 0.45
-        # the exhaust valve opening: a sharp push of gas, rough with turbulence
-        burst = (np.sqrt(t / tau) * np.exp(-t / tau)) * (0.55 + 0.45 * rng.standard_normal(plen) * (1.0 if on_load else 0.6))
-        thump = np.sin(2 * np.pi * (rpm / 30.0) * 0.5 * t) * np.exp(-t / (tau * 2.5)) * 0.6
-        p = a * (burst + thump)
-        idx = (int(pos) + np.arange(plen)) % n
-        np.add.at(x, idx, p)
     f = freqs(n)
-    # the exhaust: a few pipe resonances, a muffler that takes off the top
-    h = (peak(f, 85, 2.5, 1.0) + peak(f, 170, 3.5, 0.8) + peak(f, 380, 4.0, 0.45)
-         + peak(f, 780, 3.5, 0.28) + peak(f, 1650, 2.5, 0.08) + 0.012)
-    h *= lowpass_resp(f, (1200 + rpm * 0.35) if on_load else (700 + rpm * 0.2), 2) * highpass_resp(f, 28, 2)
-    if on_load:
-        h *= 1.0 + 0.35 * peak(f, 1900, 1.5, 1.0)  # rasp when the throttle is open
+    fires = cycles * 6
+    x = np.zeros(n)
+    bank = np.array([1.0, 0.93, 0.98, 0.9, 1.02, 0.95])          # firing order 1-5-3-6-2-4, two exhaust manifolds
+    bank *= np.where(np.arange(6) % 2 == 0, 1.0, 0.86 if on_load else 0.8)
+    for j in range(fires):
+        pos = j * n / fires + rng.normal(0, SR * (0.00004 if on_load else 0.00008))
+        a = bank[j % 6] * (1 + (0.05 if on_load else 0.12) * rng.standard_normal())
+        i0 = int(pos)
+        fr = pos - i0
+        x[i0 % n] += a * (1 - fr)
+        x[(i0 + 1) % n] += a * fr
+    # each pulse: the exhaust valve opening (a quick push of gas), shaped and then rung by the pipes
+    tau = np.interp(rpm, [800, 6200], [0.0016, 0.0007])
+    pulse = 1.0 / (1.0 + (2 * np.pi * f * tau) ** 2)                     # spectrum of a short exponential push
+    pipes = (peak(f, 62, 1.6, 1.0) + peak(f, 115, 2.2, 0.9) + peak(f, 240, 2.8, 0.55)
+             + peak(f, 460, 3.2, 0.32) + peak(f, 900, 3.0, 0.16) + peak(f, 1900, 2.2, 0.07) + 0.03)
+    bright = (1500 + rpm * 0.55) if on_load else (650 + rpm * 0.18)
+    h = pulse * pipes * lowpass_resp(f, bright, 2) * highpass_resp(f, 30, 3)
     y = shape_circular(x, h)
-    # intake and valve gear: a soft hiss that rises with revs, a faint ticking at the cycle rate
-    hiss = colored_loop(rng, 0, lambda ff: peak(ff, 900 + rpm * 0.25, 1.2, 1.0) * lowpass_resp(ff, 4000), n=n)
-    y = y / (np.sqrt(np.mean(y * y)) + 1e-9)
-    y += hiss / (np.sqrt(np.mean(hiss * hiss)) + 1e-9) * ((0.07 if on_load else 0.04) * (0.5 + rpm / 6200.0))
-    # a whine from the timing gear and alternator, a whole number of cycles in the loop
-    k = round(rpm / 60.0 * 9 * n / SR)
-    y += 0.03 * np.sin(2 * np.pi * k * np.arange(n) / n) * (rpm / 6200.0)
-    if not on_load and rpm >= 3500:
-        # off the throttle at high revs: an occasional crackle in the exhaust
-        for _ in range(int(cycles * 0.25)):
+    y /= np.sqrt(np.mean(y * y)) + 1e-9
+    # gas turbulence that comes with every firing (rides on the pulses, so it is rhythmic, not a hiss)
+    turb = colored_loop(rng, 0, lambda ff: peak(ff, 300, 0.7, 1.0) * lowpass_resp(ff, bright * 0.8, 2), n=n)
+    turb /= np.std(turb) + 1e-9
+    envp = np.maximum(y, 0) ** 1.0
+    y += turb * envp * (0.35 if on_load else 0.18)
+    # the exhaust saturates: asymmetric, harder when the throttle is open
+    drive = (2.2 + rpm / 3000.0) if on_load else 1.3
+    y = np.tanh(drive * y + 0.25) - np.tanh(0.25)
+    y = shape_circular(y, highpass_resp(f, 28, 2) * lowpass_resp(f, 7000, 2))
+    y /= np.sqrt(np.mean(y * y)) + 1e-9
+    # intake: a soft howl an octave above the firing note at high revs, on the throttle
+    if on_load:
+        k = round((rpm / 20.0) * 2 * n / SR)
+        tt = np.arange(n) / n
+        y += 0.06 * (rpm / 6200.0) ** 2 * np.sin(2 * np.pi * k * tt) * (1 + 0.3 * np.sin(2 * np.pi * cycles * tt))
+        nz = colored_loop(rng, 0, lambda ff: peak(ff, 2200, 1.0, 1.0) * lowpass_resp(ff, 6000), n=n)
+        y += nz / (np.std(nz) + 1e-9) * 0.03 * (rpm / 6200.0)
+    else:
+        # off the throttle: the overrun burble, a few pops and crackles
+        pops = int(cycles * (0.15 + rpm / 9000.0))
+        for _ in range(pops):
             p0 = rng.integers(0, n)
-            cl = int(SR * 0.006)
+            cl = int(SR * rng.uniform(0.004, 0.012))
             tt = np.arange(cl) / SR
-            pop = rng.standard_normal(cl) * np.exp(-tt / 0.0015) * 3.0
-            idx = (p0 + np.arange(cl)) % n
-            y[idx] += shape_circular(np.resize(pop, cl), lowpass_resp(freqs(cl), 3000))
-    return y, true_rpm
+            pop = rng.standard_normal(cl) * np.exp(-tt / rng.uniform(0.001, 0.003)) * rng.uniform(1.0, 3.0)
+            pop = np.fft.irfft(np.fft.rfft(pop) * lowpass_resp(freqs(cl), 2500), cl)
+            y[(p0 + np.arange(cl)) % n] += pop
+    return y, cycles * SR / n * 120.0
 
 
 # ------------------------------------------------------------------------------------------------ tyres, wind, scrape
@@ -330,7 +343,7 @@ def main():
         for on in (True, False):
             y, real = engine_loop(rpm, on, 100 + i * 2 + (0 if on else 1))
             nm = "engine_%s_%d" % ("on" if on else "off", rpm)
-            write_loop(nm, y, 0.2 if on else 0.16)
+            write_loop(nm, y, 0.24 if on else 0.17)
             report.append("%s %.1f rpm %.2fs" % (nm, real, len(y) / SR))
     write_loop("skid", skid_loop(7), 0.22)
     write_loop("road", road_loop(8), 0.2)
