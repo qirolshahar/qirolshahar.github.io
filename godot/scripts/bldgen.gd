@@ -251,6 +251,25 @@ func _wall_material(sname: String) -> ShaderMaterial:
 	m.set_shader_parameter("sill", st.sill)
 	m.set_shader_parameter("frame_col", (st.frame as Color).srgb_to_linear())
 	m.set_shader_parameter("detail_range", DETAIL_RANGE)
+	# Real photographed facade PBR sets are staged by tools/prep.mjs from the HD asset pack.
+	# Each family gets a matching colour, emission and tangent-space normal map.
+	var facade_sets := {
+		"uzbek": ["uz0", "uz1"], "classic": ["f1", "f2"],
+		"modern": ["gl0", "gl1"], "office": ["of5", "of6"],
+		"brick": ["bk0", "rs0"], "fins": ["tc0", "lf0"]
+	}
+	var variants: Array = facade_sets.get(sname, ["uz0"])
+	var variant: String = variants[absi(sname.hash()) % variants.size()]
+	var albedo := load("res://assets/tex/" + variant + "_c.jpg") as Texture2D
+	var emission := load("res://assets/tex/" + variant + "_e.jpg") as Texture2D
+	var normal := load("res://assets/tex/" + variant + "_n.jpg") as Texture2D
+	if albedo:
+		m.set_shader_parameter("facade_albedo", albedo)
+		m.set_shader_parameter("use_facade_texture", true)
+	if emission:
+		m.set_shader_parameter("facade_emission", emission)
+	if normal:
+		m.set_shader_parameter("facade_normal", normal)
 	_wall_mat[sname] = m
 	return m
 
