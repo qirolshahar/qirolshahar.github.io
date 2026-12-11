@@ -375,6 +375,20 @@ func _environment() -> void:
 	sm.ground_bottom_color = Color(0.2, 0.2, 0.22)
 	sm.sun_angle_max = 20.0
 	sm.sky_curve = 0.12
+	# Procedural high-altitude cloud cover breaks up the flat blue dome; the sky keeps its time-of-day tint.
+	var cloud_noise := FastNoiseLite.new()
+	cloud_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	cloud_noise.seed = 721
+	cloud_noise.frequency = 0.012
+	cloud_noise.fractal_octaves = 4
+	cloud_noise.fractal_gain = 0.48
+	var cloud_tex := NoiseTexture2D.new()
+	cloud_tex.noise = cloud_noise
+	cloud_tex.width = 512
+	cloud_tex.height = 256
+	cloud_tex.seamless = true
+	sm.sky_cover = cloud_tex
+	sm.sky_cover_modulate = Color(0.94, 0.96, 1.0, 0.42)
 	sky.sky_material = sm
 	if _light():
 		# the light renderer rebuilds the sky's lighting in one frame: a smaller map makes that quick
