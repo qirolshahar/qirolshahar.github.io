@@ -17,6 +17,8 @@ var length := 4.5
 var half_width := 0.9
 var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
+var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
+var handbraking := false
 var _mis: Array = []
 static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glow, headlights are on
 static var head_mats: Array = []        ## every headlight material, lit together at dusk
@@ -220,6 +222,8 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 			eng = max_engine * 0.55 * throttle
 	else:
 		brk = 2.0
+	braking = brk / max_brake if brk > 3.0 else 0.0
+	handbraking = handbrake
 	for wh in _wheels:
 		wh.engine_force = eng / _wheels.size() * 2.0 if wh.use_as_traction else 0.0
 		wh.brake = brk
@@ -238,10 +242,26 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 
 
 func idle() -> void:
+	braking = 0.0
+	handbraking = false
 	steering = move_toward(steering, 0.0, 0.05)
 	for wh in _wheels:
 		wh.engine_force = 0.0
 		wh.brake = 8.0
+
+
+## 0..1: how much the tyres are sliding (lost grip, or the car moving sideways)
+func tyre_slip() -> float:
+	var grip := 1.0
+	var on_ground := false
+	for wh in _wheels:
+		if wh.is_in_contact():
+			on_ground = true
+			grip = minf(grip, wh.get_skidinfo())
+	if not on_ground:
+		return 0.0
+	var side := absf(linear_velocity.dot(global_transform.basis.x))
+	return clampf(maxf((1.0 - grip) * 1.3, (side - 2.5) / 6.0), 0.0, 1.0)
 
 
 ## where a driver gets in / out: beside the left front door

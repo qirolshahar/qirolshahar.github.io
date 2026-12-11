@@ -97,7 +97,7 @@ func _ready() -> void:
 	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(traffic)
 	traffic.setup(_light())
-	traffic.ped_hit.connect(func(at): _play("punch", at))
+	traffic.ped_hit.connect(func(at): sound.body_hit(at))
 	cam = Camera3D.new()
 	cam.fov = 62.0
 	cam.near = 0.08
@@ -819,10 +819,7 @@ func _physics_process(dt: float) -> void:
 		for b in car.get_colliding_bodies():
 			if b is TrafficCar:
 				_to_physical(b)
-		var sp := car.linear_velocity.length()
-		if _prev_speed - sp > 4.0:
-			_play("crash", car.global_position)
-		_prev_speed = sp
+		sound.car_physics(car, dt)
 	else:
 		hero.cam_yaw = cam_yaw
 		_prev_speed = 0.0
@@ -1389,6 +1386,14 @@ func _selftest() -> void:
 			break
 	Input.action_release("move_back")
 	print("SELFTEST braked speed=", int(car.speed_kmh()))
+	# a crash at 15 m/s: the car stops dead in one step
+	car.linear_velocity = car.global_transform.basis.z * 15.0
+	await tree.physics_frame
+	car.linear_velocity = Vector3.ZERO
+	await tree.physics_frame
+	await tree.process_frame
+	sound.body_hit(car.global_position)
+	print("SELFTEST sound ", sound.stats, " engine layers playing=", sound._on.filter(func(p): return p.playing).size())
 	var oc := car
 	_begin_exit()
 	for i in 90:

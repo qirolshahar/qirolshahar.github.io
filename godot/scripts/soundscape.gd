@@ -1,56 +1,98 @@
 class_name Soundscape
 extends Node
-## Everything you hear that is not a single event: the player's engine (rpm from a simple gearbox, so it climbs,
-## drops at each gear change and growls on the throttle) with tyre and wind roar, the engines of the cars driving
-## past, the city's hum, distant horns, birds by day and crickets at night, and the hero's footsteps.
-## The engine and the ambience are synthesized once while the game loads (no recordings needed), as seamless loops.
+## Everything you hear that is not a gunshot or a door: the player's engine (made at six engine speeds, on and off the
+## throttle, crossfaded by the rpm of a simple gearbox, so it never sounds like a sped-up tape), tyres on the road,
+## wind, tyre squeal when the car slides or brakes hard, brake squeal as it stops, a clunk at each gear change,
+## metal scraping along walls, crashes that grow with the impact, the thud of hitting a person, bumps,
+## the engines of the cars driving past, the city's hum, distant horns, birds by day, crickets at night, footsteps.
+## The vehicle and impact sounds are made by tools/make_sfx.py (in sfx/); the ambience is synthesized while the game loads.
 
 const RATE := 22050
-const ENGINE_RPM := 1800.0          ## the rpm the engine loop was made at (pitch 1.0)
+const RPMS := [800.0, 1500.0, 2500.0, 3500.0, 4800.0, 6200.0]
 const GEARS := [0.0, 8.5, 16.0, 24.0, 33.0, 44.0, 60.0]   ## m/s where each gear tops out
 
 var main: Node
-var _engine: AudioStreamPlayer
-var _roar: AudioStreamPlayer
+var _on: Array[AudioStreamPlayer] = []      ## engine layers, throttle open
+var _off: Array[AudioStreamPlayer] = []     ## engine layers, coasting
+var _road: AudioStreamPlayer
+var _wind: AudioStreamPlayer
+var _skid: AudioStreamPlayer
+var _scrape: AudioStreamPlayer
 var _city: AudioStreamPlayer
 var _night: AudioStreamPlayer
 var _horn: AudioStreamPlayer3D
 var _bird: AudioStreamPlayer3D
 var _step: AudioStreamPlayer3D
+var _shots: Array[AudioStreamPlayer3D] = []  ## one-shots: crashes, hits, squeals (a few can overlap)
+var _shot_i := 0
+var _crash_light: Array[AudioStream] = []
+var _crash_heavy: Array[AudioStream] = []
+var _body: Array[AudioStream] = []
+var _squeal: Array[AudioStream] = []
+var _gear_snd: AudioStream
+var _bump_snd: AudioStream
 var _passing: Array[AudioStreamPlayer3D] = []
 var _pass_cars: Array = [null, null, null]
 var _birds: Array[AudioStreamWAV] = []
 var _rpm := 900.0
 var _thr := 0.0
+var _load := 0.0
 var _gear := 1
 var _shift_t := 0.0
+var _skid_v := 0.0
+var _scrape_v := 0.0
+var _fast_brake := false
+var _prev_vel := Vector3.ZERO
+var _impact_t := 0.0
+var _engine_on := false
 var _horn_t := 8.0
 var _bird_t := 3.0
 var _walked := 0.0
 var _last_hero := Vector3.ZERO
 var _pass_t := 0.0
 var _rng := RandomNumberGenerator.new()
+var stats := {"rpm_max": 0.0, "skid_max": 0.0, "gears": 0, "squeals": 0, "crashes": 0, "hits": 0, "bumps": 0}   ## for the self-test
 
 
 func setup(m: Node) -> void:
 	main = m
 	_rng.randomize()
-	var eng := _make_engine()
-	_engine = _player2d(eng, -60.0)
-	_roar = _player2d(_make_noise(2.0, 0.08, 0.6), -60.0)
+	for r in RPMS:
+		_on.append(_player2d(_sfx("engine_on_%d" % int(r)), -80.0))
+		_off.append(_player2d(_sfx("engine_off_%d" % int(r)), -80.0))
+	_road = _player2d(_sfx("road"), -80.0)
+	_wind = _player2d(_sfx("wind"), -80.0)
+	_skid = _player2d(_sfx("skid"), -80.0)
+	_scrape = _player2d(_sfx("scrape"), -80.0)
+	for k in 3:
+		_crash_light.append(_sfx("crash_light_%d" % k))
+		_crash_heavy.append(_sfx("crash_heavy_%d" % k))
+		_body.append(_sfx("body_hit_%d" % k))
+	for k in 2:
+		_squeal.append(_sfx("brake_squeal_%d" % k))
+	_gear_snd = _sfx("gear")
+	_bump_snd = _sfx("bump")
+	for k in 5:
+		var sp := AudioStreamPlayer3D.new()
+		sp.unit_size = 8.0
+		sp.max_distance = 120.0
+		sp.attenuation_filter_cutoff_hz = 9000.0
+		add_child(sp)
+		_shots.append(sp)
 	_city = _player2d(_make_city(), -20.0)
 	_night = _player2d(_make_crickets(), -60.0)
 	_city.play()
 	_night.play()
+	var by: AudioStream = _sfx("engine_on_1500")
 	for i in 3:
 		var p := AudioStreamPlayer3D.new()
-		p.stream = eng
+		p.stream = by
 		p.unit_size = 4.0
 		p.max_distance = 70.0
 		p.volume_db = -60.0
 		p.attenuation_filter_cutoff_hz = 2500.0
 		add_child(p)
-		p.play(_rng.randf() * 0.4)
+		p.play(_rng.randf() * 1.2)
 		_passing.append(p)
 	_horn = AudioStreamPlayer3D.new()
 	_horn.stream = load("res://assets/sfx/horn.mp3") as AudioStream
@@ -71,6 +113,10 @@ func setup(m: Node) -> void:
 	add_child(_step)
 
 
+func _sfx(n: String) -> AudioStream:
+	return load("res://sfx/" + n + ".wav") as AudioStream
+
+
 func _player2d(s: AudioStream, db: float) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = s
@@ -79,51 +125,172 @@ func _player2d(s: AudioStream, db: float) -> AudioStreamPlayer:
 	return p
 
 
+## a one-shot at a place in the world (the oldest of the five players gives way when all are busy)
+func _shot(s: AudioStream, at: Vector3, db: float, pitch := 1.0) -> void:
+	if s == null:
+		return
+	var p := _shots[_shot_i]
+	_shot_i = (_shot_i + 1) % _shots.size()
+	p.stream = s
+	p.global_position = at
+	p.volume_db = db
+	p.pitch_scale = pitch * _rng.randf_range(0.94, 1.06)
+	p.play()
+
+
+## a crash: how hard decides the sound, from a knock to metal folding and glass breaking
+func impact(strength: float, at: Vector3) -> void:
+	if _impact_t > 0.0 or strength < 2.0:
+		return
+	_impact_t = 0.25
+	stats.crashes += 1
+	if strength < 7.0:
+		_shot(_crash_light[_rng.randi() % 3], at, lerpf(-14.0, -3.0, (strength - 2.0) / 5.0))
+	else:
+		_shot(_crash_heavy[_rng.randi() % 3], at, lerpf(-3.0, 2.0, clampf((strength - 7.0) / 10.0, 0.0, 1.0)))
+
+
+## the car hitting a person
+func body_hit(at: Vector3) -> void:
+	stats.hits += 1
+	_shot(_body[_rng.randi() % 3], at, -2.0)
+
+
 # ---------------------------------------------------------------- every frame
 func step(dt: float) -> void:
 	var car: Car = main.car
+	_impact_t = maxf(_impact_t - dt, 0.0)
 	_tick_engine(dt, car)
 	_tick_city(dt, car)
 	_tick_passing(dt, car)
 	_tick_steps(dt, car)
 
 
+func _fade_all(dt: float) -> void:
+	for p in _on + _off + [_road, _wind, _skid, _scrape]:
+		var a: AudioStreamPlayer = p
+		a.volume_db = move_toward(a.volume_db, -80.0, dt * 120.0)
+		if a.volume_db <= -79.0 and a.playing:
+			a.stop()
+
+
 func _tick_engine(dt: float, car: Car) -> void:
 	if car == null or not is_instance_valid(car):
-		_engine.volume_db = move_toward(_engine.volume_db, -60.0, dt * 80.0)
-		_roar.volume_db = move_toward(_roar.volume_db, -60.0, dt * 80.0)
-		if _engine.volume_db <= -59.0 and _engine.playing:
-			_engine.stop()
-			_roar.stop()
+		if _engine_on:
+			_fade_all(dt)
+			if not _on[0].playing:
+				_engine_on = false
 		_rpm = 900.0
+		_skid_v = 0.0
+		_scrape_v = 0.0
 		return
-	if not _engine.playing:
-		_engine.play()
-		_roar.play()
+	if not _engine_on or not _on[0].playing:
+		_engine_on = true
+		for p in _on + _off + [_road, _wind, _skid, _scrape]:
+			var a: AudioStreamPlayer = p
+			a.volume_db = -80.0
+			a.play(_rng.randf() * 0.5)
+		_prev_vel = car.linear_velocity
 	var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
-	_thr = lerpf(_thr, absf(th), 1.0 - exp(-8.0 * dt))
-	var v := car.linear_velocity.length()
+	var vel := car.linear_velocity
+	var v := vel.length()
+	var fwd_v := vel.dot(car.global_transform.basis.z)
+	var pushing := (th > 0.05 and fwd_v > -1.0) or (th < -0.05 and fwd_v < 1.0)   # throttle, or reversing
+	_thr = lerpf(_thr, absf(th) if pushing else 0.0, 1.0 - exp(-10.0 * dt))
 	# gearbox: which gear this speed is in, and how far through it
 	var g := 1
 	while g < GEARS.size() - 1 and v > GEARS[g]:
 		g += 1
 	if g != _gear:
-		_shift_t = 0.18          # the revs dip for a moment while the clutch is in
+		if g > _gear and _thr > 0.3:
+			_shift_t = 0.22          # the revs drop for a moment while the clutch is in
+			stats.gears += 1
+			_shot(_gear_snd, car.global_position, -16.0)
 		_gear = g
 	_shift_t = maxf(_shift_t - dt, 0.0)
 	var lo: float = GEARS[g - 1]
 	var hi: float = GEARS[g]
 	var f := clampf((v - lo) / maxf(hi - lo, 0.1), 0.0, 1.0)
-	var want := lerpf(1500.0 if g > 1 else 900.0, 5600.0, f) + _thr * 500.0
-	if v < 1.0:
-		want = 850.0 + _thr * 2600.0          # standing: revving in neutral
+	var want := lerpf(1700.0 if g > 1 else 850.0, 5800.0, f)
+	if v < 1.5:
+		want = 820.0 + _thr * 3200.0          # standing: revving in neutral
+	if car.handbraking and _thr > 0.3:
+		want = maxf(want, 2500.0 + _thr * 2500.0)
 	if _shift_t > 0.0:
-		want *= 0.72
-	_rpm = lerpf(_rpm, want, 1.0 - exp(-(9.0 if want > _rpm else 5.0) * dt))
-	_engine.pitch_scale = clampf(_rpm / ENGINE_RPM, 0.4, 3.4)
-	_engine.volume_db = lerpf(-17.0, -6.0, _thr) + f * 2.0
-	_roar.volume_db = linear_to_db(clampf(v / 40.0, 0.0, 1.0) * 0.6 + 0.0001)
-	_roar.pitch_scale = 0.7 + clampf(v / 50.0, 0.0, 1.0) * 0.8
+		want *= 0.7
+	_rpm = lerpf(_rpm, want, 1.0 - exp(-(8.0 if want > _rpm else 4.0) * dt))
+	_load = lerpf(_load, _thr if _shift_t <= 0.0 else 0.0, 1.0 - exp(-12.0 * dt))
+	# crossfade the two layers either side of the rpm (equal power), and pitch each a little toward it
+	var j := 0
+	while j < RPMS.size() - 2 and _rpm > RPMS[j + 1]:
+		j += 1
+	var u := clampf((_rpm - RPMS[j]) / (RPMS[j + 1] - RPMS[j]), 0.0, 1.0)
+	var loud := lerpf(0.55, 1.0, _load) * lerpf(0.8, 1.0, clampf(_rpm / 6000.0, 0.0, 1.0))
+	for k in RPMS.size():
+		var w := 0.0
+		if k == j:
+			w = cos(u * PI * 0.5)
+		elif k == j + 1:
+			w = sin(u * PI * 0.5)
+		var pitch := clampf(_rpm / RPMS[k], 0.5, 2.0)
+		_on[k].pitch_scale = pitch
+		_off[k].pitch_scale = pitch
+		_on[k].volume_db = linear_to_db(w * sqrt(_load) * loud + 0.00001) - 4.0
+		_off[k].volume_db = linear_to_db(w * sqrt(1.0 - _load) * loud + 0.00001) - 6.0
+	# tyres on the road and the wind, both growing with speed
+	var sp := clampf(v / 40.0, 0.0, 1.0)
+	_road.volume_db = linear_to_db(sp * 0.7 + 0.00001) - 4.0
+	_road.pitch_scale = 0.75 + sp * 0.6
+	_wind.volume_db = linear_to_db(maxf(0.0, (v - 12.0) / 35.0) * 0.8 + 0.00001) - 6.0
+	_wind.pitch_scale = 0.8 + sp * 0.5
+	# tyre squeal: sliding, a locked handbrake, or braking hard at speed
+	var slip := car.tyre_slip()
+	if car.handbraking and v > 4.0:
+		slip = maxf(slip, clampf(v / 15.0, 0.4, 1.0))
+	if car.braking > 0.6 and v > 7.0:
+		slip = maxf(slip, (car.braking - 0.5) * clampf((v - 7.0) / 12.0, 0.0, 1.0) * 1.4)
+	if v < 2.0:
+		slip = 0.0
+	_skid_v = lerpf(_skid_v, slip, 1.0 - exp(-(14.0 if slip > _skid_v else 7.0) * dt))
+	_skid.volume_db = linear_to_db(_skid_v * 0.9 + 0.00001) - 3.0
+	stats.rpm_max = maxf(stats.rpm_max, _rpm)
+	stats.skid_max = maxf(stats.skid_max, _skid_v)
+	_skid.pitch_scale = 0.85 + clampf(v / 30.0, 0.0, 1.0) * 0.25
+	# brakes squeal as the car comes to a stop
+	if car.braking > 0.15 and v > 6.0:
+		_fast_brake = true
+	elif _fast_brake and v < 3.0 and car.braking > 0.1:
+		_fast_brake = false
+		stats.squeals += 1
+		_shot(_squeal[_rng.randi() % 2], car.global_position, -15.0)
+	elif car.braking <= 0.05 and v > 6.0:
+		_fast_brake = false
+	# scraping: the body (not the wheels) rubbing on anything while moving
+	var rubbing := false
+	for b in car.get_colliding_bodies():
+		if not (b is Ped):
+			rubbing = true
+			break
+	var scrape := clampf((v - 1.5) / 10.0, 0.0, 1.0) if rubbing else 0.0
+	_scrape_v = lerpf(_scrape_v, scrape, 1.0 - exp(-(20.0 if scrape > _scrape_v else 9.0) * dt))
+	_scrape.volume_db = linear_to_db(_scrape_v * 0.8 + 0.00001) - 4.0
+	_scrape.pitch_scale = 0.8 + _scrape_v * 0.4
+
+
+## every physics step while driving: crashes and bumps, from how suddenly the car's velocity changed
+func car_physics(car: Car, dt: float) -> void:
+	var vel := car.linear_velocity
+	var dvel := vel - _prev_vel
+	_prev_vel = vel
+	if not _engine_on:
+		return
+	var hit := Vector3(dvel.x, 0, dvel.z).length() - dt * 15.0     # what normal driving can't do in one step
+	if hit > 2.0:
+		impact(hit, car.global_position)
+	elif dvel.y > 2.2 and _impact_t <= 0.0:
+		_impact_t = 0.3
+		stats.bumps += 1
+		_shot(_bump_snd, car.global_position, lerpf(-14.0, -4.0, clampf((dvel.y - 2.2) / 4.0, 0.0, 1.0)))
 
 
 func _tick_city(dt: float, car: Car) -> void:
@@ -180,7 +347,7 @@ func _tick_passing(dt: float, car: Car) -> void:
 		var tc: TrafficCar = t
 		p.global_position = tc.where
 		var r := 900.0 + clampf(tc.speed / 14.0, 0.0, 1.0) * 2200.0
-		p.pitch_scale = lerpf(p.pitch_scale, r / ENGINE_RPM, 1.0 - exp(-4.0 * dt))
+		p.pitch_scale = lerpf(p.pitch_scale, clampf(r / 1500.0, 0.6, 2.0), 1.0 - exp(-4.0 * dt))
 		p.volume_db = move_toward(p.volume_db, -9.0 + clampf(tc.speed / 14.0, 0.0, 1.0) * 4.0, dt * 40.0)
 
 
@@ -241,36 +408,6 @@ func _noise(n: int, a: float) -> PackedFloat32Array:
 			y += a * (raw[i] - y)
 			out[i] = y
 	return out
-
-
-## a four-cylinder at 1800 rpm: a firing pulse every 1/60 s over the crank's half order, with a rough exhaust edge
-func _make_engine() -> AudioStreamWAV:
-	var n := RATE / 2                 # 0.5 s: a whole number of every component's periods, so it loops cleanly
-	var f0 := 60.0
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var amps := [0.35, 1.0, 0.25, 0.6, 0.15, 0.4, 0.1, 0.25, 0.08, 0.15, 0.05, 0.1]
-	var ph := []
-	for k in amps.size():
-		ph.append(_rng.randf() * TAU)
-	var rough := _noise(n, 0.35)
-	for i in n:
-		var t := float(i) / RATE
-		var v := 0.0
-		for k in amps.size():
-			v += amps[k] * sin(TAU * f0 * 0.5 * (k + 1) * t + ph[k])
-		# each firing: a short burst of exhaust noise
-		var fp := fmod(t * f0, 1.0)
-		v += rough[i] * exp(-fp * 9.0) * 1.4
-		s[i] = tanh(v * 0.6)
-	return _wav(s, true)
-
-
-func _make_noise(secs: float, a: float, gain: float) -> AudioStreamWAV:
-	var s := _noise(int(RATE * secs), a)
-	for i in s.size():
-		s[i] *= gain
-	return _wav(s, true)
 
 
 ## the city far off: a deep rumble of traffic with a slow swell, and a thinner wash above it
