@@ -532,9 +532,9 @@ func _build_buildings() -> void:
 					model = pool[seed % pool.size()]
 					th = 76.0 + seed % 29 if zone == "down" else (39.0 + seed % 22 if zone == "mid" else 24.0 + seed % 13)
 					# Mix detailed imported GLB architecture with procedural facade blocks.
-					# One in four ordinary lots uses a real landmark-grade mesh; the rest keep instanced
-					# procedural geometry for city density and frame-time stability.
-					var use_imported_model := model in ["mall", "cinema", "university"] or (seed % 4 == 0)
+					# One in three ordinary lots uses a detailed GLB building; procedural blocks preserve
+					# street density and keep rendering practical on mid-range hardware.
+					var use_imported_model := model in ["mall", "cinema", "university"] or (seed % 3 == 0)
 					if not use_imported_model:
 						_gen.building(x0, z0, x1, z1, zone, absi(seed))
 						continue
