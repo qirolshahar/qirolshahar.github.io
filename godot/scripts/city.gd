@@ -89,6 +89,7 @@ func build() -> void:
 	_build_buildings()
 	_flush_buildings()
 	_build_parks()
+	_build_uzbek_landmarks()
 	_build_street_dressing()
 	_flush_trees()
 	_flush_props()
@@ -548,6 +549,29 @@ func _tree_kind(kind: String) -> Array:
 	if _tree_parts.has(kind):
 		return _tree_parts[kind]
 	var parts: Array = []
+	if kind == "chinar":
+		var bark := StandardMaterial3D.new()
+		bark.albedo_color = Color("78604a")
+		bark.roughness = 0.96
+		var leaf := StandardMaterial3D.new()
+		leaf.albedo_color = Color("4c7545")
+		leaf.roughness = 0.92
+		var trunk := CylinderMesh.new()
+		trunk.top_radius = 0.16
+		trunk.bottom_radius = 0.34
+		trunk.height = 5.4
+		trunk.radial_segments = 9
+		parts.append([trunk, Transform3D(Basis(), Vector3(0, 2.7, 0)), bark])
+		var crown := SphereMesh.new()
+		crown.radial_segments = 10
+		crown.rings = 6
+		crown.radius = 1.0
+		crown.height = 1.35
+		for p in [Vector3(0, 5.25, 0), Vector3(-0.95, 4.85, 0.15), Vector3(0.9, 4.9, -0.2),
+			Vector3(0.1, 5.45, 0.9), Vector3(-0.2, 5.35, -0.9)]:
+			parts.append([crown, Transform3D(Basis().scaled(Vector3(1.55, 1.0, 1.45)), p), leaf])
+		_tree_parts[kind] = parts
+		return parts
 	var sc := load("res://assets/trees/" + kind + ".glb") as PackedScene
 	if sc:
 		var bark := StandardMaterial3D.new()
@@ -641,9 +665,135 @@ func _build_parks() -> void:
 		lawn.position = Vector3(b.x0 + w / 2.0, SIDEWALK_H + 0.02, b.z0 + w / 2.0)
 		add_child(lawn)
 		if b.type == "park":
-			for k in 12:
-				_tree(Vector3(b.x0 + 8.0 + _rng.randf() * 56.0, SIDEWALK_H, b.z0 + 8.0 + _rng.randf() * 56.0), 0.9 + _rng.randf() * 0.5, "linden")
+			for k in 22:
+				var kinds := ["chinar", "linden", "poplar"]
+				var kind: String = kinds[(k + b.bx * 3 + b.bz) % kinds.size()]
+				var edge := 7.0 if k % 2 == 0 else 13.0
+				var px := b.x0 + edge + _rng.randf() * (w - edge * 2.0)
+				var pz := b.z0 + edge + _rng.randf() * (w - edge * 2.0)
+				_tree(Vector3(px, SIDEWALK_H, pz), _rng.randf_range(0.95, 1.35), kind)
 
+
+
+# ---------------------------------------------------------------- Uzbek city identity
+## A tiled-dome mahalla pavilion and four small minarets in two central parks.
+func _build_uzbek_landmarks() -> void:
+	var dome_mat := StandardMaterial3D.new()
+	dome_mat.albedo_color = Color("167b91")
+	dome_mat.metallic = 0.12
+	dome_mat.roughness = 0.32
+	var tile_mat := StandardMaterial3D.new()
+	tile_mat.albedo_color = Color("d9c6a1")
+	tile_mat.roughness = 0.78
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = Color("e4d5bb")
+	wall_mat.roughness = 0.9
+	var dark_mat := StandardMaterial3D.new()
+	dark_mat.albedo_color = Color("27475a")
+	var gold_mat := StandardMaterial3D.new()
+	gold_mat.albedo_color = Color("c69b4c")
+	gold_mat.metallic = 0.55
+	gold_mat.roughness = 0.3
+	var chosen := [Vector2i(4, 7), Vector2i(7, 4)]
+	for b in blocks:
+		if b.type != "park" or not chosen.has(Vector2i(b.bx, b.bz)):
+			continue
+		var root := Node3D.new()
+		root.position = Vector3(b.x0 + 36.0, SIDEWALK_H + 0.03, b.z0 + 36.0)
+		add_child(root)
+		var platform := MeshInstance3D.new()
+		var slab := BoxMesh.new()
+		slab.size = Vector3(23.0, 0.35, 17.0)
+		platform.mesh = slab
+		platform.material_override = tile_mat
+		platform.position = Vector3(0, 0.18, 0)
+		root.add_child(platform)
+		var hall := MeshInstance3D.new()
+		var body := BoxMesh.new()
+		body.size = Vector3(17.0, 5.4, 11.0)
+		hall.mesh = body
+		hall.material_override = wall_mat
+		hall.position = Vector3(0, 3.05, 0)
+		root.add_child(hall)
+		var portal := MeshInstance3D.new()
+		var door := BoxMesh.new()
+		door.size = Vector3(4.2, 3.7, 0.16)
+		portal.mesh = door
+		portal.material_override = dark_mat
+		portal.position = Vector3(0, 2.25, 5.58)
+		root.add_child(portal)
+		for side in [-1.0, 1.0]:
+			var pilaster := MeshInstance3D.new()
+			var pm := BoxMesh.new()
+			pm.size = Vector3(0.42, 4.2, 0.55)
+			pilaster.mesh = pm
+			pilaster.material_override = dome_mat
+			pilaster.position = Vector3(side * 2.45, 2.4, 5.6)
+			root.add_child(pilaster)
+		var drum := MeshInstance3D.new()
+		var drum_mesh := CylinderMesh.new()
+		drum_mesh.top_radius = 3.2
+		drum_mesh.bottom_radius = 3.5
+		drum_mesh.height = 1.0
+		drum.mesh = drum_mesh
+		drum.material_override = dome_mat
+		drum.position = Vector3(0, 6.25, 0)
+		root.add_child(drum)
+		var dome := MeshInstance3D.new()
+		var dome_mesh := SphereMesh.new()
+		dome_mesh.radius = 3.35
+		dome_mesh.height = 5.0
+		dome.mesh = dome_mesh
+		dome.material_override = dome_mat
+		dome.scale = Vector3(1.0, 0.82, 1.0)
+		dome.position = Vector3(0, 8.55, 0)
+		root.add_child(dome)
+		var finial := MeshInstance3D.new()
+		var fin := CylinderMesh.new()
+		fin.top_radius = 0.0
+		fin.bottom_radius = 0.16
+		fin.height = 1.0
+		finial.mesh = fin
+		finial.material_override = gold_mat
+		finial.position = Vector3(0, 11.25, 0)
+		root.add_child(finial)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var shaft := MeshInstance3D.new()
+				var sm := CylinderMesh.new()
+				sm.top_radius = 0.28
+				sm.bottom_radius = 0.42
+				sm.height = 5.5
+				shaft.mesh = sm
+				shaft.material_override = wall_mat
+				shaft.position = Vector3(sx * 7.7, 2.95, sz * 4.8)
+				root.add_child(shaft)
+				var cap := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = 0.0
+				cm.bottom_radius = 0.52
+				cm.height = 1.4
+				cap.mesh = cm
+				cap.material_override = dome_mat
+				cap.position = Vector3(sx * 7.7, 6.35, sz * 4.8)
+				root.add_child(cap)
+		for k in 18:
+			var band := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.72, 0.16, 0.08)
+			band.mesh = bm
+			band.material_override = dome_mat
+			var a := TAU * float(k) / 18.0
+			band.position = Vector3(cos(a) * 8.65, 5.2, sin(a) * 5.7)
+			band.rotation.y = -a
+			root.add_child(band)
+		var plaque := Label3D.new()
+		plaque.text = "MAHALLA MARKAZI"
+		plaque.font_size = 44
+		plaque.pixel_size = 0.012
+		plaque.modulate = Color("f4e4bd")
+		plaque.position = Vector3(0, 4.8, 5.72)
+		root.add_child(plaque)
 
 ## Street props are batched too: one MultiMesh per prop part and block, keeping the GLB's own materials.
 var _prop_parts := {}   ## file -> Array of [Mesh, Transform3D]
@@ -798,9 +948,14 @@ func _build_street_dressing() -> void:
 				lamp_body.add_child(cs)
 			if b.type == "park" or b.type == "stadium":
 				continue
-			# kerb-side trees between the lamps
-			for t in [36.0]:
-				_tree(o + dir * t - nrm * 1.4 + Vector3(0, SIDEWALK_H, 0), 0.9 + _rng.randf() * 0.2, "poplar")
+			# Mixed Uzbek street canopy: chinor, linden and poplar, staggered between lamp posts.
+			var tree_roll := (b.bx * 11 + b.bz * 7 + int(o.x + o.z)) % 3
+			var tree_kind: String = ["chinar", "linden", "poplar"][tree_roll]
+			for t in [24.0, 54.0]:
+				if t == 54.0 and (b.bx + b.bz) % 3 == 0:
+					continue
+				var tree_scale := _rng.randf_range(0.9, 1.2) if tree_kind != "chinar" else _rng.randf_range(0.85, 1.08)
+				_tree(o + dir * t - nrm * 1.45 + Vector3(0, SIDEWALK_H, 0), tree_scale, tree_kind)
 			# manhole covers and drain grates on the road beside this kerb
 			if _rng.randf() < 0.6:
 				_prop("water_manhole_cover.glb", o + dir * (14.0 + _rng.randf() * 44.0) + nrm * (2.0 + _rng.randf() * 4.5) + Vector3(0, 0.012, 0), _rng.randf() * TAU)
