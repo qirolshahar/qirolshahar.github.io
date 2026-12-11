@@ -29,11 +29,15 @@ const STYLES := {
 		"frame": Color("4a3a2c"), "frame_w": 0.07, "balcony": 0.0, "rail": "glass", "band": false, "pilaster": true,
 		"walls": ["f2ede4", "e3d5c0", "d8d0c6", "c9c2b8"],
 		"trim": ["b8643c", "9c6b43", "c7a37a", "6e7f63", "3f4b5c"]},
+	"uzbek": {"kind": 0.0, "floor": 3.25, "ground": 5.0, "bay": 3.15, "win": Vector2(1.55, 2.0), "sill": 0.65,
+		"frame": Color("31576a"), "frame_w": 0.13, "balcony": 0.18, "rail": "iron", "band": true, "pilaster": true,
+		"walls": ["e8dcc6", "d9c8aa", "f0e6d2", "c9b99c", "e2d6c0"],
+		"trim": ["1d7183", "c39a52", "28586b", "efe4d0"]},
 }
 const ZONE_STYLES := {
-	"down": ["office", "office", "fins", "modern", "office", "brick"],
-	"mid": ["modern", "classic", "brick", "fins", "modern", "office"],
-	"out": ["modern", "classic", "modern", "classic", "brick", "modern"],
+	"down": ["office", "office", "fins", "modern", "office", "brick", "uzbek"],
+	"mid": ["modern", "classic", "brick", "fins", "modern", "office", "uzbek", "uzbek"],
+	"out": ["modern", "classic", "modern", "classic", "brick", "modern", "uzbek"],
 }
 const FLOORS := {"down": Vector2i(14, 26), "mid": Vector2i(7, 13), "out": Vector2i(4, 8)}
 
@@ -79,7 +83,7 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	var st: Dictionary = STYLES[sname]
 	var fr: Vector2i = FLOORS.get(zone, FLOORS.out)
 	var floors := rng.randi_range(fr.x, fr.y)
-	if sname == "classic":
+	if sname == "classic" or sname == "uzbek":
 		floors = mini(floors, 7)
 	var fh: float = st.floor
 	var gh: float = st.ground
