@@ -8,6 +8,8 @@ const R := 96.0                 ## radius in pixels
 const PARK := Color(0.33, 0.5, 0.33)
 const BLOCK := Color(0.82, 0.78, 0.7)
 const ROAD := Color(0.2, 0.22, 0.25)
+const LAND := Color(0.5, 0.62, 0.4)
+const WATER := Color(0.25, 0.55, 0.75)
 
 var main: Node
 var metres_per_px := 1.6
@@ -72,9 +74,25 @@ func _to_screen(p: Vector3, c: Vector3) -> Vector2:
 
 func _draw_map() -> void:
 	var c := _centre
-	_inner.draw_rect(Rect2(Vector2.ZERO, size), ROAD)
+	_inner.draw_rect(Rect2(Vector2.ZERO, size), LAND)
 	# map space: translate so the player is at the centre, turn with the camera, scale metres to pixels
 	_inner.draw_set_transform(Vector2(R, R), -_heading, Vector2.ONE / metres_per_px)
+	var e := City.END + City.RH
+	_inner.draw_rect(Rect2(-e - c.x, -e - c.z, 2.0 * e, 2.0 * e), ROAD)
+	var rel: Relief = main.city.relief
+	if rel:
+		var off := Vector2(c.x, c.z)
+		var rv := PackedVector2Array()
+		for p in rel.river:
+			rv.append(p - off)
+		_inner.draw_polyline(rv, WATER, 26.0)
+		for r in rel.ramps:
+			_inner.draw_line(Vector2(r[0].x, r[0].z) - off, Vector2(r[1].x, r[1].z) - off, ROAD, Relief.CW)
+		var rg := PackedVector2Array()
+		for i in range(0, rel.ring.size(), 3):
+			rg.append(Vector2(rel.ring[i].x, rel.ring[i].z) - off)
+		rg.append(rg[0])
+		_inner.draw_polyline(rg, ROAD, Relief.RW)
 	var w := City.PITCH - 2.0 * City.RH
 	var view := R * metres_per_px * 1.45
 	for b in main.city.blocks:

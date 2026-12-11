@@ -43,6 +43,7 @@ var blocks: Array = []          ## {bx, bz, x0, z0, type}
 var parking_spots: Array = []   ## [Vector3 position, float yaw]
 var spawn_point := Vector3.ZERO
 var lamp_heads := PackedVector3Array()   ## where each street lamp's light is, for the night lights near the player
+var relief: Relief
 var landmarks: Array = []       ## centres of the madrasas and mosques, for the minimap
 var landmark_fronts: Array = [] ## the way each one faces
 var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z)] for buildings you can enter
@@ -92,6 +93,11 @@ func build() -> void:
 	_flush_buildings()
 	_build_parks()
 	_build_street_dressing()
+	relief = Relief.new()
+	relief.light = light
+	add_child(relief)
+	relief.build(self)
+	lamp_heads.append_array(relief.lamp_heads)
 	_flush_trees()
 	_flush_bushes()
 	_flush_props()
@@ -188,7 +194,8 @@ func _static_box(pos: Vector3, size: Vector3) -> void:
 
 
 func _build_ground() -> void:
-	var size := END - ORG + 400.0
+	# the city's own flat ground reaches just past its last road; the hills, canal and ring road beyond are Relief's
+	var size := END - ORG + 2.0 * RH + 6.0
 	var ground := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(size, size)
@@ -1032,6 +1039,10 @@ func _build_street_dressing() -> void:
 ## night factor 0..1 lights the lamp heads
 func set_night(k: float) -> void:
 	(_mats["lamp"] as StandardMaterial3D).emission_energy_multiplier = k * 6.0
+	if _mats.has("bush"):
+		(_mats["bush"] as ShaderMaterial).set_shader_parameter("night", k)
 	Landmarks.set_night(k)
 	if _gen:
 		_gen.set_night(k)
+	if relief:
+		relief.set_night(k)

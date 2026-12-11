@@ -93,6 +93,10 @@ func apply(force: bool) -> void:
 		sun.light_color = Color(0.55, 0.66, 1.0)
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
 	env.ambient_light_energy = lerpf(0.45, 0.62, day)
+	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
+	# so grass and trees go dark instead of glowing green under a black sky
+	env.ambient_light_color = Color(0.68, 0.68, 0.66).lerp(Color(0.2, 0.24, 0.36), night)
+	env.ambient_light_sky_contribution = lerpf(0.45, 0.15, night)
 	env.tonemap_exposure = lerpf(1.55, 1.0, day)
 	env.glow_intensity = lerpf(0.35, 0.9, night)
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)

@@ -68,5 +68,26 @@ void sky() {
 		// the lighting pass gets the clouds' average, so the ambient doesn't flicker
 		col = mix(col, mix(cloud_shade, col * 0.6, night), cloud_cover * 0.35 * smoothstep(0.02, 0.25, d.y));
 	}
+	// far mountains on the horizon: the high snowy range to the north and north-east, lower blue ridges elsewhere
+	if (d.y < 0.16 && d.y > -0.05) {
+		float az = atan(d.x, -d.z);
+		float north = smoothstep(1.9, 0.2, abs(az - 0.35));
+		float r1 = (0.02 + 0.105 * north) * (0.45 + 0.75 * fbm(vec2(az * 3.1 + 11.0, 0.5)));
+		r1 += 0.012 * noise(vec2(az * 40.0, 2.0)) * (0.3 + north);
+		float r2 = (0.012 + 0.03 * north) * (0.5 + 0.7 * fbm(vec2(az * 5.3 + 3.0, 4.2)));
+		vec3 haze = mix(sky_horizon_color, ground_horizon_color, 0.25);
+		if (d.y < r1) {
+			vec3 far_col = mix(vec3(0.33, 0.41, 0.55), haze, 0.32 + 0.25 * smoothstep(0.0, 0.03, r1 - d.y) * 0.0);
+			// snow on the high peaks, lit on the sun's side
+			float snowline = r1 - (0.018 + 0.01 * noise(vec2(az * 60.0, 1.0))) * north;
+			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.03, 0.06, r1);
+			far_col = mix(far_col, vec3(0.93, 0.95, 1.0), sn * 0.9 * (1.0 - 0.75 * night));
+			col = mix(far_col, col * 0.45, night * 0.96);
+		}
+		if (d.y < r2) {
+			vec3 near_col = mix(vec3(0.27, 0.38, 0.36), haze, 0.28);
+			col = mix(near_col, col * 0.25, night * 0.85);
+		}
+	}
 	COLOR = col;
 }

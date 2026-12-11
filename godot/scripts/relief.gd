@@ -1,0 +1,686 @@
+class_name Relief
+extends Node3D
+## The land around the city: hills that rise towards the mountains in the north, the Anhor canal running past the
+## east side, and the ring road (Halqa yo'l) that climbs over the hills, crosses the canal on high bridges and is
+## joined to the ends of the city's avenues by ramps. The city itself stays flat; everything here is outside it.
+
+const R := 650.0             ## half size of the ring road's centre line: a square with round corners
+const RC := 120.0            ## corner radius
+const A := R - RC            ## half size of the square the corners are drawn around
+const RW := 16.0             ## ring road width: two lanes each way
+const CW := 12.0             ## ramp width: one lane each way
+const EDGE := City.END + City.RH   ## the outer edge of the city's last road
+const BASE_Y := 7.0          ## the ring's height where the ramps meet it
+const WATER_Y := -1.4
+const BED_Y := -4.2
+const STEP := 4.0            ## road sampling along its length, metres
+const TS := 8.0              ## terrain grid spacing near the city
+const TN := 351              ## terrain grid points per side: TS * (TN - 1) = 2800 m
+const FAR := 3600.0          ## the coarse far terrain reaches this far
+const FS := 40.0
+## the ring's height at each corner: hills of different heights so every side climbs and dips differently
+const CORNER_H := {Vector2i(1, -1): 14.0, Vector2i(-1, -1): 9.0, Vector2i(1, 1): 12.0, Vector2i(-1, 1): 15.0}
+const RAMP_T := [-270.0, 0.0, 270.0]   ## where the ramps meet each side: the ends of avenues 3, 6 and 9
+
+var light := false
+var heights := PackedFloat32Array()   ## TN * TN terrain heights, x fastest
+var ring := PackedVector3Array()      ## ring centre line samples (closed loop), with height
+var ramps: Array = []                 ## [Vector3 start, Vector3 end] for each ramp, start at the city
+var river := PackedVector2Array()     ## the canal's centre line (x, z)
+var lamp_heads := PackedVector3Array()
+var _noise := FastNoiseLite.new()
+var _mats := {}
+var _road_faces := PackedVector3Array()   ## collision triangles of roads, decks and barriers
+var _pillars: Array = []                  ## Transform3D of bridge pillars (unit cylinder scaled)
+var _lamps: Array = []
+var _beams: Array = []                    ## Transform3D of the cross beams on top of each pair of pillars
+
+
+func build(city: City) -> void:
+	var t0 := Time.get_ticks_msec()
+	_noise.seed = 77
+	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_noise.frequency = 1.0 / 900.0
+	_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_noise.fractal_octaves = 4
+	_make_materials(city)
+	_make_river()
+	_make_ring()
+	_make_ramps()
+	_build_terrain()
+	_build_far_terrain()
+	_build_water()
+	_build_ring_road()
+	_build_ramps()
+	_build_pillars()
+	_build_lamps(city)
+	_plant(city)
+	_build_collision()
+	print("RELIEF built in ", Time.get_ticks_msec() - t0, " ms, trees=", tree_count, " pillars=", _pillars.size())
+
+
+# ---------------------------------------------------------------- shapes
+## the point of the ring's centre line nearest to p (x, z)
+static func ring_near(p: Vector2) -> Vector2:
+	var q := Vector2(clampf(p.x, -A, A), clampf(p.y, -A, A))
+	var v := p - q
+	var l := v.length()
+	if l > 0.001:
+		return q + v / l * RC
+	if A - absf(p.x) < A - absf(p.y):
+		return Vector2(R if p.x >= 0.0 else -R, p.y)
+	return Vector2(p.x, R if p.y >= 0.0 else -R)
+
+
+## distance from the ring's centre line, negative inside the ring
+static func ring_sd(p: Vector2) -> float:
+	var q := Vector2(clampf(p.x, -A, A), clampf(p.y, -A, A))
+	var l := (p - q).length()
+	if l > 0.001:
+		return l - RC
+	return -(RC + minf(A - absf(p.x), A - absf(p.y)))
+
+
+## the ring road's height at a point of its centre line: level at the ramps, over small rises between them and up over
+## a hill at each corner
+static func ring_y(c: Vector2) -> float:
+	var g := minf(absf(c.x), absf(c.y))
+	var corner := Vector2i(1 if c.x >= 0.0 else -1, 1 if c.y >= 0.0 else -1)
+	var bump := smoothstep(290.0, 480.0, g)
+	var s := sin(clampf(g, 0.0, 270.0) * PI / 135.0)
+	return BASE_Y + 2.5 * s * s * s * (1.0 - bump) + bump * float(CORNER_H[corner])
+
+
+func _make_river() -> void:
+	# from the mountains in the north, down past the east side of the city between it and the ring road, and away south
+	for p in [Vector2(980, -3600), Vector2(820, -2500), Vector2(700, -1500), Vector2(630, -1000), Vector2(600, -720),
+			Vector2(600, -400), Vector2(600, 400), Vector2(604, 720), Vector2(660, 1200), Vector2(800, 2100), Vector2(1000, 3600)]:
+		river.append(p)
+
+
+func _river_d(p: Vector2) -> float:
+	var best := 1e9
+	for i in river.size() - 1:
+		var a := river[i]
+		var b := river[i + 1]
+		var ab := b - a
+		var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		best = minf(best, (p - (a + ab * t)).length())
+	return best
+
+
+func _make_ring() -> void:
+	var pts := PackedVector2Array()
+	var corners := [[Vector2(A, -A), -PI / 2.0], [Vector2(A, A), 0.0], [Vector2(-A, A), PI / 2.0], [Vector2(-A, -A), PI]]
+	var starts := [Vector2(-A, -R), Vector2(R, -A), Vector2(A, R), Vector2(-R, A)]
+	var dirs := [Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1)]
+	var n_side := int(round(2.0 * A / STEP))
+	var n_arc := int(round(PI / 2.0 * RC / STEP))
+	for k in 4:
+		for i in n_side:
+			pts.append(starts[k] + dirs[k] * (2.0 * A * i / n_side))
+		for i in n_arc:
+			var a: float = corners[k][1] + PI / 2.0 * i / n_arc
+			pts.append(corners[k][0] + Vector2(cos(a), sin(a)) * RC)
+	for p in pts:
+		ring.append(Vector3(p.x, ring_y(p), p.y))
+
+
+func _make_ramps() -> void:
+	for side in 4:
+		for t: float in RAMP_T:
+			var out: Vector2
+			var along: Vector2
+			match side:
+				0: out = Vector2(0, -1); along = Vector2(1, 0)
+				1: out = Vector2(1, 0); along = Vector2(0, 1)
+				2: out = Vector2(0, 1); along = Vector2(1, 0)
+				_: out = Vector2(-1, 0); along = Vector2(0, 1)
+			var a := along * t + out * EDGE
+			var b := along * t + out * (R - RW / 2.0)
+			ramps.append([Vector3(a.x, 0.0, a.y), Vector3(b.x, ring_y(along * t + out * R), b.y)])
+
+
+func _ramp_y(r: Array, f: float) -> float:
+	return lerpf(r[0].y, r[1].y, smoothstep(0.0, 1.0, f))
+
+
+## the ground's height: flat in the city, the ring's embankment, the canal's banks and hills beyond
+func height(x: float, z: float) -> float:
+	var p := Vector2(x, z)
+	if maxf(absf(x), absf(z)) <= EDGE:
+		return -0.03
+	var sd := ring_sd(p)
+	var h := 0.0
+	if sd > 0.0:
+		var n := _noise.get_noise_2d(x, z) * 0.5 + 0.5
+		var n2 := _noise.get_noise_2d(x * 3.4 + 517.0, z * 3.4 - 211.0) * 0.5 + 0.5
+		var north := smoothstep(-900.0, -2600.0, z)
+		h = smoothstep(0.0, 110.0, sd) * (5.0 + 48.0 * pow(n2, 1.6) + 95.0 * n * smoothstep(80.0, 900.0, sd)) + north * (40.0 + 230.0 * n * n)
+		for c in CORNER_H:
+			var cp := Vector2(c.x, c.y) * R
+			h += float(CORNER_H[c]) * 1.3 * exp(-(p - cp).length_squared() / (2.0 * 220.0 * 220.0)) * smoothstep(0.0, 50.0, sd)
+	# the ring road's embankment
+	var yr := ring_y(ring_near(p))
+	var w := 1.0 - smoothstep(RW / 2.0 + 5.0, RW / 2.0 + 48.0, absf(sd))
+	h = lerpf(h, yr - 0.35, w)
+	# the ramps' embankments
+	var near_city := maxf(absf(x), absf(z)) < R + 40.0
+	for r in (ramps if near_city else []):
+		var a := Vector2(r[0].x, r[0].z)
+		var b := Vector2(r[1].x, r[1].z)
+		var ab := b - a
+		var f := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		var dc := (p - (a + ab * f)).length()
+		if dc < CW / 2.0 + 26.0:
+			var wr := 1.0 - smoothstep(CW / 2.0 + 3.0, CW / 2.0 + 24.0, dc)
+			h = lerpf(h, _ramp_y(r, f) - 0.3, wr)
+	# the canal cut through everything
+	var dv := _river_d(p) if (x > 520.0 and x < 1080.0) else 1e9
+	if dv < 40.0:
+		h = lerpf(BED_Y, h, smoothstep(10.0, 30.0, dv))
+	# meet the city's edge level
+	return lerpf(-0.03, h, smoothstep(EDGE, EDGE + 10.0, maxf(absf(x), absf(z))))
+
+
+## the ground height under a point, read from the baked grid (only inside the near terrain)
+func ground_at(x: float, z: float) -> float:
+	var fx := (x + TS * (TN - 1) / 2.0) / TS
+	var fz := (z + TS * (TN - 1) / 2.0) / TS
+	if fx < 0.0 or fz < 0.0 or fx >= TN - 1 or fz >= TN - 1:
+		return height(x, z)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var h00 := heights[iz * TN + ix]
+	var h10 := heights[iz * TN + ix + 1]
+	var h01 := heights[(iz + 1) * TN + ix]
+	var h11 := heights[(iz + 1) * TN + ix + 1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
+# ---------------------------------------------------------------- materials
+func _make_materials(city: City) -> void:
+	var terrain := ShaderMaterial.new()
+	terrain.shader = load("res://shaders/terrain.gdshader")
+	terrain.set_shader_parameter("grass_tex", city._tex("grass_c.jpg"))
+	_mats["terrain"] = terrain
+	var road := ShaderMaterial.new()
+	road.shader = load("res://shaders/road.gdshader")
+	road.set_shader_parameter("asphalt_tex", city._tex("asphalt_c.jpg"))
+	road.set_shader_parameter("width", RW)
+	road.set_shader_parameter("lanes", 1.0)
+	_mats["ring"] = road
+	var ramp := road.duplicate() as ShaderMaterial
+	ramp.set_shader_parameter("width", CW)
+	ramp.set_shader_parameter("lanes", 0.0)
+	_mats["ramp"] = ramp
+	var concrete := StandardMaterial3D.new()
+	concrete.albedo_color = Color(0.8, 0.78, 0.74)
+	concrete.roughness = 0.9
+	concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mats["concrete"] = concrete
+	var barrier := StandardMaterial3D.new()
+	barrier.albedo_color = Color(0.88, 0.87, 0.84)
+	barrier.roughness = 0.8
+	barrier.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mats["barrier"] = barrier
+	var water := ShaderMaterial.new()
+	water.shader = load("res://shaders/water.gdshader")
+	_mats["water"] = water
+	_mats["lamp"] = city._mats["lamp"]
+
+
+# ---------------------------------------------------------------- terrain
+func _build_terrain() -> void:
+	heights.resize(TN * TN)
+	var half := TS * (TN - 1) / 2.0
+	for iz in TN:
+		for ix in TN:
+			heights[iz * TN + ix] = height(-half + ix * TS, -half + iz * TS)
+	# chunks of 35 x 35 cells, each its own mesh so the far ones are culled
+	var CH := 35
+	for cz in range(0, TN - 1, CH):
+		for cx in range(0, TN - 1, CH):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var any := false
+			for iz in range(cz, mini(cz + CH, TN - 1)):
+				for ix in range(cx, mini(cx + CH, TN - 1)):
+					var x0 := -half + ix * TS
+					var z0 := -half + iz * TS
+					# skip cells that lie wholly inside the city
+					if maxf(absf(x0), absf(z0)) < EDGE - TS and maxf(absf(x0 + TS), absf(z0 + TS)) < EDGE - TS:
+						continue
+					any = true
+					var q := [Vector2i(ix, iz), Vector2i(ix + 1, iz), Vector2i(ix + 1, iz + 1), Vector2i(ix, iz + 1)]
+					for k in [0, 1, 2, 0, 2, 3]:
+						var g: Vector2i = q[k]
+						st.set_normal(_grid_normal(g.x, g.y))
+						st.add_vertex(Vector3(-half + g.x * TS, heights[g.y * TN + g.x], -half + g.y * TS))
+			if not any:
+				continue
+			var mi := MeshInstance3D.new()
+			mi.mesh = st.commit()
+			mi.material_override = _mats["terrain"]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+
+
+func _grid_normal(ix: int, iz: int) -> Vector3:
+	var l := heights[iz * TN + maxi(ix - 1, 0)]
+	var r := heights[iz * TN + mini(ix + 1, TN - 1)]
+	var d := heights[maxi(iz - 1, 0) * TN + ix]
+	var u := heights[mini(iz + 1, TN - 1) * TN + ix]
+	return Vector3(l - r, 2.0 * TS, d - u).normalized()
+
+
+func _build_far_terrain() -> void:
+	# a coarse skirt from the edge of the near terrain out to the mountains, a little lower where they overlap
+	var inner := TS * (TN - 1) / 2.0 - FS
+	var n := int(FAR * 2.0 / FS) + 1
+	var hs := PackedFloat32Array()
+	hs.resize(n * n)
+	for iz in n:
+		for ix in n:
+			var x := -FAR + ix * FS
+			var z := -FAR + iz * FS
+			hs[iz * n + ix] = height(x, z) - (1.5 if maxf(absf(x), absf(z)) <= inner + FS else 0.0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in n - 1:
+		for ix in n - 1:
+			var x0 := -FAR + ix * FS
+			var z0 := -FAR + iz * FS
+			if maxf(absf(x0), absf(z0)) < inner and maxf(absf(x0 + FS), absf(z0 + FS)) < inner:
+				continue
+			for k in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+				var gx: int = ix + k.x
+				var gz: int = iz + k.y
+				var l := hs[gz * n + maxi(gx - 1, 0)]
+				var r := hs[gz * n + mini(gx + 1, n - 1)]
+				var d := hs[maxi(gz - 1, 0) * n + gx]
+				var u := hs[mini(gz + 1, n - 1) * n + gx]
+				st.set_normal(Vector3(l - r, 2.0 * FS, d - u).normalized())
+				st.add_vertex(Vector3(-FAR + gx * FS, hs[gz * n + gx], -FAR + gz * FS))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _mats["terrain"]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _build_water() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := 17.0
+	for i in river.size() - 1:
+		var a := river[i]
+		var b := river[i + 1]
+		var d := (b - a).normalized()
+		var nrm := Vector2(-d.y, d.x) * hw
+		var a1 := a - d * 20.0
+		var b1 := b + d * 20.0
+		var q := [Vector3(a1.x + nrm.x, WATER_Y, a1.y + nrm.y), Vector3(b1.x + nrm.x, WATER_Y, b1.y + nrm.y),
+			Vector3(b1.x - nrm.x, WATER_Y, b1.y - nrm.y), Vector3(a1.x - nrm.x, WATER_Y, a1.y - nrm.y)]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(q[k])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _mats["water"]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+# ---------------------------------------------------------------- roads
+## a road strip along a centre line: top (uv: metres across, metres along), side skirts and, where asked, barriers.
+## gaps: Array of [from, to] distances along where the left (inner) barrier is left out
+func _ribbon(pts: PackedVector3Array, width: float, closed: bool, mat: Material, left_gaps: Array, chunk := 50, both := false) -> void:
+	var n := pts.size()
+	var cnt := n if closed else n - 1
+	var s := 0.0
+	var i0 := 0
+	while i0 < cnt:
+		var top := SurfaceTool.new()
+		top.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var side := SurfaceTool.new()
+		side.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var i1 := mini(i0 + chunk, cnt)
+		for i in range(i0, i1):
+			var a := pts[i]
+			var b := pts[(i + 1) % n]
+			var ta := _tangent(pts, i, closed)
+			var tb := _tangent(pts, (i + 1) % n, closed)
+			var la := Vector3(-ta.z, 0, ta.x).normalized() * width * 0.5    # to the left of the way of travel
+			var lb := Vector3(-tb.z, 0, tb.x).normalized() * width * 0.5
+			var seg := a.distance_to(b)
+			var na := la.normalized().cross(ta).normalized()
+			if na.y < 0.0:
+				na = -na
+			var nb := lb.normalized().cross(tb).normalized()
+			if nb.y < 0.0:
+				nb = -nb
+			var v := [[a + la, Vector2(-width * 0.5, s), na], [b + lb, Vector2(-width * 0.5, s + seg), nb],
+				[b - lb, Vector2(width * 0.5, s + seg), nb], [a - la, Vector2(width * 0.5, s), na]]
+			for k in [0, 2, 1, 0, 3, 2]:
+				top.set_uv(v[k][1])
+				top.set_normal(v[k][2])
+				top.add_vertex(v[k][0])
+				_road_faces.append(v[k][0])
+			# the deck's edges, down to below the ground
+			for sgn in [1.0, -1.0]:
+				var pa: Vector3 = a + la * sgn
+				var pb: Vector3 = b + lb * sgn
+				var out: Vector3 = la.normalized() * sgn
+				var deep := -2.2 if (pa.y - height(pa.x, pa.z) > 2.5) else -1.3
+				var f := [pa, pb, pb + Vector3(0, deep, 0), pa + Vector3(0, deep, 0)]
+				for k in [0, 1, 2, 0, 2, 3]:
+					side.set_normal(out)
+					side.add_vertex(f[k])
+				# a concrete barrier along the edge, with gaps where ramps join
+				var gap := false
+				if sgn > 0.0 or both:
+					for g in left_gaps:
+						if s + seg > g[0] and s < g[1]:
+							gap = true
+				if not gap:
+					_barrier(side, pa - out * 0.25, pb - out * 0.25, out)
+			s += seg
+		var mi := MeshInstance3D.new()
+		mi.mesh = top.commit()
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		var ms := MeshInstance3D.new()
+		ms.mesh = side.commit()
+		ms.material_override = _mats["barrier"]
+		ms.visibility_range_end = 900.0
+		add_child(ms)
+		i0 = i1
+
+
+## a low concrete barrier from pa to pb (both on the road's edge line), out = towards the outside of the road
+func _barrier(st: SurfaceTool, pa: Vector3, pb: Vector3, out: Vector3) -> void:
+	var H := 0.9
+	var Tb := 0.25    # half thickness at the bottom
+	var Tt := 0.1     # at the top
+	var up := Vector3.UP
+	var ia := pa - out * Tb
+	var ib := pb - out * Tb
+	var ita := pa - out * Tt + up * H
+	var itb := pb - out * Tt + up * H
+	var ota := pa + out * Tt + up * H
+	var otb := pb + out * Tt + up * H
+	var oa := pa + out * Tb
+	var ob := pb + out * Tb
+	for f in [[ia, ib, itb, ita, -out], [ita, itb, otb, ota, up], [ota, otb, ob, oa, out]]:
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(f[4])
+			st.add_vertex(f[k])
+		for k in [0, 1, 2, 0, 2, 3]:
+			_road_faces.append(f[k])
+
+
+func _tangent(pts: PackedVector3Array, i: int, closed: bool) -> Vector3:
+	var n := pts.size()
+	var a: Vector3 = pts[(i - 1 + n) % n] if (closed or i > 0) else pts[i]
+	var b: Vector3 = pts[(i + 1) % n] if (closed or i < n - 1) else pts[i]
+	var t := b - a
+	t.y = 0.0
+	return t.normalized()
+
+
+func _build_ring_road() -> void:
+	# inner barrier gaps where each ramp comes in: distances along the loop
+	var gaps: Array = []
+	var s := 0.0
+	var n := ring.size()
+	for i in n:
+		var p := ring[i]
+		for r in ramps:
+			var c := Vector2(r[1].x, r[1].z)
+			var near := ring_near(c)
+			if Vector2(p.x, p.z).distance_to(near) < CW / 2.0 + 1.5:
+				gaps.append([s - 2.0, s + 2.0])
+		s += p.distance_to(ring[(i + 1) % n])
+	# the loop runs clockwise seen from above, so its left side is the inside of the ring
+	_ribbon(ring, RW, true, _mats["ring"], gaps)
+	_pillars_along(ring, RW, true)
+	s = 0.0
+	for i in n:
+		var p := ring[i]
+		if i % 12 == 0:
+			var t := _tangent(ring, i, true)
+			var outward := -Vector3(-t.z, 0, t.x).normalized()
+			_lamps.append([p + outward * (RW / 2.0) + Vector3(0, 0.9, 0), atan2(-outward.x, -outward.z)])
+
+
+func _build_ramps() -> void:
+	for r in ramps:
+		var a: Vector3 = r[0]
+		var b: Vector3 = r[1]
+		var pts := PackedVector3Array()
+		var len := Vector2(b.x - a.x, b.z - a.z).length()
+		var n := int(ceil(len / STEP))
+		for i in n + 1:
+			var f := float(i) / n
+			var p := a.lerp(b, f)
+			p.y = _ramp_y(r, f)
+			pts.append(p)
+		# no barriers for the first metres, where the ramp leaves the city street
+		_ribbon(pts, CW, false, _mats["ramp"], [[-1.0, 10.0]], 64, true)
+		_pillars_along(pts, CW, false)
+
+
+## a pillar every 20 m wherever the road stands more than 2.5 m above the ground
+func _pillars_along(pts: PackedVector3Array, width: float, closed: bool) -> void:
+	for i in range(0, pts.size(), 5):
+		var p := pts[i]
+		var g := height(p.x, p.z)
+		if p.y - g > 2.5:
+			var t := _tangent(pts, i, closed)
+			var side := Vector3(-t.z, 0, t.x).normalized() * (width * 0.28)
+			for sgn in [-1.0, 1.0]:
+				var base: Vector3 = p + side * sgn
+				var bottom := g - 1.0
+				var h := p.y - 1.25 - bottom
+				_pillars.append(Transform3D(Basis().scaled(Vector3(1.1, h, 1.1)), Vector3(base.x, bottom + h * 0.5, base.z)))
+			var sx := side.normalized()
+			_beams.append(Transform3D(Basis(sx * (width * 0.8), Vector3.UP * 1.1, sx.cross(Vector3.UP) * 1.5), p + Vector3(0, -1.85, 0)))
+
+
+func _build_pillars() -> void:
+	if _pillars.is_empty():
+		return
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.5
+	cyl.bottom_radius = 0.5
+	cyl.height = 1.0
+	cyl.radial_segments = 12
+	cyl.material = _mats["concrete"]
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = cyl
+	mm.instance_count = _pillars.size()
+	for i in _pillars.size():
+		mm.set_instance_transform(i, _pillars[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+	var box := BoxMesh.new()
+	box.material = _mats["concrete"]
+	var bm := MultiMesh.new()
+	bm.transform_format = MultiMesh.TRANSFORM_3D
+	bm.mesh = box
+	bm.instance_count = _beams.size()
+	for i in _beams.size():
+		bm.set_instance_transform(i, _beams[i])
+	var bmi := MultiMeshInstance3D.new()
+	bmi.multimesh = bm
+	add_child(bmi)
+	var body := StaticBody3D.new()
+	add_child(body)
+	for xf in _pillars:
+		var cs := CollisionShape3D.new()
+		var sh := CylinderShape3D.new()
+		sh.radius = 0.55
+		sh.height = (xf as Transform3D).basis.get_scale().y
+		cs.shape = sh
+		cs.position = (xf as Transform3D).origin
+		body.add_child(cs)
+
+
+func _build_lamps(city: City) -> void:
+	if _lamps.is_empty():
+		return
+	var mesh := city._lamp_mesh()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = _lamps.size()
+	for i in _lamps.size():
+		var p: Vector3 = _lamps[i][0]
+		var xf := Transform3D(Basis(Vector3.UP, _lamps[i][1]), p)
+		mm.set_instance_transform(i, xf)
+		lamp_heads.append(xf * Vector3(0, 8.45, 2.55))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.visibility_range_end = 700.0
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+func _build_collision() -> void:
+	var body := StaticBody3D.new()
+	# slippery, so a car that rubs a barrier slides along it rather than sticking
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.15
+	body.physics_material_override = pm
+	add_child(body)
+	# the ground: a height map with the same samples as the near terrain
+	var hm := HeightMapShape3D.new()
+	hm.map_width = TN
+	hm.map_depth = TN
+	hm.map_data = heights
+	var cs := CollisionShape3D.new()
+	cs.shape = hm
+	cs.scale = Vector3(TS, 1.0, TS)
+	body.add_child(cs)
+	# roads, decks and barriers
+	var cp := ConcavePolygonShape3D.new()
+	cp.backface_collision = true
+	cp.set_faces(_road_faces)
+	var cs2 := CollisionShape3D.new()
+	cs2.shape = cp
+	body.add_child(cs2)
+
+
+func set_night(k: float) -> void:
+	(_mats["water"] as ShaderMaterial).set_shader_parameter("night", k)
+	(_mats["terrain"] as ShaderMaterial).set_shader_parameter("night", k)
+	if _mats.has("crown"):
+		(_mats["crown"] as ShaderMaterial).set_shader_parameter("night", k)
+
+
+# ---------------------------------------------------------------- trees
+## plane trees along the canal walk, and woods of round trees over the hills
+func _plant(city: City) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 909
+	# the canal walk on the city side: a row of plane trees between the city's last road and the water
+	var z := -520.0
+	while z < 520.0:
+		var skip := false
+		for t in RAMP_T:
+			if absf(z - t) < 16.0:
+				skip = true
+		if not skip:
+			city._tree(Vector3(EDGE + 11.0, 0.0, z), rng.randf_range(0.8, 0.95), "linden")
+		z += 15.0
+	# woods: patches where a noise is high, kept off roads, water, cliffs and the mountain tops
+	var forest := FastNoiseLite.new()
+	forest.seed = 31
+	forest.frequency = 1.0 / 380.0
+	var xfs: Array = []
+	var tries := 40000 if not light else 18000
+	for i in tries:
+		var x := rng.randf_range(-2600.0, 2600.0)
+		var zz := rng.randf_range(-2600.0, 2600.0)
+		var p := Vector2(x, zz)
+		var sd := ring_sd(p)
+		if sd < RW / 2.0 + 22.0:
+			continue
+		if forest.get_noise_2d(x, zz) < -0.05 + rng.randf() * 0.3:
+			continue
+		if x > 520.0 and x < 1100.0 and _river_d(p) < 34.0:
+			continue
+		var h := height(x, zz)
+		if h > 150.0:
+			continue
+		var slope := absf(height(x + 4.0, zz) - h) + absf(height(x, zz + 4.0) - h)
+		if slope > 2.6:
+			continue
+		var s := rng.randf_range(0.8, 1.5)
+		xfs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.25), s)), Vector3(x, h - 0.2, zz)))
+	var mesh := _blob_tree(city)
+	var by := {}
+	for xf in xfs:
+		var o: Vector3 = (xf as Transform3D).origin
+		var k := Vector2i(int(floor(o.x / 500.0)), int(floor(o.z / 500.0)))
+		if not by.has(k):
+			by[k] = []
+		(by[k] as Array).append(xf)
+	for k in by:
+		var list: Array = by[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.visibility_range_end = 1500.0 if not light else 900.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+	tree_count = xfs.size()
+
+
+var tree_count := 0
+
+
+## a low round tree for the hills: a short trunk under two leafy lumps
+func _blob_tree(city: City) -> Mesh:
+	var am := ArrayMesh.new()
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.22
+	trunk.bottom_radius = 0.32
+	trunk.height = 3.0
+	trunk.radial_segments = 5
+	trunk.rings = 0
+	var bark := StandardMaterial3D.new()
+	bark.albedo_color = Color(0.36, 0.28, 0.2)
+	bark.roughness = 1.0
+	city._part(am, trunk, Vector3(0, 1.5, 0), bark)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for l in [[Vector3(0, 4.6, 0), 2.6], [Vector3(0.9, 3.8, 0.5), 1.9], [Vector3(-0.8, 4.0, -0.6), 2.0]]:
+		var sm := SphereMesh.new()
+		sm.radius = l[1]
+		sm.height = l[1] * 1.7
+		sm.radial_segments = 8
+		sm.rings = 4
+		var arr := sm.get_mesh_arrays()
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for k in idx:
+			st.set_normal(nn[k])
+			st.add_vertex((l[0] as Vector3) + v[k] * (1.0 + 0.1 * sin(v[k].x * 9.0 + v[k].z * 7.0)))
+	st.commit(am)
+	var crown := (city._mats["bush"] as ShaderMaterial).duplicate() as ShaderMaterial
+	_mats["crown"] = crown
+	am.surface_set_material(am.get_surface_count() - 1, crown)
+	return am

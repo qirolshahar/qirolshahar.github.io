@@ -199,6 +199,9 @@ func _ready() -> void:
 		_measure()
 	elif OS.get_cmdline_user_args().has("--selftest"):
 		_selftest()
+	elif OS.get_cmdline_user_args().has("--ringtest"):
+		_test_mode = true
+		_ringtest()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1538,6 +1541,73 @@ func _selftest() -> void:
 	tree.quit()
 
 
+# drives a car up a ramp and once round the ring road, steering along it (godot -- --ringtest)
+func _ringtest() -> void:
+	var tree := get_tree()
+	for i in 30:
+		await tree.process_frame
+	var rel: Relief = city.relief
+	var c := Car.create("audi_q7_2015")
+	add_child(c)
+	# up the east ramp at the end of avenue 6
+	c.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(525.0, 0.7, 3.0))
+	c.reset_physics_interpolation()
+	var max_y := 0.0
+	for i in 1500:
+		await tree.physics_frame
+		if c.global_position.x > 640.0:
+			break
+		c.drive(1.0 / 60.0, 1.0, 0.0, false)
+		max_y = maxf(max_y, c.global_position.y)
+	print("RINGTEST ramp max_y=", snappedf(max_y, 0.1), " at=", c.global_position.snapped(Vector3.ONE * 0.1), " up=", snappedf(c.global_transform.basis.y.y, 0.01))
+	# once round the ring
+	var n := rel.ring.size()
+	var p0 := rel.ring[0]
+	c.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), p0 + Vector3(0, 0.7, 4.0))
+	c.linear_velocity = Vector3.ZERO
+	c.angular_velocity = Vector3.ZERO
+	c.reset_physics_interpolation()
+	var idx := 0
+	var travelled := 0
+	var min_up := 1.0
+	var max_dy := 0.0
+	var slow := 0
+	var max_kmh := 0.0
+	for f in 60 * 240:
+		await tree.physics_frame
+		var pos := c.global_position
+		# nearest ring sample, searched a little ahead of the last
+		var best := idx
+		var bd := 1e9
+		for k in 30:
+			var j := (idx + k) % n
+			var d := Vector2(rel.ring[j].x - pos.x, rel.ring[j].z - pos.z).length()
+			if d < bd:
+				bd = d
+				best = j
+		travelled += (best - idx + n) % n
+		idx = best
+		var tgt := rel.ring[(idx + 6) % n] + (rel.ring[(idx + 7) % n] - rel.ring[(idx + 5) % n]).cross(Vector3.UP).normalized() * 3.0
+		var loc := c.global_transform.affine_inverse() * tgt
+		var kmh := c.speed_kmh()
+		max_kmh = maxf(max_kmh, kmh)
+		var t0 := (rel.ring[(idx + 2) % n] - rel.ring[idx]).normalized()
+		var t1 := (rel.ring[(idx + 22) % n] - rel.ring[(idx + 20) % n]).normalized()
+		var vmax := 95.0 if t0.dot(t1) > 0.97 else 60.0
+		c.drive(1.0 / 60.0, 0.85 if kmh < vmax else (-0.6 if kmh > vmax + 10.0 else 0.0), clampf(loc.x / maxf(loc.z, 4.0) * 2.5, -1.0, 1.0), false)
+		min_up = minf(min_up, c.global_transform.basis.y.y)
+		max_dy = maxf(max_dy, absf(pos.y - rel.ring[idx].y))
+		if kmh < 8.0 and f > 120:
+			slow += 1
+		if f % 1800 == 0:
+			print("RL ", f, " pos=", pos.snapped(Vector3.ONE * 0.1), " idx=", idx, " kmh=", int(kmh), " ring_y=", snappedf(rel.ring[idx].y, 0.1), " up=", snappedf(c.global_transform.basis.y.y, 0.01))
+		if travelled >= n:
+			break
+	print("RINGTEST loop travelled=", travelled, "/", n, " min_up=", snappedf(min_up, 0.01), " max_dy=", snappedf(max_dy, 0.01),
+		" slow_frames=", slow, " max_kmh=", int(max_kmh), " off_line=", snappedf(Vector2(c.global_position.x - rel.ring[idx].x, c.global_position.z - rel.ring[idx].z).length(), 0.1))
+	tree.quit()
+
+
 # screenshots for checking the look (godot -- --shots=<dir>)
 func _shots(dir: String) -> void:
 	var tree := get_tree()
@@ -1567,6 +1637,11 @@ func _shots(dir: String) -> void:
 			hero.global_position = Vector3(City.gl(3) + City.RH + 1.0, 0.18, City.gl(6) + 60.0)
 			hero.reset_physics_interpolation()
 			cam_yaw = 0.25; cam_pitch = -0.05],
+		["ring", func(): _view_at(Vector3(360.0, Relief.ring_y(Vector2(360.0, -650.0)) + 0.2, -646.0), -PI / 2.0, -0.04)],
+		["bridge", func(): _view_at(Vector3(572.0, 0.2, -470.0), atan2(-28.0, 150.0), 0.12)],
+		["ramp", func(): _view_at(Vector3(525.0, 0.2, 3.0), -PI / 2.0, 0.0)],
+		["panorama", func(): _view_at(Vector3(612.0, Relief.ring_y(Vector2(615.0, 615.0)) + 0.2, 612.0), atan2(1.0, 1.25), 0.0)],
+		["hills", func(): _view_at(Vector3(-646.0, Relief.ring_y(Vector2(-650.0, -380.0)) + 0.2, -380.0), PI / 2.0 + 0.4, -0.02)],
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
 		["bank", func(): _view_place("bank", Vector3(0, 0.2, 7.5), 0.02)],
 		["shop", func(): _view_place("shop", Vector3(-1.0, 0.2, 4.5), -0.05)],
@@ -1703,6 +1778,13 @@ func _shots(dir: String) -> void:
 
 
 var _shot_car: Car = null
+
+
+## tests: stand somewhere and look one way
+func _view_at(p: Vector3, yaw: float, pitch: float) -> void:
+	hero.global_position = p
+	hero.reset_physics_interpolation()
+	cam_yaw = yaw; cam_pitch = pitch
 
 
 ## tests: stand at an offset from one of the landmarks and look at it

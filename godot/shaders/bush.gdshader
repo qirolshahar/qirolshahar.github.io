@@ -6,6 +6,7 @@ uniform vec3 leaf_a : source_color = vec3(0.16, 0.36, 0.1);
 uniform vec3 leaf_b : source_color = vec3(0.38, 0.58, 0.16);
 uniform vec3 flower : source_color = vec3(0.86, 0.3, 0.46);
 uniform float flowers = 0.0;
+uniform float night = 0.0;
 
 varying vec3 wpos;
 varying float hgt;
@@ -32,7 +33,7 @@ void fragment() {
 	col = mix(col, leaf_b * 1.25, speck * 0.35);
 	float fl = step(1.0 - flowers * 0.12, noise(wpos * 14.0 + 3.0)) * step(0.4, hgt);
 	col = mix(col, flower, fl);
-	ALBEDO = col;
+	ALBEDO = mix(col, col * vec3(0.66, 0.72, 0.9), night);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.2;
 	// bump the normal with the leaf noise so the mound doesn't read as smooth plastic

@@ -1,0 +1,36 @@
+shader_type spatial;
+// Highway and ramp surface: asphalt with painted lines drawn from the strip's own coordinates
+// (UV.x = metres across from the centre, UV.y = metres along).
+render_mode cull_disabled;
+
+uniform sampler2D asphalt_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float width = 16.0;
+uniform float lanes = 1.0;   // 1: a dashed line between the two lanes each way
+
+varying vec3 wpos;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+float band(float x, float c, float w) {
+	float aa = fwidth(x) + 0.001;
+	return smoothstep(c - w - aa, c - w, x) * (1.0 - smoothstep(c + w, c + w + aa, x));
+}
+
+void fragment() {
+	vec3 col = texture(asphalt_tex, wpos.xz / 6.0).rgb * vec3(0.66, 0.67, 0.7);
+	float u = UV.x;
+	float v = UV.y;
+	float au = abs(u);
+	// wheel tracks a little darker
+	col *= 1.0 - 0.06 * (band(au, width * 0.25 - 1.0, 0.5) + band(au, width * 0.25 + 1.0, 0.5)) * lanes;
+	float yellow = band(au, 0.2, 0.08);
+	float white = band(au, width * 0.5 - 0.55, 0.08);
+	float dash = band(au, width * 0.25, 0.08) * step(fract(v / 12.0), 0.4) * lanes;
+	white = max(white, dash);
+	col = mix(col, vec3(0.95, 0.74, 0.14), yellow);
+	col = mix(col, vec3(0.92, 0.92, 0.88), white);
+	ALBEDO = col;
+	ROUGHNESS = mix(0.9, 0.6, max(yellow, white));
+}
