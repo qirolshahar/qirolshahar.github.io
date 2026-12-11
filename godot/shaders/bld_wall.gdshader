@@ -74,8 +74,14 @@ void fragment() {
 			rough = 0.35;
 			metal = 0.3;
 		}
-		// weathering: darker at street level and streaks below the windows
-		col *= 0.82 + 0.18 * smoothstep(0.0, 6.0, m.y);
+		// weathering: darker at street level, large damp and soot patches, and rain streaks running down from the
+		// roof line. Without this a facade is one flat colour, which is what makes a city look like a toy.
+		col *= 0.78 + 0.22 * smoothstep(0.0, 7.0, m.y);
+		float patches = noise(m * 0.09 + wpos.xz * 0.003) * 0.6 + noise(m * 0.31) * 0.4;
+		col *= 0.84 + 0.22 * patches;
+		float streak = noise(vec2(m.x * 1.7, m.y * 0.06 + floor(m.x * 1.7) * 3.1));
+		col *= 1.0 - 0.13 * smoothstep(0.55, 0.9, streak) * smoothstep(top - 9.0, top - 0.5, m.y + 4.0 * streak);
+		rough = clamp(rough + (patches - 0.5) * 0.12, 0.0, 1.0);
 		if (cust.a < 0.3) {
 			// the window grid (whole bays, a 0.6 m margin at each corner) for distances where the 3D windows are gone
 			float n = floor((face_w - 1.2) / bay + 0.5);

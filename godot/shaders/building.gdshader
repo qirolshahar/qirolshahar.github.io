@@ -5,9 +5,18 @@ shader_type spatial;
 render_mode cull_back;
 
 varying vec4 tint;
+varying vec3 wpos;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 
 void vertex() {
 	tint = INSTANCE_CUSTOM;
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 
@@ -21,8 +30,13 @@ void fragment() {
 	float metal = 0.0;
 	vec3 emis = vec3(0.0);
 	if (m > 0.75) {
-		c = tint.rgb * 0.92;
-		rough = 0.85;
+		// weathered render: soot and damp patches, darker near the pavement, rain streaks down the face
+		vec2 fp = vec2(wpos.x + wpos.z, wpos.y);
+		float patches = noise(fp * 0.09) * 0.6 + noise(fp * 0.33) * 0.4;
+		float streak = noise(vec2(fp.x * 1.7, fp.y * 0.05));
+		c = tint.rgb * 0.92 * (0.84 + 0.22 * patches) * (0.8 + 0.2 * smoothstep(0.0, 7.0, wpos.y))
+			* (1.0 - 0.1 * smoothstep(0.6, 0.9, streak));
+		rough = 0.8 + (patches - 0.5) * 0.15;
 	} else if (m > 0.37) {
 		// accent: a deeper shade of the main colour, or anthracite / white trim
 		vec3 shade = tint.rgb * 0.55;

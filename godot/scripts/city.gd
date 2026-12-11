@@ -118,6 +118,8 @@ func _make_materials() -> void:
 	pave.albedo_texture = _tex("pave_c.jpg")
 	pave.normal_enabled = true
 	pave.normal_texture = _tex("pave_n.jpg")
+	# the paving photo is very light; real pavement is a mid grey that has seen some dirt
+	pave.albedo_color = Color(0.8, 0.79, 0.76)
 	pave.roughness = 0.85
 	pave.uv1_triplanar = true
 	pave.uv1_world_triplanar = true
@@ -375,20 +377,21 @@ func _building_vc_mat() -> Material:
 	return _mats["bld_vc"]
 
 
-## facade colours (sRGB): warm plaster, terracotta, sand, sky, mint, coral, mustard, brick, teal, white, slate...
+## facade colours (sRGB): concrete, limestone, sandstone, brick, render and dark glass-panel greys. Real streets are
+## muted; the bright mint, coral and purple there were before made the city look like a cartoon.
 const FACADES := {
-	"down": [Color("dfe7ee"), Color("7ea6c4"), Color("c98f6b"), Color("4f7f8c"), Color("e2d3b5"), Color("9aa7b4"),
-		Color("6f9a8d"), Color("f1ede6"), Color("b5655a"), Color("3d5a80"), Color("d9b65c")],
-	"mid": [Color("e8c08a"), Color("c8664a"), Color("6fb3bd"), Color("e6dcc8"), Color("8fbf7f"), Color("e0905e"),
-		Color("e0b84a"), Color("a64b42"), Color("5f93c4"), Color("f0ebe1"), Color("7a6aa8")],
-	"out": [Color("f2c98a"), Color("e57a5a"), Color("7fcbb8"), Color("f3e1b5"), Color("b3d67f"), Color("eba24a"),
-		Color("d8697a"), Color("7fa8e0"), Color("c2764f"), Color("f5f0e6"), Color("a58ad0"), Color("4fb0a0")],
+	"down": [Color("c9ccce"), Color("7d8a96"), Color("a88a72"), Color("5d6b74"), Color("cfc4ae"), Color("9aa1a8"),
+		Color("767d7a"), Color("e1ddd5"), Color("94604f"), Color("66717b"), Color("b8a27a")],
+	"mid": [Color("cfb48f"), Color("a8664f"), Color("9fa9ab"), Color("ddd4c3"), Color("a3a690"), Color("b98a6a"),
+		Color("c4ad7c"), Color("8c4c40"), Color("8496a8"), Color("e6e1d6"), Color("8a8290")],
+	"out": [Color("dcc39a"), Color("b9735a"), Color("a8b5ae"), Color("e3d6b8"), Color("b2b38f"), Color("c8955c"),
+		Color("b07c78"), Color("9aa8b8"), Color("a8714f"), Color("ebe6dc"), Color("9d93a6"), Color("8aa59c")],
 }
 
 
 func _facade(zone: String, seed: int) -> Color:
 	var pal: Array = FACADES.get(zone, FACADES.out)
-	var c: Color = (pal[absi(seed >> 3) % pal.size()] as Color).srgb_to_linear()
+	var c: Color = BldGen._muted((pal[absi(seed >> 3) % pal.size()] as Color).srgb_to_linear(), 0.2, 0.92)
 	c.a = [0.8, 0.8, 0.45, 0.1][absi(seed >> 11) & 3]   # trim: light, light, anthracite, deeper shade
 	return c
 

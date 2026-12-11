@@ -11,7 +11,7 @@ var DETAIL_RANGE := 140.0     ## 3D windows/balconies are drawn up to here; furt
 const STYLES := {
 	"modern": {"kind": 0.0, "floor": 3.1, "ground": 4.6, "bay": 3.6, "win": Vector2(1.8, 1.75), "sill": 0.85,
 		"frame": Color("2b2d30"), "frame_w": 0.09, "balcony": 0.45, "rail": "glass", "band": true, "pilaster": false,
-		"walls": ["efe6d6", "e8c9a0", "d9826a", "9cc3c9", "a9c79f", "e0a37e", "e9d9a6", "f3efe8", "b9a6cf", "c9d6df"],
+		"walls": ["d9d2c4", "cbbfa9", "b98a72", "a9adab", "b4ad9a", "c49a7e", "d2c6a6", "e2ddd3", "a39d96", "bfc3c4"],
 		"trim": ["f4f1ea", "3a3d42", "f4f1ea"]},
 	"classic": {"kind": 0.0, "floor": 3.4, "ground": 4.8, "bay": 3.3, "win": Vector2(1.25, 2.05), "sill": 0.7,
 		"frame": Color("f2efe8"), "frame_w": 0.16, "balcony": 0.22, "rail": "iron", "band": true, "pilaster": true,
@@ -63,6 +63,12 @@ static func _lin(hex: String) -> Color:
 	return Color(hex).srgb_to_linear()
 
 
+## pulls a colour towards its own grey by amount and scales its brightness
+static func _muted(c: Color, amount: float, bright: float) -> Color:
+	var g := c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722
+	return Color(lerpf(c.r, g, amount) * bright, lerpf(c.g, g, amount) * bright, lerpf(c.b, g, amount) * bright)
+
+
 # ---------------------------------------------------------------- one building
 ## x0..x1, z0..z1: the lot; zone: down / mid / out; seed: the lot's random seed
 func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: int) -> void:
@@ -90,8 +96,9 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	var cz := (z0 + z1) * 0.5
 	var base := Vector3(cx, City.SIDEWALK_H, cz)
 	var chunk := _chunk(base, 2)
-	var wall_col := _lin(st.walls[rng.randi() % st.walls.size()])
-	var trim_col := _lin(st.trim[rng.randi() % st.trim.size()])
+	# real facades are muted and slightly grimy: the colours are pulled towards grey and a touch darker
+	var wall_col := _muted(_lin(st.walls[rng.randi() % st.walls.size()]), 0.3, 0.9)
+	var trim_col := _muted(_lin(st.trim[rng.randi() % st.trim.size()]), 0.25, 0.92)
 	var shops := true
 	# the mass (kind 0.1: the wall paints windows where the 3D ones fade out)
 	_wall(sname, chunk, base, Vector3(W, H, D), Color(wall_col.r, wall_col.g, wall_col.b, 0.1))

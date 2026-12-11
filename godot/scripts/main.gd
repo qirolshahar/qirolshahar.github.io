@@ -63,10 +63,14 @@ var _last_us := 0
 var _spike := 0.0
 var _frames := 0
 var _frame_sum := 0.0
+var _hitch_q := false
+var _hp := 0.0
+var _hph := 0.0
 
 
 func _ready() -> void:
-	_test_mode = OS.get_cmdline_user_args().has("--selftest") or OS.get_cmdline_user_args().has("--measure")
+	_test_mode = OS.get_cmdline_user_args().has("--selftest") or OS.get_cmdline_user_args().has("--measure") \
+		or OS.get_cmdline_user_args().has("--hitch")
 	for a in OS.get_cmdline_user_args():
 		_test_mode = _test_mode or a.begins_with("--shots=")
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -146,6 +150,8 @@ func _ready() -> void:
 	if _test_mode:
 		# tests and screenshots: a fixed time of day (TIME=night for the night look)
 		time_mode = 2 if OS.get_environment("TIME") == "night" else 1
+		if OS.get_environment("TIME") == "auto":
+			time_mode = 0
 	daynight.mode = time_mode
 	daynight.setup(self)
 	_prewarm()
@@ -162,7 +168,9 @@ func _ready() -> void:
 		if a.begins_with("--shots="):
 			_test_mode = true
 			_shots(a.substr(8))
-	if OS.get_cmdline_user_args().has("--measure"):
+	if OS.get_cmdline_user_args().has("--hitch"):
+		_hitch()
+	elif OS.get_cmdline_user_args().has("--measure"):
 		_measure()
 	elif OS.get_cmdline_user_args().has("--selftest"):
 		_selftest()
@@ -338,13 +346,17 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.26, 0.45, 0.72)
-	sm.sky_horizon_color = Color(0.68, 0.75, 0.84)
-	sm.ground_horizon_color = Color(0.6, 0.64, 0.68)
+	# a hazy city sky: a soft blue overhead that pales to grey-white at the horizon (a saturated blue reads as a cartoon)
+	sm.sky_top_color = Color(0.3, 0.43, 0.62)
+	sm.sky_horizon_color = Color(0.73, 0.77, 0.81)
+	sm.ground_horizon_color = Color(0.62, 0.64, 0.66)
 	sm.ground_bottom_color = Color(0.2, 0.2, 0.22)
 	sm.sun_angle_max = 20.0
 	sm.sky_curve = 0.12
 	sky.sky_material = sm
+	if _light():
+		# the light renderer rebuilds the sky's lighting in one frame: a smaller map makes that quick
+		sky.radiance_size = Sky.RADIANCE_SIZE_64
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.55
@@ -360,20 +372,21 @@ func _environment() -> void:
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.66, 0.72, 0.8)
+	env.fog_light_color = Color(0.7, 0.73, 0.77)
 	env.fog_density = 0.0011
 	env.fog_aerial_perspective = 0.55
 	env.fog_sky_affect = 0.25
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.05
+	# a little more contrast and less colour: the muted, filmic grade of a real street rather than toy colours
+	env.adjustment_contrast = 1.1
+	env.adjustment_saturation = 0.86
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(-35.0), 0)
-	sun.light_energy = 1.45
-	sun.light_color = Color(1.0, 0.96, 0.9)
+	sun.light_energy = 1.7
+	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.directional_shadow_max_distance = 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.shadow_bias = 0.04
@@ -383,6 +396,7 @@ func _environment() -> void:
 
 
 func _apply_quality() -> void:
+	_hitch_q = true
 	var vp := get_viewport()
 	env.ssao_enabled = quality >= 1
 	env.ssil_enabled = quality >= 3
@@ -1275,6 +1289,60 @@ func _shots(dir: String) -> void:
 			" draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			" objs=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
 			" vram=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576, "MB")
+	tree.quit()
+
+
+## Development check (godot -- --hitch): drives through the city and lists the frames that took much longer than
+## the usual one. An average FPS hides these, and they are what a player feels as stutter.
+func _hitch() -> void:
+	var tree := get_tree()
+	for i in 60:
+		await tree.process_frame
+	var c := _nearest_car(hero.global_position, 999.0)
+	hero.global_position = c.door_point()
+	hero.reset_physics_interpolation()
+	_toggle_car()
+	Input.action_press("move_fwd")
+	var times: PackedFloat32Array = []
+	var marks: Array[String] = []
+	var last := Time.get_ticks_usec()
+	var n := int(OS.get_environment("HITCH_FRAMES")) if OS.get_environment("HITCH_FRAMES") != "" else 900
+	for i in n:
+		# steer now and then so the drive turns corners and passes new streets
+		var phase := (i / 90) % 6
+		Input.action_release("move_left"); Input.action_release("move_right")
+		if phase == 2:
+			Input.action_press("move_left")
+		elif phase == 5:
+			Input.action_press("move_right")
+		if car and car.linear_velocity.length() < 1.0 and i % 120 == 60:
+			car.global_position += Vector3(0, 1.0, 0)
+			car.global_transform.basis = Basis(Vector3.UP, randf() * TAU)
+			car.reset_physics_interpolation()
+		var sky0 := DayNight.sky_updates
+		await tree.process_frame
+		var now := Time.get_ticks_usec()
+		times.append((now - last) / 1000.0)
+		_hp += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+		_hph += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		marks.append(("sky " if DayNight.sky_updates != sky0 else "") + ("quality " if _hitch_q else ""))
+		_hitch_q = false
+		last = now
+	Input.action_release("move_fwd")
+	var sorted := times.duplicate()
+	sorted.sort()
+	var med := sorted[sorted.size() / 2]
+	var p99 := sorted[int(sorted.size() * 0.99)]
+	var spikes := 0
+	for i in times.size():
+		if times[i] > med * 1.8 and times[i] > med + 8.0:
+			spikes += 1
+			print("HITCH frame=", i, " ms=", snappedf(times[i], 0.1), " median=", snappedf(med, 0.1), " ", marks[i])
+	print("HITCH cpu process_ms=", snappedf(_hp / n, 0.01), " physics_ms=", snappedf(_hph / n, 0.01),
+		" objects=", Performance.get_monitor(Performance.OBJECT_NODE_COUNT), " bodies=", Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS),
+		" pairs=", Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS), " islands=", Performance.get_monitor(Performance.PHYSICS_3D_ISLAND_COUNT))
+	print("HITCH summary frames=", times.size(), " median_ms=", snappedf(med, 0.1), " p99_ms=", snappedf(p99, 0.1),
+		" worst_ms=", snappedf(sorted[-1], 0.1), " spikes=", spikes, " sky_updates=", DayNight.sky_updates)
 	tree.quit()
 
 
