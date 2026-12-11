@@ -324,7 +324,9 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	for i in range(peds.size() - 1, -1, -1):
 		var pd := peds[i]
 		var d := pd.position.distance_to(focus)
-		var near_cam := cam != null and pd.position.distance_to(cam.global_position) < 45.0
+		# Full-rate skeletal animation is expensive: reserve it for the immediate foreground.
+		# Mid-distance pedestrians still animate, but on the existing staggered cadence.
+		var near_cam := cam != null and pd.position.distance_squared_to(cam.global_position) < 576.0
 		var alive := pd.tick(dt, walk_allowed, near_cam)
 		# the player's car runs people over
 		if player_car and pd.state != "knocked":
