@@ -369,8 +369,8 @@ func _environment() -> void:
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
 	# a hazy city sky: a soft blue overhead that pales to grey-white at the horizon (a saturated blue reads as a cartoon)
-	sm.sky_top_color = Color(0.27, 0.43, 0.66)
-	sm.sky_horizon_color = Color(0.72, 0.78, 0.85)
+	sm.sky_top_color = Color(0.30, 0.47, 0.70)
+	sm.sky_horizon_color = Color(0.78, 0.81, 0.86)
 	sm.ground_horizon_color = Color(0.62, 0.64, 0.66)
 	sm.ground_bottom_color = Color(0.2, 0.2, 0.22)
 	sm.sun_angle_max = 20.0
@@ -398,15 +398,15 @@ func _environment() -> void:
 	# fill light mostly neutral: all-sky fill tints grey asphalt and pavements blue
 	env.ambient_light_sky_contribution = 0.35
 	env.ambient_light_color = Color(0.66, 0.65, 0.62)
-	env.ambient_light_energy = 0.72
+	env.ambient_light_energy = 0.78
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.0
 	env.ssao_enabled = true
 	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.6
+	env.ssao_intensity = 1.85
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
+	env.glow_intensity = 0.28
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
@@ -416,20 +416,20 @@ func _environment() -> void:
 	env.fog_sky_affect = 0.25
 	env.adjustment_enabled = true
 	# a little more contrast and less colour: the muted, filmic grade of a real street rather than toy colours
-	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 1.06
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 1.08
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(-35.0), 0)
-	sun.light_energy = 1.55
+	sun.light_energy = 1.6
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.directional_shadow_max_distance = 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.shadow_bias = 0.025
 	sun.shadow_normal_bias = 0.8
-	sun.shadow_blur = 0.55
+	sun.shadow_blur = 0.42
 	add_child(sun)
 
 
