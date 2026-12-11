@@ -10,6 +10,10 @@ const WALK_B := 578
 const IDLE_A := 60
 const IDLE_B := 420
 const WALK_SPEED := 0.92
+## seamless straight stretches of the capture: [first frame, last frame, metres per second as captured]
+const WALKS := [[538, 578, 0.935], [2508, 2549, 0.87], [2966, 3007, 0.841], [2840, 2880, 0.888],
+	[3054, 3095, 0.879], [588, 628, 0.879], [3912, 3953, 0.748], [2128, 2171, 0.714]]
+const RUN_LOOP := [5139, 5163, 1.536]   ## the capture's jog, for running away
 
 var model: Node3D
 var skel: Skeleton3D
@@ -36,21 +40,30 @@ var _last: Array = []
 var _anim_skip := 0
 var _model_y := 0.0
 var _flee_t := 0.0
+var _walk := 0           ## which of WALKS this person walks with
+var _lane := 0.0         ## how far in from the usual line they keep (everyone walking one line looks fake)
+var _idle_t := 0.0       ## standing a moment (looking at a phone, waiting for someone)
+var _pause_in := 20.0
+var _run_speed := 2.8
+var _head := -1
+var _neck := -1
+var _look := 0.0
 
 
 static func side_len() -> float:
 	return City.PITCH - 2.0 * City.RH - 2.0 * INSET
 
 
-static func ring_pos(bx_: int, bz_: int, pp: float) -> Vector3:
+static func ring_pos(bx_: int, bz_: int, pp: float, lane := 0.0) -> Vector3:
 	var L := side_len()
-	var x0 := City.gl(bx_) + City.RH + INSET
-	var z0 := City.gl(bz_) + City.RH + INSET
-	var x1 := x0 + L
-	var z1 := z0 + L
+	var x0 := City.gl(bx_) + City.RH + INSET + lane
+	var z0 := City.gl(bz_) + City.RH + INSET + lane
 	var q := fposmod(pp, 4.0 * L)
 	var side := int(q / L)
-	var f := q - side * L
+	var f := (q - side * L) * (L - 2.0 * lane) / L
+	L -= 2.0 * lane
+	var x1 := x0 + L
+	var z1 := z0 + L
 	match side:
 		0: return Vector3(x0 + f, City.SIDEWALK_H, z0)
 		1: return Vector3(x1, City.SIDEWALK_H, z0 + f)
@@ -77,8 +90,16 @@ func setup(scene: PackedScene) -> void:
 	for mi in Car._meshes(model):
 		(mi as GeometryInstance3D).visibility_range_end = 120.0
 		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	speed = randf_range(1.0, 1.25)
-	_i = WALK_A + randf() * (WALK_B - WALK_A)
+	_walk = randi() % WALKS.size()
+	speed = float(WALKS[_walk][2]) * randf_range(1.05, 1.3)
+	_run_speed = randf_range(2.5, 3.2)
+	_lane = randf_range(-0.9, 1.3)
+	_pause_in = randf_range(15.0, 60.0)
+	_range = Vector2i(WALKS[_walk][0], WALKS[_walk][1])
+	_i = _range.x + randf() * (_range.y - _range.x)
+	if skel:
+		_head = skel.find_bone("Head")
+		_neck = skel.find_bone("Neck")
 
 
 func place(bx_: int, bz_: int, pp: float, d: int) -> void:
@@ -89,7 +110,8 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 	state = "walk"
 	vel = Vector3.ZERO
 	_knock_t = 0.0
-	position = ring_pos(bx, bz, p)
+	_idle_t = 0.0
+	position = ring_pos(bx, bz, p, _lane)
 	model.rotation = Vector3.ZERO
 	model.position.y = _model_y
 	visible = true
@@ -113,23 +135,37 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 			return _knock_t < (45.0 if state == "dead" else 12.0)
 		"flee":
 			_flee_t -= dt
-			p += dir * speed * 3.2 * dt
-			var pos2 := ring_pos(bx, bz, p)
+			p += dir * _run_speed * dt
+			var pos2 := ring_pos(bx, bz, p, _lane)
 			vel = (pos2 - position) / maxf(dt, 0.0001)
 			position = pos2
 			if _flee_t <= 0.0:
 				state = "walk"
 		"walk":
-			var L := side_len()
-			var before: float = floorf(p / L)
-			p += dir * speed * dt
-			var after: float = floorf(p / L)
-			if before != after and randf() < 0.4:
-				var corner := posmod(int(after if dir > 0 else before), 4)
-				_choose_crossing(corner)
-			var pos := ring_pos(bx, bz, p)
-			vel = (pos - position) / maxf(dt, 0.0001)
-			position = pos
+			if _idle_t > 0.0:
+				# standing a moment, then on again, sometimes back the way they came
+				_idle_t -= dt
+				vel = Vector3.ZERO
+				if _idle_t <= 0.0:
+					_pause_in = randf_range(20.0, 70.0)
+					if randf() < 0.3:
+						dir = -dir
+			else:
+				var L := side_len()
+				var before: float = floorf(p / L)
+				# ease in from a stop and out before one, instead of starting at full speed
+				var sp := speed * clampf(vel.length() / maxf(speed, 0.1) + dt * 2.5, 0.25, 1.0)
+				p += dir * sp * dt
+				var after: float = floorf(p / L)
+				if before != after and randf() < 0.4:
+					var corner := posmod(int(after if dir > 0 else before), 4)
+					_choose_crossing(corner)
+				var pos := ring_pos(bx, bz, p, _lane)
+				vel = (pos - position) / maxf(dt, 0.0001)
+				position = pos
+				_pause_in -= dt
+				if _pause_in <= 0.0 and state == "walk":
+					_idle_t = randf_range(2.5, 9.0)
 		"wait":
 			vel = Vector3.ZERO
 			_wait += dt
@@ -146,7 +182,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 				bz = _next[1]
 				p = _next[2] * side_len()
 				dir = 1 if randf() < 0.5 else -1
-				position = ring_pos(bx, bz, p)
+				position = ring_pos(bx, bz, p, _lane)
 				reset_physics_interpolation()
 				state = "walk"
 			else:
@@ -154,15 +190,47 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 				position += vel * dt
 				position.y = City.SIDEWALK_H if _on_pavement() else City.ROAD_Y
 	if vel.length() > 0.2:
-		yaw = lerp_angle(yaw, atan2(vel.x, vel.z), 1.0 - exp(-8.0 * dt))
+		yaw = lerp_angle(yaw, atan2(vel.x, vel.z), 1.0 - exp(-6.0 * dt))
 	model.rotation.y = yaw
 	if near_cam or _anim_skip <= 0:
 		var walking := vel.length() > 0.2
 		_animate(dt if near_cam else dt * 3.0, walking)
+		if near_cam:
+			_look_at_player(dt)
 		_anim_skip = 2
 	else:
 		_anim_skip -= 1
 	return true
+
+
+static var player_pos := Vector3(1e9, 0, 0)   ## set by the game each frame: people near you turn their head to you
+
+
+## close by and in front: the head turns to look at the player, the way people glance at someone passing
+func _look_at_player(dt: float) -> void:
+	if _head < 0 or state == "flee":
+		return
+	var to := player_pos - position
+	to.y = 0.0
+	var d := to.length()
+	var want := 0.0
+	if d < 6.0 and d > 0.3:
+		var rel := wrapf(atan2(to.x, to.z) - yaw, -PI, PI)
+		if absf(rel) < 1.7:
+			want = clampf(rel, -1.1, 1.1)
+	_look = lerpf(_look, want, 1.0 - exp(-4.0 * dt))
+	if absf(_look) < 0.01:
+		return
+	var up := (skel.global_transform.basis.inverse() * Vector3.UP).normalized()
+	for b in [[_neck, 0.4], [_head, 0.6]]:
+		var bi: int = b[0]
+		if bi < 0:
+			continue
+		var par := skel.get_bone_parent(bi)
+		var pg := skel.get_bone_global_pose(par).basis.orthonormalized() if par >= 0 else Basis()
+		var g := skel.get_bone_global_pose(bi).basis.orthonormalized()
+		var ng := Basis(up, _look * float(b[1])) * g
+		skel.set_bone_pose_rotation(bi, Quaternion((pg.inverse() * ng).orthonormalized()))
 
 
 func _on_pavement() -> bool:
@@ -181,9 +249,9 @@ func _choose_crossing(corner: int) -> void:
 	if nbx < 0 or nbz < 0 or nbx >= City.NB or nbz >= City.NB:
 		return
 	p = corner * side_len()
-	position = ring_pos(bx, bz, p)
+	position = ring_pos(bx, bz, p, _lane)
 	reset_physics_interpolation()
-	_cross_to = ring_pos(nbx, nbz, float(o[2]) * side_len())
+	_cross_to = ring_pos(nbx, nbz, float(o[2]) * side_len(), _lane)
 	_cross_axis = 1 if o[1] != 0 else 0
 	_next = [nbx, nbz, o[2]]
 	_wait = 0.0
@@ -205,12 +273,12 @@ func flee(pos: Vector3) -> void:
 	if state == "dead" or state == "knocked":
 		return
 	if state != "flee":
-		var ahead := ring_pos(bx, bz, p + dir * 2.0) - position
+		var ahead := ring_pos(bx, bz, p + dir * 2.0, _lane) - position
 		if ahead.dot(position - pos) < 0.0:
 			dir = -dir
 		if state == "cross" or state == "wait":
 			# just get off the road the quickest way: back to the walk round the block
-			position = ring_pos(bx, bz, p)
+			position = ring_pos(bx, bz, p, _lane)
 			reset_physics_interpolation()
 	state = "flee"
 	_flee_t = randf_range(7.0, 11.0)
@@ -228,8 +296,12 @@ func knock(v: Vector3) -> void:
 func _animate(dt: float, walking: bool) -> void:
 	if skel == null or not Mocap.ready or state == "knocked" or state == "dead":
 		return
-	var want := Vector2i(WALK_A, WALK_B) if walking else Vector2i(IDLE_A, IDLE_B)
-	var rate := (speed / WALK_SPEED if walking else 1.0) * (2.1 if state == "flee" else 1.0)
+	# the gait that fits how fast they really move, played at the rate that keeps the feet from sliding
+	var v := Vector2(vel.x, vel.z).length()
+	var run := walking and v > 1.9
+	var loop: Array = RUN_LOOP if run else WALKS[_walk]
+	var want := Vector2i(loop[0], loop[1]) if walking else Vector2i(IDLE_A, IDLE_B)
+	var rate := clampf(v / float(loop[2]), 0.6, 2.4) if walking else 1.0
 	if want != _range:
 		_range = want
 		_jump(float(want.x) + randf() * 10.0)

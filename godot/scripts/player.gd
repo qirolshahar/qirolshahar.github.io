@@ -15,6 +15,16 @@ var cam_yaw := 0.0
 var want := Vector3.ZERO
 var walk_mode := false
 var aim_lock := false      ## aiming a gun: face where the camera looks, walk instead of run
+var auto := false          ## walking by itself to auto_to (to a car door), then turning to auto_face
+var auto_to := Vector3.ZERO
+var auto_face := 0.0
+var hold := false:        ## placed by the game (climbing into a seat): no walking, no collisions
+	set(v):
+		hold = v
+		collision_layer = 0 if v else _layer
+		collision_mask = 0 if v else _mask
+var _layer := 1
+var _mask := 1
 
 
 func _ready() -> void:
@@ -25,6 +35,8 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position = Vector3(0, 0.9, 0)
 	add_child(cs)
+	_layer = collision_layer
+	_mask = collision_mask
 	floor_snap_length = 0.35
 	floor_max_angle = deg_to_rad(50.0)
 	var sc := load("res://assets/people/rb_m07.glb") as PackedScene
@@ -81,12 +93,22 @@ static func _model_aabb(root: Node3D) -> AABB:
 func _physics_process(dt: float) -> void:
 	if not visible:
 		return
+	if hold:
+		velocity = Vector3.ZERO
+		want = Vector3.ZERO
+		model.rotation.y = yaw
+		return
 	var input := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
 	var sprint := Input.is_action_pressed("sprint")
 	var speed := WALK if walk_mode or aim_lock else (SPRINT if sprint else RUN)
 	# camera-relative direction
 	var basis := Basis(Vector3.UP, cam_yaw)
 	want = (basis * Vector3(input.x, 0, input.y)) * speed
+	if auto:
+		var to := auto_to - global_position
+		to.y = 0.0
+		var d := to.length()
+		want = to / maxf(d, 0.001) * minf(WALK if d < 2.5 else RUN, d * 3.0) if d > 0.12 else Vector3.ZERO
 	var hv := Vector3(velocity.x, 0, velocity.z)
 	var accel := 9.0 if want.length() > 0.1 else 11.0
 	hv = hv.lerp(want, 1.0 - exp(-accel * dt))
@@ -100,7 +122,9 @@ func _physics_process(dt: float) -> void:
 		velocity.y -= GRAVITY * dt
 	move_and_slide()
 	# turn towards travel in an arc rather than snapping; when aiming, towards the crosshair
-	if aim_lock:
+	if auto and want.length() < 0.3:
+		yaw = lerp_angle(yaw, auto_face, 1.0 - exp(-9.0 * dt))
+	elif aim_lock:
 		yaw = lerp_angle(yaw, cam_yaw + PI, 1.0 - exp(-16.0 * dt))
 	elif want.length() > 0.3:
 		var target := atan2(want.x, want.z)

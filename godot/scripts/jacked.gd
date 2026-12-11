@@ -4,7 +4,7 @@ extends Ped
 ## If they reach the door while the car is standing or crawling, they pull the player out and drive off in it.
 ## If the player gets away, they give up and walk off. They can be shot or run over like anyone on the street.
 
-const RUN := 4.4
+const RUN := 3.8
 const GIVE_UP_DIST := 55.0
 
 var main: Node

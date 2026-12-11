@@ -541,6 +541,142 @@ func _toggle_car() -> void:
 		_leave_car(0.0)
 
 
+# ---------------------------------------------------------------- getting in and out
+## E on foot: walk to the driver's door, open it (pulling the driver out of a car from the traffic), climb in, shut it
+var _entry := {}
+var _cam_k := 1.0          ## camera blend after getting in: eases from the walking view to the chase view
+
+
+func _begin_entry() -> void:
+	if not _entry.is_empty() or arsenal.aiming:
+		return
+	var c := _nearest_car(hero.global_position, 4.5)
+	var jack := false
+	if c == null:
+		var t: TrafficCar = traffic.near_car(hero.global_position, 4.0)
+		if t == null:
+			return
+		c = _to_physical(t)
+		if c == null:
+			return
+		c.linear_velocity = Vector3.ZERO
+		jack = true
+	_entry = {"car": c, "phase": "walk", "t": 0.0, "jack": jack, "from": Vector3.ZERO}
+	hero.auto = true
+
+
+func _cancel_entry() -> void:
+	_entry = {}
+	hero.auto = false
+	hero.hold = false
+
+
+## the driver's seat: a little in from the door, low in the car
+static func seat_point(c: Car) -> Vector3:
+	return c.global_transform * Vector3(c.half_width * 0.28, 0.25, c.length * 0.04)
+
+
+func _tick_entry(dt: float) -> void:
+	var c: Car = _entry.car
+	if not is_instance_valid(c) or c.is_queued_for_deletion() or car != null:
+		_cancel_entry()
+		return
+	_entry.t += dt
+	var door := c.door_point()
+	var inward := c.global_position - door
+	inward.y = 0.0
+	hero.auto_to = door
+	hero.auto_face = atan2(inward.x, inward.z)
+	match _entry.phase:
+		"walk":
+			var to := door - hero.global_position
+			to.y = 0.0
+			var d := to.length()
+			var keys := Input.get_vector("move_left", "move_right", "move_fwd", "move_back").length() > 0.5
+			if (keys and _entry.t > 0.35) or d > 9.0 or _entry.t > 5.0 or c.linear_velocity.length() > 4.0:
+				_cancel_entry()
+			elif d < 0.3 or (_entry.t > 3.0 and d < 1.0):
+				_entry.phase = "open"
+				_entry.t = 0.0
+				_play("door_open", door)
+				if _entry.jack:
+					_spawn_driver(c)
+				elif c.driver is JackedDriver:
+					# the owner is driving it away: out they go again
+					(c.driver as JackedDriver).eject()
+		"open":
+			# turned to the door, the hand on the handle; pulling someone out takes a moment longer
+			if _entry.t > (0.75 if _entry.jack else 0.35):
+				_entry.phase = "in"
+				_entry.t = 0.0
+				_entry.from = hero.global_position
+				hero.auto = false
+				hero.hold = true
+		"in":
+			var k := clampf(_entry.t / 0.5, 0.0, 1.0)
+			var e := k * k * (3.0 - 2.0 * k)
+			var seat := seat_point(c)
+			hero.global_position = (_entry.from as Vector3).lerp(seat, e)
+			hero.yaw = lerp_angle(hero.auto_face, c.global_rotation.y, e)
+			hero.model.rotation.y = hero.yaw
+			if k >= 1.0:
+				_entry = {}
+				hero.hold = false
+				hero.auto = false
+				car = c
+				car.freeze = false
+				car.sleeping = false
+				hero.visible = false
+				hero.process_mode = Node.PROCESS_MODE_DISABLED
+				_car_cam_yaw = car.rotation.y
+				_cam_k = 0.0
+				_play("door_shut", car.global_position)
+
+
+## E in a slow car: the door opens, the hero climbs out beside it, the door shuts behind
+var _exit := {}
+
+
+func _begin_exit() -> void:
+	if not _exit.is_empty() or car.linear_velocity.length() > 6.0:
+		return
+	var c := car
+	car.idle()
+	car = null
+	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
+	hero.visible = true
+	hero.hold = true
+	hero.velocity = Vector3.ZERO
+	hero.global_position = seat_point(c)
+	hero.reset_physics_interpolation()
+	hero.yaw = c.global_rotation.y
+	cam_yaw = c.rotation.y + PI
+	_play("door_open", c.global_position)
+	_exit = {"car": c, "t": 0.0, "shut": false}
+
+
+func _tick_exit(dt: float) -> void:
+	var c: Car = _exit.car
+	if not is_instance_valid(c):
+		hero.hold = false
+		_exit = {}
+		return
+	_exit.t += dt
+	var k := clampf(_exit.t / 0.55, 0.0, 1.0)
+	var e := k * k * (3.0 - 2.0 * k)
+	var out := c.door_point() + Vector3(0, 0.05, 0)
+	hero.global_position = seat_point(c).lerp(out, e)
+	hero.yaw = lerp_angle(c.global_rotation.y, c.global_rotation.y + PI / 2.0, e)
+	hero.model.rotation.y = hero.yaw
+	if k >= 1.0 and not _exit.shut:
+		_exit.shut = true
+		hero.hold = false
+		hero.reset_physics_interpolation()
+	if _exit.t > 0.9:
+		_play("door_shut", c.global_position)
+		_exit = {}
+
+
 ## the hero gets out (pushed: how far from the door the owner shoves them)
 func _leave_car(pushed: float) -> void:
 	var p := car.door_point() + (car.door_point() - car.global_position).normalized() * pushed
@@ -631,7 +767,10 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("menu"):
 		_show_menu(not menu.visible)
 	elif e.is_action_pressed("enter") and not menu.visible:
-		_toggle_car()
+		if car:
+			_begin_exit()
+		else:
+			_begin_entry()
 	elif e is InputEventKey and e.pressed and not e.echo and car == null and not menu.visible and \
 			e.physical_keycode in [KEY_1, KEY_2, KEY_3, KEY_Q, KEY_R]:
 		match e.physical_keycode:
@@ -653,6 +792,7 @@ func _physics_process(dt: float) -> void:
 	_phase = "physics"
 	if get_tree().paused:
 		return
+	Ped.player_pos = hero.global_position if car == null else Vector3(1e9, 0, 0)
 	if car:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
 		var st := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
@@ -717,6 +857,10 @@ func _process(dt: float) -> void:
 				print("SELFTEST frames avg_ms=", snappedf(_frame_sum / _frames, 0.01), " worst_ms=", snappedf(_spike, 0.1))
 				_spike = 0.0
 		_last_us = now
+	if not _entry.is_empty():
+		_tick_entry(dt)
+	if not _exit.is_empty():
+		_tick_exit(dt)
 	if car:
 		# chase camera: swings in behind the car, the mouse can look around and it drifts back
 		# the car as drawn this frame (between two physics ticks), so it does not judder against the camera
@@ -732,8 +876,14 @@ func _process(dt: float) -> void:
 		var back := Vector3(sin(_car_cam_yaw), 0, cos(_car_cam_yaw))
 		var target := cxf.origin + Vector3(0, 1.3, 0)
 		var want := target - back * dist + Vector3(0, 1.6 + cam_pitch * -2.0, 0)
-		cam.global_position = cam.global_position.lerp(want, 1.0 - exp(-10.0 * dt))
-		cam.look_at(target + back * 2.0, Vector3.UP)
+		# just in: the camera eases round from the walking view instead of jumping behind the car
+		_cam_k = minf(_cam_k + dt / 0.9, 1.0)
+		cam.global_position = cam.global_position.lerp(want, 1.0 - exp(-lerpf(3.0, 10.0, _cam_k) * dt))
+		var look := target + back * 2.0
+		if _cam_k < 1.0:
+			var cur := cam.global_position - cam.global_transform.basis.z * 6.0
+			look = cur.lerp(look, lerpf(0.15, 1.0, _cam_k * _cam_k))
+		cam.look_at(look, Vector3.UP)
 		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
 		hud_speed.text = "%d km/soat" % int(car.speed_kmh())
 		arsenal.tick(dt, false)
@@ -771,8 +921,8 @@ func _process(dt: float) -> void:
 		hud_speed.text = ""
 		hud_ammo.text = arsenal.ammo_text()
 		hud_cross.visible = arsenal.kind != 0 and ak > 0.3
-		var near := _nearest_car(hero.global_position, 3.2)
-		hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 2.6) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
+		var near := _nearest_car(hero.global_position, 4.5)
+		hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
 	hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
@@ -822,6 +972,8 @@ func _respawn(caption: String) -> void:
 	if _test_mode:
 		print("SELFTEST respawn: ", caption)
 	await get_tree().create_timer(2.2).timeout
+	_cancel_entry()
+	_exit = {}
 	if car:
 		_toggle_car()
 		if car:
@@ -1163,10 +1315,27 @@ func _selftest() -> void:
 		drivers.clear()
 		await tree.physics_frame
 	var c := _nearest_car(hero.global_position, 999.0)
-	hero.global_position = c.door_point()
+	# walk up to the door from a few metres away, open it, climb in
+	var outward := c.door_point() - c.global_position
+	outward.y = 0.0
+	hero.global_position = c.door_point() + outward.normalized() * 2.5 + Vector3(0, 0.2, 0)
 	hero.reset_physics_interpolation()
 	await tree.physics_frame
-	_toggle_car()
+	_begin_entry()
+	var ef := 0
+	var phases := {}
+	while car == null and ef < 420:
+		await tree.physics_frame
+		ef += 1
+		if not _entry.is_empty():
+			phases[_entry.phase] = true
+	print("SELFTEST walked in, in car=", car != null, " frames=", ef, " phases=", phases.keys(), " hero hidden=", not hero.visible)
+	if car == null:
+		_cancel_entry()
+		hero.global_position = c.door_point()
+		hero.reset_physics_interpolation()
+		await tree.physics_frame
+		_toggle_car()
 	print("SELFTEST in car=", car != null, " model=", car.model_id if car else "")
 	var c0 := car.global_position
 	var fwd := car.global_transform.basis.z
@@ -1192,8 +1361,14 @@ func _selftest() -> void:
 			break
 	Input.action_release("move_back")
 	print("SELFTEST braked speed=", int(car.speed_kmh()))
-	_toggle_car()
-	print("SELFTEST out of car=", car == null, " hero visible=", hero.visible)
+	var oc := car
+	_begin_exit()
+	for i in 90:
+		await tree.physics_frame
+	if car:
+		_toggle_car()
+	print("SELFTEST out of car=", car == null, " hero visible=", hero.visible, " exit done=", _exit.is_empty(),
+		" hold=", hero.hold, " from door=", snappedf(hero.global_position.distance_to(oc.door_point()), 0.01))
 	# guns and police: shoot the nearest person, see the stars come and a police car close in
 	var target: Ped = null
 	for pd in traffic.peds:
