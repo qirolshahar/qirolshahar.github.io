@@ -21,7 +21,7 @@ var hud_fps: Label
 var menu: Control
 var _sharpen: ColorRect
 var quality := 1
-var shadows := false
+var shadows := true
 var _fps_acc := 0.0
 var _fps_n := 0
 var _fps_t := -8.0
@@ -398,7 +398,7 @@ func _environment() -> void:
 	# fill light mostly neutral: all-sky fill tints grey asphalt and pavements blue
 	env.ambient_light_sky_contribution = 0.35
 	env.ambient_light_color = Color(0.66, 0.65, 0.62)
-	env.ambient_light_energy = 0.8
+	env.ambient_light_energy = 0.72
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.0
@@ -416,20 +416,20 @@ func _environment() -> void:
 	env.fog_sky_affect = 0.25
 	env.adjustment_enabled = true
 	# a little more contrast and less colour: the muted, filmic grade of a real street rather than toy colours
-	env.adjustment_contrast = 1.12
-	env.adjustment_saturation = 1.0
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.06
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(-35.0), 0)
-	sun.light_energy = 1.9
+	sun.light_energy = 1.55
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.directional_shadow_max_distance = 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.2
-	sun.shadow_blur = 0.8
+	sun.shadow_bias = 0.025
+	sun.shadow_normal_bias = 0.8
+	sun.shadow_blur = 0.55
 	add_child(sun)
 
 
@@ -492,8 +492,8 @@ func _apply_quality() -> void:
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
-		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, QUALITY_NAMES.size() - 1)
-		shadows = bool(cf.get_value("gfx2", "shadows", false))
+		quality = clampi(int(cf.get_value("gfx2", "quality", 2)), 0, QUALITY_NAMES.size() - 1)
+		shadows = bool(cf.get_value("gfx2", "shadows", not _light()))
 		time_mode = clampi(int(cf.get_value("world", "time", 0)), 0, 2)
 		var fs := bool(cf.get_value("gfx", "fullscreen", false))
 		if fs:
