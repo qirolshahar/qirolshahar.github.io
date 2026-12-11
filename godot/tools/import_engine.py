@@ -1,9 +1,10 @@
-"""Builds the engine loops (sfx/engine_on_*.wav, engine_off_*.wav) from a set of steady-rpm engine recordings.
+"""Builds one engine set's loops (sfx/engines/SET/engine_on_*.wav, engine_off_*.wav) from steady-rpm recordings.
 
 The recordings are one file per rpm (name-N.wav with N*1000 rpm), as in Stunt Rally 3's data/sounds/engines
 (CC-BY 4.0, by CryHam, recorded from engine-sim). Each game layer takes the nearest recording, shifts it to the
 layer's exact rpm by resampling, keeps a seamless loop, and makes a softer off-throttle copy (less top end, a little
-uneven). Usage: python3 tools/import_engine.py SRC_DIR SET_NAME [OUT_DIR]
+uneven). Usage: python3 tools/import_engine.py SRC_DIR SET_NAME [SET_NAME ...]   (the game maps car models to sets in
+scripts/soundscape.gd, ENGINE_OF)
 """
 import os, sys, wave
 import numpy as np
@@ -44,18 +45,18 @@ def make_loop(y, secs=2.0, fade=0.12):
     return seg - seg.mean()
 
 
-def main():
-    src, name = sys.argv[1], sys.argv[2]
-    if len(sys.argv) > 3:
-        M.OUT = sys.argv[3]
-        os.makedirs(M.OUT, exist_ok=True)
+def import_set(src, name):
+    M.OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sfx", "engines", name)
+    os.makedirs(M.OUT, exist_ok=True)
     recs = {}
     for fn in os.listdir(src):
         if fn.startswith(name + "-") and fn.endswith(".wav"):
             try:
-                recs[int(fn[len(name) + 1:-4]) * 1000] = os.path.join(src, fn)
+                k = int(fn[len(name) + 1:-4])
             except ValueError:
-                pass
+                continue
+            if k > 0:
+                recs[k * 1000] = os.path.join(src, fn)
     rng = np.random.default_rng(7)
     for r in M.ENGINE_RPMS:
         r0 = min(recs, key=lambda q: abs(np.log(q / r)))
@@ -69,7 +70,12 @@ def main():
         off = M.shape_circular(loop, M.highpass_resp(f, 30, 2) * M.lowpass_resp(f, 700 + r * 0.12, 2))
         wob = 1 + 0.08 * M.shape_circular(rng.standard_normal(len(off)), M.lowpass_resp(f, 12, 2)) / 0.05
         M.write_loop("engine_off_%d" % r, off * np.clip(wob, 0.6, 1.4), 0.17)
-        print(r, "from", os.path.basename(recs[r0]), "x%.3f" % (r / r0))
+        print(name, r, "from", os.path.basename(recs[r0]), "x%.3f" % (r / r0))
+
+
+def main():
+    for name in sys.argv[2:]:
+        import_set(sys.argv[1], name)
 
 
 if __name__ == "__main__":

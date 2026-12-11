@@ -265,6 +265,35 @@ def engine_loop_wg(rpm, on_load, seed):
     return y, cycles * SR / n * 120.0
 
 
+
+def ev_loop(rpm, on_load, seed):
+    """An electric car's motor: a clean whine that rises with speed (the motor's magnetic orders and the reduction
+    gear's mesh), a little inverter hiss, and almost nothing else. Every tone sits on an exact bin so the loop is seamless."""
+    rng = np.random.default_rng(seed)
+    secs = 2.0
+    n = int(SR * secs)
+    shaft = rpm * 2.0 / 60.0                       # the motor turns about twice as fast as an engine would here
+    spec = np.zeros(n // 2 + 1, complex)
+
+    def tone(fq, amp):
+        k = int(round(fq * secs))
+        if 0 < k < len(spec) - 1:
+            spec[k] += amp * np.exp(2j * np.pi * rng.random()) * n / 2
+
+    g = 1.0 if on_load else 0.45
+    for order, a in ((8, 1.0), (16, 0.35), (24, 0.12), (48, 0.05)):
+        tone(shaft * order, a * g)
+    tone(shaft * 8 * 1.003, 0.25 * g)               # a slow beat between the two motor halves
+    tone(shaft * 3.1, 0.5)                          # the reduction gear's mesh, there on and off the pedal
+    tone(shaft * 6.2, 0.18)
+    y = np.fft.irfft(spec, n)
+    f = freqs(n)
+    hiss = colored_loop(rng, secs, lambda ff: peak(ff, 2600, 3, 1.0) + 0.3 * lowpass_resp(ff, 300), n)
+    y = y / (np.std(y) + 1e-9) + hiss / (np.std(hiss) + 1e-9) * (0.25 if on_load else 0.12)
+    rumble = colored_loop(rng, secs, lambda ff: lowpass_resp(ff, 90, 2), n)
+    y += rumble / (np.std(rumble) + 1e-9) * 0.5
+    return shape_circular(y, highpass_resp(f, 30, 2) * lowpass_resp(f, 9000, 2))
+
 # ------------------------------------------------------------------------------------------------ tyres, wind, scrape
 def skid_loop(seed):
     rng = np.random.default_rng(seed)
@@ -460,15 +489,25 @@ def bump(seed):
 
 
 def main():
+    global OUT
     os.makedirs(OUT, exist_ok=True)
     report = []
     # the engine loops now come from recordings (tools/import_engine.py); --synth-engine makes the synthetic ones
+    base = OUT
+    OUT = os.path.join(base, "engines", "ev")                        # the electric cars' motor
+    os.makedirs(OUT, exist_ok=True)
+    for i, rpm in enumerate(ENGINE_RPMS):
+        for on in (True, False):
+            write_loop("engine_%s_%d" % ("on" if on else "off", rpm), ev_loop(rpm, on, 300 + i * 2 + on), 0.2 if on else 0.12)
+    OUT = os.path.join(base, "engines", "synth")                     # the old synthetic six, only on request
     for i, rpm in enumerate(ENGINE_RPMS if "--synth-engine" in sys.argv else []):
+        os.makedirs(OUT, exist_ok=True)
         for on in (True, False):
             y, real = engine_loop_wg(rpm, on, 100 + i * 2 + (0 if on else 1))
             nm = "engine_%s_%d" % ("on" if on else "off", rpm)
             write_loop(nm, y, 0.24 if on else 0.17)
             report.append("%s %.1f rpm %.2fs" % (nm, real, len(y) / SR))
+    OUT = base
     write_loop("skid", skid_loop(7), 0.22)
     write_loop("road", road_loop(8), 0.2)
     write_loop("wind", wind_loop(9), 0.2)

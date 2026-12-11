@@ -5,11 +5,26 @@ extends Node
 ## wind, tyre squeal when the car slides or brakes hard, brake squeal as it stops, a clunk at each gear change,
 ## metal scraping along walls, crashes that grow with the impact, the thud of hitting a person, bumps,
 ## the engines of the cars driving past, the city's hum, distant horns, birds by day, crickets at night, footsteps.
-## The vehicle and impact sounds are made by tools/make_sfx.py (in sfx/); the ambience is synthesized while the game loads.
+## Each car model has its own engine (ENGINE_OF, sfx/engines/<set>/, from tools/import_engine.py); the other vehicle and
+## impact sounds are made by tools/make_sfx.py (in sfx/); the ambience is synthesized while the game loads.
 
 const RATE := 22050
 const RPMS := [800.0, 1500.0, 2500.0, 3500.0, 4800.0, 6200.0]
 const GEARS := [0.0, 8.5, 16.0, 24.0, 33.0, 44.0, 60.0]   ## m/s where each gear tops out
+## Which engine each car model has (sfx/engines/<set>/). The recorded sets are from Stunt Rally 3 (CryHam, CC BY 4.0,
+## made in engine-sim); "ev" is an electric motor made by tools/make_sfx.py. Models not listed get DEFAULT_ENGINE.
+const DEFAULT_ENGINE := "tsu"
+const ENGINE_OF := {
+	"mercedes_sl65amg_2008_black": "v12d", "audi_q7_2015": "b-v8", "mercedes_g_class_2008": "b-v8",
+	"generic_suv_1965": "gv8", "generic_wagon_1980": "ct-v8", "mazda_titan_1992": "ds8",
+	"bmw_x4_2014": "b-i6r", "nissan_skyline_gtr_1989": "b-i6r", "volvo_v60_polestar_2013": "b-i6r",
+	"nissan_350z_2003": "b-i6r", "generic_sedan_1999": "b-v8", "generic_sedan_2003": "b-v8", "audi_tt_2014_roadster": "tsp", "honda_prelude_1983": "su-mid",
+	"mini_countryman_2017": "su-mid", "chevrolet_cobalt_2014": "su-low", "dacia_duster_2010": "su-low",
+	"generic_sedan_1990": "su-low", "generic_sedan_1994": "su-low", "generic_sedan_1998": "su-low",
+	"fiat_ducato_2014": "ds8", "iveco_daily_1982": "ds8", "iveco_daily_2019": "ds8", "mercedes_sprinter_2006": "ds8",
+	"mitsubishi_delica_1986": "ds8", "shacman_x6000_2019": "ds8", "generic_van_1992": "ds8",
+	"tesla_model3_2017": "ev", "hyundai_ioniq_5_2022": "ev", "volvo_ex30_2024": "ev", "gmc_hummer_2021": "ev",
+}
 
 var main: Node
 var _on: Array[AudioStreamPlayer] = []      ## engine layers, throttle open
@@ -45,6 +60,8 @@ var _fast_brake := false
 var _prev_vel := Vector3.ZERO
 var _impact_t := 0.0
 var _engine_on := false
+var _set := ""                                ## the engine set the layers hold now
+var _pass_set: Array[String] = ["", "", ""]   ## and the one each passing-car voice holds
 var _horn_t := 8.0
 var _bird_t := 3.0
 var _walked := 0.0
@@ -58,8 +75,9 @@ func setup(m: Node) -> void:
 	main = m
 	_rng.randomize()
 	for r in RPMS:
-		_on.append(_player2d(_sfx("engine_on_%d" % int(r)), -80.0))
-		_off.append(_player2d(_sfx("engine_off_%d" % int(r)), -80.0))
+		_on.append(_player2d(null, -80.0))
+		_off.append(_player2d(null, -80.0))
+	_use_engine(DEFAULT_ENGINE)
 	_road = _player2d(_sfx("road"), -80.0)
 	_wind = _player2d(_sfx("wind"), -80.0)
 	_skid = _player2d(_sfx("skid"), -80.0)
@@ -83,7 +101,7 @@ func setup(m: Node) -> void:
 	_night = _player2d(_make_crickets(), -60.0)
 	_city.play()
 	_night.play()
-	var by: AudioStream = _sfx("engine_on_1500")
+	var by: AudioStream = _engine_sfx(DEFAULT_ENGINE, "on", 1500.0)
 	for i in 3:
 		var p := AudioStreamPlayer3D.new()
 		p.stream = by
@@ -115,6 +133,28 @@ func setup(m: Node) -> void:
 
 func _sfx(n: String) -> AudioStream:
 	return load("res://sfx/" + n + ".wav") as AudioStream
+
+
+static func engine_of(model: String) -> String:
+	return ENGINE_OF.get(model, DEFAULT_ENGINE)
+
+
+func _engine_sfx(set_name: String, kind: String, rpm: float) -> AudioStream:
+	return load("res://sfx/engines/%s/engine_%s_%d.wav" % [set_name, kind, int(rpm)]) as AudioStream
+
+
+## put another engine's recordings into the layers (when the player gets into a different car)
+func _use_engine(set_name: String) -> void:
+	if set_name == _set:
+		return
+	_set = set_name
+	for k in RPMS.size():
+		var was := _on[k].playing
+		_on[k].stream = _engine_sfx(set_name, "on", RPMS[k])
+		_off[k].stream = _engine_sfx(set_name, "off", RPMS[k])
+		if was:
+			_on[k].play(_rng.randf() * 0.5)
+			_off[k].play(_rng.randf() * 0.5)
 
 
 func _player2d(s: AudioStream, db: float) -> AudioStreamPlayer:
@@ -184,6 +224,7 @@ func _tick_engine(dt: float, car: Car) -> void:
 		_skid_v = 0.0
 		_scrape_v = 0.0
 		return
+	_use_engine(engine_of(car.model_id))
 	if not _engine_on or not _on[0].playing:
 		_engine_on = true
 		for p in _on + _off + [_road, _wind, _skid, _scrape]:
@@ -198,8 +239,9 @@ func _tick_engine(dt: float, car: Car) -> void:
 	var pushing := (th > 0.05 and fwd_v > -1.0) or (th < -0.05 and fwd_v < 1.0)   # throttle, or reversing
 	_thr = lerpf(_thr, absf(th) if pushing else 0.0, 1.0 - exp(-10.0 * dt))
 	# gearbox: which gear this speed is in, and how far through it
+	var ev := _set == "ev"
 	var g := 1
-	while g < GEARS.size() - 1 and v > GEARS[g]:
+	while not ev and g < GEARS.size() - 1 and v > GEARS[g]:
 		g += 1
 	if g != _gear:
 		if g > _gear and _thr > 0.3:
@@ -212,7 +254,9 @@ func _tick_engine(dt: float, car: Car) -> void:
 	var hi: float = GEARS[g]
 	var f := clampf((v - lo) / maxf(hi - lo, 0.1), 0.0, 1.0)
 	var want := lerpf(1700.0 if g > 1 else 850.0, 5800.0, f)
-	if v < 1.5:
+	if ev:
+		want = 820.0 + clampf(v / 50.0, 0.0, 1.0) * 5300.0    # an electric motor: one gear, the whine just follows speed
+	if v < 1.5 and not ev:
 		want = 820.0 + _thr * 3200.0          # standing: revving in neutral
 	if car.handbraking and _thr > 0.3:
 		want = maxf(want, 2500.0 + _thr * 2500.0)
@@ -345,6 +389,11 @@ func _tick_passing(dt: float, car: Car) -> void:
 			p.volume_db = move_toward(p.volume_db, -60.0, dt * 60.0)
 			continue
 		var tc: TrafficCar = t
+		var es := engine_of(tc.model_id)
+		if es != _pass_set[i]:                # each passing car with its own engine
+			_pass_set[i] = es
+			p.stream = _engine_sfx(es, "on", 1500.0)
+			p.play(_rng.randf() * 1.2)
 		p.global_position = tc.where
 		var r := 900.0 + clampf(tc.speed / 14.0, 0.0, 1.0) * 2200.0
 		p.pitch_scale = lerpf(p.pitch_scale, clampf(r / 1500.0, 0.6, 2.0), 1.0 - exp(-4.0 * dt))

@@ -1217,7 +1217,7 @@ func _hud() -> void:
 		_save_settings())
 	box.add_child(fs)
 	var cr := Label.new()   # CC-BY 4.0 asks for this credit
-	cr.text = "Motor ovozi: CryHam, Stunt Rally 3 (engine-sim), CC-BY 4.0"
+	cr.text = "Motor ovozlari: CryHam, Stunt Rally 3 (engine-sim), CC-BY 4.0"
 	cr.add_theme_font_size_override("font_size", 12)
 	cr.modulate = Color(1, 1, 1, 0.6)
 	cr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
