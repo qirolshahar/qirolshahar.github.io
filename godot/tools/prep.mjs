@@ -24,6 +24,7 @@ for(const s of ['uz0','f1','f2','uz1','gl0','of5','of6','gl1','rs0','lf0','rs1',
   for(const k of ['_c','_e','_n'])if(fs.existsSync(path.join(R,'assets/tex',s+k+'.jpg')))add('assets/tex/'+s+k+'.jpg','tex/'+s+k+'.jpg');
 for(const f of list('assets/decals'))if(f.startsWith('ad_')||f.startsWith('police_'))add('assets/decals/'+f,'decals/'+f);
 for(const f of list('assets/sfx/fx'))add('assets/sfx/fx/'+f,'sfx/'+f);
+add('assets/sfx/step_stone01.mp3','sfx/step_stone01.mp3');
 let n=0,dec=0;
 for(const [src,dst] of jobs){
   fs.mkdirSync(path.dirname(dst),{recursive:true});

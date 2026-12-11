@@ -36,6 +36,7 @@ var _test_mode := false
 var traffic: Traffic
 var arsenal: Arsenal
 var police: Police
+var sound: Soundscape
 var interiors: Interiors
 var money := 500
 var hud_money: Label
@@ -155,6 +156,13 @@ func _ready() -> void:
 			time_mode = 0
 	daynight.mode = time_mode
 	daynight.setup(self)
+	sound = Soundscape.new()
+	sound.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(sound)
+	var t_snd := Time.get_ticks_msec()
+	sound.setup(self)
+	if _test_mode:
+		print("SELFTEST sound made in ", Time.get_ticks_msec() - t_snd, " ms")
 	_prewarm()
 	for n in ["door_open", "door_shut", "horn", "crash", "punch", "pistol", "rifle"]:
 		var st := load("res://assets/sfx/" + n + ".mp3") as AudioStream
@@ -927,6 +935,7 @@ func _process(dt: float) -> void:
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
 	daynight.step(dt)
+	sound.step(dt)
 	hud_clock.text = daynight.clock_text() if time_mode == 0 else ""
 	missions.tick(dt)
 	hud_mission.text = missions.hud_text()
@@ -1448,8 +1457,19 @@ func _shots(dir: String) -> void:
 			var r := f.cross(Vector3.UP)
 			cam.global_position = hero.global_position + Vector3(0, 1.6, 0) + f * 0.5 - r * 1.7
 			cam.look_at(hero.global_position + Vector3(0, 1.35, 0) + f * 0.3, Vector3.UP)],
+		["entry", func():
+			test_cam = false
+			arsenal.force_aim = false; arsenal.force_fire = false; arsenal.select(0)
+			var c := _nearest_car(hero.global_position, 999.0)
+			var o := c.door_point() - c.global_position
+			o.y = 0.0
+			hero.global_position = c.door_point() + o.normalized() * 2.0 + Vector3(0, 0.2, 0)
+			hero.reset_physics_interpolation()
+			cam_yaw = atan2(o.x, o.z) + 0.5; cam_pitch = -0.1
+			_begin_entry()],
 		["car", func():
 			test_cam = false
+			_cancel_entry()
 			arsenal.force_aim = false; arsenal.force_fire = false; arsenal.select(0)
 			var c := _nearest_car(hero.global_position, 999.0)
 			hero.global_position = c.door_point()
@@ -1461,8 +1481,15 @@ func _shots(dir: String) -> void:
 		if not only.is_empty() and not only.has(v[0]):
 			continue
 		(v[1] as Callable).call()
-		for i in (90 if v[0] == "drive" else 40):
-			await tree.process_frame
+		if v[0] == "entry":
+			# the moment the door is open and the hero turns to climb in
+			for i in 400:
+				await tree.process_frame
+				if _entry.is_empty() or (_entry.phase == "in" and _entry.t > 0.15):
+					break
+		else:
+			for i in (90 if v[0] == "drive" else 40):
+				await tree.process_frame
 		var img := get_viewport().get_texture().get_image()
 		img.save_jpg(dir + "/" + v[0] + ".jpg", 0.85)
 		if v[0] == "street":
