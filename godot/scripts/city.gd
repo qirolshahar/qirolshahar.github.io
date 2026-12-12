@@ -37,6 +37,7 @@ const SPECIAL_LOTS := {
 	Vector4i(6, 6, 1, 1): "mall", Vector4i(5, 4, 0, 1): "commercial", Vector4i(6, 4, 1, 0): "bank",
 	Vector4i(4, 5, 1, 1): "commercial", Vector4i(4, 6, 0, 0): "commercial",
 	Vector4i(3, 8, 0, 0): "gas", Vector4i(8, 3, 1, 1): "gas", Vector4i(8, 8, 1, 0): "gas",
+	Vector4i(6, 5, 0, 1): "dealer",
 }
 
 var blocks: Array = []          ## {bx, bz, x0, z0, type}
@@ -47,6 +48,7 @@ var relief: Relief
 var landmarks: Array = []       ## centres of the madrasas and mosques, for the minimap
 var landmark_fronts: Array = [] ## the way each one faces
 var repair_spots: Array = []  ## Vector3 on the road in front of each petrol station: the car workshop marker
+var dealer_lot: Array = []     ## [x0, z0, x1, z1, front (+1 / -1 along z)] of the car dealer's open lot
 var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z)] for buildings you can enter
 var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
@@ -913,6 +915,9 @@ func _build_buildings() -> void:
 				var zone: String = b.type
 				var model: String
 				var th: float
+				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] == "dealer":
+					dealer_lot = [lx0, lz0, lx0 + 30.0, lz0 + 30.0, -1 if lb == 0 else 1]
+					continue
 				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] in ["bank", "shop"]:
 					special_places.append([SPECIAL_LOTS[key], lx0, lz0, lx0 + 30.0, lz0 + 30.0, -1 if lb == 0 else 1])
 					continue

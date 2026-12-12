@@ -44,6 +44,9 @@ var sound: Soundscape
 var radio: Radio
 var interiors: Interiors
 var money := 500
+var dealer: Node3D = null      ## the car dealer downtown (dealer.gd)
+var owned_model := ""          ## the car the player bought at the dealer, kept between games
+var owned_color := Color.BLACK
 var engine_level := 0          ## engine upgrades bought at a workshop, 0..3, applied to whatever car the player drives
 var hud_money: Label
 var hud_clock: Label
@@ -119,6 +122,11 @@ func _ready() -> void:
 	hero.reset_physics_interpolation()
 	Car.draw_range = 130.0 if _light() else 260.0
 	_spawn_cars()
+	dealer = preload("res://scripts/dealer.gd").new()
+	dealer.name = "Dealer"
+	dealer.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(dealer)
+	dealer.setup(self)
 	traffic = Traffic.new()
 	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(traffic)
@@ -252,6 +260,7 @@ const PROGRESS := "user://progress.cfg"
 var _progress_on := false
 var _saved_money := -1
 var _saved_engine := -1
+var _saved_owned := ""
 
 
 func _load_progress() -> void:
@@ -259,16 +268,28 @@ func _load_progress() -> void:
 	if cf.load(PROGRESS) == OK:
 		money = maxi(int(cf.get_value("player", "money", money)), 0)
 		engine_level = clampi(int(cf.get_value("player", "engine", 0)), 0, 3)
+		var om := str(cf.get_value("player", "owned_model", ""))
+		if om != "" and om in dealer_models():
+			owned_model = om
+			var oc = cf.get_value("player", "owned_color", Color.BLACK)
+			owned_color = oc if oc is Color else Color.BLACK
+			_place_owned_car()
+		var note := []
 		if money != 500:
-			show_msg("Saqlangan pulingiz: $%d" % money)
+			note.append("Saqlangan pulingiz: $%d" % money)
+		if owned_model != "":
+			note.append("mashinangiz yoningizda turibdi")
+		if not note.is_empty():
+			show_msg(", ".join(note))
 	_saved_money = money
 	_saved_engine = engine_level
+	_saved_owned = owned_model + str(owned_color)
 	_progress_on = true
 	var t := Timer.new()
 	t.wait_time = 4.0
 	t.process_mode = Node.PROCESS_MODE_ALWAYS
 	t.timeout.connect(func():
-		if money != _saved_money or engine_level != _saved_engine:
+		if money != _saved_money or engine_level != _saved_engine or owned_model + str(owned_color) != _saved_owned:
 			_save_progress())
 	add_child(t)
 	t.start()
@@ -281,9 +302,52 @@ func _save_progress() -> void:
 	cf.load(PROGRESS)
 	cf.set_value("player", "money", money)
 	cf.set_value("player", "engine", engine_level)
+	if owned_model != "":
+		cf.set_value("player", "owned_model", owned_model)
+		cf.set_value("player", "owned_color", owned_color)
 	if cf.save(PROGRESS) == OK:
 		_saved_money = money
 		_saved_engine = engine_level
+		_saved_owned = owned_model + str(owned_color)
+
+
+## the models the dealer sells (only these are accepted from the progress file)
+func dealer_models() -> Array:
+	var out := []
+	for st in preload("res://scripts/dealer.gd").STOCK:
+		out.append(st[0])
+	return out
+
+
+## called by the dealer when the player buys a car
+func set_owned_car(model: String, color: Color) -> void:
+	owned_model = model
+	owned_color = color
+	_save_progress()
+
+
+## at the start of a game the car the player bought stands in the parking spot nearest to them
+func _place_owned_car() -> void:
+	if parked.is_empty():
+		return
+	var old: Car = parked[0]
+	var xf := old.global_transform
+	var c := Car.create(owned_model, -1, owned_color)
+	if c == null:
+		return
+	cars.erase(old)
+	parked.erase(old)
+	old.queue_free()
+	c.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(c)
+	c.global_transform = xf
+	c.reset_physics_interpolation()
+	c.idle()
+	cars.append(c)
+	parked.insert(0, c)
+	get_tree().create_timer(1.5, false, true).timeout.connect(func():
+		if is_instance_valid(c) and c != car and c.driver == null and c.linear_velocity.length() < 0.3:
+			c.freeze = true)
 
 
 ## --savetest: money saved and read back through the real progress file (kept as it was afterwards)
@@ -294,14 +358,19 @@ func _save_test() -> void:
 	var first := money
 	money = 1234
 	engine_level = 2
+	set_owned_car("nissan_350z_2003", Color(0.6, 0.06, 0.06))
 	await get_tree().create_timer(5.0).timeout
 	var cf := ConfigFile.new()
 	cf.load(PROGRESS)
 	var on_disk := int(cf.get_value("player", "money", -1))
 	money = 77
 	engine_level = 0
+	owned_model = ""
 	_load_progress()
-	print("SAVETEST first=", first, " written=", on_disk, " loaded=", money, " engine=", engine_level)
+	await get_tree().process_frame
+	var placed: bool = not parked.is_empty() and parked[0].model_id == owned_model
+	print("SAVETEST first=", first, " written=", on_disk, " loaded=", money, " engine=", engine_level,
+		" owned=", owned_model, " color=", owned_color, " placed=", placed)
 	if keep.is_empty():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS))
 	else:
@@ -1059,6 +1128,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_R: arsenal.reload()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car and not menu.visible:
 		missions.buy_engine()
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car == null and not menu.visible:
+		dealer.try_buy()
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_R and car and not menu.visible:
@@ -2097,6 +2168,7 @@ func _shots(dir: String) -> void:
 		["hillside", func(): _view_at(Vector3(City.gl(9) + 5.0, 0.2, City.gl(10) + 30.0), 0.0, -0.04)],
 		["osma", func(): _view_at(Vector3(554.0, city.relief.susp_deck_at(554.0, 0.0) + 0.3, 2.5), -PI / 2.0, 0.12)],
 		["qayiq", func(): _view_at(Vector3(572.0, city.relief.ground_at(572.0, -62.0) + 0.3, -62.0), atan2(-32.0, 38.0), -0.16)],
+		["avtosalon", func(): _view_at(City.lift(Vector3(47.0, City.SIDEWALK_H, -10.0)) + Vector3(0, 0.3, 0), atan2(21.0, 18.0), 0.1)],
 		["osma_yon", func(): _view_at(Vector3(566.0, city.relief.ground_at(566.0, 78.0) + 0.3, 78.0), atan2(-34.0, 78.0), 0.16)],
 		["cafe", func():
 			var best: Array = city.cafes[0]
@@ -2331,7 +2403,40 @@ func _enter_test() -> void:
 	await _car_entry_test("jack", 0, true)
 	await _repair_test()
 	await _mission_test()
+	await _dealer_test()
 	quit_after_enter()
+
+
+## the car dealer: stand next to the first car for sale, buy it, and check it became a car the player can drive
+func _dealer_test() -> void:
+	var tree := get_tree()
+	if car != null:
+		car.linear_velocity = Vector3.ZERO
+		for i in 10:
+			await tree.physics_frame
+		_leave_car(0.0)
+		for i in 120:
+			await tree.physics_frame
+	var shown: int = dealer._display.size()
+	if shown == 0:
+		print("DEALERTEST no cars for sale")
+		return
+	var target: Car = dealer._display[0][0]
+	var price: int = int(dealer.STOCK[dealer._display[0][1]][2])
+	hero.global_position = target.global_position + target.global_transform.basis.x * 2.2 + Vector3(0, 0.3, 0)
+	hero.reset_physics_interpolation()
+	for i in 20:
+		await tree.physics_frame
+	var m0 := money
+	money = 3000
+	var poor: bool = dealer.try_buy()
+	money = 50000
+	var ok: bool = dealer.try_buy()
+	var paid := 50000 - money
+	money = m0
+	print("DEALERTEST for_sale=", shown, " poor_bought=", poor, " bought=", ok, " paid=", paid, " price=", price,
+		" drivable=", cars.has(target), " frozen=", target.freeze, " owned=", owned_model, " left=", dealer._display.size())
+	owned_model = ""
 
 
 ## drives (by placing the car) through the taxi, race and police escape jobs and prints how each ended
