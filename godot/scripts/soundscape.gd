@@ -35,6 +35,8 @@ var _skid: AudioStreamPlayer
 var _scrape: AudioStreamPlayer
 var _city: AudioStreamPlayer
 var _night: AudioStreamPlayer
+var _rain: AudioStreamPlayer                 ## rain (and the storm's thunder), from Weather
+var _storm: AudioStreamPlayer
 var _cafe: AudioStreamPlayer3D               ## people talking at the nearest pavement cafe
 var _cafe_t := 0.0
 var _gust: AudioStreamPlayer               ## the open-air wind out on the hills, louder the higher you stand
@@ -109,6 +111,8 @@ func setup(m: Node) -> void:
 	_cafe.max_distance = 40.0
 	_cafe.volume_db = -6.0
 	add_child(_cafe)
+	_rain = _player2d(_amb("amb_rain"), -80.0)
+	_storm = _player2d(_amb("amb_storm"), -80.0)
 	_city.play()
 	_night.play()
 	_gust = _player2d(_sfx("wind"), -80.0)
@@ -176,6 +180,18 @@ func _use_engine(set_name: String) -> void:
 		if was:
 			_on[k].play(_rng.randf() * 0.5)
 			_off[k].play(_rng.randf() * 0.5)
+
+
+## a looping recording faded towards a level; stopped while silent
+func _loop_to(p: AudioStreamPlayer, level: float, dt: float) -> void:
+	if level < 0.01 and p.volume_db < -50.0:
+		if p.playing:
+			p.stop()
+		return
+	if not p.playing:
+		p.volume_db = -60.0
+		p.play(_rng.randf() * 20.0)
+	p.volume_db = lerpf(p.volume_db, linear_to_db(level * 0.8 + 0.0001), 1.0 - exp(-1.5 * dt))
 
 
 func _player2d(s: AudioStream, db: float) -> AudioStreamPlayer:
@@ -352,6 +368,7 @@ func car_physics(car: Car, dt: float) -> void:
 	var hit := Vector3(dvel.x, 0, dvel.z).length() - dt * 15.0     # what normal driving can't do in one step
 	if hit > 2.0:
 		impact(hit, car.global_position)
+		car.hit(hit)
 	elif dvel.y > 2.2 and _impact_t <= 0.0:
 		_impact_t = 0.3
 		stats.bumps += 1
@@ -366,7 +383,12 @@ func _tick_city(dt: float, car: Car) -> void:
 	var out := smoothstep(560.0, 950.0, maxf(absf(at0.x), absf(at0.z)))
 	var high := clampf((at0.y - 15.0) / 70.0, 0.0, 1.0)
 	# (a car's cabin muffles the street)
-	var birds := clampf(1.0 - night * 1.6, 0.0, 1.0) * (0.35 if inside else 1.0)
+	var wx = main.weather
+	var rain: float = wx.rain if wx else 0.0
+	var storm: float = rain if wx and wx.state == "storm" else 0.0
+	var birds := clampf(1.0 - night * 1.6, 0.0, 1.0) * (0.35 if inside else 1.0) * (1.0 - clampf(rain * 1.5, 0.0, 1.0))
+	_loop_to(_rain, rain * (0.7 if inside else 1.0), dt)
+	_loop_to(_storm, storm * (0.6 if inside else 0.9), dt)
 	_city.volume_db = lerpf(_city.volume_db, linear_to_db(birds * 0.55 + 0.0001), 1.0 - exp(-2.0 * dt))
 	_cafe_t -= dt
 	if _cafe_t <= 0.0 and main.city:

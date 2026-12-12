@@ -6,6 +6,7 @@ render_mode cull_disabled;
 uniform sampler2D asphalt_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float width = 16.0;
 uniform float lanes = 1.0;   // 1: a dashed line between the two lanes each way
+uniform float wet = 0.0;     // rain: darker and glossy, so it mirrors the sky
 
 varying vec3 wpos;
 
@@ -31,6 +32,6 @@ void fragment() {
 	white = max(white, dash);
 	col = mix(col, vec3(0.95, 0.74, 0.14), yellow);
 	col = mix(col, vec3(0.92, 0.92, 0.88), white);
-	ALBEDO = col;
-	ROUGHNESS = mix(0.9, 0.6, max(yellow, white));
+	ALBEDO = col * mix(1.0, 0.6, wet * (1.0 - 0.5 * max(yellow, white)));
+	ROUGHNESS = mix(mix(0.9, 0.6, max(yellow, white)), 0.22, wet);
 }

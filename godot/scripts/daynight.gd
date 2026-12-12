@@ -92,6 +92,10 @@ func apply(force: bool) -> void:
 		sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(150.0), 0)
 		sun.light_energy = 0.22 * (1.0 - smoothstep(-10.0, -3.0, e))
 		sun.light_color = Color(0.55, 0.66, 1.0)
+	var wx = main.weather if "weather" in main else null
+	var cq: float = wx.cloud_q if wx else 0.0
+	if wx:
+		sun.light_energy *= wx.sun_k()
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
 	env.ambient_light_energy = lerpf(0.45, 0.66, day)
 	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
@@ -104,7 +108,13 @@ func apply(force: bool) -> void:
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
 	env.glow_bloom = lerpf(0.04, 0.08, night)
 	var fog_day := Color(0.84, 0.87, 0.92).lerp(Color(0.92, 0.66, 0.48), gold)
+	fog_day = fog_day.lerp(Color(0.62, 0.64, 0.67), clampf((wx.cloud + wx.fog) * 0.8, 0.0, 1.0) if wx else 0.0)
 	env.fog_light_color = fog_day.lerp(Color(0.05, 0.065, 0.1), night)
+	if wx:
+		env.fog_density = main.fog_base * wx.fog_k()
+		if wx.flash() > 0.0:
+			env.ambient_light_energy = 2.4
+			env.ambient_light_color = Color(0.85, 0.88, 1.0)
 	# the sky: only when its colours really change. Every change re-lights the whole sky (its light and reflections),
 	# which the light renderer does in one frame: done every few seconds, that was a regular hitch. In full daylight
 	# and deep night the colours stay the same, so nothing is redone at all.
@@ -115,10 +125,16 @@ func apply(force: bool) -> void:
 		var hor: Color = (_day_sky.hor as Color).lerp(Color(0.98, 0.56, 0.3), gold).lerp(Color(0.04, 0.05, 0.09), night)
 		var gh: Color = (_day_sky.gh as Color).lerp(hor * 0.8, gold).lerp(Color(0.03, 0.035, 0.05), night)
 		var gb: Color = (_day_sky.gb as Color).lerp(Color(0.01, 0.01, 0.015), night)
+		# overcast: a flat grey sky, darker at the top, in a few steps only (see Weather)
+		var grey := Color(0.5, 0.53, 0.57).lerp(Color(0.03, 0.035, 0.045), night)
+		top = top.lerp(grey * 0.85, cq * 0.85)
+		hor = hor.lerp(grey * 1.1, cq * 0.8)
+		gh = gh.lerp(grey, cq * 0.6)
 		var cur_top: Color = sm.get_shader_parameter("sky_top_color")
 		var cur_hor: Color = sm.get_shader_parameter("sky_horizon_color")
 		var cur_gh: Color = sm.get_shader_parameter("ground_horizon_color")
-		if force or _col_d(top, cur_top) + _col_d(hor, cur_hor) + _col_d(gh, cur_gh) > 0.004:
+		if force or _col_d(top, cur_top) + _col_d(hor, cur_hor) + _col_d(gh, cur_gh) > 0.004 or \
+				absf(float(sm.get_shader_parameter("cloud_cover")) - lerpf(0.55, 0.97, cq)) > 0.01:
 			sky_updates += 1
 			sm.set_shader_parameter("sky_top_color", top)
 			sm.set_shader_parameter("sky_horizon_color", hor)
@@ -128,7 +144,8 @@ func apply(force: bool) -> void:
 			sm.set_shader_parameter("sun_curve", lerpf(0.15, 0.05, night))
 			sm.set_shader_parameter("night", night)
 			sm.set_shader_parameter("cloud_color", Color(1, 1, 1).lerp(Color(1.0, 0.78, 0.6), gold))
-			sm.set_shader_parameter("cloud_shade", Color(0.72, 0.78, 0.88).lerp(Color(0.62, 0.48, 0.5), gold))
+			sm.set_shader_parameter("cloud_shade", Color(0.72, 0.78, 0.88).lerp(Color(0.62, 0.48, 0.5), gold).lerp(Color(0.45, 0.47, 0.5), cq))
+			sm.set_shader_parameter("cloud_cover", lerpf(0.55, 0.97, cq))
 	main.city.set_night(night)
 	Car.night_k = night
 	for hm in Car.head_mats:

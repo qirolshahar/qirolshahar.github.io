@@ -46,6 +46,7 @@ var lamp_heads := PackedVector3Array()   ## where each street lamp's light is, f
 var relief: Relief
 var landmarks: Array = []       ## centres of the madrasas and mosques, for the minimap
 var landmark_fronts: Array = [] ## the way each one faces
+var repair_spots: Array = []  ## Vector3 on the road in front of each petrol station: the car workshop marker
 var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z)] for buildings you can enter
 var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
@@ -802,6 +803,8 @@ func _build_buildings() -> void:
 					continue
 				if SPECIAL_LOTS.has(key):
 					model = SPECIAL_LOTS[key]
+					if model == "gas":
+						repair_spots.append(Vector3(lx0 + 15.0, ROAD_Y, lz0 - 7.0 if lb == 0 else lz0 + 37.0))
 					th = {"police": 16.0, "hospital": 25.0, "gas": 15.0}.get(model, 14.0)
 				else:
 					var pool: Array = POOLS.get(zone, POOLS.out)

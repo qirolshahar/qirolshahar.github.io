@@ -166,7 +166,8 @@ static func _rel_xform(n: Node, ancestor: Node) -> Transform3D:
 
 
 static var _mat_cache := {}
-static var draw_range := 260.0   ## how far cars are drawn (shorter on weak PCs)
+static var draw_range := 260.0
+static var grip_k := 1.0           ## less grip on wet roads (set by Weather)   ## how far cars are drawn (shorter on weak PCs)
 
 
 ## paint, glass and lamp materials; shared between cars of the same model and colour (fewer GPU state changes)
@@ -245,6 +246,8 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 			eng = max_engine * 0.55 * throttle
 	else:
 		brk = 2.0
+	# a battered engine pulls less and less
+	eng *= lerpf(1.0, 0.4, damage * damage)
 	braking = brk / max_brake if brk > 3.0 else 0.0
 	handbraking = handbrake
 	for wh in _wheels:
@@ -252,9 +255,11 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		wh.brake = brk
 		if handbrake and not wh.use_as_steering:
 			wh.brake = 40.0
-			wh.wheel_friction_slip = 1.1
+			wh.wheel_friction_slip = 1.1 * grip_k
 		elif not wh.use_as_steering:
-			wh.wheel_friction_slip = 2.4
+			wh.wheel_friction_slip = 2.4 * grip_k
+		else:
+			wh.wheel_friction_slip = 2.2 * grip_k
 	# keeps the tyres pressed to the road as speed builds (aerodynamic downforce), so the car does not go light
 	if _wheels.size() > 0 and _wheels[0].is_in_contact():
 		apply_central_force(-global_transform.basis.y * mass * minf(spd * spd * 0.0045, 6.0))
@@ -322,6 +327,143 @@ func _process(dt: float) -> void:
 		_door.basis = Basis(Vector3.UP, -DOOR_ANGLE * e) * _door_rest
 	if door_open == door_want and _door_shut_t < 0.0:
 		set_process(false)
+
+
+# ---------------------------------------------------------------- damage
+## 0 = like new .. 1 = wrecked: the paint goes dull and scratched, smoke rises from the bonnet (grey, then black),
+## the engine loses power and the driver's door no longer shuts. Repaired at a petrol station's workshop marker.
+var damage := 0.0
+var _smoke: CPUParticles3D = null
+var _dmg_level := 0
+var _own_mats := {}          ## the body materials this car had before it got its own scratched copies
+
+func hit(strength: float) -> void:
+	if strength < 3.0:
+		return
+	damage = minf(1.0, damage + (strength - 3.0) * 0.035)
+	_damage_look()
+
+
+func repair() -> void:
+	damage = 0.0
+	_damage_look()
+
+
+## a new colour from the workshop
+func repaint(c: Color) -> void:
+	paint_color = c
+	_own_mats.clear()
+	_dmg_level = 0
+	for mi in _mis:
+		var m: MeshInstance3D = mi
+		for si in m.mesh.get_surface_count():
+			var cur := m.get_surface_override_material(si)
+			if cur is StandardMaterial3D and (cur as StandardMaterial3D).clearcoat_enabled:
+				var nm := (cur as StandardMaterial3D).duplicate() as StandardMaterial3D
+				nm.albedo_color = c
+				m.set_surface_override_material(si, nm)
+
+
+func _damage_look() -> void:
+	# smoke from the bonnet from about half way
+	if damage >= 0.45:
+		if _smoke == null:
+			_smoke = _make_smoke()
+		_smoke.emitting = true
+		var k := clampf((damage - 0.45) / 0.55, 0.0, 1.0)
+		_smoke.amount = 14 if damage < 0.75 else 24
+		(_smoke.color_ramp as Gradient).set_color(0, Color(0.55, 0.55, 0.55, 0.5).lerp(Color(0.08, 0.08, 0.08, 0.8), k))
+		(_smoke.color_ramp as Gradient).set_color(1, Color(0.6, 0.6, 0.6, 0.0).lerp(Color(0.1, 0.1, 0.1, 0.0), k))
+	elif _smoke:
+		_smoke.emitting = false
+	# a door that no longer shuts properly
+	if damage >= 0.75 and door_want < 0.05 and driver == null:
+		door_want = 0.14
+		set_process(_door != null)
+	elif damage < 0.75 and door_want > 0.05 and door_want < 0.2:
+		door_want = 0.0
+		set_process(_door != null)
+	# dull, scratched paint (the car gets its own copy of its body material the first time)
+	var lvl := 0 if damage < 0.3 else (1 if damage < 0.65 else 2)
+	if lvl == _dmg_level:
+		return
+	_dmg_level = lvl
+	for mi in _mis:
+		var m: MeshInstance3D = mi
+		for si in m.mesh.get_surface_count():
+			var key := "%d|%d" % [m.get_instance_id(), si]
+			var cur := m.get_surface_override_material(si)
+			if not _own_mats.has(key):
+				if not (cur is StandardMaterial3D) or not (cur as StandardMaterial3D).clearcoat_enabled:
+					continue
+				_own_mats[key] = cur
+			var orig: StandardMaterial3D = _own_mats[key]
+			if lvl == 0:
+				m.set_surface_override_material(si, orig)
+				continue
+			var dm := orig.duplicate() as StandardMaterial3D
+			var f := 0.72 if lvl == 1 else 0.5
+			dm.albedo_color = orig.albedo_color.lerp(Color(0.3, 0.28, 0.26), 1.0 - f)
+			dm.roughness = 0.5 if lvl == 1 else 0.75
+			dm.metallic = orig.metallic * f
+			dm.clearcoat = 0.25 if lvl == 1 else 0.0
+			m.set_surface_override_material(si, dm)
+
+
+func _make_smoke() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 14
+	p.lifetime = 1.8
+	p.local_coords = false
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 18.0
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 1.4
+	p.gravity = Vector3(0, 0.9, 0)
+	p.damping_min = 0.4
+	p.damping_max = 0.8
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.1
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 0.35))
+	sc.add_point(Vector2(1, 1.6))
+	p.scale_amount_curve = sc
+	var q := QuadMesh.new()
+	q.size = Vector2(0.9, 0.9)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = _puff_tex()
+	q.material = mat
+	p.mesh = q
+	var g := Gradient.new()
+	g.set_color(0, Color(0.55, 0.55, 0.55, 0.5))
+	g.set_color(1, Color(0.6, 0.6, 0.6, 0.0))
+	p.color_ramp = g
+	p.position = Vector3(0, 0.95, length * 0.36)
+	p.visibility_range_end = 160.0
+	add_child(p)
+	return p
+
+
+static var _puff: Texture2D = null
+
+static func _puff_tex() -> Texture2D:
+	if _puff == null:
+		var gt := GradientTexture2D.new()
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(1.0, 0.5)
+		gt.width = 64
+		gt.height = 64
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		gt.gradient = g
+		_puff = gt
+	return _puff
 
 
 ## Only nearby cars cast a shadow: a far car's shadow is a few pixels but costs as much as the car itself.

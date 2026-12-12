@@ -16,6 +16,7 @@ var cam: Camera3D
 var env: Environment
 var sun: DirectionalLight3D
 var hud_speed: Label
+var hud_car_hp: Label
 var hud_hint: Label
 var hud_fps: Label
 var menu: Control
@@ -46,6 +47,9 @@ var money := 500
 var hud_money: Label
 var hud_clock: Label
 var daynight: DayNight
+var weather: Weather
+var fog_base := 0.0009          ## the depth fog of the chosen quality; the weather thickens it
+var weather_mode := 0
 var drivers: Array[JackedDriver] = []   ## people the player pulled out of their cars
 var time_mode := 0           ## 0 the clock runs, 1 always day, 2 always night
 var hud_mission: Label
@@ -188,6 +192,12 @@ func _ready() -> void:
 			time_mode = 0
 	daynight.mode = time_mode
 	daynight.setup(self)
+	weather = Weather.new()
+	weather.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(weather)
+	weather.setup(self)
+	if not _test_mode and weather.mode >= 0:
+		weather.set_mode(weather_mode)
 	sound = Soundscape.new()
 	sound.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(sound)
@@ -539,7 +549,8 @@ func _apply_quality() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [50.0, 65.0, 110.0, 200.0, 280.0][quality]
 	sun.directional_shadow_blend_splits = quality >= 4
-	env.fog_density = [0.0016, 0.0012, 0.0009, 0.0007, 0.0006][quality]
+	fog_base = [0.0016, 0.0012, 0.0009, 0.0007, 0.0006][quality]
+	env.fog_density = fog_base * (weather.fog_k() if weather else 1.0)
 	env.sdfgi_cascades = 6 if quality >= 4 else 4
 	env.ssr_max_steps = 96 if quality >= 4 else 48
 	# screen-space effects: cheap half-size versions below Ultra, the full ones on Ultra 4K
@@ -581,6 +592,7 @@ func _load_settings() -> void:
 		if int(cf.get_value("gfx2", "look", 0)) < 1:
 			shadows = true
 		time_mode = clampi(int(cf.get_value("world", "time", 0)), 0, 2)
+		weather_mode = clampi(int(cf.get_value("world", "weather", 0)), 0, Weather.NAMES.size() - 1)
 		var sc := ConfigFile.new()
 		if sc.load("user://safe.cfg") == OK and String(sc.get_value("safe", "pending", "")) == "lite":
 			quality = 0
@@ -602,6 +614,7 @@ func _save_settings() -> void:
 	cf.set_value("gfx2", "look", 1)
 	cf.set_value("gfx2", "shadows_user", _shadows_user)
 	cf.set_value("world", "time", time_mode)
+	cf.set_value("world", "weather", weather_mode)
 	cf.set_value("gfx", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
 	cf.save("user://settings.cfg")
 
@@ -1082,6 +1095,9 @@ func _process(dt: float) -> void:
 		cam.look_at(look, Vector3.UP)
 		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
 		hud_speed.text = "%d" % int(car.speed_kmh())
+		var hp := int(round((1.0 - car.damage) * 100.0))
+		hud_car_hp.text = "Mashina holati: %d%%" % hp
+		hud_car_hp.modulate = Color(1, 1, 1) if hp > 60 else (Color(1.0, 0.8, 0.35) if hp > 30 else Color(1.0, 0.45, 0.4))
 		arsenal.tick(dt, false)
 		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
 		hud_ammo.text = ""
@@ -1136,6 +1152,7 @@ func _process(dt: float) -> void:
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
 	daynight.step(dt)
+	weather.step(dt)
 	sound.step(dt)
 	radio.step(dt, car != null)
 	hud_clock.text = daynight.clock_text() if time_mode == 0 else ""
@@ -1334,7 +1351,13 @@ func _hud() -> void:
 	var srow := HBoxContainer.new()
 	srow.add_theme_constant_override("separation", 8)
 	srow.alignment = BoxContainer.ALIGNMENT_END
-	_p_speed.add_child(srow)
+	var scol := VBoxContainer.new()
+	scol.add_theme_constant_override("separation", 2)
+	_p_speed.add_child(scol)
+	scol.add_child(srow)
+	hud_car_hp = Hud.label(15, Hud.MUTED)
+	hud_car_hp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	scol.add_child(hud_car_hp)
 	hud_speed = Hud.label(46, Hud.TEXT)
 	hud_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	srow.add_child(hud_speed)
@@ -1435,6 +1458,23 @@ func _hud() -> void:
 			_save_settings()
 			_refresh_menu())
 		trow.add_child(tb)
+	var wl := Label.new()
+	wl.text = "Ob-havo"
+	box.add_child(wl)
+	var wrow := HBoxContainer.new()
+	wrow.name = "W"
+	box.add_child(wrow)
+	for i in Weather.NAMES.size():
+		var wb := Button.new()
+		wb.text = Weather.NAMES[i]
+		wb.toggle_mode = true
+		wb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wb.pressed.connect(func():
+			weather_mode = i
+			weather.set_mode(i)
+			_save_settings()
+			_refresh_menu())
+		wrow.add_child(wb)
 	var rl := Label.new()
 	var dx := RenderingServer.get_current_rendering_driver_name() == "opengl3_angle"
 	rl.text = "Render: " + ("Yengil" + (" (DirectX)" if dx else " (OpenGL)") if _light() else "To'liq (videokarta)")
@@ -1491,6 +1531,10 @@ func _refresh_menu() -> void:
 	if trow:
 		for i in trow.get_child_count():
 			(trow.get_child(i) as Button).button_pressed = i == time_mode
+	var wrow := menu.find_child("W", true, false)
+	if wrow:
+		for i in wrow.get_child_count():
+			(wrow.get_child(i) as Button).button_pressed = i == weather_mode
 
 
 func _show_menu(on: bool) -> void:
@@ -1927,6 +1971,13 @@ func _shots(dir: String) -> void:
 			var p: Vector3 = best[0] + (best[1] as Vector3) * 7.5 + (best[2] as Vector3) * 2.6
 			var to: Vector3 = (best[0] as Vector3) + (best[1] as Vector3) * 1.3 - p
 			_view_at(p, atan2(-to.x, -to.z) + 0.35, -0.12)],
+		["wreck", func():
+			var wc: Car = cars[0]
+			for k in 3:
+				wc.hit(13.0)
+			var at := wc.global_transform * Vector3(-wc.half_width - 3.5, 0.0, wc.length * 1.1)
+			var to := wc.global_position - at
+			_view_at(Vector3(at.x, wc.global_position.y + 0.2, at.z), atan2(-to.x, -to.z), -0.08)],
 		["rampsign", func(): _view_at(Vector3(530.0, 0.2, 6.0), -PI / 2.0, 0.05)],
 		["mtnroad", func(): _view_at(city.relief.mtn[40] + Vector3(0, 0.2, 0), atan2(-(city.relief.mtn[48] - city.relief.mtn[40]).x, -(city.relief.mtn[48] - city.relief.mtn[40]).z), 0.02)],
 		["ravine", func(): _view_ravine()],
@@ -2142,7 +2193,36 @@ func _enter_test() -> void:
 	await _car_entry_test("near_door", 1, false)
 	await _car_entry_test("far_side_holding_w", -1, true)
 	await _car_entry_test("jack", 0, true)
+	await _repair_test()
 	quit_after_enter()
+
+
+func _repair_test() -> void:
+	var tree := get_tree()
+	if car == null:
+		for pc in cars:
+			if pc.driver == null and pc.linear_velocity.length() < 0.5:
+				hero.global_position = pc.door_point() + Vector3(0, 0.4, 0)
+				hero.reset_physics_interpolation()
+				await tree.physics_frame
+				_toggle_car()
+				break
+	if car == null:
+		print("REPAIRTEST no car")
+		return
+	for k in 4:
+		car.hit(14.0)
+	var smoke := car._smoke != null and car._smoke.emitting
+	var dmg := car.damage
+	var m0 := money
+	var rp: Vector3 = city.repair_spots[0]
+	car.global_position = rp + Vector3(0, 1.0, 0)
+	car.linear_velocity = Vector3.ZERO
+	car.reset_physics_interpolation()
+	for i in 90:
+		await tree.physics_frame
+	print("REPAIRTEST damage=", snappedf(dmg, 0.01), " smoke=", smoke, " after=", snappedf(car.damage, 0.01), " paid=", m0 - money,
+		" hud=", hud_car_hp.text)
 
 
 ## one way of getting into a car: side 1 starts by the door, -1 on the far side, 0 next to a car from the traffic

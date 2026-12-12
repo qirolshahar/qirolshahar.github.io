@@ -20,6 +20,9 @@ var _rng := RandomNumberGenerator.new()
 var _mat_start: StandardMaterial3D
 var _mat_goal: StandardMaterial3D
 var _t := 0.0
+var _mat_fix: StandardMaterial3D
+var _repairs: Array = []
+var _fix_t := 0.0             ## seconds until the workshop can be used again
 
 const TITLES := {"bank": "BANK O'G'IRLIGI", "shop": "TUNGI DO'KON", "delivery": "MASHINA YETKAZISH"}
 const REWARD := {"bank": 5000, "shop": 1000, "delivery": 1500}
@@ -40,6 +43,27 @@ func setup(m: Node) -> void:
 	_add_start("delivery", main.city.spawn_point + Vector3(3.0, 0.0, -6.0))
 	if main._test_mode:
 		print("SELFTEST missions starts=", _starts.size(), " far=", _far_point(main.city.spawn_point).snappedf(0.1))
+	# car workshops by the petrol stations: drive in slowly to fix and respray the car
+	_mat_fix = _glow_mat(Color(0.3, 1.0, 0.45))
+	for rp in main.city.repair_spots:
+		var n := _marker(_mat_fix, 2.6)
+		n.position = rp
+		add_child(n)
+		var l := Label3D.new()
+		l.text = "TA'MIRLASH"
+		l.font_size = 40
+		l.outline_size = 10
+		l.outline_modulate = Color(0.05, 0.05, 0.06, 0.85)
+		l.modulate = Color(0.55, 1.0, 0.6)
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.position = Vector3(0, 3.2, 0)
+		l.pixel_size = 0.005
+		l.visibility_range_begin = 4.0
+		l.visibility_range_end = 120.0
+		n.add_child(l)
+		_repairs.append(rp)
+	if main._test_mode:
+		print("SELFTEST repair spots=", _repairs.size())
 	_goal = _marker(_mat_goal, 3.0)
 	_goal.visible = false
 	add_child(_goal)
@@ -144,6 +168,37 @@ func _add_start(kind: String, p: Vector3) -> void:
 	_starts.append({"kind": kind, "pos": p, "node": n})
 
 
+## a slow car in a workshop marker: fixed and resprayed for a price that grows with the damage; it also throws
+## off the police, unless they can see you drive in
+func _tick_repair(dt: float, pp: Vector3) -> void:
+	_mat_fix.albedo_color.a = 0.45 + 0.15 * sin(_t * 3.0)
+	_fix_t = maxf(_fix_t - dt, 0.0)
+	var c: Car = main.car
+	if c == null or _fix_t > 0.0:
+		return
+	for rp in _repairs:
+		if _flat_d(pp, rp) > 3.0 or c.linear_velocity.length() > 5.0:
+			continue
+		var wanted: bool = main.police.stars > 0
+		if c.damage < 0.02 and not wanted:
+			return
+		_fix_t = 6.0
+		if wanted and main.police._unseen < 2.0:
+			main.show_msg("Politsiya sizni ko'rib turibdi: avval ulardan qoching", 3.0)
+			return
+		var cost := 50 + int(c.damage * 300.0) + (100 if wanted else 0)
+		if main.money < cost:
+			main.show_msg("Ta'mirlash $%d turadi, pulingiz yetmaydi" % cost, 3.0)
+			return
+		main.money -= cost
+		c.repair()
+		c.repaint(Car.PAINTS[_rng.randi() % Car.PAINTS.size()])
+		if wanted:
+			main.police.reset()
+		main.show_msg("Mashina ta'mirlandi va bo'yaldi: -$%d" % cost + ("  ·  politsiya izingizni yo'qotdi" if wanted else ""), 4.0)
+		return
+
+
 func _flat_d(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
@@ -236,6 +291,7 @@ func tick(dt: float) -> void:
 		if _done_t[k] <= 0.0:
 			_done_t.erase(k)
 	var pp := _player_pos()
+	_tick_repair(dt, pp)
 	if active == "":
 		if main.car != null:
 			return
