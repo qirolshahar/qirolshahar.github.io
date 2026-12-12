@@ -50,6 +50,7 @@ var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z
 var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
 var _rng := RandomNumberGenerator.new()
+var _deco_rng := RandomNumberGenerator.new()   ## its own dice for grass clumps and cafes, so the city's layout stays as it was
 var _mats := {}
 
 
@@ -76,9 +77,11 @@ static func lot_seed(bx: int, bz: int, la: int, lb: int) -> int:
 func build() -> void:
 	if light:
 		TREE_RANGE = 150.0
+		SHRUB_RANGE = 35.0
 		BUILDING_RANGE = 620.0
 		PROP_RANGE = 60.0
 	_rng.seed = 4242
+	_deco_rng.seed = 777
 	_make_materials()
 	for bx in NB:
 		for bz in NB:
@@ -139,11 +142,11 @@ func _make_materials() -> void:
 
 	var grass := StandardMaterial3D.new()
 	grass.albedo_texture = _tex("grass_c.jpg")
-	grass.albedo_color = Color(0.72, 0.98, 0.58)
+	grass.albedo_color = Color(0.8, 0.92, 0.66)
 	grass.roughness = 0.95
 	grass.uv1_triplanar = true
 	grass.uv1_world_triplanar = true
-	grass.uv1_scale = Vector3(1, 1, 1) / 5.0
+	grass.uv1_scale = Vector3(1, 1, 1) / 3.5
 	grass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_mats["grass"] = grass
 
@@ -331,6 +334,8 @@ func _build_medians() -> void:
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 	_quad_mm(_mats["grass"], tops, Vector2(1, 1))
+	for tp in tops:
+		_scatter_tufts(tp, 2.2)
 
 
 static var _bush_mesh_cache: Mesh
@@ -366,14 +371,154 @@ static func _bush_mesh() -> Mesh:
 	return _bush_mesh_cache
 
 
-func _bush(pos: Vector3, size: Vector3, flowering := false) -> void:
-	var key := ("bush_fl" if flowering else "bush") + "|" + str(_chunk(pos))
+func _bush(pos: Vector3, size: Vector3, flowering := false, rng: RandomNumberGenerator = null) -> void:
+	# small shrubs (in planters) cast no shadow: one more shadow draw each for a shadow nobody sees
+	var key := ("bush_fl" if flowering else "bush") + "|" + str(_chunk(pos)) + ("|ns" if size.y < 0.6 else "")
 	if not _bush_xf.has(key):
 		_bush_xf[key] = []
-	(_bush_xf[key] as Array).append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(size), pos))
+	var xf := Transform3D(Basis(Vector3.UP, (rng if rng else _rng).randf() * TAU).scaled(size), pos)
+	(_bush_xf[key] as Array).append(xf)
+	var cell := Vector2i(int(floor(pos.x / 30.0)), int(floor(pos.z / 30.0)))
+	if not _shell_xf.has(cell):
+		_shell_xf[cell] = []
+	(_shell_xf[cell] as Array).append(xf)
+
+
+## Near the camera each shrub also gets a shell of leafy twig cards (the poplar's photographed leaf spray), so it
+## reads as foliage rather than a smooth mound; further away the mound alone is drawn.
+var SHRUB_RANGE := 50.0
+var _shell_xf := {}        ## 30 m cell -> Array of Transform3D (the shrub's own transform)
+var _tufts: Array = []     ## grass tuft transforms (custom data picks the clump)
+static var _shell_mesh_cache: Mesh
+
+static func _shell_mesh() -> Mesh:
+	if _shell_mesh_cache:
+		return _shell_mesh_cache
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 91
+	# the same lumps as the mound
+	var lumps := [[Vector3(0, 0.42, 0), 0.5], [Vector3(0.28, 0.36, 0.1), 0.36], [Vector3(-0.26, 0.34, -0.08), 0.36],
+		[Vector3(0.05, 0.6, -0.05), 0.32], [Vector3(-0.08, 0.3, 0.26), 0.3]]
+	for k in 46:
+		var l: Array = lumps[k % lumps.size()]
+		# a point on the lump's upper surface
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.15, 1), rng.randf_range(-1, 1)).normalized()
+		var r: float = l[1]
+		var c: Vector3 = (l[0] as Vector3) + Vector3(d.x * r, d.y * r * 0.8, d.z * r) * 0.92
+		if c.y < 0.05:
+			c.y = 0.05 + rng.randf() * 0.08
+		# the card leans out from the surface, twig pointing up and outwards
+		var up := (d + Vector3(0, 0.9, 0)).normalized()
+		var side := up.cross(d).normalized()
+		if side.length() < 0.1:
+			side = Vector3(1, 0, 0)
+		side = side.rotated(up, rng.randf_range(-0.6, 0.6))
+		var sz := rng.randf_range(0.34, 0.48)
+		var n := side.cross(up).normalized()
+		if n.dot(d) < 0.0:
+			n = -n
+		var p0 := c - side * sz * 0.5 - up * sz * 0.35
+		var p1 := c + side * sz * 0.5 - up * sz * 0.35
+		var p2 := c + side * sz * 0.5 + up * sz * 0.65
+		var p3 := c - side * sz * 0.5 + up * sz * 0.65
+		# leaf normals point away from the shrub's middle so the shell is lit like one rounded crown
+		var nn := (n * 0.4 + d).normalized()
+		var verts := [p0, p1, p2, p3]
+		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		if rng.randf() < 0.5:
+			uvs = [Vector2(1, 1), Vector2(0, 1), Vector2(0, 0), Vector2(1, 0)]
+		for t in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(nn)
+			st.set_uv(uvs[t])
+			st.add_vertex(verts[t])
+	_shell_mesh_cache = st.commit()
+	return _shell_mesh_cache
+
+
+func _flush_shells() -> void:
+	var mesh := _shell_mesh()
+	var mat := _leaf_mat_of("poplar")
+	for cell in _shell_xf:
+		var xfs: Array = _shell_xf[cell]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = xfs.size()
+		for i in xfs.size():
+			mm.set_instance_transform(i, xfs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.visibility_range_end = SHRUB_RANGE + 22.0
+		mmi.visibility_range_end_margin = 4.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+	_shell_xf.clear()
+
+
+## Grass clumps (cards cut from Poly Haven "Grass Medium 01") scattered on the lawn strips, only near the camera.
+func _scatter_tufts(strip: Transform3D, per_m2: float) -> void:
+	var w := strip.basis.x.length()
+	var l := strip.basis.z.length()
+	var n := int(w * l * per_m2)
+	for k in n:
+		var p := strip.origin + strip.basis.x * (_deco_rng.randf() - 0.5) * 0.92 + strip.basis.z * (_deco_rng.randf() - 0.5) * 0.98
+		var s := 0.32 + _deco_rng.randf() * 0.3
+		_tufts.append([Transform3D(Basis(Vector3.UP, _deco_rng.randf() * TAU).scaled(Vector3(s * 1.3, s, s * 1.3)), p + Vector3(0, -0.01, 0)),
+			_deco_rng.randi() % 4])
+
+
+func _flush_tufts() -> void:
+	if _tufts.is_empty():
+		return
+	# two crossed cards, 1 m wide and 1 m tall, their feet at the origin
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for a in [0.0, PI * 0.5]:
+		var d := Vector3(cos(a), 0, sin(a)) * 0.5
+		var c := [-d, d, d + Vector3.UP, -d + Vector3.UP]
+		var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		for t in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.UP)
+			st.set_uv(uv[t])
+			st.add_vertex(c[t])
+	var mesh := st.commit()
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/tuft.gdshader")
+	mat.set_shader_parameter("tex", load("res://assets/trees/grass_tuft.webp"))
+	var by_chunk := {}
+	for e in _tufts:
+		var k := _chunk((e[0] as Transform3D).origin)
+		if not by_chunk.has(k):
+			by_chunk[k] = []
+		(by_chunk[k] as Array).append(e)
+	for k in by_chunk:
+		var list: Array = by_chunk[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i][0])
+			mm.set_instance_custom_data(i, Color(float(list[i][1]), 0, 0, 0))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.visibility_range_end = 45.0 if light else 60.0
+		mmi.visibility_range_end_margin = 6.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+	_tufts.clear()
 
 
 func _flush_bushes() -> void:
+	_flush_shells()
+	for v in _verges:
+		_scatter_tufts(v, 2.2)
+	_flush_tufts()
 	var mesh := _bush_mesh()
 	for key in _bush_xf:
 		var xfs: Array = _bush_xf[key]
@@ -389,7 +534,8 @@ func _flush_bushes() -> void:
 		mmi.visibility_range_end = TREE_RANGE * 0.7
 		mmi.visibility_range_end_margin = 20.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not light else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not light and not String(key).ends_with("|ns") \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
 	_bush_xf.clear()
 	if not _verges.is_empty():
@@ -878,6 +1024,7 @@ func _lamp_mesh() -> Mesh:
 
 var _shelters: Array = []     ## [Transform3D, ad index]
 var bus_stops: Array = []     ## Transform3D of every shelter (+Z faces the road)
+var cafes: Array = []         ## [table position, pavement direction] of each pavement cafe
 var _drains: Array = []       ## Transform3D of kerb drain grates
 
 
@@ -999,6 +1146,18 @@ func _build_street_dressing() -> void:
 					_prop("cardboard_box_01.glb", bp - dir * (0.8 + _rng.randf() * 0.3) - nrm * 0.2, _rng.randf() * TAU)
 			else:
 				_prop("painted_wooden_bench.glb", o + dir * (28.0 + _rng.randf() * 16.0) - nrm * 2.2 + Vector3(0, SIDEWALK_H, 0), yaw + PI)
+			# pavement cafes in the busy part of town: a table with chairs, potted plants either side
+			if (b.type == "down" or b.type == "mid") and _deco_rng.randf() < 0.55:
+				var ct: float = 4.0 + _deco_rng.randf() * 5.0 if _deco_rng.randf() < 0.5 else 49.0 + _deco_rng.randf() * 5.0
+				for k in 1 + int(_deco_rng.randf() < 0.5):
+					var cp: Vector3 = o + dir * (ct + k * 2.6) - nrm * 3.0 + Vector3(0, SIDEWALK_H, 0)
+					_prop("outdoor_table_chair_set_01.glb", cp, yaw + PI * 0.5 + (_deco_rng.randf() - 0.5) * 0.3, 0.6)
+					if k == 0:
+						cafes.append([cp, dir, nrm])
+				for e in [-1.7, 4.3]:
+					var pp: Vector3 = o + dir * (ct + e) - nrm * 3.4 + Vector3(0, SIDEWALK_H, 0)
+					_prop("planter_box_01.glb", pp, atan2(dir.x, dir.z) + PI * 0.5, 0.45)
+					_bush(pp + Vector3(0, 0.36, 0), Vector3(0.78, 0.5, 0.34), _deco_rng.randf() < 0.6, _deco_rng)
 			# parking spots along the kerb on the road side
 			for t in [8.0, 30.0, 52.0]:
 				if _rng.randf() < 0.45:

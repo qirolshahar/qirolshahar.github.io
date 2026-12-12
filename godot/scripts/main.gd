@@ -477,7 +477,7 @@ func _environment() -> void:
 	env.adjustment_enabled = true
 	# a sunny, clean grade: a little more contrast and colour
 	env.adjustment_contrast = 1.14
-	env.adjustment_saturation = 1.32
+	env.adjustment_saturation = 1.22
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -1838,6 +1838,14 @@ func _shots(dir: String) -> void:
 		["panorama", func(): _view_at(Vector3(612.0, Relief.ring_y(Vector2(615.0, 615.0)) + 0.2, 612.0), atan2(1.0, 1.25), 0.0)],
 		["sign", func(): _view_at(Vector3(4.0, Relief.ring_y(Vector2(0.0, -650.0)) + 0.2, -640.0), 0.0, 0.1)],
 		["avenue", func(): _view_at(Vector3(3.0, 0.2, -380.0), 0.0, 0.06)],
+		["cafe", func():
+			var best: Array = city.cafes[0]
+			for c in city.cafes:
+				if (c[0] as Vector3).length() < (best[0] as Vector3).length():
+					best = c
+			var p: Vector3 = best[0] + (best[1] as Vector3) * 7.5 + (best[2] as Vector3) * 2.6
+			var to: Vector3 = (best[0] as Vector3) + (best[1] as Vector3) * 1.3 - p
+			_view_at(p, atan2(-to.x, -to.z) + 0.35, -0.12)],
 		["rampsign", func(): _view_at(Vector3(530.0, 0.2, 6.0), -PI / 2.0, 0.05)],
 		["mtnroad", func(): _view_at(city.relief.mtn[40] + Vector3(0, 0.2, 0), atan2(-(city.relief.mtn[48] - city.relief.mtn[40]).x, -(city.relief.mtn[48] - city.relief.mtn[40]).z), 0.02)],
 		["ravine", func(): _view_ravine()],

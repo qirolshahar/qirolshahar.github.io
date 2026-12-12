@@ -185,11 +185,11 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 			if nm == "Body" or nm == "Body_Alt":
 				sm.albedo_color = paint
-				sm.metallic = 0.35
-				sm.roughness = 0.32
+				sm.metallic = 0.45
+				sm.roughness = 0.24
 				sm.clearcoat_enabled = true
-				sm.clearcoat = 0.6
-				sm.clearcoat_roughness = 0.15
+				sm.clearcoat = 0.8
+				sm.clearcoat_roughness = 0.1
 			elif nm.contains("Glass") and not nm.contains("Mirror"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.78)

@@ -52,7 +52,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - Building facades, asphalt, paving stones, grass: ambientCG (https://ambientcg.com) — Facade001, Facade018A/B, Facade019A/B, Facade020A/B, Asphalt031, PavingStones128, Grass004. License: CC0.
 - Sky panorama for reflections: Poly Haven "Kloofendal 48d Partly Cloudy (Pure Sky)" (https://polyhaven.com). License: CC0.
 - Leaves (LeafSet024) and bark (Bark007): ambientCG, CC0. Leaf-cluster atlas composed from it.
-- Street props (assets/props): Poly Haven models painted_wooden_bench, metal_trash_can, fire_hydrant, planter_box_01, utility_box_01, exterior_aircon_unit, water_manhole_cover, trashbag, cardboard_box_01, wooden_crate_01, barrel_03, old_tyre, utility_box_02, concrete_road_barrier — CC0, simplified for real-time use (512 px textures).
+- Street props (assets/props): Poly Haven models painted_wooden_bench, metal_trash_can, fire_hydrant, planter_box_01, utility_box_01, exterior_aircon_unit, water_manhole_cover, trashbag, cardboard_box_01, wooden_crate_01, barrel_03, old_tyre, utility_box_02, concrete_road_barrier, outdoor_table_chair_set_01 — CC0, simplified for real-time use (512 px textures).
 
 ## Footstep sounds (assets/sfx)
 - "Different steps on wood, stone, leaves, gravel and mud" by Kevin Dahl ([kdd]) on OpenGameArt (https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud). License: CC0. Trimmed, normalised and converted to mono MP3.
