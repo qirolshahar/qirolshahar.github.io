@@ -105,10 +105,12 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		_test_mode = _test_mode or a.begins_with("--shots=")
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_inputs()
 	if _pick_renderer():
 		return
+	if _boot_guard():
+		return
 	_start_watchdog()
-	_inputs()
 	_environment()
 	city = City.new()
 	city.light = _light()
@@ -383,6 +385,8 @@ func _save_test() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_progress()
+		if not _played:
+			_boot_done()      # closed during loading on purpose: not a crash
 
 
 ## Draws every pooled car and person once in front of the camera behind a loading screen, so the GPU driver
@@ -485,6 +489,7 @@ func _prewarm() -> void:
 			_note_t = 6.0
 	_warming = false
 	_played = true
+	get_tree().create_timer(20.0, true, false, true).timeout.connect(_boot_done)
 	if _heal_note != "":
 		_note = _heal_note
 		_note_t = 9.0
@@ -1632,6 +1637,7 @@ func _hud() -> void:
 	rl.text = "Render: " + ("Yengil" + (" (DirectX)" if dx else " (OpenGL)") if _light() else "To'liq (videokarta)")
 	box.add_child(rl)
 	var rb := Button.new()
+	rb.visible = not _light() or (_has_graphics_card() and not _is_intel_igpu())
 	rb.text = "To'liq renderga o'tish (videokarta kerak)" if _light() else "Yengil renderga o'tish (videokartasiz)"
 	rb.pressed.connect(func():
 		var m := "forward_plus" if _light() else "gl_compatibility"
@@ -2856,7 +2862,7 @@ static func _default_driver(m: String) -> String:
 
 ## true when the game is being restarted in the other renderer
 func _pick_renderer() -> bool:
-	if _test_mode or not OS.has_feature("template"):
+	if _test_mode or not _shipped():
 		return false
 	var sc := ConfigFile.new()
 	if sc.load("user://safe.cfg") == OK and String(sc.get_value("safe", "note", "")) != "":
@@ -2875,6 +2881,14 @@ func _pick_renderer() -> bool:
 			cf.load("user://settings.cfg")
 			cf.set_value("gfx2", "quality", 0)
 			cf.save("user://settings.cfg")
+	if want == "forward_plus" and (_is_intel_igpu() or not _has_graphics_card()):
+		# built-in graphics (Intel UHD and the like) lose the Vulkan device under this city and the game dies,
+		# so the full renderer is never used there, whatever was saved before
+		want = "gl_compatibility"
+		want_drv = ""
+		cf.set_value("gfx2", "quality", mini(int(cf.get_value("gfx2", "quality", 1)), 1))
+		cf.set_value("gfx2", "shadows", false)
+		cf.save("user://settings.cfg")
 	if want == "gl_compatibility" and want_drv == "":
 		want_drv = _default_driver(want)
 	if want != "gl_compatibility":
@@ -2914,11 +2928,79 @@ func _restart_with(m: String, drv := "") -> void:
 	get_tree().quit()
 
 
+## Start-up crash guard. Each start marks "starting" in user://safe.cfg and clears it 20 s into play. If the mark
+## is still there at the next start, the game crashed (or was killed) while starting, so this start is made safer,
+## one step per crash: first the lowest graphics with no shadows, daytime and clear weather; then the other way of
+## talking to the graphics chip (DirectX <-> OpenGL). After that it stops changing things. Returns true when the
+## game is being restarted.
+func _boot_guard() -> bool:
+	if _test_mode or not _shipped():
+		return false
+	var sc := ConfigFile.new()
+	sc.load("user://safe.cfg")
+	var fails := int(sc.get_value("boot", "fails", 0))
+	if bool(sc.get_value("boot", "starting", false)):
+		fails += 1
+		sc.set_value("boot", "fails", fails)
+		if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+			var d0 := _default_driver("gl_compatibility")
+			sc.set_value("boot", "starting", false)
+			sc.set_value("safe", "note", "O'yin oldingi safar ochilmay qoldi: yengil grafika rejimiga o'tildi")
+			sc.save("user://safe.cfg")
+			_save_renderer("gl_compatibility", d0)
+			_restart_with("gl_compatibility", d0)
+			return true
+		if fails == 1:
+			var cf := ConfigFile.new()
+			cf.load("user://settings.cfg")
+			cf.set_value("gfx2", "quality", 0)
+			cf.set_value("gfx2", "shadows", false)
+			cf.set_value("gfx2", "shadows_user", true)
+			cf.set_value("gfx2", "look", 1)
+			cf.set_value("world", "time", 1)
+			cf.set_value("world", "weather", 1)
+			cf.save("user://settings.cfg")
+			_heal_note = "O'yin oldingi safar ochilmay qoldi: grafika \"Past\" qilindi, soyalar o'chirildi (Esc menyusida o'zgartirish mumkin)"
+		elif fails == 2:
+			var m := RenderingServer.get_current_rendering_method()
+			var d := RenderingServer.get_current_rendering_driver_name()
+			var nm := ""
+			var nd := ""
+			if m != "gl_compatibility":
+				nm = "gl_compatibility"
+				nd = _default_driver(nm)
+			elif OS.get_name() == "Windows":
+				nm = m
+				nd = "opengl3" if d == "opengl3_angle" else "opengl3_angle"
+			if nm != "":
+				sc.set_value("boot", "starting", false)
+				sc.set_value("safe", "note", "O'yin yana ochilmay qoldi: grafika boshqa yo'l bilan ishga tushirildi")
+				sc.save("user://safe.cfg")
+				_save_renderer(nm, nd)
+				_restart_with(nm, nd)
+				return true
+	sc.set_value("boot", "starting", true)
+	sc.save("user://safe.cfg")
+	print("BOOT guard fails=", fails)
+	return false
+
+
+func _boot_done() -> void:
+	if _test_mode or not _shipped():
+		return
+	var sc := ConfigFile.new()
+	sc.load("user://safe.cfg")
+	sc.set_value("boot", "starting", false)
+	if _played:
+		sc.set_value("boot", "fails", 0)
+	sc.save("user://safe.cfg")
+
+
 ## Called from the watchdog thread when the game froze for 3 s in play. The frozen game may never come back, so
 ## the next start is set up in a safer way, one step at a time: Vulkan -> OpenGL, OpenGL -> DirectX (Windows),
 ## then the lowest graphics with no shadows. Only files are touched here, as the main thread may be stuck.
 func _heal_after_hang() -> void:
-	if not OS.has_feature("template"):
+	if not _shipped():
 		return
 	var sc := ConfigFile.new()
 	sc.load("user://safe.cfg")
@@ -3033,3 +3115,8 @@ func _tri_budget(at: Vector3) -> void:
 	keys.sort_custom(func(a, b): return rows[a] > rows[b])
 	for k in keys.slice(0, 25):
 		print("TRIS ", rows[k], "  ", k)
+
+
+## true in the exported game; "--as-shipped" lets a test run the editor binary through the start-up checks
+static func _shipped() -> bool:
+	return OS.has_feature("template") or OS.get_cmdline_user_args().has("--as-shipped")
