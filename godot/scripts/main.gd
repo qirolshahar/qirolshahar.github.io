@@ -44,6 +44,7 @@ var sound: Soundscape
 var radio: Radio
 var interiors: Interiors
 var money := 500
+var engine_level := 0          ## engine upgrades bought at a workshop, 0..3, applied to whatever car the player drives
 var hud_money: Label
 var hud_clock: Label
 var daynight: DayNight
@@ -250,21 +251,24 @@ func _ready() -> void:
 const PROGRESS := "user://progress.cfg"
 var _progress_on := false
 var _saved_money := -1
+var _saved_engine := -1
 
 
 func _load_progress() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(PROGRESS) == OK:
 		money = maxi(int(cf.get_value("player", "money", money)), 0)
+		engine_level = clampi(int(cf.get_value("player", "engine", 0)), 0, 3)
 		if money != 500:
 			show_msg("Saqlangan pulingiz: $%d" % money)
 	_saved_money = money
+	_saved_engine = engine_level
 	_progress_on = true
 	var t := Timer.new()
 	t.wait_time = 4.0
 	t.process_mode = Node.PROCESS_MODE_ALWAYS
 	t.timeout.connect(func():
-		if money != _saved_money:
+		if money != _saved_money or engine_level != _saved_engine:
 			_save_progress())
 	add_child(t)
 	t.start()
@@ -276,8 +280,10 @@ func _save_progress() -> void:
 	var cf := ConfigFile.new()
 	cf.load(PROGRESS)
 	cf.set_value("player", "money", money)
+	cf.set_value("player", "engine", engine_level)
 	if cf.save(PROGRESS) == OK:
 		_saved_money = money
+		_saved_engine = engine_level
 
 
 ## --savetest: money saved and read back through the real progress file (kept as it was afterwards)
@@ -287,13 +293,15 @@ func _save_test() -> void:
 	_load_progress()
 	var first := money
 	money = 1234
+	engine_level = 2
 	await get_tree().create_timer(5.0).timeout
 	var cf := ConfigFile.new()
 	cf.load(PROGRESS)
 	var on_disk := int(cf.get_value("player", "money", -1))
 	money = 77
+	engine_level = 0
 	_load_progress()
-	print("SAVETEST first=", first, " written=", on_disk, " loaded=", money)
+	print("SAVETEST first=", first, " written=", on_disk, " loaded=", money, " engine=", engine_level)
 	if keep.is_empty():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS))
 	else:
@@ -1049,6 +1057,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_3: arsenal.select(2)
 			KEY_Q: arsenal.cycle(1)
 			KEY_R: arsenal.reload()
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car and not menu.visible:
+		missions.buy_engine()
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_R and car and not menu.visible:
@@ -1071,6 +1081,7 @@ func _physics_process(dt: float) -> void:
 	if car:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
 		var st := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+		car.tune = engine_level
 		car.drive(dt, th, st, Input.is_action_pressed("handbrake"))
 		hero.global_position = car.global_position
 		hero.reset_physics_interpolation()
@@ -1166,7 +1177,7 @@ func _process(dt: float) -> void:
 		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
 		hud_speed.text = "%d" % int(car.speed_kmh())
 		var hp := int(round((1.0 - car.damage) * 100.0))
-		hud_car_hp.text = "Mashina holati: %d%%" % hp
+		hud_car_hp.text = "Mashina holati: %d%%" % hp + ("   ·   Motor %d/3" % engine_level if engine_level > 0 else "")
 		hud_car_hp.modulate = Color(1, 1, 1) if hp > 60 else (Color(1.0, 0.8, 0.35) if hp > 30 else Color(1.0, 0.45, 0.4))
 		arsenal.tick(dt, false)
 		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
@@ -1819,6 +1830,7 @@ func _hilltest() -> void:
 	for r in runs:
 		var c := Car.create("audi_q7_2015")
 		add_child(c)
+		c.tune = OS.get_environment("HILL_TUNE").to_int()
 		var p: Vector3 = City.lift(r[0]) + Vector3(0, 0.7, 0)
 		var d: Vector3 = r[1]
 		c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), p)
@@ -2390,6 +2402,36 @@ func _repair_test() -> void:
 		await tree.physics_frame
 	print("REPAIRTEST damage=", snappedf(dmg, 0.01), " smoke=", smoke, " after=", snappedf(car.damage, 0.01), " paid=", m0 - money,
 		" hud=", hud_car_hp.text)
+	# engine upgrades at the same marker, once the workshop is free again: three presses of E with money to spare
+	for i in 420:
+		await tree.physics_frame
+	var m1 := money
+	money = 20000
+	for k in 4:
+		for i in 10:
+			await tree.physics_frame
+		missions.buy_engine()
+	var lv := engine_level
+	var spent := 20000 - money
+	money = m1
+	engine_level = 0
+	# how much faster a fully tuned car gets going: 1.5 s from rest on the level street downtown, untuned then tuned
+	var got: Array = []
+	for t in [0, 3]:
+		var c := Car.create("audi_q7_2015")
+		add_child(c)
+		c.global_transform = Transform3D(Basis.looking_at(Vector3(0, 0, 1), Vector3.UP), City.lift(Vector3(City.gl(6) + 3.0, 0.0, 60.0)) + Vector3(0, 0.7, 0))
+		c.reset_physics_interpolation()
+		c.tune = t
+		for i in 30:
+			c.drive(1.0 / 60.0, 0.0, 0.0, false)
+			await tree.physics_frame
+		for i in 90:
+			c.drive(1.0 / 60.0, 1.0, 0.0, false)
+			await tree.physics_frame
+		got.append(snappedf(c.speed_kmh(), 0.1))
+		c.queue_free()
+	print("UPGRADETEST level=", lv, " spent=", spent, " kmh_after_1.5s=", got)
 
 
 ## one way of getting into a car: side 1 starts by the door, -1 on the far side, 0 next to a car from the traffic

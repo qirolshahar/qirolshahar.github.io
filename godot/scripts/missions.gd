@@ -193,9 +193,33 @@ func _add_start(kind: String, p: Vector3) -> void:
 
 ## a slow car in a workshop marker: fixed and resprayed for a price that grows with the damage; it also throws
 ## off the police, unless they can see you drive in
+const ENGINE_PRICE := [2000, 4000, 7000]
+var _at_shop := 0.0          ## seconds the player still counts as stopped at a workshop marker
+var _shop_note_t := 0.0
+
+
+## E at a workshop, in a car that needs no repair: the next engine upgrade, if the money is there
+func buy_engine() -> void:
+	if _at_shop <= 0.0:
+		return
+	var lv: int = main.engine_level
+	if lv >= ENGINE_PRICE.size():
+		main.show_msg("Motor eng kuchli darajada (3/3)", 3.0)
+		return
+	if main.money < ENGINE_PRICE[lv]:
+		main.show_msg("Kuchaytirish $%d turadi, pulingiz yetmaydi" % ENGINE_PRICE[lv], 3.0)
+		return
+	main.money -= ENGINE_PRICE[lv]
+	main.engine_level = lv + 1
+	main.show_msg("Motor kuchaytirildi: %d/3 daraja, -$%d. Har qanday mashinangiz tezroq yuradi" % [lv + 1, ENGINE_PRICE[lv]], 4.0)
+	_shop_note_t = 4.0
+
+
 func _tick_repair(dt: float, pp: Vector3) -> void:
 	_mat_fix.albedo_color.a = 0.45 + 0.15 * sin(_t * 3.0)
 	_fix_t = maxf(_fix_t - dt, 0.0)
+	_at_shop = maxf(_at_shop - dt, 0.0)
+	_shop_note_t = maxf(_shop_note_t - dt, 0.0)
 	var c: Car = main.car
 	if c == null or _fix_t > 0.0:
 		return
@@ -204,6 +228,10 @@ func _tick_repair(dt: float, pp: Vector3) -> void:
 			continue
 		var wanted: bool = main.police.stars > 0
 		if c.damage < 0.02 and not wanted:
+			_at_shop = 0.5
+			if main.engine_level < ENGINE_PRICE.size() and _shop_note_t <= 0.0:
+				_shop_note_t = 4.0
+				main.show_msg("E — motorni kuchaytirish (%d-daraja): $%d" % [main.engine_level + 1, ENGINE_PRICE[main.engine_level]], 4.0)
 			return
 		_fix_t = 6.0
 		if wanted and main.police._unseen < 2.0:

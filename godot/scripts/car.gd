@@ -13,6 +13,7 @@ var max_engine := 5200.0
 var max_brake := 110.0
 var max_steer := 0.55
 var top_speed := 50.0
+var tune := 0                  ## engine upgrade level bought at a workshop (only the player's car gets it)
 var length := 4.5
 var half_width := 0.9
 var _steer := 0.0
@@ -237,8 +238,8 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	if throttle > 0.01:
 		if v < -1.0:
 			brk = max_brake * throttle
-		elif v < top_speed:
-			eng = max_engine * throttle * lerpf(1.0, 0.4, clampf(v / top_speed, 0.0, 1.0))
+		elif v < top_speed * (1.0 + 0.05 * tune):
+			eng = max_engine * (1.0 + 0.2 * tune) * throttle * lerpf(1.0, 0.4, clampf(v / (top_speed * (1.0 + 0.05 * tune)), 0.0, 1.0))
 	elif throttle < -0.01:
 		if v > 1.0:
 			brk = max_brake * -throttle
