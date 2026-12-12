@@ -76,7 +76,7 @@ func setup(m: Node) -> void:
 ## build the police cars and officers once while loading, so a chase never stops the game to make them
 func prebuild() -> void:
 	for i in POOL_CARS:
-		var c := Car.create(CAR_ID, -1, Color(0.93, 0.94, 0.95))
+		var c := Car.create(CAR_ID, -1, Color(0.93, 0.94, 0.95), "police")
 		if c == null:
 			break
 		c.top_speed = 46.0
@@ -221,7 +221,7 @@ func _spawn_unit() -> void:
 		return
 
 
-## decals on the doors and bonnet, a light bar on the roof
+## a light bar on the roof (the door and bonnet pictures are projected onto the body by Livery)
 func _dress(c: Car) -> Array:
 	var box := AABB()
 	var first := true
@@ -230,16 +230,6 @@ func _dress(c: Car) -> Array:
 		box = b if first else box.merge(b)
 		first = false
 	var top := box.end.y
-	var mid_y := box.position.y + box.size.y * 0.42
-	for s in [-1.0, 1.0]:
-		var q := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(c.length * 0.42, c.length * 0.42 / 2.2)
-		q.mesh = qm
-		q.material_override = _decal_mat
-		q.position = Vector3(s * (c.half_width + 0.012), mid_y, -0.05)
-		q.rotation.y = s * PI / 2.0
-		c.add_child(q)
 	var bar := Node3D.new()
 	bar.position = Vector3(0, top - 0.02, -0.15)
 	c.add_child(bar)

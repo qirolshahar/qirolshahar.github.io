@@ -8,6 +8,7 @@ const LANE := 2.6
 
 var model_id := ""
 var paint := Color.BLACK
+var livery := ""
 var axis := 0          ## 0: road runs along x (z fixed), 1: road runs along z (x fixed)
 var line := 0          ## index of the road line, its coordinate is City.gl(line)
 var dir := 1
@@ -46,11 +47,14 @@ static func create(id: String, col: Color) -> TrafficCar:
 	return make(id, col, sc)
 
 
-static func make(id: String, col: Color, sc: PackedScene) -> TrafficCar:
+static func make(id: String, col: Color, sc: PackedScene, dress := "") -> TrafficCar:
 	var t := TrafficCar.new()
 	t.model_id = id
 	t.paint = col
-	t._setup(sc.instantiate() as Node3D)
+	t.livery = dress
+	var m := sc.instantiate() as Node3D
+	t._setup(m)
+	Livery.dress(t, m, dress, id)
 	return t
 
 

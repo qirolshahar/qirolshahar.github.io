@@ -8,6 +8,8 @@ const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_coro
 	"generic_sedan_1999", "tesla_model3_2017", "hyundai_tucson_2015", "dacia_duster_2010", "generic_hatchback_2011",
 	"generic_sedan_1995", "hyundai_ioniq_5_2022", "volvo_ex30_2024", "mercedes_sprinter_2006", "generic_compact_2007",
 	"bmw_x4_2014", "audi_q7_2015", "fiat_ducato_2014", "generic_sedan_1998"]
+const TAXI_IDS := ["chevrolet_cobalt_2014", "toyota_corolla_2014", "generic_sedan_2003", "generic_sedan_1999"]
+const VAN_IDS := ["mercedes_sprinter_2006", "fiat_ducato_2014"]
 const PEOPLE := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_s1", "rb_f02", "rb_m10", "rb_p02", "rb_m02", "rb_f09",
 	"rb_m17", "rb_f11", "rb_m05", "rb_f07", "rb_m14", "rb_p03", "rb_s2", "rb_g1"]
 
@@ -59,7 +61,21 @@ func _new_pooled_car() -> void:
 	var id: String = CAR_IDS[_rng.randi() % CAR_IDS.size()]
 	if not _car_scenes.has(id):
 		return
-	var t := TrafficCar.make(id, Car.PAINTS[_rng.randi() % Car.PAINTS.size()], _car_scenes[id])
+	# some of the cars carry the owner's liveries: Qirol Taxi sedans, advert vans, an ambulance now and then
+	var col: Color = Car.PAINTS[_rng.randi() % Car.PAINTS.size()]
+	var dress := ""
+	var r := _rng.randf()
+	if id in TAXI_IDS and r < 0.3:
+		dress = "taxi"
+		col = Color(0.93, 0.93, 0.91)
+	elif id in VAN_IDS:
+		if r < 0.15:
+			dress = "amb"
+		elif r < 0.75:
+			dress = Livery.ADS[_rng.randi() % Livery.ADS.size()]
+		if dress != "":
+			col = Color(0.94, 0.94, 0.93)
+	var t := TrafficCar.make(id, col, _car_scenes[id], dress)
 	add_child(t)
 	_park_car(t)
 
@@ -249,6 +265,24 @@ func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
 		var pd: Ped = _ped_pool.pop_at(_rng.randi() % _ped_pool.size())
 		pd.place(bx, bz, pp, 1 if _rng.randf() < 0.5 else -1)
 		peds.append(pd)
+		# now and then two friends (two men or two women) stand talking on the pavement
+		if _rng.randf() < 0.14:
+			for k in _ped_pool.size():
+				var q: Ped = _ped_pool[k]
+				if q.female != pd.female:
+					continue
+				_ped_pool.remove_at(k)
+				q._lane = pd._lane
+				q.place(bx, bz, pp + 1.05, -pd.dir)
+				peds.append(q)
+				var stay := _rng.randf_range(25.0, 50.0)
+				for x in [pd, q]:
+					x.state = "talk"
+					x.talk_t = stay
+				pd.mate = q
+				q.mate = pd
+				pd.leads = true
+				break
 		return
 
 

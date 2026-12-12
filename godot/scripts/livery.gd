@@ -1,0 +1,303 @@
+class_name Livery
+## Pictures stuck on cars: the owner's taxi, ambulance, police and advert liveries (assets/decals) and Uzbek number
+## plates. Each picture is projected onto the car's own painted panels (or its plate mesh), triangle by triangle, so
+## it follows the curve of the body and moves with a door that opens; the result is cached per mesh, so a model
+## pays for it once however many of it drive about.
+
+const DECALS := {"taxi_side": 4.6, "police_side": 2.2, "amb_side": 3.7, "omon_side": 3.41,
+	"ad_nonvoy": 1.85, "ad_tezkor": 2.77, "ad_muzbek": 1.75}
+const ADS := ["ad_nonvoy", "ad_tezkor", "ad_muzbek"]
+const PLATES := 14
+
+static var _mesh_cache := {}     ## "key|mesh id" -> ArrayMesh (or null: nothing landed on that mesh)
+static var _mats := {}
+static var _plate_i := 0
+
+
+static func mat(name: String) -> StandardMaterial3D:
+	if _mats.has(name):
+		return _mats[name]
+	var m := StandardMaterial3D.new()
+	var path := "res://textures/plates/%s.png" % name if name.begins_with("plate_") else "res://assets/decals/%s.webp" % name
+	m.albedo_texture = load(path) as Texture2D
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.35
+	m.roughness = 0.55
+	m.metallic = 0.0
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if name.begins_with("plate_"):
+		# plates are retro-reflective: a touch of their own light so they read at night and in shade
+		m.emission_enabled = true
+		m.emission_texture = m.albedo_texture
+		m.emission = Color(1, 1, 1)
+		m.emission_energy_multiplier = 0.18
+		m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	_mats[name] = m
+	return m
+
+
+## the car's size in the holder's frame
+static func body_box(holder: Node3D, model: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for mi in Car._meshes(model):
+		var b: AABB = Car._rel_xform(mi, holder) * (mi as MeshInstance3D).mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+
+# ---------------------------------------------------------------- the liveries
+## kind: "taxi", "police", "amb", or one of ADS; plates go on every car with a plate mesh
+static func dress(holder: Node3D, model: Node3D, kind: String, model_key: String) -> void:
+	var box := body_box(holder, model)
+	if kind == "taxi":
+		_sides(holder, model, model_key, "taxi_side", box, 0.36, 0.78, 0.0, 0.3)
+		_roof_sign(holder, box)
+	elif kind == "police":
+		_sides(holder, model, model_key, "police_side", box, 0.4, 0.86, 0.0, 0.55)
+		var c := Vector3(box.get_center().x, box.end.y, box.end.z - box.size.z * 0.17)
+		project(holder, model, model_key + "|police_hood", "police_hood", c, Vector3(1, 0, 0) * -1.0, Vector3(0, 0, 1),
+			Vector3(0, -1, 0), Vector3(0.75, 0.58, box.size.y * 1.2), _paint_surface)
+	elif kind == "amb":
+		_sides(holder, model, model_key, "amb_side", box, 0.55, 0.6, -0.08, 0.32)
+	elif kind in ADS:
+		_sides(holder, model, model_key, kind, box, 0.56, 0.58, -0.1, 0.46)
+	plates(holder, model, model_key)
+
+
+## the same picture on both flanks, readable from either side
+static func _sides(holder: Node3D, model: Node3D, key: String, name: String, box: AABB, fy: float, fl: float, dz: float, max_h: float) -> void:
+	var aspect: float = DECALS[name]
+	var w := box.size.z * fl
+	var h := w / aspect
+	if h > box.size.y * max_h:
+		h = box.size.y * max_h
+		w = h * aspect
+	var y := box.position.y + box.size.y * fy
+	var z := box.get_center().z + box.size.z * dz
+	for sd in [1.0, -1.0]:
+		var n := Vector3(-sd, 0, 0)                      # looking at the flank from outside
+		var u := n.cross(Vector3.UP).normalized()          # the viewer's right
+		var c := Vector3(box.get_center().x + sd * box.size.x * 0.38, y, z)
+		project(holder, model, "%s|%s|%d" % [key, name, int(sd)], name, c, u, Vector3.UP, n,
+			Vector3(w, h, box.size.x * 0.5), _paint_surface)
+
+
+static func _paint_surface(mat_name: String) -> bool:
+	return mat_name == "Body" or mat_name == "Body_Alt"
+
+
+static func _solid_surface(mat_name: String) -> bool:
+	return not (mat_name.contains("Glass") or mat_name.contains("Lamp") or mat_name.contains("Tire") or mat_name.contains("Wheel"))
+
+
+static func _plate_surface(mat_name: String) -> bool:
+	return mat_name.begins_with("License_Plate_White") or mat_name.begins_with("License_Plate_Blue")
+
+
+## the yellow TAXI sign on the roof, lit at night
+static func _roof_sign(holder: Node3D, box: AABB) -> void:
+	var sign := Node3D.new()
+	sign.name = "TaxiSign"
+	sign.position = Vector3(box.get_center().x, box.end.y, box.get_center().z - 0.2)
+	holder.add_child(sign)
+	var base := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.6, 0.26, 0.2)
+	base.mesh = bm
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.95, 0.72, 0.08)
+	dark.roughness = 0.5
+	base.material_override = dark
+	base.position.y = 0.13
+	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sign.add_child(base)
+	var face := mat("taxi_roof").duplicate() as StandardMaterial3D
+	face.emission_enabled = true
+	face.emission_texture = face.albedo_texture
+	face.emission = Color(1, 1, 1)
+	face.emission_energy_multiplier = 0.35
+	for s in [1.0, -1.0]:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.66, 0.36)
+		q.mesh = qm
+		q.material_override = face
+		q.position = Vector3(0, 0.15, s * 0.102)
+		q.rotation.y = 0.0 if s > 0.0 else PI
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sign.add_child(q)
+
+
+## Uzbek plates onto the model's own plate panels, front and back
+static func plates(holder: Node3D, model: Node3D, key: String) -> void:
+	var pts := []
+	for mi in Car._meshes(model):
+		var m: Mesh = (mi as MeshInstance3D).mesh
+		var xf := Car._rel_xform(mi, holder)
+		for s in m.get_surface_count():
+			var sm := m.surface_get_material(s)
+			if sm == null or not _plate_surface(String(sm.resource_name)):
+				continue
+			var arr := m.surface_get_arrays(s)
+			for v in arr[Mesh.ARRAY_VERTEX]:
+				pts.append(xf * (v as Vector3))
+	if pts.is_empty():
+		# no plate panel in this model: the plate goes straight onto the bumpers
+		var box := body_box(holder, model)
+		var nm := "plate_%02d" % (_plate_i % PLATES)
+		_plate_i += 1
+		for front in [true, false]:
+			var n := Vector3(0, 0, -1) if front else Vector3(0, 0, 1)
+			var u := n.cross(Vector3.UP).normalized()
+			var c := Vector3(box.get_center().x, box.position.y + box.size.y * (0.29 if front else 0.37),
+				box.end.z - 0.3 if front else box.position.z + 0.3)
+			project(holder, model, "%s|bplate|%s" % [key, "f" if front else "b"], nm, c, u, Vector3.UP, n,
+				Vector3(0.52, 0.115, 0.8), _solid_surface)
+		return
+	var cz := 0.0
+	for p in pts:
+		cz += p.z
+	cz /= pts.size()
+	var name := "plate_%02d" % (_plate_i % PLATES)
+	_plate_i += 1
+	for front in [true, false]:
+		var b := AABB()
+		var first := true
+		for p in pts:
+			if (p.z > cz) == front:
+				if first:
+					b = AABB(p, Vector3.ZERO)
+					first = false
+				else:
+					b = b.expand(p)
+		if first:
+			continue
+		var n := Vector3(0, 0, -1) if front else Vector3(0, 0, 1)
+		var u := n.cross(Vector3.UP).normalized()
+		var c := b.get_center() + (Vector3(0, 0, 0.1) if front else Vector3(0, 0, -0.1))
+		var size := Vector3(maxf(b.size.x, 0.3) * 1.02, maxf(b.size.y, 0.08) * 1.04, 0.35)
+		# the texture is per plate, the geometry per model: cache the geometry under the model key only
+		project(holder, model, "%s|plate|%s" % [key, "f" if front else "b"], name, c, u, Vector3.UP, n, size, _plate_surface)
+
+
+# ---------------------------------------------------------------- the projection
+## project picture `name` onto the surfaces of `model` that `which(material name)` accepts, through the box centred
+## at c (holder frame): u to the picture's right, v up, n into the surface; size = width, height, depth
+static func project(holder: Node3D, model: Node3D, key: String, name: String, c: Vector3, u: Vector3, v: Vector3, n: Vector3,
+		size: Vector3, which: Callable) -> void:
+	var material := mat(name)
+	for mi in Car._meshes(model):
+		var mesh_i := mi as MeshInstance3D
+		var ck := "%s|%d" % [key, mesh_i.mesh.get_instance_id()]
+		var am: ArrayMesh
+		if _mesh_cache.has(ck):
+			am = _mesh_cache[ck]
+		else:
+			am = _build(mesh_i.mesh, Car._rel_xform(mesh_i, holder), c, u, v, n, size, which)
+			_mesh_cache[ck] = am
+		if am == null:
+			continue
+		var d := MeshInstance3D.new()
+		d.mesh = am
+		d.material_override = material
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		d.visibility_range_end = mesh_i.visibility_range_end
+		d.visibility_range_end_margin = mesh_i.visibility_range_end_margin
+		mesh_i.add_child(d)
+
+
+## the clipped, UV-mapped pieces of one mesh, in that mesh's own space
+static func _build(m: Mesh, xf: Transform3D, c: Vector3, u: Vector3, v: Vector3, n: Vector3, size: Vector3, which: Callable) -> ArrayMesh:
+	var hw := size.x * 0.5
+	var hh := size.y * 0.5
+	var hd := size.z * 0.5
+	var nb := xf.basis.inverse().transposed()
+	var out_v := PackedVector3Array()
+	var out_n := PackedVector3Array()
+	var out_uv := PackedVector2Array()
+	for s in m.get_surface_count():
+		var sm := m.surface_get_material(s)
+		if sm == null or not which.call(String(sm.resource_name)):
+			continue
+		var arr := m.surface_get_arrays(s)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var count := idx.size() if idx.size() > 0 else vs.size()
+		# every vertex once in the picture's frame
+		var q := PackedVector3Array()
+		q.resize(vs.size())
+		for i in vs.size():
+			var p := xf * vs[i] - c
+			q[i] = Vector3(p.dot(u), p.dot(v), p.dot(n))
+		for t in range(0, count - 2, 3):
+			var i0 := idx[t] if idx.size() > 0 else t
+			var i1 := idx[t + 1] if idx.size() > 0 else t + 1
+			var i2 := idx[t + 2] if idx.size() > 0 else t + 2
+			var a := q[i0]
+			var b := q[i1]
+			var d := q[i2]
+			# quick rejects: all three past the same edge of the box
+			if (a.x > hw and b.x > hw and d.x > hw) or (a.x < -hw and b.x < -hw and d.x < -hw):
+				continue
+			if (a.y > hh and b.y > hh and d.y > hh) or (a.y < -hh and b.y < -hh and d.y < -hh):
+				continue
+			if (a.z > hd and b.z > hd and d.z > hd) or (a.z < -hd and b.z < -hd and d.z < -hd):
+				continue
+			# only the side that faces the picture (its normal points back against n)
+			var fn: Vector3
+			if ns.size() == vs.size():
+				fn = (nb * (ns[i0] + ns[i1] + ns[i2])).normalized()
+			else:
+				fn = -(xf.basis * (vs[i1] - vs[i0]).cross(vs[i2] - vs[i0])).normalized()
+			if fn.dot(n) > -0.25:
+				continue
+			# clip the triangle to the picture's rectangle (Sutherland-Hodgman), carrying the mesh-space point along
+			var poly := [[a, vs[i0]], [b, vs[i1]], [d, vs[i2]]]
+			poly = _clip(poly, 0, hw)
+			poly = _clip(poly, 0, -hw)
+			poly = _clip(poly, 1, hh)
+			poly = _clip(poly, 1, -hh)
+			if poly.size() < 3:
+				continue
+			var lift := (xf.basis.inverse() * (-n)).normalized() * 0.004
+			for k in range(1, poly.size() - 1):
+				for e in [poly[0], poly[k], poly[k + 1]]:
+					var pq: Vector3 = e[0]
+					out_v.append((e[1] as Vector3) + lift)
+					out_n.append((xf.basis.inverse() * (-n)).normalized())
+					out_uv.append(Vector2(pq.x / size.x + 0.5, 0.5 - pq.y / size.y))
+	if out_v.is_empty():
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = out_v
+	arrays[Mesh.ARRAY_NORMAL] = out_n
+	arrays[Mesh.ARRAY_TEX_UV] = out_uv
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return am
+
+
+## keep the part of the polygon on the inner side of axis (0: x, 1: y) = limit
+static func _clip(poly: Array, axis: int, limit: float) -> Array:
+	if poly.size() < 3:
+		return []
+	var out := []
+	var sgn := 1.0 if limit > 0.0 else -1.0
+	for i in poly.size():
+		var cur: Array = poly[i]
+		var prv: Array = poly[i - 1]
+		var cv: float = (cur[0] as Vector3)[axis] * sgn
+		var pv: float = (prv[0] as Vector3)[axis] * sgn
+		var lim := absf(limit)
+		var cin := cv <= lim
+		var pin := pv <= lim
+		if cin != pin:
+			var t := (lim - pv) / (cv - pv)
+			out.append([(prv[0] as Vector3).lerp(cur[0], t), (prv[1] as Vector3).lerp(cur[1], t)])
+		if cin:
+			out.append(cur)
+	return out

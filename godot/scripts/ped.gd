@@ -50,6 +50,14 @@ var _run_speed := 2.8
 var _head := -1
 var _neck := -1
 var _look := 0.0
+var female := false
+var mate: Ped = null      ## a friend this person stands talking with
+var leads := false        ## the one of the two who keeps the conversation (Voices reads dlg* on it)
+var talk_t := 0.0
+var dlg := ""
+var dlg_i := 0
+var dlg_next := 0.0
+var speaking := 0.0       ## seconds of the line this person is saying now (the head moves as they talk)
 
 
 static func side_len() -> float:
@@ -76,6 +84,7 @@ static func ring_pos(bx_: int, bz_: int, pp: float, lane := 0.0) -> Vector3:
 
 
 func setup(scene: PackedScene) -> void:
+	female = scene.resource_path.get_file().begins_with("rb_f")
 	model = scene.instantiate() as Node3D
 	add_child(model)
 	skel = Hero._find_skel(model)
@@ -114,6 +123,12 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 	p = pp
 	dir = d
 	state = "walk"
+	mate = null
+	leads = false
+	dlg = ""
+	dlg_i = 0
+	dlg_next = 0.0
+	speaking = 0.0
 	vel = Vector3.ZERO
 	_knock_t = 0.0
 	_idle_t = 0.0
@@ -172,6 +187,18 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 				_pause_in -= dt
 				if _pause_in <= 0.0 and state == "walk":
 					_idle_t = randf_range(2.5, 9.0)
+		"talk":
+			# standing with a friend, face to face; after a while (or if the friend is gone) walk on
+			vel = Vector3.ZERO
+			talk_t -= dt
+			speaking = maxf(speaking - dt, 0.0)
+			if mate == null or not is_instance_valid(mate) or mate.state != "talk" or talk_t <= 0.0:
+				state = "walk"
+				mate = null
+				_idle_t = 0.0
+			else:
+				var tm := mate.position - position
+				yaw = lerp_angle(yaw, atan2(tm.x, tm.z), 1.0 - exp(-5.0 * dt))
 		"wait":
 			vel = Vector3.ZERO
 			_wait += dt
@@ -203,6 +230,8 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 		_animate(dt if near_cam else dt * 3.0, walking)
 		if near_cam:
 			_look_at_player(dt)
+			if speaking > 0.0 and _head >= 0:
+				_nod()
 		_anim_skip = 2
 	else:
 		_anim_skip -= 1
@@ -228,7 +257,7 @@ func _look_at_player(dt: float) -> void:
 	if absf(_look) < 0.01:
 		return
 	var up := (skel.global_transform.basis.inverse() * Vector3.UP).normalized()
-	for b in [[_neck, 0.4], [_head, 0.6]]:
+	for b in [[_head, 0.9]]:
 		var bi: int = b[0]
 		if bi < 0:
 			continue
@@ -344,3 +373,15 @@ func _jump(to: float) -> void:
 	for b in Mocap.nb:
 		_off[b] = (_last[b] as Quaternion) * Mocap.pose(i0, 0.0, b).inverse()
 	_i = to
+
+
+## a speaker's head moves a little with the words
+func _nod() -> void:
+	var t := Time.get_ticks_msec() * 0.001
+	var par := skel.get_bone_parent(_head)
+	var pg := skel.get_bone_global_pose(par).basis.orthonormalized() if par >= 0 else Basis()
+	var g := skel.get_bone_global_pose(_head).basis.orthonormalized()
+	var side := (skel.global_transform.basis.inverse() * Vector3(cos(yaw), 0, -sin(yaw))).normalized()
+	var up := (skel.global_transform.basis.inverse() * Vector3.UP).normalized()
+	var ng := Basis(side, sin(t * 7.3) * 0.06 + sin(t * 3.1) * 0.04) * Basis(up, sin(t * 2.3) * 0.08) * g
+	skel.set_bone_pose_rotation(_head, Quaternion((pg.inverse() * ng).orthonormalized()))

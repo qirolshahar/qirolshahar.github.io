@@ -7,6 +7,7 @@ const PAINTS := [Color(0.08, 0.08, 0.09), Color(0.85, 0.86, 0.87), Color(0.55, 0
 	Color(0.07, 0.17, 0.4), Color(0.9, 0.9, 0.92), Color(0.2, 0.22, 0.2), Color(0.45, 0.35, 0.22)]
 
 var model_id := ""
+var livery := ""               ## the picture on its sides: "taxi", "police", "amb", an advert, or nothing
 var paint_color := Color.BLACK
 var driver: Node = null
 var max_engine := 5200.0
@@ -38,13 +39,16 @@ var _door_shut_t := -1.0              ## seconds until the door swings shut by i
 const DOOR_ANGLE := 1.1               ## about 63 degrees
 
 
-static func create(id: String, paint := -1, color := Color(0, 0, 0, 0)) -> Car:
+static func create(id: String, paint := -1, color := Color(0, 0, 0, 0), dress := "") -> Car:
 	var sc := load("res://assets/vehicles/" + id + ".glb") as PackedScene
 	if sc == null:
 		return null
 	var c := Car.new()
 	c.model_id = id
-	c._setup(sc.instantiate() as Node3D, paint, color)
+	var m := sc.instantiate() as Node3D
+	c._setup(m, paint, color)
+	c.livery = dress
+	Livery.dress(c, m, dress, id)
 	return c
 
 

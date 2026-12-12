@@ -44,6 +44,7 @@ var posture: Posture
 var police: Police
 var sound: Soundscape
 var radio: Radio
+var voices: Voices
 var interiors: Interiors
 var money := 500
 var dealer: Node3D = null      ## the car dealer downtown (dealer.gd)
@@ -174,6 +175,11 @@ func _ready() -> void:
 	police.setup(self)
 	police.prebuild()
 	arsenal.shot_fired.connect(func(at): police.gunfire(at))
+	voices = Voices.new()
+	voices.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(voices)
+	voices.setup(self)
+	arsenal.shot_fired.connect(func(_at): voices.fired())
 	arsenal.ped_hit.connect(func(_p):
 		_kills += 1
 		police.crime(clampi(1 + _kills, 2, 5)))
@@ -193,6 +199,7 @@ func _ready() -> void:
 		else:
 			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
 	interiors.robbed.connect(func(kind, amount):
+		voices.robbed()
 		money += amount
 		police.crime(2)
 		if kind == "bank":
@@ -212,7 +219,9 @@ func _ready() -> void:
 	missions.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(missions)
 	missions.setup(self)
-	police.busted.connect(func(): _respawn("QO'LGA OLINDINGIZ"))
+	police.busted.connect(func():
+		voices.busted(hero.global_position)
+		_respawn("QO'LGA OLINDINGIZ"))
 	police.wasted.connect(func(): _respawn("O'LDINGIZ"))
 	_hud()
 	_load_settings()
@@ -1075,6 +1084,7 @@ func _tick_entry(dt: float) -> void:
 				_entry.pull_t = _entry.t
 				_spawn_driver(c, true)
 				sound.body_hit(door)
+				voices.carjacked(door)
 			if _entry.jack and _entry.get("pulled", false):
 				var pk := clampf((_entry.t - float(_entry.pull_t)) / 0.55, 0.0, 1.0)
 				hero.auto_to += -inward.normalized() * sin(pk * PI) * 0.6
@@ -1505,6 +1515,7 @@ func _process(dt: float) -> void:
 	weather.step(dt)
 	sound.step(dt)
 	radio.step(dt, car != null)
+	voices.step(dt)
 	hud_clock.text = daynight.clock_text() if time_mode == 0 else ""
 	missions.tick(dt)
 	var mt := missions.hud_text()
@@ -2603,6 +2614,8 @@ func _shots(dir: String) -> void:
 			hero.reset_physics_interpolation()
 			_shot_car = c
 			_begin_entry()],
+		["livery", func(): pass],
+		["talk", func(): pass],
 		["seatfit", func():
 			_cancel_entry()
 			if car:
@@ -2641,6 +2654,67 @@ func _shots(dir: String) -> void:
 				_side_cam(3.2)
 				get_viewport().get_texture().get_image().save_jpg(dir + "/jump%d.jpg" % f, 0.85)
 				print("SHOT jump", f, " y=", snappedf(hero.global_position.y, 0.01), " vy=", snappedf(hero.velocity.y, 0.1), " floor=", hero.is_on_floor())
+			test_cam = false
+			continue
+		if v[0] == "talk":
+			# two friends talking on the pavement: walk up to them and listen
+			var pair: Ped = null
+			for j in 600:
+				await tree.process_frame
+				for pd in traffic.peds:
+					if pd.state == "talk" and pd.leads and is_instance_valid(pd.mate):
+						pair = pd
+						break
+				if pair:
+					break
+			if pair == null:
+				print("TALK no pair")
+				continue
+			var mid := (pair.global_position + pair.mate.global_position) * 0.5
+			var side := (pair.mate.global_position - pair.global_position).cross(Vector3.UP).normalized()
+			hero.global_position = mid + side * 4.0 + Vector3(0, 0.4, 0)
+			hero.reset_physics_interpolation()
+			test_cam = true
+			for j in 900:
+				await tree.process_frame
+				cam.global_position = mid + side * 3.2 + Vector3(0, 1.7, 0)
+				cam.look_at(mid + Vector3(0, 1.4, 0), Vector3.UP)
+				if j == 200:
+					get_viewport().get_texture().get_image().save_jpg(dir + "/talk.jpg", 0.85)
+			print("TALK lines said=", pair.dlg_i, " dlg=", pair.dlg)
+			test_cam = false
+			continue
+		if v[0] == "livery":
+			# the liveries and number plates: a row of dressed cars, from the side, the front and the back
+			test_cam = true
+			var base := City.lift(Vector3(City.gl(3) - 2.6, 0.0, City.gl(3) + 14.0)) + Vector3(0, 0.3, 0)
+			hero.global_position = base + Vector3(-6, 0.5, 0)
+			hero.reset_physics_interpolation()
+			for j in 150:
+				await tree.process_frame
+			var row: Array = []
+			var specs := [["chevrolet_cobalt_2014", "taxi"], ["mercedes_sprinter_2006", "ad_nonvoy"],
+				["fiat_ducato_2014", "amb"], ["toyota_corolla_2014", "police"], ["mercedes_sprinter_2006", "ad_tezkor"],
+				["toyota_corolla_2014", "taxi"], ["generic_sedan_2003", ""]]
+			var t0 := Time.get_ticks_msec()
+			for k in specs.size():
+				var col := Color(0.93, 0.93, 0.92) if specs[k][1] != "" else Color(0.1, 0.2, 0.5)
+				var lc := Car.create(specs[k][0], -1, col, specs[k][1])
+				add_child(lc)
+				lc.freeze = true
+				lc.global_position = base + Vector3(0, 0, k * 8.0)
+				lc.rotation.y = 0.0
+				row.append(lc)
+			print("LIVERY built in ", Time.get_ticks_msec() - t0, " ms")
+			for k in row.size():
+				var lc: Car = row[k]
+				for view in ["side", "front", "back"]:
+					var off := Vector3(-5.5, 1.4, 0.0) if view == "side" else (Vector3(-1.2, 1.1, 3.6) if view == "front" else Vector3(-1.2, 1.1, -3.6))
+					cam.global_position = lc.global_position + off
+					cam.look_at(lc.global_position + Vector3(0, 0.8, 0), Vector3.UP)
+					for j in 4:
+						await tree.process_frame
+					get_viewport().get_texture().get_image().save_jpg(dir + "/livery_%d_%s.jpg" % [k, view], 0.85)
 			test_cam = false
 			continue
 		if v[0] == "seatfit":
@@ -3842,7 +3916,7 @@ func _measure_parts() -> void:
 
 ## replace a traffic car by a physical one in the same place, moving at the same speed
 func _to_physical(t: TrafficCar) -> Car:
-	var c := Car.create(t.model_id, -1, t.paint)
+	var c := Car.create(t.model_id, -1, t.paint, t.livery)
 	var xf := t.global_transform
 	var v := t.forward() * t.speed
 	traffic.take(t)

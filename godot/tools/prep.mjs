@@ -22,9 +22,14 @@ for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','ph_as
 /* photographed building facades: colour, night-window emission and normal map per style */
 for(const s of ['uz0','f1','f2','uz1','gl0','of5','of6','gl1','rs0','lf0','rs1','gd0','tc0','bk0','lf1'])
   for(const k of ['_c','_e','_n'])if(fs.existsSync(path.join(R,'assets/tex',s+k+'.jpg')))add('assets/tex/'+s+k+'.jpg','tex/'+s+k+'.jpg');
-for(const f of list('assets/decals'))if(f.startsWith('ad_')||f.startsWith('police_'))add('assets/decals/'+f,'decals/'+f);
+for(const f of list('assets/decals'))if(/\.(webp|png|jpg)$/.test(f))add('assets/decals/'+f,'decals/'+f);
 for(const f of list('assets/sfx/fx'))add('assets/sfx/fx/'+f,'sfx/'+f);
 add('assets/sfx/step_stone01.mp3','sfx/step_stone01.mp3');
+/* voices (ElevenLabs lines: police, people, shop staff, taxi passengers, street talk) and the owner's song for the radio */
+for(const f of list('vox'))if(f.endsWith('.mp3'))jobs.push([path.join(R,'vox',f),path.join(OUT,'vox',f)]);
+for(const f of list('assets/music'))if(/\.(mp3|ogg)$/.test(f))jobs.push([path.join(R,'assets/music',f),path.join(OUT,'music',f)]);
+/* every decal the web game has: taxi, police, ambulance and riot-police liveries, the advert vans */
+
 let n=0,dec=0;
 for(const [src,dst] of jobs){
   fs.mkdirSync(path.dirname(dst),{recursive:true});
