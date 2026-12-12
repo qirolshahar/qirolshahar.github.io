@@ -1031,7 +1031,7 @@ func _tick_entry(dt: float) -> void:
 	if not is_instance_valid(c) or c.is_queued_for_deletion() or (car != null and car != c):
 		_cancel_entry()
 		return
-	_entry.t += dt
+	_entry.t += dt * (1.0 if _entry.phase == "walk" else ENTRY_PACE)
 	var door := c.door_point()
 	var inward := c.global_position - door
 	inward.y = 0.0
@@ -1145,6 +1145,7 @@ func _tick_entry(dt: float) -> void:
 ## E in a slow car: the left hand opens the door, the legs swing out, the hero stands up beside it and the door
 ## shuts behind
 var _exit := {}
+const ENTRY_PACE := 1.6   ## getting in and out runs this much faster than the poses were timed at
 
 
 func _begin_exit() -> void:
@@ -1165,7 +1166,7 @@ func _tick_exit(dt: float) -> void:
 		_stand_up()
 		_exit = {}
 		return
-	_exit.t += dt
+	_exit.t += dt * ENTRY_PACE
 	var cxf := c.global_transform
 	var cy := c.global_rotation.y
 	match _exit.phase:
@@ -1473,18 +1474,28 @@ func _process(dt: float) -> void:
 		_aim_k = move_toward(_aim_k, 1.0 if arsenal.aiming else 0.0, dt * 5.0)
 		var ak := _aim_k * _aim_k * (3.0 - 2.0 * _aim_k)
 		cam_pitch = clampf(cam_pitch + arsenal.recoil * dt * 6.0, -1.2, 0.6)
-		var pivot := hero.get_global_transform_interpolated().origin + Vector3(0, lerpf(1.55, 1.62, ak), 0)
+		# getting in or out the hero is placed by hand each frame against the car: follow that, not the physics body's
+		# interpolated copy (a tick behind), and let the camera see through the car rather than jump in front of it
+		var boarding: Car = null
+		if not _entry.is_empty() and _entry.phase != "walk":
+			boarding = _entry.car
+		elif not _exit.is_empty():
+			boarding = _exit.car
+		var hp0 := hero.global_position if boarding else hero.get_global_transform_interpolated().origin
+		var pivot := hp0 + Vector3(0, lerpf(1.55, 1.62, ak), 0)
 		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		var want := pivot + dir * lerpf(cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
 		# keep the camera out of walls
 		var q := PhysicsRayQueryParameters3D.create(pivot, want)
-		q.exclude = [hero.get_rid()]
+		q.exclude = [hero.get_rid()] if boarding == null or not is_instance_valid(boarding) else [hero.get_rid(), boarding.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if hit:
 			want = (hit.position as Vector3) + (pivot - want).normalized() * 0.3
 		want = interiors.keep_camera_in(pivot, want)
 		if test_cam:
 			want = cam.global_position
+		if boarding:
+			want = cam.global_position.lerp(want, 1.0 - exp(-10.0 * dt))
 		cam.global_position = want
 		if test_cam:
 			pass
@@ -2329,7 +2340,7 @@ func _shots(dir: String) -> void:
 	var tree := get_tree()
 	for i in 20:
 		await tree.process_frame
-	var views := [["street", func(): cam_yaw = 2.6; cam_pitch = -0.1],
+	var views := [["street", func(): cam_yaw = 2.6; cam_pitch = -0.1], ["tops", func(): pass], ["spot", func(): pass],
 		["corner", func():
 			hero.global_position = City.lift(Vector3(11.0, 0.18, 24.0))
 			hero.reset_physics_interpolation()
@@ -2655,6 +2666,37 @@ func _shots(dir: String) -> void:
 				_side_cam(3.2)
 				get_viewport().get_texture().get_image().save_jpg(dir + "/jump%d.jpg" % f, 0.85)
 				print("SHOT jump", f, " y=", snappedf(hero.global_position.y, 0.01), " vy=", snappedf(hero.velocity.y, 0.1), " floor=", hero.is_on_floor())
+			test_cam = false
+			continue
+		if v[0] == "spot":
+			# tests: a chase-camera-like view from SPOT="x,z,yaw" (yaw 0 looks along -z)
+			var sp := OS.get_environment("SPOT").split(",")
+			var sx := float(sp[0])
+			var sz := float(sp[1])
+			var syaw := float(sp[2])
+			test_cam = true
+			hero.global_position = City.lift(Vector3(sx, 0.2, sz)) + Vector3(0, 0.3, 0)
+			hero.reset_physics_interpolation()
+			var fw := Vector3(-sin(syaw), 0, -cos(syaw))
+			for j in 120:
+				await tree.process_frame
+				cam.global_position = hero.global_position - fw * 9.0 + Vector3(0, 6.0, 0)
+				cam.look_at(hero.global_position + fw * 20.0, Vector3.UP)
+			get_viewport().get_texture().get_image().save_jpg(dir + "/spot.jpg", 0.85)
+			test_cam = false
+			continue
+		if v[0] == "tops":
+			# tests: the city from straight above, block by block, to find anything standing where it should not
+			test_cam = true
+			for gx in [-450.0, -270.0, -90.0, 90.0, 270.0, 450.0]:
+				for gz in [-450.0, -270.0, -90.0, 90.0, 270.0, 450.0]:
+					hero.global_position = City.lift(Vector3(gx, 0.2, gz)) + Vector3(0, 0.3, 0)
+					hero.reset_physics_interpolation()
+					for j in 40:
+						await tree.process_frame
+						cam.global_position = Vector3(gx, 170.0, gz)
+						cam.look_at(Vector3(gx, 0, gz + 0.01), Vector3.UP)
+					get_viewport().get_texture().get_image().save_jpg(dir + "/top_%d_%d.jpg" % [int(gx), int(gz)], 0.85)
 			test_cam = false
 			continue
 		if v[0] == "talk":

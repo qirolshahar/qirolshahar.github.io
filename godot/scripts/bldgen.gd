@@ -114,10 +114,9 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
 	var base := Vector3(cx, City.SIDEWALK_H, cz)
-	# on a slope the building stands half way up its ground, on a plinth that reaches down to the low side
 	var lv := City.level_range(x0, z0, x1, z1)
-	var dh := (lv.y - lv.x) * 0.5
-	base.y += lv.x + dh
+	var dh := lv.y - lv.x
+	base.y += lv.y   # the ground floor stands on the high side of its ground, a plinth fills down to the low side
 	var chunk := _chunk(base, 2)
 	# real facades are muted and slightly grimy: the colours are pulled towards grey and a touch darker
 	var wall_col := _muted(_lin(st.walls[rng.randi() % st.walls.size()]), 0.3, 0.9)
@@ -237,8 +236,8 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 	var H := gh + floors * fh + 0.3
 	var base := Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5)
 	var lv := City.level_range(x0, z0, x1, z1)
-	var dh := (lv.y - lv.x) * 0.5
-	base.y += lv.x + dh
+	var dh := lv.y - lv.x
+	base.y += lv.y   # the ground floor stands on the high side of its ground, a plinth fills down to the low side
 	var chunk := _chunk(base, 2)
 	var trim_col := _muted(_lin(ph.trim[rng.randi() % ph.trim.size()]), 0.15, 0.95)
 	var tint := rng.randf_range(0.9, 1.04)

@@ -389,11 +389,11 @@ func _build_markings() -> void:
 			# the middle: two solid yellow lines, or on the boulevards a yellow line along each side of the planted strip
 			for off in ([-1.15, 1.15] if avenue else [-0.14, 0.14]):
 				yel.append(Transform3D(Basis().scaled(Vector3(0.12, 1, L)), Vector3(c + off, y, m)))
-				yel.append(Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3(0.12, 1, L)), Vector3(m, y, c + off)))
+				yel.append(Transform3D(Basis(Vector3.UP, PI / 2.0) * Basis.from_scale(Vector3(0.12, 1, L)), Vector3(m, y, c + off)))
 			# solid white lines along both kerbs
 			for off in [-(RH - 0.55), RH - 0.55]:
 				edges.append(Transform3D(Basis().scaled(Vector3(0.14, 1, L)), Vector3(c + off, y, m)))
-				edges.append(Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3(0.14, 1, L)), Vector3(m, y, c + off)))
+				edges.append(Transform3D(Basis(Vector3.UP, PI / 2.0) * Basis.from_scale(Vector3(0.14, 1, L)), Vector3(m, y, c + off)))
 		# zebra crossings across the whole road on all four arms of every crossing, plus stop lines
 		for j in NB + 1:
 			var x := gl(i)
@@ -426,8 +426,8 @@ func _build_medians() -> void:
 			for ax in 2:
 				var rot := Basis() if ax == 0 else Basis(Vector3.UP, PI / 2.0)
 				var at := Vector3(c, 0, m) if ax == 0 else Vector3(m, 0, c)
-				kerbs.append(on_ground(Transform3D(rot.scaled(Vector3(1.9, 0.16, L)), at + Vector3(0, 0.08, 0))))
-				tops.append(on_ground(Transform3D(rot.scaled(Vector3(1.6, 1, L - 0.3)), at + Vector3(0, 0.165, 0))))
+				kerbs.append(on_ground(Transform3D(rot * Basis.from_scale(Vector3(1.9, 0.16, L)), at + Vector3(0, 0.08, 0))))
+				tops.append(on_ground(Transform3D(rot * Basis.from_scale(Vector3(1.6, 1, L - 0.3)), at + Vector3(0, 0.165, 0))))
 				var along := Vector3(0, 0, 1) if ax == 0 else Vector3(1, 0, 0)
 				var t := 4.0
 				while t < L - 3.0:
@@ -826,7 +826,17 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	var cx := (x0 + x1) / 2.0
 	var cz := (z0 + z1) / 2.0
 	var c := box.get_center()
-	var at := Transform3D(Basis(Vector3.UP, rot), Vector3(cx, SIDEWALK_H + level_range(x0, z0, x1, z1).x, cz))
+	# on a slope the model stands on the high side of its ground, on a stone plinth down to the low side
+	var lv := level_range(x0, z0, x1, z1)
+	var at := Transform3D(Basis(Vector3.UP, rot), Vector3(cx, SIDEWALK_H + lv.y, cz))
+	if lv.y - lv.x > 0.05:
+		var pl := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(box.size.x * s + 0.3, lv.y - lv.x + 0.5, box.size.z * s + 0.3)
+		pl.mesh = pm
+		pl.material_override = _mats["curb"]
+		pl.transform = Transform3D(at.basis, at.origin - Vector3(0, pm.size.y * 0.5 - 0.2, 0))
+		add_child(pl)
 	var xf := at * Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(-c.x * s, -box.position.y * s, -c.z * s))
 	var key: String = MODELS[model] + "|" + str(Vector2i(int(floor((cx - ORG) / (PITCH * 2.0))), int(floor((cz - ORG) / (PITCH * 2.0)))))
 	if not _bld_xf.has(key):
@@ -841,6 +851,13 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	cs.shape = sh
 	cs.position = Vector3(0, box.size.y * s / 2.0, 0)
 	body.add_child(cs)
+	if lv.y - lv.x > 0.05:
+		var pcs := CollisionShape3D.new()
+		var psh := BoxShape3D.new()
+		psh.size = Vector3(box.size.x * s, lv.y - lv.x + 0.5, box.size.z * s)
+		pcs.shape = psh
+		pcs.position = Vector3(0, -psh.size.y * 0.5 + 0.2, 0)
+		body.add_child(pcs)
 	# occluder: the core of the model (models have setbacks and balconies, so well inside its box)
 	var oc := OccluderInstance3D.new()
 	var ob := BoxOccluder3D.new()
@@ -1237,7 +1254,7 @@ func _build_street_dressing() -> void:
 				var se: float = seg[1]
 				var mid: Vector3 = o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H + 0.012, 0)
 				var yaw_b := Basis(Vector3.UP, atan2(dir.x, dir.z))
-				_verges.append(on_ground(Transform3D(yaw_b.scaled(Vector3(1.4, 1, se - sa)), mid)))
+				_verges.append(on_ground(Transform3D(yaw_b * Basis.from_scale(Vector3(1.4, 1, se - sa)), mid)))
 				_tree(o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H, 0), 0.72 + _rng.randf() * 0.15, "linden")
 				for bt in [sa + 2.5, se - 2.5]:
 					if _rng.randf() < 0.75:

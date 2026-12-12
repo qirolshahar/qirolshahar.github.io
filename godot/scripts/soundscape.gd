@@ -61,6 +61,7 @@ var _load := 0.0
 var _gear := 1
 var _shift_t := 0.0
 var _skid_v := 0.0
+var _slide_t := 0.0
 var _scrape_v := 0.0
 var _fast_brake := false
 var _prev_vel := Vector3.ZERO
@@ -334,9 +335,13 @@ func _tick_engine(dt: float, car: Car) -> void:
 		slip = maxf(slip, clampf(v / 15.0, 0.4, 1.0))
 	if car.braking > 0.6 and v > 7.0:
 		slip = maxf(slip, (car.braking - 0.5) * clampf((v - 7.0) / 12.0, 0.0, 1.0) * 1.4)
-	slip = clampf((slip - 0.3) / 0.7, 0.0, 1.0)   # a hard corner scrubs a little, only a real slide screams
+	slip = clampf((slip - 0.45) / 0.55, 0.0, 1.0)   # turning the wheel is silent: only a real slide or the handbrake
 	if v < 2.0:
 		slip = 0.0
+	# and only once it lasts: a quick twitch of the wheel makes no sound
+	_slide_t = minf(_slide_t + dt, 0.6) if slip > 0.05 else maxf(_slide_t - dt * 2.0, 0.0)
+	if not car.handbraking:
+		slip *= clampf((_slide_t - 0.2) / 0.3, 0.0, 1.0)
 	_skid_v = lerpf(_skid_v, slip, 1.0 - exp(-(14.0 if slip > _skid_v else 7.0) * dt))
 	_skid.volume_db = linear_to_db(_skid_v * 0.8 + 0.00001) - 7.0
 	stats.rpm_max = maxf(stats.rpm_max, _rpm)
