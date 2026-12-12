@@ -21,7 +21,7 @@ var hud_fps: Label
 var menu: Control
 var _sharpen: ColorRect
 var quality := 1
-var shadows := false
+var shadows := true          ## sun shadows: on by default, the slow-PC governor turns them off first
 var _fps_acc := 0.0
 var _fps_n := 0
 var _fps_t := -8.0
@@ -432,8 +432,8 @@ func _environment() -> void:
 	env.fog_sky_affect = 0.25
 	env.adjustment_enabled = true
 	# a sunny, clean grade: a little more contrast and colour
-	env.adjustment_contrast = 1.1
-	env.adjustment_saturation = 1.2
+	env.adjustment_contrast = 1.14
+	env.adjustment_saturation = 1.32
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -509,7 +509,10 @@ func _load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
 		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, QUALITY_NAMES.size() - 1)
-		shadows = bool(cf.get_value("gfx2", "shadows", false))
+		shadows = bool(cf.get_value("gfx2", "shadows", true))
+		# the sunny look (v30) relies on shadows: switch them on once for settings saved before it
+		if int(cf.get_value("gfx2", "look", 0)) < 1:
+			shadows = true
 		time_mode = clampi(int(cf.get_value("world", "time", 0)), 0, 2)
 		var fs := bool(cf.get_value("gfx", "fullscreen", false))
 		if fs:
@@ -520,6 +523,7 @@ func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("gfx2", "quality", quality)
 	cf.set_value("gfx2", "shadows", shadows)
+	cf.set_value("gfx2", "look", 1)
 	cf.set_value("world", "time", time_mode)
 	cf.set_value("gfx", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
 	cf.save("user://settings.cfg")

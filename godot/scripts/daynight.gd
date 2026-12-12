@@ -71,7 +71,8 @@ static func sun_elevation(h: float) -> float:
 func apply(force: bool) -> void:
 	var h := hours
 	if mode == 1:
-		h = 16.5
+		# "always day": an early-afternoon sun, high enough to light the streets between the buildings
+		h = 14.5
 	elif mode == 2:
 		h = 23.0
 	var e := sun_elevation(h)
@@ -84,24 +85,25 @@ func apply(force: bool) -> void:
 		# the sun: east in the morning, west in the evening
 		var az := lerpf(-110.0, 110.0, clampf((h - 6.0) / 13.0, 0.0, 1.0)) - 35.0
 		sun.rotation = Vector3(deg_to_rad(-maxf(e, 1.5)), deg_to_rad(az), 0)
-		sun.light_energy = 2.2 * smoothstep(-3.0, 10.0, e)
-		sun.light_color = Color(1.0, 0.93, 0.8).lerp(Color(1.0, 0.62, 0.34), gold)
+		sun.light_energy = 2.55 * smoothstep(-3.0, 10.0, e)
+		sun.light_color = Color(1.0, 0.9, 0.74).lerp(Color(1.0, 0.62, 0.34), gold)
 	else:
 		# the moon: a cool, faint light high in the south-east
 		sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(150.0), 0)
 		sun.light_energy = 0.22 * (1.0 - smoothstep(-10.0, -3.0, e))
 		sun.light_color = Color(0.55, 0.66, 1.0)
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
-	env.ambient_light_energy = lerpf(0.45, 0.62, day)
+	env.ambient_light_energy = lerpf(0.45, 0.66, day)
 	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
 	# so grass and trees go dark instead of glowing green under a black sky
-	env.ambient_light_color = Color(0.68, 0.68, 0.66).lerp(Color(0.2, 0.24, 0.36), night)
+	# daylight shade a little blue, as under a clear sky, against the warm sun
+	env.ambient_light_color = Color(0.64, 0.68, 0.76).lerp(Color(0.2, 0.24, 0.36), night)
 	env.ambient_light_sky_contribution = lerpf(0.45, 0.15, night)
 	env.tonemap_exposure = lerpf(1.55, 1.0, day)
 	env.glow_intensity = lerpf(0.35, 0.9, night)
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
 	env.glow_bloom = lerpf(0.04, 0.08, night)
-	var fog_day := Color(0.72, 0.82, 0.94).lerp(Color(0.92, 0.66, 0.48), gold)
+	var fog_day := Color(0.84, 0.87, 0.92).lerp(Color(0.92, 0.66, 0.48), gold)
 	env.fog_light_color = fog_day.lerp(Color(0.05, 0.065, 0.1), night)
 	# the sky: only when its colours really change. Every change re-lights the whole sky (its light and reflections),
 	# which the light renderer does in one frame: done every few seconds, that was a regular hitch. In full daylight

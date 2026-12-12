@@ -114,8 +114,9 @@ func _make_materials() -> void:
 	asphalt.albedo_texture = _tex("asphalt_c.jpg")
 	asphalt.normal_enabled = true
 	asphalt.normal_texture = _tex("asphalt_n.jpg")
-	asphalt.normal_scale = 0.7
-	asphalt.albedo_color = Color(0.66, 0.67, 0.7)
+	asphalt.normal_scale = 0.5
+	# a lighter, slightly warm grey: sun-bleached city asphalt rather than fresh black tarmac
+	asphalt.albedo_color = Color(0.76, 0.75, 0.72)
 	asphalt.roughness = 0.92
 	asphalt.uv1_triplanar = true
 	asphalt.uv1_world_triplanar = true
@@ -690,13 +691,13 @@ func _tree_kind(kind: String) -> Array:
 		bark.roughness = 0.95
 		var leaf := StandardMaterial3D.new()
 		leaf.albedo_texture = load("res://assets/trees/" + kind + "_leaf.webp")
-		leaf.albedo_color = Color(0.58, 0.76, 0.46)
+		leaf.albedo_color = Color(0.55, 0.7, 0.42)
 		leaf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		leaf.alpha_scissor_threshold = 0.5
 		leaf.cull_mode = BaseMaterial3D.CULL_DISABLED
 		leaf.roughness = 0.8
 		leaf.backlight_enabled = true
-		leaf.backlight = Color(0.35, 0.4, 0.2)
+		leaf.backlight = Color(0.24, 0.28, 0.13)
 		var holder := Node3D.new()
 		var root := sc.instantiate() as Node3D
 		holder.add_child(root)
@@ -754,8 +755,6 @@ func _flush_trees() -> void:
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.material_override = part[2]
-			if part[2] == _leaf_mat_of(kind):
-				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mmi.visibility_range_end = TREE_RANGE
 			mmi.visibility_range_end_margin = 30.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF

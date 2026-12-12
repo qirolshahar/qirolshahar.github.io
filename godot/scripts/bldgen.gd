@@ -205,7 +205,7 @@ func _mod(sname: String, module: String, chunk: Vector2i, xf: Transform3D, custo
 func flush(building_range: float) -> void:
 	for key in _walls:
 		var sname := String(key).get_slice("|", 0)
-		_multimesh(_unit_box, _wall_material(sname), _walls[key], building_range)
+		_multimesh(_unit_box, _wall_material(sname), _walls[key], building_range, true)
 	for key in _mods:
 		var sname := String(key).get_slice("|", 0)
 		var module := String(key).get_slice("|", 1)
@@ -216,7 +216,9 @@ func flush(building_range: float) -> void:
 	_mods.clear()
 
 
-func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float) -> void:
+## walls (plain boxes, a few triangles each) cast the sun's shadows across the streets; the window and shop
+## details do not, which keeps the shadow pass cheap
+func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float, cast := false) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
@@ -229,7 +231,7 @@ func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float) -> vo
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.visibility_range_end = range_end
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	city.add_child(mmi)
 
 
