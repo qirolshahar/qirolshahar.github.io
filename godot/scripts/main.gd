@@ -237,8 +237,75 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--hilltest"):
 		_test_mode = true
 		_hilltest()
+	elif OS.get_cmdline_user_args().has("--savetest"):
+		_save_test()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_load_progress()
+
+
+# ---------------------------------------------------------------- progress
+## the money the player has earned stays between games: read at the start of normal play, written a few
+## seconds after it changes and when the window closes. Tests and screenshots never read or write it.
+const PROGRESS := "user://progress.cfg"
+var _progress_on := false
+var _saved_money := -1
+
+
+func _load_progress() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(PROGRESS) == OK:
+		money = maxi(int(cf.get_value("player", "money", money)), 0)
+		if money != 500:
+			show_msg("Saqlangan pulingiz: $%d" % money)
+	_saved_money = money
+	_progress_on = true
+	var t := Timer.new()
+	t.wait_time = 4.0
+	t.process_mode = Node.PROCESS_MODE_ALWAYS
+	t.timeout.connect(func():
+		if money != _saved_money:
+			_save_progress())
+	add_child(t)
+	t.start()
+
+
+func _save_progress() -> void:
+	if not _progress_on or _test_mode:
+		return
+	var cf := ConfigFile.new()
+	cf.load(PROGRESS)
+	cf.set_value("player", "money", money)
+	if cf.save(PROGRESS) == OK:
+		_saved_money = money
+
+
+## --savetest: money saved and read back through the real progress file (kept as it was afterwards)
+func _save_test() -> void:
+	var keep := FileAccess.get_file_as_bytes(PROGRESS) if FileAccess.file_exists(PROGRESS) else PackedByteArray()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS))
+	_load_progress()
+	var first := money
+	money = 1234
+	await get_tree().create_timer(5.0).timeout
+	var cf := ConfigFile.new()
+	cf.load(PROGRESS)
+	var on_disk := int(cf.get_value("player", "money", -1))
+	money = 77
+	_load_progress()
+	print("SAVETEST first=", first, " written=", on_disk, " loaded=", money)
+	if keep.is_empty():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS))
+	else:
+		var f := FileAccess.open(PROGRESS, FileAccess.WRITE)
+		f.store_buffer(keep)
+		f.close()
+	get_tree().quit()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_save_progress()
 
 
 ## Draws every pooled car and person once in front of the camera behind a loading screen, so the GPU driver
@@ -1514,7 +1581,9 @@ func _hud() -> void:
 	box.add_child(cr)
 	var quit := Button.new()
 	quit.text = "Chiqish"
-	quit.pressed.connect(func(): get_tree().quit())
+	quit.pressed.connect(func():
+		_save_progress()
+		get_tree().quit())
 	box.add_child(quit)
 	_refresh_menu()
 
@@ -2014,6 +2083,8 @@ func _shots(dir: String) -> void:
 		["jobs", func(): _view_at(Vector3(10.5, 0.2, 30.0), PI + 0.45, -0.06)],
 		["hill", func(): _view_at(Vector3(City.gl(3) + 5.0, 0.2, -120.0), 0.0, 0.03)],
 		["hillside", func(): _view_at(Vector3(City.gl(9) + 5.0, 0.2, City.gl(10) + 30.0), 0.0, -0.04)],
+		["osma", func(): _view_at(Vector3(554.0, city.relief.susp_deck_at(554.0, 0.0) + 0.3, 2.5), -PI / 2.0, 0.12)],
+		["osma_yon", func(): _view_at(Vector3(566.0, city.relief.ground_at(566.0, 78.0) + 0.3, 78.0), atan2(-34.0, 78.0), 0.16)],
 		["cafe", func():
 			var best: Array = city.cafes[0]
 			for c in city.cafes:

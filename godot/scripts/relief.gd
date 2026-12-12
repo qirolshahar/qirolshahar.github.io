@@ -63,6 +63,7 @@ func build(city: City) -> void:
 	_build_ramps()
 	_build_mountain_road()
 	_build_pillars()
+	_build_suspension()
 	_build_lamps(city)
 	_build_hill_sign()
 	_build_ramp_signs()
@@ -819,6 +820,8 @@ func _pillars_along(pts: PackedVector3Array, width: float, closed: bool) -> void
 	for i in range(0, pts.size(), 5):
 		var p := pts[i]
 		var g := height(p.x, p.z)
+		if _in_susp_span(p):
+			continue
 		if p.y - g > 2.5:
 			var t := _tangent(pts, i, closed)
 			var side := Vector3(-t.z, 0, t.x).normalized() * (width * 0.28)
@@ -871,6 +874,172 @@ func _build_pillars() -> void:
 		cs.position = (xf as Transform3D).origin
 		body.add_child(cs)
 
+
+
+# ---------------------------------------------------------------- suspension bridges
+## the three ramps that cross the canal on the east side hang from two towers each, with main cables that
+## sag between the tower tops, back stays down to the deck and hangers every 4 m. Lights along the cables glow at night.
+const SUSP_X := 600.0        ## the canal's centre line where the east ramps cross it
+const SUSP_HALF := 22.0      ## towers stand this far either side of it
+const SUSP_TOP := 19.0       ## tower height above the deck
+const SUSP_BACK := 40.0      ## the back stays come down to the deck this far from the centre
+const SUSP_CZ := 6.7         ## the cables' distance from the deck's centre line
+const SUSP_LZ := 8.1         ## the tower legs' distance from it
+var susp_towers := PackedVector3Array()   ## the top of each tower, for the screenshots and tests
+
+
+func _in_susp_span(p: Vector3) -> bool:
+	return absf(p.x - SUSP_X) < SUSP_HALF - 2.0 and absf(p.z) < 320.0
+
+
+func _susp_ramps() -> Array:
+	var out: Array = []
+	for r in ramps:
+		if r[0].x > 500.0 and r[1].x > 600.0:
+			out.append(r)
+	return out
+
+
+## the deck height of the east ramp nearest z, at x (for views and tests)
+func susp_deck_at(x: float, z: float) -> float:
+	var best: Array = []
+	for r in _susp_ramps():
+		if best.is_empty() or absf(r[0].z - z) < absf(best[0].z - z):
+			best = r
+	return _susp_deck(best, x) if not best.is_empty() else 0.0
+
+
+func _susp_deck(r: Array, x: float) -> float:
+	return _ramp_y(r, clampf((x - r[0].x) / (r[1].x - r[0].x), 0.0, 1.0))
+
+
+## the main cable's height over x: a parabola between the tower tops, its lowest point just above the deck
+## in the middle; outside the towers a gentler sag down to the anchors on the deck
+func _susp_cable_y(r: Array, x: float) -> float:
+	var x1 := SUSP_X - SUSP_HALF
+	var x2 := SUSP_X + SUSP_HALF
+	var t1 := _susp_deck(r, x1) + SUSP_TOP
+	var t2 := _susp_deck(r, x2) + SUSP_TOP
+	if x >= x1 and x <= x2:
+		var u := (x - x1) / (x2 - x1)
+		var line := lerpf(t1, t2, u)
+		var low := _susp_deck(r, SUSP_X) + 2.2
+		var sag := lerpf(t1, t2, 0.5) - low
+		return line - sag * (1.0 - pow(2.0 * u - 1.0, 2.0))
+	var xa := SUSP_X - SUSP_BACK if x < x1 else SUSP_X + SUSP_BACK
+	var xt := x1 if x < x1 else x2
+	var ya := _susp_deck(r, xa) + 0.9
+	var yt := _susp_deck(r, xt) + SUSP_TOP
+	var u2 := (x - xa) / (xt - xa)
+	return lerpf(ya, yt, u2) - 1.6 * (1.0 - pow(2.0 * u2 - 1.0, 2.0))
+
+
+## a thin box from a to b, thickness w
+func _seg(a: Vector3, b: Vector3, w: float) -> Transform3D:
+	var d := b - a
+	var len := d.length()
+	var y := d / len
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	var z := x.cross(y).normalized()
+	return Transform3D(Basis(x * w, y * len, z * w), (a + b) * 0.5)
+
+
+func _build_susp_mm(xfs: Array, mat: Material, shadows: bool) -> void:
+	if xfs.is_empty():
+		return
+	var box := BoxMesh.new()
+	box.material = mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = box
+	mm.instance_count = xfs.size()
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	if not shadows:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+func _build_suspension() -> void:
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.86, 0.87, 0.88)
+	steel.metallic = 0.35
+	steel.roughness = 0.45
+	_mats["susp_steel"] = steel
+	var cable := StandardMaterial3D.new()
+	cable.albedo_color = Color(0.16, 0.17, 0.19)
+	cable.metallic = 0.6
+	cable.roughness = 0.4
+	_mats["susp_cable"] = cable
+	var lamp := StandardMaterial3D.new()
+	lamp.albedo_color = Color(1.0, 0.95, 0.85)
+	lamp.emission_enabled = true
+	lamp.emission = Color(1.0, 0.86, 0.6)
+	lamp.emission_energy_multiplier = 0.0
+	_mats["susp_light"] = lamp
+	var beacon := StandardMaterial3D.new()
+	beacon.albedo_color = Color(0.7, 0.1, 0.08)
+	beacon.emission_enabled = true
+	beacon.emission = Color(1.0, 0.12, 0.08)
+	beacon.emission_energy_multiplier = 0.4
+	_mats["susp_beacon"] = beacon
+	var towers: Array = []
+	var cables: Array = []
+	var lights: Array = []
+	var beacons: Array = []
+	var body := StaticBody3D.new()
+	add_child(body)
+	for r in _susp_ramps():
+		var z0: float = r[0].z
+		for xt in [SUSP_X - SUSP_HALF, SUSP_X + SUSP_HALF]:
+			var deck := _susp_deck(r, xt)
+			var top := deck + SUSP_TOP
+			susp_towers.append(Vector3(xt, top, z0))
+			for sz in [-1.0, 1.0]:
+				var lz: float = z0 + sz * SUSP_LZ
+				var bottom := height(xt, lz) - 1.5
+				var h := top + 1.2 - bottom
+				# the leg, a little wider at its foot
+				towers.append(Transform3D(Basis().scaled(Vector3(1.5, h, 1.5)), Vector3(xt, bottom + h * 0.5, lz)))
+				towers.append(Transform3D(Basis().scaled(Vector3(2.2, 3.0, 2.2)), Vector3(xt, bottom + 1.5, lz)))
+				towers.append(Transform3D(Basis().scaled(Vector3(1.9, 0.6, 1.9)), Vector3(xt, top + 1.5, lz)))
+				var cs := CollisionShape3D.new()
+				var sh := BoxShape3D.new()
+				sh.size = Vector3(1.6, h, 1.6)
+				cs.shape = sh
+				cs.position = Vector3(xt, bottom + h * 0.5, lz)
+				body.add_child(cs)
+				beacons.append(Transform3D(Basis().scaled(Vector3(0.5, 0.5, 0.5)), Vector3(xt, top + 2.05, lz)))
+			# cross beams: one under the deck, two above the traffic
+			var span := 2.0 * SUSP_LZ + 1.5
+			towers.append(Transform3D(Basis().scaled(Vector3(1.3, 1.2, span)), Vector3(xt, deck - 1.4, z0)))
+			towers.append(Transform3D(Basis().scaled(Vector3(1.3, 1.4, span)), Vector3(xt, deck + 11.0, z0)))
+			towers.append(Transform3D(Basis().scaled(Vector3(1.3, 1.6, span)), Vector3(xt, top + 0.4, z0)))
+		for sz in [-1.0, 1.0]:
+			var cz: float = z0 + sz * SUSP_CZ
+			# a block on each end where the back stay is tied down
+			for xa in [SUSP_X - SUSP_BACK, SUSP_X + SUSP_BACK]:
+				towers.append(Transform3D(Basis().scaled(Vector3(2.2, 1.7, 1.3)), Vector3(xa, _susp_deck(r, xa) + 0.5, cz + sz * 0.1)))
+			var x := SUSP_X - SUSP_BACK
+			var prev := Vector3(x, _susp_cable_y(r, x), cz)
+			while x < SUSP_X + SUSP_BACK - 0.01:
+				x += 2.0
+				var cur := Vector3(x, _susp_cable_y(r, x), cz)
+				cables.append(_seg(prev, cur, 0.32))
+				prev = cur
+				var off := x - SUSP_X
+				if absf(fmod(absf(off), 4.0)) < 0.01 and absf(absf(off) - SUSP_HALF) > 1.0 and absf(off) < SUSP_BACK - 3.0:
+					var dy := _susp_deck(r, x) + 0.85
+					if cur.y - dy > 0.6:
+						cables.append(_seg(Vector3(x, dy, cz), cur, 0.09))
+					lights.append(Transform3D(Basis().scaled(Vector3(0.5, 0.5, 0.5)), cur + Vector3(0, 0.32, 0)))
+	_build_susp_mm(towers, steel, true)
+	_build_susp_mm(cables, cable, false)
+	_build_susp_mm(lights, lamp, false)
+	_build_susp_mm(beacons, beacon, false)
+	print("SUSPENSION bridges=", _susp_ramps().size(), " towers=", susp_towers.size(), " cable parts=", cables.size(), " lights=", lights.size())
 
 func _build_lamps(city: City) -> void:
 	if _lamps.is_empty():
@@ -1227,6 +1396,9 @@ func set_night(k: float) -> void:
 		(_mats["sign"] as StandardMaterial3D).emission_energy_multiplier = 0.35 + k * 2.0
 	if _mats.has("crown"):
 		(_mats["crown"] as ShaderMaterial).set_shader_parameter("night", k)
+	if _mats.has("susp_light"):
+		(_mats["susp_light"] as StandardMaterial3D).emission_energy_multiplier = k * 4.5
+		(_mats["susp_beacon"] as StandardMaterial3D).emission_energy_multiplier = 0.4 + k * 3.0
 	if _mats.has("billboards"):
 		for m: StandardMaterial3D in _mats["billboards"]:
 			m.emission_energy_multiplier = k * 0.9
