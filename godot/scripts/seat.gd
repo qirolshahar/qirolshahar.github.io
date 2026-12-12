@@ -16,6 +16,13 @@ var hand_r := Vector3.ZERO     ## world target for the right hand (door handle) 
 var hand_r_w := 0.0
 var hand_l := Vector3.ZERO     ## world target for the left hand (pulling the door shut, pushing it open)
 var hand_l_w := 0.0
+var leg_in := [0.0, 0.0]       ## left, right leg: 0 foot outside on the ground .. 1 in the footwell (lifted over the sill between)
+var legs_out := false          ## in a transition: the feet still outside stand on foot_out, not where the capture puts them
+var foot_out := Vector3.ZERO   ## world point on the ground beside the open door where the outside feet stand
+var roll := 0.0                ## sideways lean of the body (positive: the top towards the hero's right, into the car)
+var _recline := 0.0            ## extra lean back so the head stays under the roof (worked out while seated)
+var _hdrop := 0.0              ## and how much lower the hips sit, if leaning back is not enough
+var _fit_car := 0              ## the car those two were worked out for
 var _steer := 0.0
 var _sk: Skeleton3D
 var _b := {}
@@ -114,7 +121,11 @@ func _process(dt: float) -> void:
 		var hips_w := _sk.global_transform * _sk.get_bone_global_pose(_b.Hips).origin
 		var off := hips_w - hero.global_position
 		var hl := hip_local(c)
-		var target := xf * hl - off
+		if _fit_car != c.get_instance_id():
+			_fit_car = c.get_instance_id()
+			_recline = 0.0
+			_hdrop = 0.0
+		var target := xf * (hl - Vector3(0, _hdrop, 0)) - off
 		# sitting down outside the seat still lowers the hips: by how much lower the seat is than standing hips
 		var drop := maxf(off.y - (hl.y - c.floor_y) + 0.05, 0.0) * sit
 		var from := base - Vector3.UP * drop
@@ -126,26 +137,51 @@ func _process(dt: float) -> void:
 	var R := F.cross(UP).normalized()
 	# a bow of the back and the head (under the door frame), and the seated lean back against the seat
 	# (a positive turn about R tips the body back)
-	var lean := -duck * 0.55 + sit * 0.14
+	# seated, the back rests against a reclined seat back (more if the roof is low); the neck keeps the eyes level
+	var back := sit * 0.22 + _recline * place
+	var lean := -duck * 0.55 + back
 	if absf(lean) > 0.001:
 		_turn(_b.Spine, R, lean * 0.45)
 		_turn(_b.Spine1, R, lean * 0.35)
-		_turn(_b.Neck, R, -duck * 0.35)
-	# legs: feet forward onto the floor or the pedals, knees up
-	if sit > 0.001:
-		var ped := xf * pedal_local(c) if place > 0.5 else Vector3.ZERO
+		_turn_neck(R, -duck * 0.35 - back * 0.45)
+	# sliding in sideways: the body leans into the car (or out to the door to pull it shut)
+	if absf(roll) > 0.001:
+		_turn(_b.Spine, F, roll * 0.5)
+		_turn(_b.Spine1, F, roll * 0.3)
+		_turn_neck(F, -roll * 0.4)
+	# legs: one at a time over the sill into the footwell (the other still standing outside), then onto the pedals
+	if sit > 0.001 or legs_out or leg_in[0] > 0.0 or leg_in[1] > 0.0:
+		var hp := hip_local(c)
 		for s in [-1.0, 1.0]:
 			var side := "Left" if s < 0.0 else "Right"
+			var k: float = leg_in[0 if s < 0.0 else 1]
 			var hip_b: int = _b[side + "UpLeg"]
 			var hip_w := _sk.global_transform * _sk.get_bone_global_pose(hip_b).origin
-			var stand_foot := _sk.global_transform * _sk.get_bone_global_pose(_b[side + "Foot"]).origin
-			# seated: the feet in front of the hips, on the floor (right foot on the pedals)
-			var seated_foot := hip_w + F * 0.62 - UP * 0.38
-			if place > 0.5:
-				var lateral := R * (-0.13 if s < 0.0 else 0.13)
-				seated_foot = seated_foot.lerp(ped + lateral - R * 0.06, place)
-			var foot := stand_foot.lerp(seated_foot, sit)
+			var outside := _sk.global_transform * _sk.get_bone_global_pose(_b[side + "Foot"]).origin
+			if legs_out:
+				outside = foot_out + R * s * 0.11
+			elif k <= 0.0:
+				# no leg moved in (sitting down outside the car): feet forward in front of the lowered hips
+				outside = outside.lerp(hip_w + F * 0.62 - UP * 0.38, sit)
+			# inside: first just over the sill in front of the seat, then out to the pedals as the hips arrive
+			var lat := Vector3(-0.13 if s > 0.0 else 0.13, 0.0, 0.0) + Vector3(0.06, 0.0, 0.0)
+			var sill := Vector3(hp.x + 0.12, c.floor_y + 0.3, hp.z + 0.42) + lat
+			var inside := xf * sill.lerp(pedal_local(c) + lat, place)
+			var foot := outside.lerp(inside, k) + UP * sin(clampf(k, 0.0, 1.0) * PI) * 0.3
 			_two_bone(hip_b, _b[side + "Leg"], _b[side + "Foot"], foot, hip_w + F * 1.0 + UP * 0.6 + R * s * 0.15, 1.0)
+	# the head must stay under the roof: lean back further (and sink the hips a little) until it does
+	if place > 0.9 and duck < 0.15 and _b.Head >= 0:
+		var head_w := _sk.global_transform * _sk.get_bone_global_pose(_b.Head).origin + UP * 0.2
+		var over := (xf.affine_inverse() * head_w).y - (c.roof - 0.1)
+		if over > 0.0:
+			if _recline < 0.42:
+				_recline = minf(_recline + minf(over * 2.0, 0.04), 0.42)
+			else:
+				_hdrop = minf(_hdrop + minf(over, 0.01), 0.12)
+		elif over < -0.06:
+			_hdrop = maxf(_hdrop - 0.003, 0.0)
+			if _hdrop <= 0.0:
+				_recline = maxf(_recline - 0.004, 0.0)
 	# hands on the wheel: grips at ten to two, turned with the steering
 	if wheel > 0.001:
 		_steer = lerpf(_steer, clampf(c._steer / maxf(c.max_steer, 0.01), -1.0, 1.0), 1.0 - exp(-12.0 * dt))
@@ -183,6 +219,9 @@ func clear() -> void:
 	wheel = 0.0
 	hand_r_w = 0.0
 	hand_l_w = 0.0
+	leg_in = [0.0, 0.0]
+	legs_out = false
+	roll = 0.0
 	if hero:
 		hero.global_basis = Basis()
 		hero.reset_physics_interpolation()
@@ -248,3 +287,15 @@ func _two_bone(a: int, b: int, c: int, target_w: Vector3, pole_w: Vector3, w: fl
 	var C2 := _sk.get_bone_global_pose(c).origin
 	var gb := _sk.get_bone_global_pose(b).basis.orthonormalized()
 	_set_global_rot(b, Basis(Quaternion((C2 - B2).normalized(), (Tc - B2).normalized())) * gb, w)
+
+
+## the collarbones hang from the neck in this skeleton: turn the neck but leave the shoulders (and arms) as they were
+func _turn_neck(axis_w: Vector3, ang: float) -> void:
+	var keep := []
+	for n in ["LeftShoulder", "RightShoulder"]:
+		var bi := _sk.find_bone(n)
+		if bi >= 0:
+			keep.append([bi, _sk.get_bone_global_pose(bi).basis.orthonormalized()])
+	_turn(_b.Neck, axis_w, ang)
+	for e in keep:
+		_set_global_rot(e[0], e[1], 1.0)

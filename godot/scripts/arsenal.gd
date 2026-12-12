@@ -13,6 +13,9 @@ const FILES := ["", "glock", "ak47"]
 const GRIP := [Vector3.ZERO, Vector3(0, -0.072, -0.016), Vector3(0, -0.092, 0.002)]
 const MUZZLE := [Vector3.ZERO, Vector3(0, -0.012, 0.14), Vector3(0, -0.03, 0.64)]
 const SUPPORT := [Vector3.ZERO, Vector3(-0.035, -0.075, 0.0), Vector3(0, 0.0, 0.24)]
+## the AK's butt (centre of the stock's end) and where the left palm holds it: under the handguard (model space)
+const RIFLE_BUTT := Vector3(0, -0.045, -0.24)
+const RIFLE_SUPPORT := Vector3(0, -0.045, 0.37)
 const CLIP := [0, 17, 30]
 const RATE := [0.0, 0.2, 0.1]          ## seconds between shots
 const AUTO := [false, false, true]
@@ -33,6 +36,7 @@ var _blend := 0.0
 var _guns: Array = [null, null, null]
 var _socket: Node3D
 var _palm := Transform3D()             ## gun frame in the hand bone's space
+var _lpalm := Transform3D()            ## the left hand's frame (side, index-over-pinky, along the fingers) and palm point
 var _skel: Skeleton3D
 var _b := {}
 var _flash: MeshInstance3D
@@ -63,7 +67,8 @@ func setup(m: Node, h: Hero, c: Camera3D) -> void:
 	if _skel == null:
 		return
 	for n in ["RightArm", "RightForeArm", "RightHand", "LeftArm", "LeftForeArm", "LeftHand", "Spine1", "Spine2",
-			"RightHandIndex1", "RightHandPinky1", "RightHandMiddle1"]:
+			"RightHandIndex1", "RightHandPinky1", "RightHandMiddle1", "LeftHandIndex1", "LeftHandPinky1",
+			"LeftHandMiddle1", "Neck", "Head"]:
 		_b[n] = _skel.find_bone(n)
 	_seat()
 	for k in [1, 2]:
@@ -124,9 +129,29 @@ func _seat() -> void:
 		palm = along * 0.072 * u
 	var side := top.cross(along).normalized()
 	_palm = Transform3D(Basis(side, top, along), palm)
+	_lpalm = _hand_frame("Left")
 	_socket = Node3D.new()
 	_socket.transform = Transform3D(Basis(side, top, along).scaled(Vector3.ONE * u), palm)
 	att.add_child(_socket)
+
+
+## a hand's frame from its finger bones, in the hand bone's space: X across the palm, Y from the little finger
+## towards the index, Z along the fingers; origin at the middle of the palm
+func _hand_frame(side_name: String) -> Transform3D:
+	var idx := _skel.find_bone(side_name + "HandIndex1")
+	var pk := _skel.find_bone(side_name + "HandPinky1")
+	var mid := _skel.find_bone(side_name + "HandMiddle1")
+	if idx < 0 or pk < 0 or mid < 0:
+		return Transform3D()
+	var u := 1.0 / maxf(_skel.global_transform.basis.get_scale().x, 0.000001)
+	var along := _skel.get_bone_rest(mid).origin.normalized()
+	var pi_: Vector3 = _skel.get_bone_rest(idx).origin
+	var pp: Vector3 = _skel.get_bone_rest(pk).origin
+	var top := pi_ - pp
+	top = (top - along * top.dot(along)).normalized()
+	var side := top.cross(along).normalized()
+	var palm := (pi_ + pp) * 0.5 - along * 0.022 * u
+	return Transform3D(Basis(side, top, along), palm)
 
 
 func _gun_mat(name: String) -> StandardMaterial3D:
@@ -534,34 +559,90 @@ func _process(_dt: float) -> void:
 	var focus := aim_from + aim_dir * 40.0
 	var F := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
 	var R := F.cross(Vector3.UP)
-	# the rifle squares the chest off: turn it so the left shoulder comes forward
-	if kind == 2 and _b.Spine2 >= 0:
-		var up_s := (sk_inv.basis * Vector3.UP).normalized()
-		var g2 := _skel.get_bone_global_pose(_b.Spine2).basis.orthonormalized()
-		_set_global_rot(_b.Spine2, Basis(up_s, -0.45) * g2, _blend)
+	var w := _blend
+	var up_s := (sk_inv.basis * Vector3.UP).normalized()
+	var aim_pitch := asin(clampf(aim_dir.y, -0.99, 0.99))
+	if kind == 2:
+		# rifle stance: the chest turns so the left shoulder comes forward, and bends with the aim (down or up),
+		# so the stock stays in the shoulder whichever way it points
+		if _b.Spine2 >= 0:
+			var g2 := _skel.get_bone_global_pose(_b.Spine2).basis.orthonormalized()
+			_set_global_rot(_b.Spine2, Basis(up_s, -0.45) * g2, w)
+		var r_s := (sk_inv.basis * R).normalized()
+		for bn in ["Spine1", "Spine2"]:
+			if _b[bn] >= 0:
+				var gb := _skel.get_bone_global_pose(_b[bn]).basis.orthonormalized()
+				_set_global_rot(_b[bn], Basis(r_s, aim_pitch * 0.3) * gb, w)
 	var sh_r := _skel.global_transform * _skel.get_bone_global_pose(_b.RightArm).origin
 	var sh_l := _skel.global_transform * _skel.get_bone_global_pose(_b.LeftArm).origin
 	var chest := (sh_r + sh_l) * 0.5
 	var grip: Vector3
+	var dir: Vector3
+	var gun_basis: Basis
 	if kind == 1:
 		grip = chest + F * 0.5 - Vector3.UP * 0.05 - R * 0.02
+		dir = (focus - grip).normalized()
+		gun_basis = Basis.looking_at(-dir, Vector3.UP)    # +Z along the barrel, +Y up
 	else:
-		grip = sh_r + F * 0.2 - Vector3.UP * 0.1 - R * 0.1
-	var dir := (focus - grip).normalized()
-	var gun_basis := Basis.looking_at(-dir, Vector3.UP)    # +Z along the barrel, +Y up
+		# the butt in the pocket of the right shoulder, a little in towards the chest; the gun from there to the target
+		var inward := (sh_l - sh_r).normalized()
+		var pocket := sh_r + inward * 0.06 + Vector3.UP * 0.03 + F * 0.04
+		dir = (focus - pocket).normalized()
+		gun_basis = Basis.looking_at(-dir, Vector3.UP)
+		grip = pocket - gun_basis * (RIFLE_BUTT - GRIP[2])
 	# what the hand must be for the gun to sit like that
 	var gun_world := Transform3D(gun_basis, grip)
 	var hand_world := gun_world * Transform3D(_palm.basis.orthonormalized(), Vector3.ZERO).affine_inverse()
 	var palm_off := hand_world.basis * (_palm.origin * _skel.global_transform.basis.get_scale().x)
 	hand_world.origin = grip - palm_off
-	var w := _blend
 	_two_bone(_b.RightArm, _b.RightForeArm, _b.RightHand, hand_world.origin, sh_r - Vector3.UP * 0.6 + R * 0.4 - F * 0.1, w)
 	_set_global_rot(_b.RightHand, (sk_inv.basis * hand_world.basis).orthonormalized(), w)
 	_curl("Right", 1.0, w)
 	_curl("Left", 1.0, w)
-	# support hand under the grip (pistol) or on the handguard (rifle)
-	var sup := gun_world * (SUPPORT[kind] as Vector3)
-	_two_bone(_b.LeftArm, _b.LeftForeArm, _b.LeftHand, sup - gun_basis.z * 0.07 - (gun_basis.y * 0.05 if kind == 2 else Vector3.ZERO), sh_l - Vector3.UP * 0.6 - R * 0.45 - F * 0.1, w)
+	if kind == 1:
+		# support hand cupped under the grip
+		var sup := gun_world * (SUPPORT[1] as Vector3)
+		_two_bone(_b.LeftArm, _b.LeftForeArm, _b.LeftHand, sup - gun_basis.z * 0.07, sh_l - Vector3.UP * 0.6 - R * 0.45 - F * 0.1, w)
+		return
+	# rifle: the left hand under the handguard, fingers wrapped up round its right side, the elbow down
+	var palm_t := gun_world * (RIFLE_SUPPORT - GRIP[2])
+	var along_t := (gun_basis.x * 0.75 + gun_basis.y * 0.55 + gun_basis.z * 0.15).normalized()
+	var top_t := gun_basis.z - along_t * gun_basis.z.dot(along_t)
+	top_t = top_t.normalized()
+	var lf := _lpalm.basis.orthonormalized()
+	var want := Basis(top_t.cross(along_t).normalized(), top_t, along_t)
+	var lhand_basis := (want * lf.inverse()).orthonormalized()
+	var lpalm_off := lhand_basis * (_lpalm.origin * _skel.global_transform.basis.get_scale().x)
+	_two_bone(_b.LeftArm, _b.LeftForeArm, _b.LeftHand, palm_t - lpalm_off, sh_l - Vector3.UP * 0.7 - R * 0.2 + F * 0.1, w)
+	_set_global_rot(_b.LeftHand, (sk_inv.basis * lhand_basis).orthonormalized(), w)
+	# the head turns back from the chest's twist to look down the gun, cheek on the stock
+	var r_s2 := (sk_inv.basis * R).normalized()
+	var f_s := (sk_inv.basis * F).normalized()
+	for hb in [["Neck", 0.4], ["Head", 0.6]]:
+		var bi: int = _b[hb[0]]
+		if bi < 0:
+			continue
+		var keep := _shoulders_now()
+		var gh := _skel.get_bone_global_pose(bi).basis.orthonormalized()
+		var rot := Basis(up_s, 0.45 * float(hb[1])) * Basis(r_s2, (aim_pitch * 0.4 - 0.3) * float(hb[1])) * Basis(f_s, 0.3 * float(hb[1]))
+		_set_global_rot(bi, rot * gh, w)
+		_shoulders_back(keep)
+
+
+## in this skeleton the collarbones hang from the neck: turning the neck would swing the arms (and the gun) with it,
+## so their global rotation is noted before and put back after
+func _shoulders_now() -> Array:
+	var out := []
+	for n in ["LeftShoulder", "RightShoulder"]:
+		var bi := _skel.find_bone(n)
+		if bi >= 0:
+			out.append([bi, _skel.get_bone_global_pose(bi).basis.orthonormalized()])
+	return out
+
+
+func _shoulders_back(keep: Array) -> void:
+	for e in keep:
+		_set_global_rot(e[0], e[1], 1.0)
 
 
 ## close the fingers round the grip: each joint turns about the knuckle line (index to little finger)

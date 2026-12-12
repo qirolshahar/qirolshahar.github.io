@@ -106,7 +106,7 @@ func _process(dt: float) -> void:
 	if absf(rel) > 2.2 or aiming or speed > 3.5:
 		want_look = Vector2.ZERO
 	_look = _look.lerp(want_look, 1.0 - exp(-4.0 * dt))
-	_turn(_b.Neck, Vector3.UP, _look.x * 0.4 * _w)
+	_turn_neck(Vector3.UP, _look.x * 0.4 * _w)
 	_turn(_b.Head, Vector3.UP, _look.x * 0.6 * _w)
 	_turn(_b.Head, R, _look.y * _w)
 
@@ -157,3 +157,15 @@ func _two_bone(a: int, b: int, c: int, target_w: Vector3, pole_w: Vector3, w: fl
 	var C2 := _sk.get_bone_global_pose(c).origin
 	var gb := _sk.get_bone_global_pose(b).basis.orthonormalized()
 	_set_global_rot(b, Basis(Quaternion((C2 - B2).normalized(), (Tc - B2).normalized())) * gb, w)
+
+
+## the collarbones hang from the neck in this skeleton: turn the neck but leave the shoulders (and arms) as they were
+func _turn_neck(axis_w: Vector3, ang: float) -> void:
+	var keep := []
+	for n in ["LeftShoulder", "RightShoulder"]:
+		var bi := _sk.find_bone(n)
+		if bi >= 0:
+			keep.append([bi, _sk.get_bone_global_pose(bi).basis.orthonormalized()])
+	_turn(_b.Neck, axis_w, ang)
+	for e in keep:
+		_set_global_rot(e[0], e[1], 1.0)

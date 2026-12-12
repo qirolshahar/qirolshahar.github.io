@@ -940,6 +940,9 @@ func _seat_in(c: Car) -> void:
 	seat.duck = 0.0
 	seat.hand_r_w = 0.0
 	seat.hand_l_w = 0.0
+	seat.leg_in = [1.0, 1.0]
+	seat.legs_out = false
+	seat.roll = 0.0
 	arsenal.stow(true)
 	_car_cam_yaw = car.rotation.y
 
@@ -1085,19 +1088,25 @@ func _tick_entry(dt: float) -> void:
 				hero.hold = true
 				seat.hand_r_w = 0.0
 		"in":
-			# round the door edge into the gap, turn the back to the seat, duck under the frame and sit down
-			var T := 1.15
+			# like a person gets into a car: step into the gap facing forward, lift the right leg in over the sill,
+			# lower in sideways onto the seat with the head ducked under the frame, then lift the left leg in after it
+			var T := 1.7
 			var k := clampf(_entry.t / T, 0.0, 1.0)
 			var from: Vector3 = _entry.from
 			var gap := _gap_local(c)
-			var base_l := from.lerp(gap, _smooth(0.0, 0.45, k))
+			var base_l := from.lerp(gap + Vector3(0.1, 0, 0), _smooth(0.0, 0.25, k))
 			seat.base = cxf * base_l
 			hero.global_position = seat.base
 			hero.yaw = _entry.yaw0
-			seat.yaw_k = _smooth(0.12, 0.7, k)
-			seat.sit = _smooth(0.25, 0.85, k)
-			seat.place = _smooth(0.35, 1.0, k)
-			seat.duck = sin(_smooth(0.2, 0.95, k) * PI) * 0.9
+			seat.foot_out = cxf * (gap + Vector3(0.14, 0.08, 0.0))
+			seat.legs_out = k > 0.12
+			seat.yaw_k = _smooth(0.0, 0.25, k)
+			seat.leg_in[1] = _smooth(0.2, 0.45, k)
+			seat.sit = _smooth(0.3, 0.8, k)
+			seat.place = _smooth(0.38, 0.85, k)
+			seat.roll = sin(_smooth(0.3, 0.9, k) * PI) * 0.4
+			seat.duck = sin(_smooth(0.28, 0.92, k) * PI) * 0.85
+			seat.leg_in[0] = _smooth(0.72, 0.97, k)
 			if k >= 1.0:
 				# seated: the car is the player's now, the left hand pulls the door shut, then goes to the wheel
 				_entry.phase = "shut"
@@ -1106,14 +1115,17 @@ func _tick_entry(dt: float) -> void:
 				seat.wheel = 0.0
 				_cam_k = 0.0
 		"shut":
+			# lean out to the door, take the handle on its inside and pull it round; let go as it shuts
 			seat.hand_l = Seat.inner_handle_world(c)
-			var reach := _smooth(0.0, 0.25, _entry.t)
-			if _entry.t > 0.22 and c.door_want > 0.5:
+			var reach := _smooth(0.0, 0.3, _entry.t)
+			if _entry.t > 0.3 and c.door_want > 0.5:
 				c.set_door(false)
 				_play_later("door_shut", c, 0.28)
-			seat.hand_l_w = reach * (1.0 - _smooth(0.55, 0.85, _entry.t))
-			seat.wheel = _smooth(0.5, 0.9, _entry.t)
-			if _entry.t > 0.9:
+			seat.hand_l_w = reach * (1.0 - _smooth(0.7, 0.95, _entry.t))
+			seat.roll = -0.35 * reach * clampf(c.door_open * 1.4, 0.0, 1.0)
+			seat.wheel = _smooth(0.65, 1.0, _entry.t)
+			if _entry.t > 1.0:
+				seat.roll = 0.0
 				seat.hand_l_w = 0.0
 				seat.wheel = 1.0
 				_entry = {}
@@ -1157,19 +1169,27 @@ func _tick_exit(dt: float) -> void:
 				_exit.phase = "out"
 				_exit.t = 0.0
 				# from here the base is outside the door: the hips lift off the seat towards it
-				hero.yaw = cy + PI / 2.0
+				hero.yaw = cy
 				seat.wheel = 0.0
 		"out":
-			var T := 1.05
+			# the reverse: the left leg out onto the ground, out sideways under the frame and up, the right leg after,
+			# then a step back clear of the door
+			var T := 1.6
 			var k := clampf(_exit.t / T, 0.0, 1.0)
-			seat.hand_l_w = 1.0 - _smooth(0.0, 0.3, k)
-			var out_l := _gap_local(c).lerp(_stand_local(c, 1.0), _smooth(0.4, 1.0, k))
+			seat.hand_l_w = 1.0 - _smooth(0.0, 0.2, k)
+			var gap := _gap_local(c)
+			var out_l := (gap + Vector3(0.1, 0, 0)).lerp(_stand_local(c, 1.0), _smooth(0.78, 1.0, k))
 			seat.base = cxf * out_l
 			hero.global_position = seat.base
-			seat.yaw_k = 1.0 - _smooth(0.0, 0.5, k)
-			seat.place = 1.0 - _smooth(0.1, 0.7, k)
-			seat.sit = 1.0 - _smooth(0.25, 0.85, k)
-			seat.duck = sin(_smooth(0.05, 0.8, k) * PI) * 0.9
+			seat.foot_out = cxf * (gap + Vector3(0.14, 0.08, 0.0))
+			seat.legs_out = k < 0.8
+			seat.yaw_k = 1.0
+			seat.leg_in[0] = 1.0 - _smooth(0.0, 0.25, k)
+			seat.place = 1.0 - _smooth(0.18, 0.6, k)
+			seat.sit = 1.0 - _smooth(0.22, 0.7, k)
+			seat.roll = sin(_smooth(0.15, 0.7, k) * PI) * 0.35
+			seat.duck = sin(_smooth(0.12, 0.72, k) * PI) * 0.85
+			seat.leg_in[1] = 1.0 - _smooth(0.5, 0.75, k)
 			if k >= 1.0:
 				_stand_up()
 				hero.global_position = cxf * _stand_local(c, 1.0) + Vector3(0, 0.15, 0)
@@ -2404,7 +2424,53 @@ func _shots(dir: String) -> void:
 		["rifle", func():
 			cam_yaw = 1.2
 			arsenal.select(2); arsenal.force_fire = true],
+		["aklevel", func():
+			test_cam = false
+			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0)) + Vector3(0, 0.2, 0)
+			hero.reset_physics_interpolation()
+			arsenal.force_fire = false
+			arsenal.select(2); arsenal.force_aim = true
+			cam_yaw = 2.6 + PI; cam_pitch = 0.05],
+		["akdown", func(): cam_pitch = 0.5],
+		["akup", func(): cam_pitch = -0.45],
+		["akfront", func():
+			cam_pitch = 0.05
+			test_cam = true
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			cam.global_position = hero.global_position + Vector3(0, 1.55, 0) + f * 1.6 + r * 1.1
+			cam.look_at(hero.global_position + Vector3(0, 1.35, 0) + f * 0.2, Vector3.UP)],
+		["akright", func():
+			cam_pitch = 0.05
+			test_cam = true
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			cam.global_position = hero.global_position + Vector3(0, 1.5, 0) + f * 0.3 + r * 1.6
+			cam.look_at(hero.global_position + Vector3(0, 1.35, 0) + f * 0.3, Vector3.UP)],
+		["akrightdown", func():
+			cam_pitch = 0.5
+			test_cam = true
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			cam.global_position = hero.global_position + Vector3(0, 1.5, 0) + f * 0.3 + r * 1.6
+			cam.look_at(hero.global_position + Vector3(0, 1.2, 0) + f * 0.3, Vector3.UP)],
+		["akrightup", func():
+			cam_pitch = -0.45
+			test_cam = true
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			cam.global_position = hero.global_position + Vector3(0, 1.5, 0) + f * 0.3 + r * 1.6
+			cam.look_at(hero.global_position + Vector3(0, 1.4, 0) + f * 0.3, Vector3.UP)],
+		["akdownside", func():
+			cam_pitch = 0.5
+			test_cam = true
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			cam.global_position = hero.global_position + Vector3(0, 1.4, 0) + f * 0.9 - r * 1.9
+			cam.look_at(hero.global_position + Vector3(0, 1.2, 0) + f * 0.3, Vector3.UP)],
 		["gunside", func():
+			test_cam = false
+			cam_pitch = 0.0
 			arsenal.force_fire = false
 			test_cam = true
 			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
@@ -2506,7 +2572,13 @@ func _shots(dir: String) -> void:
 			hero.global_position = c.door_point() + o.normalized() * 2.2 - c.global_transform.basis.z * 1.0 + Vector3(0, 0.3, 0)
 			hero.reset_physics_interpolation()
 			_shot_car = c
-			_begin_entry()]]
+			_begin_entry()],
+		["seatfit", func():
+			_cancel_entry()
+			if car:
+				_leave_car(0.0)
+			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0)) + Vector3(0, 0.2, 0)
+			hero.reset_physics_interpolation()]]
 	var only := OS.get_environment("SHOTS_ONLY").split(",", false)
 	for v in views:
 		if not only.is_empty() and not only.has(v[0]):
@@ -2539,6 +2611,36 @@ func _shots(dir: String) -> void:
 				_side_cam(3.2)
 				get_viewport().get_texture().get_image().save_jpg(dir + "/jump%d.jpg" % f, 0.85)
 				print("SHOT jump", f, " y=", snappedf(hero.global_position.y, 0.01), " vy=", snappedf(hero.velocity.y, 0.1), " floor=", hero.is_on_floor())
+			test_cam = false
+			continue
+		if v[0] == "seatfit":
+			# every parked model: the hero seated, seen from the door side; prints how far the head is under the roof
+			var seen := {}
+			var n := 0
+			test_cam = true
+			for pc in cars:
+				if not is_instance_valid(pc) or not pc.freeze or n >= 10:
+					continue
+				var key := "%.2f|%.2f" % [pc.length, pc.roof]
+				if seen.has(key):
+					continue
+				seen[key] = true
+				_seat_in(pc)
+				car = null
+				for j in 45:
+					await tree.process_frame
+					cam.global_position = pc.global_transform * Vector3(pc.half_width + 2.6, Seat.hip_local(pc).y + 0.45, Seat.hip_local(pc).z)
+					cam.look_at(seat_point(pc) + pc.global_transform.basis.y * 0.35, Vector3.UP)
+				var hb := hero.skel.find_bone("Head")
+				var head_w := hero.skel.global_transform * hero.skel.get_bone_global_pose(hb).origin + Vector3.UP * 0.2
+				var over := (pc.global_transform.affine_inverse() * head_w).y - pc.roof
+				get_viewport().get_texture().get_image().save_jpg(dir + "/seatfit%02d.jpg" % n, 0.8)
+				print("SEATFIT ", n, " len=", snappedf(pc.length, 0.01), " roof-floor=", snappedf(pc.roof - pc.floor_y, 0.01),
+					" head_top_minus_roof=", snappedf(over, 0.01), " recline=", snappedf(seat._recline, 0.01), " hdrop=", snappedf(seat._hdrop, 0.01))
+				_stand_up()
+				hero.global_position = pc.door_point() + Vector3(0, 0.5, 0)
+				hero.reset_physics_interpolation()
+				n += 1
 			test_cam = false
 			continue
 		if v[0] == "ride":
