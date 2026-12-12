@@ -114,6 +114,10 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
 	var base := Vector3(cx, City.SIDEWALK_H, cz)
+	# on a slope the building stands half way up its ground, on a plinth that reaches down to the low side
+	var lv := City.level_range(x0, z0, x1, z1)
+	var dh := (lv.y - lv.x) * 0.5
+	base.y += lv.x + dh
 	var chunk := _chunk(base, 2)
 	# real facades are muted and slightly grimy: the colours are pulled towards grey and a touch darker
 	var wall_col := _muted(_lin(st.walls[rng.randi() % st.walls.size()]), 0.3, 0.9)
@@ -122,7 +126,7 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	# the mass (kind 0.1: the wall paints windows where the 3D ones fade out)
 	_wall(sname, chunk, base, Vector3(W, H, D), Color(wall_col.r, wall_col.g, wall_col.b, 0.1))
 	# ground floor plinth in trim colour, a little proud of the wall
-	_wall(sname, chunk, base, Vector3(W + 0.16, 0.35, D + 0.16), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
+	_wall(sname, chunk, base - Vector3(0, dh + 0.25, 0), Vector3(W + 0.16, dh + 0.6, D + 0.16), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 	# fascia over the shopfronts
 	_wall(sname, chunk, base + Vector3(0, gh - 0.55, 0), Vector3(W + 0.2, 0.55, D + 0.2), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 	# cornice and parapet
@@ -149,9 +153,9 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	# collision
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
-	sh.size = Vector3(W + 0.2, H + 1.3, D + 0.2)
+	sh.size = Vector3(W + 0.2, H + 1.3 + dh + 0.25, D + 0.2)
 	cs.shape = sh
-	cs.position = base + Vector3(0, (H + 1.3) / 2.0, 0)
+	cs.position = base + Vector3(0, (H + 1.3 - dh - 0.25) / 2.0, 0)
 	bodies.add_child(cs)
 	# occluder: a slightly smaller solid box, so whatever stands behind the building is not drawn at all
 	var oc := OccluderInstance3D.new()
@@ -232,12 +236,15 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 	D = nz * bay
 	var H := gh + floors * fh + 0.3
 	var base := Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5)
+	var lv := City.level_range(x0, z0, x1, z1)
+	var dh := (lv.y - lv.x) * 0.5
+	base.y += lv.x + dh
 	var chunk := _chunk(base, 2)
 	var trim_col := _muted(_lin(ph.trim[rng.randi() % ph.trim.size()]), 0.15, 0.95)
 	var tint := rng.randf_range(0.9, 1.04)
 	# the mass wears the photo (role 0.2); a tint near white varies neighbouring blocks of the same photo
 	_wall(sname, chunk, base, Vector3(W, H, D), Color(tint, tint, tint * rng.randf_range(0.97, 1.02), 0.2))
-	_wall(sname, chunk, base, Vector3(W + 0.16, 0.35, D + 0.16), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
+	_wall(sname, chunk, base - Vector3(0, dh + 0.25, 0), Vector3(W + 0.16, dh + 0.6, D + 0.16), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 	_wall(sname, chunk, base + Vector3(0, gh - 0.45, 0), Vector3(W + 0.24, 0.45, D + 0.24), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 	_wall(sname, chunk, base + Vector3(0, H, 0), Vector3(W + 0.4, 0.3, D + 0.4), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 	for s in [-1.0, 1.0]:
@@ -250,9 +257,9 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 		_wall(sname, chunk, p, Vector3(rng.randf_range(1.2, 2.4), rng.randf_range(0.8, 1.5), rng.randf_range(1.0, 2.0)), Color(0.55, 0.56, 0.57, 0.9))
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
-	sh.size = Vector3(W + 0.2, H + 1.1, D + 0.2)
+	sh.size = Vector3(W + 0.2, H + 1.1 + dh + 0.25, D + 0.2)
 	cs.shape = sh
-	cs.position = base + Vector3(0, (H + 1.1) / 2.0, 0)
+	cs.position = base + Vector3(0, (H + 1.1 - dh - 0.25) / 2.0, 0)
 	bodies.add_child(cs)
 	var oc := OccluderInstance3D.new()
 	var ob := BoxOccluder3D.new()

@@ -200,6 +200,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
 	b.root.position = Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5)
+	b.root.position = City.lift(b.root.position)   # downtown is level, so one lift suits the whole building
 	b.root.rotation.y = 0.0 if front_z > 0 else PI
 	add_child(b.root)
 	b.body = StaticBody3D.new()
@@ -410,6 +411,7 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
 	b.root.position = Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 6.0)
+	b.root.position = City.lift(b.root.position)   # downtown is level, so one lift suits the whole building
 	b.root.rotation.y = 0.0 if front_z > 0 else PI
 	add_child(b.root)
 	b.body = StaticBody3D.new()

@@ -10,6 +10,7 @@ const A := R - RC            ## half size of the square the corners are drawn ar
 const RW := 16.0             ## ring road width: two lanes each way
 const CW := 12.0             ## ramp width: one lane each way
 const EDGE := City.END + City.RH   ## the outer edge of the city's last road
+const BLEND := 24.0          ## how far out the land eases from the city's edge height to its own
 const BASE_Y := 7.0          ## the ring's height where the ramps meet it
 const WATER_Y := -1.4
 const BED_Y := -4.2
@@ -152,7 +153,7 @@ func _make_ramps() -> void:
 				_: out = Vector2(-1, 0); along = Vector2(0, 1)
 			var a := along * t + out * EDGE
 			var b := along * t + out * (R - RW / 2.0)
-			ramps.append([Vector3(a.x, 0.0, a.y), Vector3(b.x, ring_y(along * t + out * R), b.y)])
+			ramps.append([Vector3(a.x, City.hy(a.x, a.y), a.y), Vector3(b.x, ring_y(along * t + out * R), b.y)])
 
 
 func _ramp_y(r: Array, f: float) -> float:
@@ -163,7 +164,7 @@ func _ramp_y(r: Array, f: float) -> float:
 func height(x: float, z: float) -> float:
 	var p := Vector2(x, z)
 	if maxf(absf(x), absf(z)) <= EDGE:
-		return -0.03
+		return City.hy(x, z) - 0.03
 	var sd := ring_sd(p)
 	var h := 0.0
 	if sd > 0.0:
@@ -198,7 +199,7 @@ func height(x: float, z: float) -> float:
 	if dv < 40.0:
 		h = lerpf(BED_Y, h, smoothstep(10.0, 30.0, dv))
 	# meet the city's edge level
-	return lerpf(-0.03, h, smoothstep(EDGE, EDGE + 10.0, maxf(absf(x), absf(z))))
+	return lerpf(City.hy(clampf(x, -EDGE, EDGE), clampf(z, -EDGE, EDGE)) - 0.03, h, smoothstep(EDGE, EDGE + BLEND, maxf(absf(x), absf(z))))
 
 
 # ---------------------------------------------------------------- mountain road
@@ -1247,7 +1248,7 @@ func _plant(city: City) -> void:
 			if absf(z - t) < 16.0:
 				skip = true
 		if not skip:
-			city._tree(Vector3(EDGE + 11.0, 0.0, z), rng.randf_range(0.8, 0.95), "linden")
+			city._tree(Vector3(EDGE + 11.0, height(EDGE + 11.0, z), z), rng.randf_range(0.8, 0.95), "linden")
 		z += 15.0
 	# woods: patches where a noise is high, kept off roads, water, cliffs and the mountain tops
 	var forest := FastNoiseLite.new()

@@ -59,6 +59,90 @@ static func gl(i: int) -> float:
 	return ORG + i * PITCH
 
 
+# ---------------------------------------------------------------- the lie of the land
+## The city's ground rises and falls: its height is HF along x plus HG along z, each straight between one street and the
+## next. So every block and every stretch of street between two crossings is a flat, tilted plane, the streets bend
+## only in the middle of the crossings, and the land outside blends into whatever height the edge has.
+## street heights at each street line, across x and across z: hills around a level downtown (blocks 5 and 6 across x,
+## 4 to 6 across z), where the bank, the shop and the big public buildings stand
+const HF := [0.0, 3.0, 7.5, 12.0, 10.5, 6.0, 6.0, 6.0, 3.0, 7.5, 11.0, 5.0, 0.0]
+const HG := [0.0, 4.5, 9.0, 10.0, 4.5, 4.5, 4.5, 4.5, 7.5, 10.5, 12.0, 6.0, 0.0]
+const LAND_EDGE := END + RH + 3.0
+
+
+static func _knot(k: Array, v: float) -> float:
+	var t := clampf((v - ORG) / PITCH, 0.0, float(NB))
+	var i := mini(int(t), NB - 1)
+	return lerpf(k[i], k[i + 1], t - i)
+
+
+static func _knot_slope(k: Array, v: float) -> float:
+	var t := (v - ORG) / PITCH
+	if t < 0.0 or t > float(NB):
+		return 0.0
+	var i := mini(int(t), NB - 1)
+	return (float(k[i + 1]) - float(k[i])) / PITCH
+
+
+## the street level (road surface) at a point of the city
+static func hy(x: float, z: float) -> float:
+	return _knot(HF, x) + _knot(HG, z)
+
+
+## the ground's rise per metre along x and along z at a point
+static func slope_at(x: float, z: float) -> Vector2:
+	return Vector2(_knot_slope(HF, x), _knot_slope(HG, z))
+
+
+## a shear that lays anything flat onto the tilted ground at a point (its verticals stay vertical)
+static func ground_basis(x: float, z: float) -> Basis:
+	var s := slope_at(x, z)
+	return Basis(Vector3(1, s.x, 0), Vector3(0, 1, 0), Vector3(0, s.y, 1))
+
+
+## a flat thing (a painted line, a slab, a strip of grass) laid on the ground: tilted and lifted
+static func on_ground(xf: Transform3D) -> Transform3D:
+	var o := xf.origin
+	return Transform3D(ground_basis(o.x, o.z) * xf.basis, o + Vector3(0, hy(o.x, o.z), 0))
+
+
+## how far up the ground is under a point inside the city (nothing outside it, where the land has its own heights)
+static func rise(p: Vector3) -> float:
+	if maxf(absf(p.x), absf(p.z)) > LAND_EDGE:
+		return 0.0
+	return hy(p.x, p.z)
+
+
+## a point lifted onto the ground
+static func lift(p: Vector3) -> Vector3:
+	return p + Vector3(0, rise(p), 0)
+
+
+## a standing thing (a lamp, a tree) lifted onto the ground, still upright
+static func lift_xf(xf: Transform3D) -> Transform3D:
+	return Transform3D(xf.basis, lift(xf.origin))
+
+
+## the lowest and highest street level under a rectangle (each lot lies in one block, so its corners say it all)
+static func level_range(x0: float, z0: float, x1: float, z1: float) -> Vector2:
+	var a := hy(x0, z0)
+	var b := hy(x1, z0)
+	var c := hy(x0, z1)
+	var d := hy(x1, z1)
+	return Vector2(minf(minf(a, b), minf(c, d)), maxf(maxf(a, b), maxf(c, d)))
+
+
+## the ground a walker stands on: the pavement on the blocks, the road between them
+static func on_pavement(x: float, z: float) -> bool:
+	var fx := fposmod(x - ORG, PITCH)
+	var fz := fposmod(z - ORG, PITCH)
+	return fx > RH and fx < PITCH - RH and fz > RH and fz < PITCH - RH and absf(x) < END and absf(z) < END
+
+
+static func walk_y(x: float, z: float) -> float:
+	return hy(x, z) + (SIDEWALK_H if on_pavement(x, z) else ROAD_Y)
+
+
 ## 32-bit multiply with wrap-around, like JavaScript's Math.imul (kept unsigned)
 static func imul(a: int, b: int) -> int:
 	a &= 0xFFFFFFFF
@@ -105,7 +189,7 @@ func build() -> void:
 	_flush_trees()
 	_flush_bushes()
 	_flush_props()
-	spawn_point = Vector3(gl(6) + RH + 2.0, SIDEWALK_H, gl(6) + 30.0)
+	spawn_point = lift(Vector3(gl(6) + RH + 2.0, SIDEWALK_H, gl(6) + 30.0))
 
 
 # ---------------------------------------------------------------- materials
@@ -199,18 +283,45 @@ func _static_box(pos: Vector3, size: Vector3) -> void:
 
 
 func _build_ground() -> void:
-	# the city's own flat ground reaches just past its last road; the hills, canal and ring road beyond are Relief's
-	var size := END - ORG + 2.0 * RH + 6.0
+	# the city's own ground reaches just past its last road; the hills, canal and ring road beyond are Relief's.
+	# It is cut along every street's middle and both kerbs, where the slope may change, so each cell is one flat plane.
+	var cuts := PackedFloat32Array([ORG - RH - 3.0])
+	for i in NB + 1:
+		cuts.append_array([gl(i) - RH, gl(i), gl(i) + RH])
+	cuts.append(END + RH + 3.0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var faces := PackedVector3Array()
+	for a in cuts.size() - 1:
+		for b in cuts.size() - 1:
+			var x0 := cuts[a]
+			var x1 := cuts[a + 1]
+			var z0 := cuts[b]
+			var z1 := cuts[b + 1]
+			var p00 := Vector3(x0, hy(x0, z0), z0)
+			var p10 := Vector3(x1, hy(x1, z0), z0)
+			var p01 := Vector3(x0, hy(x0, z1), z1)
+			var p11 := Vector3(x1, hy(x1, z1), z1)
+			var sl := slope_at((x0 + x1) * 0.5, (z0 + z1) * 0.5)
+			var n := Vector3(-sl.x, 1.0, -sl.y).normalized()
+			for v in [p00, p10, p11, p00, p11, p01]:
+				st.set_normal(n)
+				st.add_vertex(v)
+				faces.append(v)
 	var ground := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(size, size)
-	ground.mesh = pm
+	ground.mesh = st.commit()
 	ground.material_override = _mats["asphalt"]
-	ground.position = Vector3((ORG + END) / 2.0, 0, (ORG + END) / 2.0)
 	add_child(ground)
-	_static_box(Vector3(ground.position.x, -1.0, ground.position.z), Vector3(size, 2.0, size))
+	var gbody := StaticBody3D.new()
+	var gcs := CollisionShape3D.new()
+	var gsh := ConcavePolygonShape3D.new()
+	gsh.set_faces(faces)
+	gcs.shape = gsh
+	gbody.add_child(gcs)
+	add_child(gbody)
 
-	# one raised slab per block. The collision is a low frustum so feet and wheels roll up the curb instead of hitting a wall.
+	# one raised slab per block, tilted with its block. The collision is a low frustum so feet and wheels roll up the
+	# curb instead of hitting a wall.
 	var w := PITCH - 2.0 * RH
 	var slab := BoxMesh.new()
 	slab.size = Vector3(w, SIDEWALK_H, w)
@@ -218,18 +329,21 @@ func _build_ground() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = slab
 	mm.instance_count = blocks.size()
-	var curb_shape := ConvexPolygonShape3D.new()
 	var h := w / 2.0
 	var top := h - 0.35
-	curb_shape.points = PackedVector3Array([
-		Vector3(-h, 0, -h), Vector3(h, 0, -h), Vector3(h, 0, h), Vector3(-h, 0, h),
-		Vector3(-top, SIDEWALK_H, -top), Vector3(top, SIDEWALK_H, -top), Vector3(top, SIDEWALK_H, top), Vector3(-top, SIDEWALK_H, top)])
 	var body := StaticBody3D.new()
 	add_child(body)
 	for i in blocks.size():
 		var b: Dictionary = blocks[i]
 		var c: Vector3 = Vector3(b.x0 + w / 2.0, SIDEWALK_H / 2.0, b.z0 + w / 2.0)
-		mm.set_instance_transform(i, Transform3D(Basis(), c))
+		mm.set_instance_transform(i, on_ground(Transform3D(Basis(), c)))
+		var pts := PackedVector3Array()
+		for q in [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)]:
+			pts.append(Vector3(q.x, hy(c.x + q.x, c.z + q.y) - 0.05, q.y))
+		for q in [Vector2(-top, -top), Vector2(top, -top), Vector2(top, top), Vector2(-top, top)]:
+			pts.append(Vector3(q.x, hy(c.x + q.x, c.z + q.y) + SIDEWALK_H, q.y))
+		var curb_shape := ConvexPolygonShape3D.new()
+		curb_shape.points = pts
 		var cs := CollisionShape3D.new()
 		cs.shape = curb_shape
 		cs.position = Vector3(c.x, 0.0, c.z)
@@ -289,10 +403,10 @@ func _build_markings() -> void:
 					stripes.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x + s * (RH + 2.2), y, z + off)))
 				stops.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x - s * RH / 2.0, y, z + s * (RH + 4.4))))
 				stops.append(Transform3D(Basis(), Vector3(x + s * (RH + 4.4), y, z + s * RH / 2.0)))
-	_quad_mm(_mats["yellow"], yel, Vector2(1, 1))
-	_quad_mm(_mats["paint"], edges, Vector2(1, 1))
-	_quad_mm(_mats["paint"], stripes, Vector2(0.65, 3.6))
-	_quad_mm(_mats["paint"], stops, Vector2(RH - 0.4, 0.45))
+	_quad_mm(_mats["yellow"], yel.map(on_ground), Vector2(1, 1))
+	_quad_mm(_mats["paint"], edges.map(on_ground), Vector2(1, 1))
+	_quad_mm(_mats["paint"], stripes.map(on_ground), Vector2(0.65, 3.6))
+	_quad_mm(_mats["paint"], stops.map(on_ground), Vector2(RH - 0.4, 0.45))
 	_build_medians()
 
 
@@ -310,8 +424,8 @@ func _build_medians() -> void:
 			for ax in 2:
 				var rot := Basis() if ax == 0 else Basis(Vector3.UP, PI / 2.0)
 				var at := Vector3(c, 0, m) if ax == 0 else Vector3(m, 0, c)
-				kerbs.append(Transform3D(rot.scaled(Vector3(1.9, 0.16, L)), at + Vector3(0, 0.08, 0)))
-				tops.append(Transform3D(rot.scaled(Vector3(1.6, 1, L - 0.3)), at + Vector3(0, 0.165, 0)))
+				kerbs.append(on_ground(Transform3D(rot.scaled(Vector3(1.9, 0.16, L)), at + Vector3(0, 0.08, 0))))
+				tops.append(on_ground(Transform3D(rot.scaled(Vector3(1.6, 1, L - 0.3)), at + Vector3(0, 0.165, 0))))
 				var along := Vector3(0, 0, 1) if ax == 0 else Vector3(1, 0, 0)
 				var t := 4.0
 				while t < L - 3.0:
@@ -374,6 +488,7 @@ static func _bush_mesh() -> Mesh:
 
 func _bush(pos: Vector3, size: Vector3, flowering := false, rng: RandomNumberGenerator = null) -> void:
 	# small shrubs (in planters) cast no shadow: one more shadow draw each for a shadow nobody sees
+	pos = lift(pos)
 	var key := ("bush_fl" if flowering else "bush") + "|" + str(_chunk(pos)) + ("|ns" if size.y < 0.6 else "")
 	if not _bush_xf.has(key):
 		_bush_xf[key] = []
@@ -709,7 +824,7 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	var cx := (x0 + x1) / 2.0
 	var cz := (z0 + z1) / 2.0
 	var c := box.get_center()
-	var at := Transform3D(Basis(Vector3.UP, rot), Vector3(cx, SIDEWALK_H, cz))
+	var at := Transform3D(Basis(Vector3.UP, rot), Vector3(cx, SIDEWALK_H + level_range(x0, z0, x1, z1).x, cz))
 	var xf := at * Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(-c.x * s, -box.position.y * s, -c.z * s))
 	var key: String = MODELS[model] + "|" + str(Vector2i(int(floor((cx - ORG) / (PITCH * 2.0))), int(floor((cz - ORG) / (PITCH * 2.0)))))
 	if not _bld_xf.has(key):
@@ -804,7 +919,7 @@ func _build_buildings() -> void:
 				if SPECIAL_LOTS.has(key):
 					model = SPECIAL_LOTS[key]
 					if model == "gas":
-						repair_spots.append(Vector3(lx0 + 15.0, ROAD_Y, lz0 - 7.0 if lb == 0 else lz0 + 37.0))
+						repair_spots.append(lift(Vector3(lx0 + 15.0, ROAD_Y, lz0 - 7.0 if lb == 0 else lz0 + 37.0)))
 					th = {"police": 16.0, "hospital": 25.0, "gas": 15.0}.get(model, 14.0)
 				else:
 					var pool: Array = POOLS.get(zone, POOLS.out)
@@ -877,6 +992,7 @@ func _tree(pos: Vector3, s: float, kind := "") -> void:
 	var key := kind + "|" + str(chunk)
 	if not _tree_xf.has(key):
 		_tree_xf[key] = []
+	pos = lift(pos)
 	(_tree_xf[key] as Array).append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s * base), pos))
 	if _tree_body == null:
 		_tree_body = StaticBody3D.new()
@@ -921,11 +1037,13 @@ func _build_parks() -> void:
 		bm.size = Vector3(w - 8.0, 0.04, w - 8.0)
 		lawn.mesh = bm
 		lawn.material_override = _mats["grass"]
-		lawn.position = Vector3(b.x0 + w / 2.0, SIDEWALK_H + 0.02, b.z0 + w / 2.0)
+		lawn.transform = on_ground(Transform3D(Basis(), Vector3(b.x0 + w / 2.0, SIDEWALK_H + 0.02, b.z0 + w / 2.0)))
 		add_child(lawn)
 		if b.type == "park":
 			# some parks hold a madrasa or a mosque in the middle, with the trees round it
 			var centre := Vector3(b.x0 + w / 2.0, SIDEWALK_H, b.z0 + w / 2.0)
+			# a big building sits at the lowest corner of its ground; its plinth goes into the slope above
+			centre.y += level_range(centre.x - 28.0, centre.z - 28.0, centre.x + 28.0, centre.z + 28.0).x
 			var key := Vector2i(b.bx, b.bz)
 			var clear := 0.0
 			var rng_end := 600.0 if light else 1100.0
@@ -974,6 +1092,7 @@ func _prop_kind(file: String) -> Array:
 
 
 func _prop(file: String, pos: Vector3, yaw: float, solid_r := 0.0) -> void:
+	pos = lift(pos)
 	var key := file + "|" + str(_chunk(pos))
 	if not _prop_xf.has(key):
 		_prop_xf[key] = []
@@ -1095,6 +1214,7 @@ func _build_street_dressing() -> void:
 			# street lamps every 24 m, 0.6 m in from the kerb, arm reaching over the road
 			for t in [12.0, 36.0, 60.0]:
 				var p: Vector3 = o + dir * t - nrm * 0.6 + Vector3(0, SIDEWALK_H, 0)
+				p = lift(p)
 				lamps.append(Transform3D(Basis(Vector3.UP, yaw + PI), p))
 				lamp_heads.append(Transform3D(Basis(Vector3.UP, yaw + PI), p) * Vector3(0, 8.45, 2.55))
 				var cs := CollisionShape3D.new()
@@ -1112,20 +1232,20 @@ func _build_street_dressing() -> void:
 				var se: float = seg[1]
 				var mid: Vector3 = o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H + 0.012, 0)
 				var yaw_b := Basis(Vector3.UP, atan2(dir.x, dir.z))
-				_verges.append(Transform3D(yaw_b.scaled(Vector3(1.4, 1, se - sa)), mid))
+				_verges.append(on_ground(Transform3D(yaw_b.scaled(Vector3(1.4, 1, se - sa)), mid)))
 				_tree(o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H, 0), 0.72 + _rng.randf() * 0.15, "linden")
 				for bt in [sa + 2.5, se - 2.5]:
 					if _rng.randf() < 0.75:
 						_bush(o + dir * bt - nrm * 1.05 + Vector3(0, SIDEWALK_H, 0), Vector3(1.4, 0.8 + _rng.randf() * 0.3, 1.1), _rng.randf() < 0.3)
 			# manhole covers and drain grates on the road beside this kerb
 			if _rng.randf() < 0.6:
-				_prop("water_manhole_cover.glb", o + dir * (14.0 + _rng.randf() * 44.0) + nrm * (2.0 + _rng.randf() * 4.5) + Vector3(0, 0.012, 0), _rng.randf() * TAU)
+				_prop("water_manhole_cover.glb", o + dir * (14.0 + _rng.randf() * 44.0) + nrm * (2.0 + _rng.randf() * 4.5) + Vector3(0, 0.025, 0), _rng.randf() * TAU)
 			for t in [20.0, 52.0]:
-				_drains.append(Transform3D(Basis(Vector3.UP, yaw), o + dir * t + nrm * 0.32 + Vector3(0, 0.006, 0)))
+				_drains.append(on_ground(Transform3D(Basis(Vector3.UP, yaw), o + dir * t + nrm * 0.32 + Vector3(0, 0.006, 0))))
 			# a bus stop on some sides of the busier blocks
 			var stop_here: bool = b.type != "out" and _rng.randf() < 0.28
 			if stop_here:
-				var sp: Vector3 = o + dir * 47.0 - nrm * 2.4 + Vector3(0, SIDEWALK_H, 0)
+				var sp: Vector3 = lift(o + dir * 47.0 - nrm * 2.4 + Vector3(0, SIDEWALK_H, 0))
 				_shelters.append([Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp), _rng.randi() % 3])
 				bus_stops.append(Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp))
 				var cs := CollisionShape3D.new()
@@ -1156,7 +1276,7 @@ func _build_street_dressing() -> void:
 					var cp: Vector3 = o + dir * (ct + k * 2.6) - nrm * 3.0 + Vector3(0, SIDEWALK_H, 0)
 					_prop("outdoor_table_chair_set_01.glb", cp, yaw + PI * 0.5 + (_deco_rng.randf() - 0.5) * 0.3, 0.6)
 					if k == 0:
-						cafes.append([cp, dir, nrm])
+						cafes.append([lift(cp), dir, nrm])
 				for e in [-1.7, 4.3]:
 					var pp: Vector3 = o + dir * (ct + e) - nrm * 3.4 + Vector3(0, SIDEWALK_H, 0)
 					_prop("planter_box_01.glb", pp, atan2(dir.x, dir.z) + PI * 0.5, 0.45)
@@ -1165,7 +1285,7 @@ func _build_street_dressing() -> void:
 			for t in [8.0, 30.0, 52.0]:
 				if _rng.randf() < 0.45:
 					var pp: Vector3 = o + dir * (t + _rng.randf() * 6.0) + nrm * 2.2
-					parking_spots.append([pp, atan2(dir.x, dir.z) + (PI if _rng.randf() < 0.0 else 0.0)])
+					parking_spots.append([lift(pp), atan2(dir.x, dir.z) + (PI if _rng.randf() < 0.0 else 0.0)])
 	# utility cabinets by the signal poles on some corners
 	for i in NB + 1:
 		for j in NB + 1:

@@ -60,9 +60,9 @@ func setup(m: Node) -> void:
 	_add_start("delivery", main.city.spawn_point + Vector3(3.0, 0.0, -6.0))
 	# the driving jobs: on the road near the start, in the kerb lane
 	var g6 := City.gl(6)
-	_add_start("taxi", Vector3(g6 + 5.0, 0.02, g6 + 48.0))
-	_add_start("race", Vector3(g6 + 5.0, 0.02, g6 + 72.0))
-	_add_start("escape", Vector3(g6 + 42.0, 0.02, g6 + 5.0))
+	_add_start("taxi", City.lift(Vector3(g6 + 5.0, 0.02, g6 + 48.0)))
+	_add_start("race", City.lift(Vector3(g6 + 5.0, 0.02, g6 + 72.0)))
+	_add_start("escape", City.lift(Vector3(g6 + 42.0, 0.02, g6 + 5.0)))
 	if main._test_mode:
 		print("SELFTEST missions starts=", _starts.size(), " far=", _far_point(main.city.spawn_point).snappedf(0.1))
 	# car workshops by the petrol stations: drive in slowly to fix and respray the car
@@ -270,7 +270,7 @@ func _begin_taxi() -> void:
 	if not people.is_empty():
 		_passenger = Npc.new()
 		add_child(_passenger)
-		_passenger.global_position = Vector3(t.origin.x, City.SIDEWALK_H, t.origin.z) + t.basis.z * 1.3
+		_passenger.global_position = City.lift(Vector3(t.origin.x, City.SIDEWALK_H, t.origin.z) + t.basis.z * 1.3)
 		_passenger.setup(people[_rng.randi() % people.size()], atan2(t.basis.z.x, t.basis.z.z))
 	objective = "Yo'lovchini bekatdan oling"
 
@@ -284,7 +284,7 @@ func _begin_race() -> void:
 	var seen := {Vector2i(i, j): true}
 	var along_x := _rng.randf() < 0.5
 	var total := _flat_d(pp, Vector3(City.gl(i), 0, City.gl(j)))
-	var last := Vector3(City.gl(i), 0.02, City.gl(j))
+	var last := City.lift(Vector3(City.gl(i), 0.02, City.gl(j)))
 	_route.append(last)
 	var guard := 0
 	while _route.size() < RACE_POINTS and guard < 60:
@@ -304,7 +304,7 @@ func _begin_race() -> void:
 		if not ok:
 			continue
 		seen[Vector2i(i, j)] = true
-		var p := Vector3(City.gl(i), 0.02, City.gl(j))
+		var p := City.lift(Vector3(City.gl(i), 0.02, City.gl(j)))
 		total += _flat_d(last, p)
 		last = p
 		_route.append(p)
@@ -371,7 +371,7 @@ func _stop_near(from: Vector3, dmin: float, dmax: float) -> Array:
 		tries += 1
 		var t: Transform3D = stops[_rng.randi() % stops.size()]
 		var p := t.origin + t.basis.z * 3.6      # out on the kerb lane in front of the shelter
-		p.y = 0.02
+		p.y = City.rise(p) + 0.02
 		var d := _flat_d(p, from)
 		if d > dmin and d < dmax:
 			return [p, t]

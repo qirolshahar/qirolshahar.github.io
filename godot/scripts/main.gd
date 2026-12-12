@@ -234,6 +234,9 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--ringtest"):
 		_test_mode = true
 		_ringtest()
+	elif OS.get_cmdline_user_args().has("--hilltest"):
+		_test_mode = true
+		_hilltest()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -637,7 +640,7 @@ func _spawn_cars() -> void:
 		add_child(c)
 		# set down on its wheels and left to settle on its springs for a moment, then held still (frozen cars cost
 		# nothing); the old 0.25 m drop was frozen in mid-air, so parked cars hung above the road
-		c.global_position = (s[0] as Vector3) + Vector3(0, 0.02, 0)
+		c.global_position = (s[0] as Vector3) + Vector3(0, 0.12, 0)
 		c.reset_physics_interpolation()
 		c.rotation.y = s[1]
 		c.reset_physics_interpolation()
@@ -1735,6 +1738,51 @@ func _selftest() -> void:
 	tree.quit()
 
 
+# drives a car flat out along streets over the city's hills, through the crossings (godot -- --hilltest)
+func _hilltest() -> void:
+	var tree := get_tree()
+	for i in 30:
+		await tree.process_frame
+	# [start, heading]: up and over the hill on avenue 3, across town along a z street, down to the edge on avenue 9
+	var runs := [[Vector3(City.gl(3) + 3.0, 0.0, -100.0), Vector3(0, 0, -1)],
+		[Vector3(-500.0, 0.0, City.gl(10) + 3.0), Vector3(1, 0, 0)],
+		[Vector3(City.gl(9) + 3.0, 0.0, 120.0), Vector3(0, 0, 1)]]
+	for r in runs:
+		var c := Car.create("audi_q7_2015")
+		add_child(c)
+		var p: Vector3 = City.lift(r[0]) + Vector3(0, 0.7, 0)
+		var d: Vector3 = r[1]
+		c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), p)
+		c.reset_physics_interpolation()
+		var min_up := 1.0
+		var max_off := 0.0
+		var max_kmh := 0.0
+		var dist := 0.0
+		var last := c.global_position
+		for i in 900:
+			await tree.physics_frame
+			var g := c.global_position
+			if absf(g.x) > 535.0 or absf(g.z) > 535.0:
+				break
+			# keep it on its line
+			var side := (g - p) - d * (g - p).dot(d)
+			side.y = 0.0
+			var steer := clampf(side.dot(d.cross(Vector3.UP)) * 0.15, -0.4, 0.4)
+			c.drive(1.0 / 60.0, 1.0, steer, false)
+			min_up = minf(min_up, c.global_transform.basis.y.y)
+			max_off = maxf(max_off, absf(g.y - City.rise(g)))
+			max_kmh = maxf(max_kmh, c.linear_velocity.length() * 3.6)
+			dist += Vector2(g.x - last.x, g.z - last.z).length()
+			last = g
+			if i % 60 == 0 and OS.get_environment("HILL_DEBUG") != "":
+				print("  t=", i / 60, " at=", g.snapped(Vector3.ONE * 0.1), " kmh=", int(c.linear_velocity.length() * 3.6), " up=", snappedf(c.global_transform.basis.y.y, 0.01))
+		print("HILLTEST from=", r[0].snapped(Vector3.ONE), " dist=", int(dist), " max_kmh=", int(max_kmh), " min_up=", snappedf(min_up, 0.01),
+			" max_height_off=", snappedf(max_off, 0.01), " end_y=", snappedf(c.global_position.y, 0.1), " ground=", snappedf(City.rise(c.global_position), 0.1))
+		c.queue_free()
+		await tree.process_frame
+	get_tree().quit()
+
+
 # drives a car up a ramp and once round the ring road, steering along it (godot -- --ringtest)
 func _ringtest() -> void:
 	var tree := get_tree()
@@ -1744,7 +1792,7 @@ func _ringtest() -> void:
 	var c := Car.create("audi_q7_2015")
 	add_child(c)
 	# up the east ramp at the end of avenue 6
-	c.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(525.0, 0.7, 3.0))
+	c.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), City.lift(Vector3(525.0, 0.7, 3.0)))
 	c.reset_physics_interpolation()
 	var max_y := 0.0
 	for i in 1500:
@@ -1913,7 +1961,7 @@ func _shots(dir: String) -> void:
 		await tree.process_frame
 	var views := [["street", func(): cam_yaw = 2.6; cam_pitch = -0.1],
 		["corner", func():
-			hero.global_position = Vector3(11.0, 0.18, 24.0)
+			hero.global_position = City.lift(Vector3(11.0, 0.18, 24.0))
 			hero.reset_physics_interpolation()
 			cam_yaw = 0.0; cam_pitch = 0.12],
 		["stop", func():
@@ -1926,13 +1974,13 @@ func _shots(dir: String) -> void:
 			var to := best.origin - hero.global_position
 			cam_yaw = atan2(-to.x, -to.z); cam_pitch = -0.05],
 		["sky", func():
-			hero.global_position = Vector3(11.0, 0.18, 30.0)
+			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0))
 			hero.reset_physics_interpolation()
 			cam_yaw = 1.0; cam_pitch = -0.7],
 		["landmark", func(): _view_landmark(1, 45.0)],
 		["mosque", func(): _view_landmark(0, 45.0)],
 		["boulevard", func():
-			hero.global_position = Vector3(City.gl(3) + City.RH + 1.0, 0.18, City.gl(6) + 60.0)
+			hero.global_position = City.lift(Vector3(City.gl(3) + City.RH + 1.0, 0.18, City.gl(6) + 60.0))
 			hero.reset_physics_interpolation()
 			cam_yaw = 0.25; cam_pitch = -0.05],
 		["ring", func(): _view_at(Vector3(360.0, Relief.ring_y(Vector2(360.0, -650.0)) + 0.2, -646.0), -PI / 2.0, -0.04)],
@@ -1964,6 +2012,8 @@ func _shots(dir: String) -> void:
 		["sign", func(): _view_at(Vector3(4.0, Relief.ring_y(Vector2(0.0, -650.0)) + 0.2, -640.0), 0.0, 0.1)],
 		["avenue", func(): _view_at(Vector3(3.0, 0.2, -380.0), 0.0, 0.06)],
 		["jobs", func(): _view_at(Vector3(10.5, 0.2, 30.0), PI + 0.45, -0.06)],
+		["hill", func(): _view_at(Vector3(City.gl(3) + 5.0, 0.2, -120.0), 0.0, 0.03)],
+		["hillside", func(): _view_at(Vector3(City.gl(9) + 5.0, 0.2, City.gl(10) + 30.0), 0.0, -0.04)],
 		["cafe", func():
 			var best: Array = city.cafes[0]
 			for c in city.cafes:
@@ -1988,7 +2038,7 @@ func _shots(dir: String) -> void:
 		["bank", func(): _view_place("bank", Vector3(0, 0.2, 7.5), 0.02)],
 		["shop", func(): _view_place("shop", Vector3(-1.0, 0.2, 4.5), -0.05)],
 		["pistol", func():
-			hero.global_position = Vector3(11.0, 0.18, 30.0)
+			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0))
 			hero.reset_physics_interpolation()
 			cam_yaw = 2.6; cam_pitch = -0.05
 			arsenal.select(1); arsenal.force_aim = true],
@@ -2041,7 +2091,7 @@ func _shots(dir: String) -> void:
 			test_cam = false
 			if car:
 				_leave_car(0.0)
-			hero.global_position = Vector3(11.0, 0.18, 24.0)
+			hero.global_position = City.lift(Vector3(11.0, 0.18, 24.0))
 			hero.reset_physics_interpolation()
 			cam_yaw = 0.0; cam_pitch = 0.0
 			Input.action_press("move_fwd")
@@ -2124,6 +2174,7 @@ var _shot_car: Car = null
 
 ## tests: stand somewhere and look one way
 func _view_at(p: Vector3, yaw: float, pitch: float) -> void:
+	p.y = maxf(p.y, City.rise(p) + 0.2)
 	hero.global_position = p
 	hero.reset_physics_interpolation()
 	cam_yaw = yaw; cam_pitch = pitch
@@ -2233,7 +2284,7 @@ func _mission_test() -> void:
 
 
 func _place_car(p: Vector3) -> void:
-	car.global_position = p + Vector3(0, 0.8, 0)
+	car.global_position = Vector3(p.x, maxf(p.y, City.rise(p)) + 0.8, p.z)
 	car.linear_velocity = Vector3.ZERO
 	car.angular_velocity = Vector3.ZERO
 	car.reset_physics_interpolation()
@@ -2451,7 +2502,7 @@ func _measure() -> void:
 		await tree.process_frame
 	var vp := get_viewport()
 	_tri_budget(Vector3(11.0, 0.18, 24.0))
-	var spots := [["corner", Vector3(11.0, 0.18, 24.0), 0.0, 0.12], ["avenue", Vector3(11.0, 0.18, 30.0), 2.6, -0.05]]
+	var spots := [["corner", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12], ["avenue", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05]]
 	var only := OS.get_environment("MEASURE_Q").split(",", false)
 	for s in spots:
 		hero.global_position = s[1]

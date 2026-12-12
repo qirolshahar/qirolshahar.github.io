@@ -140,6 +140,7 @@ func _build_signals() -> void:
 					var right := Vector3(0, 0, d) if ax == 0 else Vector3(-d, 0, 0)
 					# a mast arm on the far right corner, reaching back over the lanes towards the waiting cars
 					var base := c + fwd * (City.RH + 0.9) + right * (City.RH + 0.9) + Vector3(0, City.SIDEWALK_H, 0)
+					base = City.lift(base)
 					var xf := Transform3D(Basis.looking_at(fwd, Vector3.UP), base)
 					poles.append(xf)
 					for li in 3:

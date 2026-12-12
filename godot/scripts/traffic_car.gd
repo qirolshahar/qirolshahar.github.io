@@ -99,8 +99,21 @@ func place(a: int, ln: int, d: int, along: float) -> void:
 
 
 func _apply(pos: Vector3, fwd: Vector3) -> void:
-	where = pos
-	global_transform = Transform3D(Basis.looking_at(-fwd, Vector3.UP), pos + Vector3(0, City.ROAD_Y, 0))
+	# follow the street's rise and fall: pitch from the ground ahead and behind, roll from either side
+	var f := Vector3(fwd.x, 0.0, fwd.z).normalized()
+	var sd := Vector3(-f.z, 0.0, f.x)
+	var hl := length * 0.4
+	var yf := City.rise(pos + f * hl)
+	var yb := City.rise(pos - f * hl)
+	var yl := City.rise(pos + sd * 0.8)
+	var yr := City.rise(pos - sd * 0.8)
+	var ahead := (f * (2.0 * hl) + Vector3(0, yf - yb, 0)).normalized()
+	var up := (sd * 1.6 + Vector3(0, yl - yr, 0)).normalized().cross(ahead).normalized()
+	if up.y < 0.0:
+		up = -up
+	var y := (yf + yb) * 0.5
+	where = pos + Vector3(0, y, 0)
+	global_transform = Transform3D(Basis.looking_at(-ahead, up), pos + Vector3(0, y + City.ROAD_Y, 0))
 
 
 func forward() -> Vector3:

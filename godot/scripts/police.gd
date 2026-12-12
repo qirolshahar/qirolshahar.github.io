@@ -189,7 +189,7 @@ func _spawn_unit() -> void:
 		var pu: Dictionary = _car_pool.pop_back()
 		var c: Car = pu.car
 		var fwd := TrafficCar.fwd_of(ax, d)
-		c.global_transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), pos + Vector3(0, 0.4, 0))
+		c.global_transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), City.lift(pos) + Vector3(0, 0.4, 0))
 		c.process_mode = Node.PROCESS_MODE_PAUSABLE
 		c.visible = true
 		c.freeze = false
@@ -337,7 +337,7 @@ func _officer_out(u: Dictionary) -> void:
 		n.process_mode = Node.PROCESS_MODE_INHERIT
 		n.rotation = Vector3.ZERO
 		n.global_position = c.global_transform * Vector3((c.half_width + 0.6) * (1 if i == 0 else -1), 0, 0.3)
-		n.global_position.y = City.ROAD_Y if not _on_pavement(n.global_position) else City.SIDEWALK_H
+		n.global_position.y = City.rise(n.global_position) + (City.ROAD_Y if not _on_pavement(n.global_position) else City.SIDEWALK_H)
 		n.reset_physics_interpolation()
 		var o := {"node": n, "model": model, "skel": sk, "entry": entry, "hp": 60.0, "fire": 1.0 + _rng.randf(), "i": 538.0,
 			"dead": false, "t": 0.0, "arm": sk.find_bone("RightArm") if sk else -1, "fore": sk.find_bone("RightForeArm") if sk else -1}
@@ -368,7 +368,7 @@ func _tick_officer(o: Dictionary, dt: float) -> void:
 	if moving:
 		var v := to.normalized() * (3.6 if dist > 6.0 else 2.0)
 		n.global_position += v * dt
-		n.global_position.y = City.SIDEWALK_H if _on_pavement(n.global_position) else City.ROAD_Y
+		n.global_position.y = City.rise(n.global_position) + (City.SIDEWALK_H if _on_pavement(n.global_position) else City.ROAD_Y)
 	if dist > 0.2:
 		n.rotation.y = lerp_angle(n.rotation.y, atan2(to.x, to.z), 1.0 - exp(-10.0 * dt))
 	# body: the capture's walk while moving, the idle when standing

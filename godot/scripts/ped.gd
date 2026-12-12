@@ -65,11 +65,13 @@ static func ring_pos(bx_: int, bz_: int, pp: float, lane := 0.0) -> Vector3:
 	L -= 2.0 * lane
 	var x1 := x0 + L
 	var z1 := z0 + L
+	var v: Vector3
 	match side:
-		0: return Vector3(x0 + f, City.SIDEWALK_H, z0)
-		1: return Vector3(x1, City.SIDEWALK_H, z0 + f)
-		2: return Vector3(x1 - f, City.SIDEWALK_H, z1)
-		_: return Vector3(x0, City.SIDEWALK_H, z1 - f)
+		0: v = Vector3(x0 + f, City.SIDEWALK_H, z0)
+		1: v = Vector3(x1, City.SIDEWALK_H, z0 + f)
+		2: v = Vector3(x1 - f, City.SIDEWALK_H, z1)
+		_: v = Vector3(x0, City.SIDEWALK_H, z1 - f)
+	return City.lift(v)
 
 
 func setup(scene: PackedScene) -> void:
@@ -127,7 +129,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 			if vel != Vector3.ZERO:
 				vel.y -= 18.0 * dt
 				position += vel * dt
-				var ground := City.SIDEWALK_H if _on_pavement() else City.ROAD_Y
+				var ground := City.rise(position) + (City.SIDEWALK_H if _on_pavement() else City.ROAD_Y)
 				if position.y <= ground and vel.y < 0.0:
 					position.y = ground
 					vel = Vector3.ZERO
@@ -189,7 +191,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 			else:
 				vel = to.normalized() * speed * 1.3
 				position += vel * dt
-				position.y = City.SIDEWALK_H if _on_pavement() else City.ROAD_Y
+				position.y = City.rise(position) + (City.SIDEWALK_H if _on_pavement() else City.ROAD_Y)
 	if vel.length() > 0.2:
 		yaw = lerp_angle(yaw, atan2(vel.x, vel.z), 1.0 - exp(-6.0 * dt))
 	model.rotation.y = yaw
