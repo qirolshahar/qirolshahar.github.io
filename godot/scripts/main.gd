@@ -2943,6 +2943,7 @@ func _chase_test() -> void:
 	res.heli_on = police.heli_on and police.heli.visible
 	res.heli_dmin = snappedf(dmin, 0.1)
 	res.heli_alt = snappedf(hp2.y - hero.global_position.y, 0.1)
+	res.heli_clear = snappedf(hp2.y - police._top_y(hp2), 0.1)
 	res.heli_seen_s = snappedf(near_t, 0.1)
 	res.stars = police.stars
 	res.units = police.units.size()
@@ -2952,7 +2953,7 @@ func _chase_test() -> void:
 	res.cleared = police.blocks.is_empty() and not police.heli_on and not police.heli.visible and police.officers.is_empty() \
 		and police.units.is_empty()
 	var ok: bool = res.block and res.block_cops >= 1 and absf(float(res.block_y[0])) < 1.0 and absf(float(res.block_y[1])) < 1.0 \
-		and res.heli_on and res.heli_dmin < 30.0 and res.heli_alt > 18.0 and res.heli_alt < 45.0 and res.heli_seen_s > 3.0 \
+		and res.heli_on and res.heli_dmin < 30.0 and res.heli_alt > 18.0 and res.heli_alt < 90.0 and res.heli_clear > 5.0 and res.heli_seen_s > 3.0 \
 		and res.stars >= 4 and res.cleared
 	print("CHASETEST ", res, " ok=", ok)
 

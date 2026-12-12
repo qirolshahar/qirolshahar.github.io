@@ -673,8 +673,18 @@ func _ground_y(at: Vector3) -> float:
 	var space := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(Vector3(at.x, City.rise(at) + 30.0, at.z), Vector3(at.x, City.rise(at) - 30.0, at.z))
 	q.collision_mask = 1
-	var hit := space.intersect_ray(q)
-	return NAN if hit.is_empty() else (hit.position as Vector3).y
+	var skip: Array[RID] = []
+	for i in 6:
+		q.exclude = skip
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			return NAN
+		# cars and people standing on the road are not the road
+		if hit.collider is RigidBody3D or hit.collider is CharacterBody3D:
+			skip.append(hit.rid)
+			continue
+		return (hit.position as Vector3).y
+	return NAN
 
 
 func _clear_block(bk: Dictionary) -> void:
