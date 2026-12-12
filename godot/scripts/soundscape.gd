@@ -12,15 +12,15 @@ const RATE := 22050
 const RPMS := [800.0, 1500.0, 2500.0, 3500.0, 4800.0, 6200.0]
 const GEARS := [0.0, 8.5, 16.0, 24.0, 33.0, 44.0, 60.0]   ## m/s where each gear tops out
 ## Which engine each car model has (sfx/engines/<set>/). The recorded sets are from Stunt Rally 3 (CryHam, CC BY 4.0,
-## made in engine-sim); "ev" is an electric motor made by tools/make_sfx.py. Models not listed get DEFAULT_ENGINE.
-const DEFAULT_ENGINE := "tsu"
+## made in engine-sim); "dd" is the sedan from Drive & Destroy SFX (Rasterloom, tools/import_dd.py); "ev" is an electric motor made by tools/make_sfx.py. Models not listed get DEFAULT_ENGINE.
+const DEFAULT_ENGINE := "dd"
 const ENGINE_OF := {
 	"mercedes_sl65amg_2008_black": "v12d", "audi_q7_2015": "b-v8", "mercedes_g_class_2008": "b-v8",
 	"generic_suv_1965": "gv8", "generic_wagon_1980": "ct-v8", "mazda_titan_1992": "ds8",
 	"bmw_x4_2014": "b-i6r", "nissan_skyline_gtr_1989": "b-i6r", "volvo_v60_polestar_2013": "b-i6r",
-	"nissan_350z_2003": "b-i6r", "generic_sedan_1999": "b-v8", "generic_sedan_2003": "b-v8", "audi_tt_2014_roadster": "tsp", "honda_prelude_1983": "su-mid",
-	"mini_countryman_2017": "su-mid", "chevrolet_cobalt_2014": "su-low", "dacia_duster_2010": "su-low",
-	"generic_sedan_1990": "su-low", "generic_sedan_1994": "su-low", "generic_sedan_1998": "su-low",
+	"nissan_350z_2003": "b-i6r", "generic_sedan_1999": "dd", "generic_sedan_2003": "dd", "audi_tt_2014_roadster": "tsp", "honda_prelude_1983": "dd",
+	"mini_countryman_2017": "dd", "chevrolet_cobalt_2014": "dd", "dacia_duster_2010": "dd",
+	"generic_sedan_1990": "dd", "generic_sedan_1994": "dd", "generic_sedan_1998": "dd",
 	"fiat_ducato_2014": "ds8", "iveco_daily_1982": "ds8", "iveco_daily_2019": "ds8", "mercedes_sprinter_2006": "ds8",
 	"mitsubishi_delica_1986": "ds8", "shacman_x6000_2019": "ds8", "generic_van_1992": "ds8",
 	"tesla_model3_2017": "ev", "hyundai_ioniq_5_2022": "ev", "volvo_ex30_2024": "ev", "gmc_hummer_2021": "ev",
@@ -50,6 +50,7 @@ var _crash_heavy: Array[AudioStream] = []
 var _body: Array[AudioStream] = []
 var _squeal: Array[AudioStream] = []
 var _gear_snd: AudioStream
+var _start_snd: AudioStream
 var _bump_snd: AudioStream
 var _passing: Array[AudioStreamPlayer3D] = []
 var _pass_cars: Array = [null, null, null]
@@ -94,6 +95,7 @@ func setup(m: Node) -> void:
 	for k in 2:
 		_squeal.append(_sfx("brake_squeal_%d" % k))
 	_gear_snd = _sfx("gear")
+	_start_snd = _sfx("engine_start")
 	_bump_snd = _sfx("bump")
 	for k in 5:
 		var sp := AudioStreamPlayer3D.new()
@@ -263,6 +265,8 @@ func _tick_engine(dt: float, car: Car) -> void:
 		return
 	_use_engine(engine_of(car.model_id))
 	if not _engine_on or not _on[0].playing:
+		if not _engine_on:
+			_shot(_start_snd, car.global_position, -8.0, 1.0)   # the starter turning over as you get in
 		_engine_on = true
 		for p in _on + _off + [_road, _wind, _skid, _scrape]:
 			var a: AudioStreamPlayer = p
@@ -284,7 +288,7 @@ func _tick_engine(dt: float, car: Car) -> void:
 		if g > _gear and _thr > 0.3:
 			_shift_t = 0.22          # the revs drop for a moment while the clutch is in
 			stats.gears += 1
-			_shot(_gear_snd, car.global_position, -16.0)
+			_shot(_gear_snd, car.global_position, -14.0)
 		_gear = g
 	_shift_t = maxf(_shift_t - dt, 0.0)
 	var lo: float = GEARS[g - 1]
@@ -330,20 +334,21 @@ func _tick_engine(dt: float, car: Car) -> void:
 		slip = maxf(slip, clampf(v / 15.0, 0.4, 1.0))
 	if car.braking > 0.6 and v > 7.0:
 		slip = maxf(slip, (car.braking - 0.5) * clampf((v - 7.0) / 12.0, 0.0, 1.0) * 1.4)
+	slip = clampf((slip - 0.3) / 0.7, 0.0, 1.0)   # a hard corner scrubs a little, only a real slide screams
 	if v < 2.0:
 		slip = 0.0
 	_skid_v = lerpf(_skid_v, slip, 1.0 - exp(-(14.0 if slip > _skid_v else 7.0) * dt))
-	_skid.volume_db = linear_to_db(_skid_v * 0.9 + 0.00001) - 3.0
+	_skid.volume_db = linear_to_db(_skid_v * 0.8 + 0.00001) - 7.0
 	stats.rpm_max = maxf(stats.rpm_max, _rpm)
 	stats.skid_max = maxf(stats.skid_max, _skid_v)
 	_skid.pitch_scale = 0.85 + clampf(v / 30.0, 0.0, 1.0) * 0.25
 	# brakes squeal as the car comes to a stop
-	if car.braking > 0.15 and v > 6.0:
+	if car.braking > 0.6 and v > 10.0:
 		_fast_brake = true
 	elif _fast_brake and v < 3.0 and car.braking > 0.1:
 		_fast_brake = false
 		stats.squeals += 1
-		_shot(_squeal[_rng.randi() % 2], car.global_position, -15.0)
+		_shot(_squeal[_rng.randi() % 2], car.global_position, -21.0)
 	elif car.braking <= 0.05 and v > 6.0:
 		_fast_brake = false
 	# scraping: the body (not the wheels) rubbing on anything while moving

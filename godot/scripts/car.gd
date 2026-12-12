@@ -301,7 +301,7 @@ func tyre_slip() -> float:
 	if not on_ground:
 		return 0.0
 	var side := absf(linear_velocity.dot(global_transform.basis.x))
-	return clampf(maxf((1.0 - grip) * 1.3, (side - 2.5) / 6.0), 0.0, 1.0)
+	return clampf(maxf((1.0 - grip) * 1.3 - 0.15, (side - 4.0) / 6.0), 0.0, 1.0)
 
 
 ## where a driver gets in / out: beside the driver's door, just behind where it swings open

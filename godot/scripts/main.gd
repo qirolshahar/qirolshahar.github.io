@@ -254,7 +254,8 @@ func _ready() -> void:
 		print("SELFTEST sound made in ", Time.get_ticks_msec() - t_snd, " ms")
 	_prewarm()
 	for n in ["door_open", "door_shut", "horn", "crash", "punch", "pistol", "rifle"]:
-		var st := load("res://assets/sfx/" + n + ".mp3") as AudioStream
+		var own := {"horn": "res://sfx/horn_car.wav", "door_shut": "res://sfx/door_close.wav"}   # the owner's recordings
+		var st := load(own[n]) as AudioStream if own.has(n) else load("res://assets/sfx/" + n + ".mp3") as AudioStream
 		if st:
 			var p := AudioStreamPlayer3D.new()
 			p.stream = st
