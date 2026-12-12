@@ -1726,6 +1726,18 @@ func _shots(dir: String) -> void:
 		["ring", func(): _view_at(Vector3(360.0, Relief.ring_y(Vector2(360.0, -650.0)) + 0.2, -646.0), -PI / 2.0, -0.04)],
 		["bridge", func(): _view_at(Vector3(572.0, 0.2, -470.0), atan2(-28.0, 150.0), 0.12)],
 		["ramp", func(): _view_at(Vector3(525.0, 0.2, 3.0), -PI / 2.0, 0.0)],
+		["billboard", func():
+			var bb: Array = city.relief.billboards[1]
+			var rg: PackedVector3Array = city.relief.ring
+			var i0: int = (int(bb[1]) - 12 + rg.size()) % rg.size()
+			var p: Vector3 = rg[i0] + Vector3(0, 0.2, 0)
+			var to: Vector3 = (bb[0] as Vector3) - p
+			_view_at(p, atan2(-to.x, -to.z), -0.12)],
+		["tower", func():
+			var e: Vector3 = city.relief.mtn[city.relief.mtn.size() - 1]
+			var p := e + Vector3(10.0, 0.2, 14.0)
+			var to := e + Vector3(-58.0, 0.0, -34.0) - p
+			_view_at(p, atan2(-to.x, -to.z), -0.32)],
 		["panorama", func(): _view_at(Vector3(612.0, Relief.ring_y(Vector2(615.0, 615.0)) + 0.2, 612.0), atan2(1.0, 1.25), 0.0)],
 		["sign", func(): _view_at(Vector3(4.0, Relief.ring_y(Vector2(0.0, -650.0)) + 0.2, -640.0), 0.0, 0.1)],
 		["avenue", func(): _view_at(Vector3(3.0, 0.2, -380.0), 0.0, 0.06)],
