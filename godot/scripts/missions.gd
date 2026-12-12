@@ -51,6 +51,8 @@ func setup(m: Node) -> void:
 	_mat_start = _glow_mat(Color(1.0, 0.82, 0.15))
 	_mat_goal = _glow_mat(Color(0.2, 0.75, 1.0))
 	for pl in main.interiors.places:
+		if not TITLES.has(pl.kind):
+			continue     # cafes and restaurants have no job (a meal, not a hold-up)
 		var root: Node3D = pl.root
 		var half: Vector3 = pl.half
 		# out in front of the door, on the pavement

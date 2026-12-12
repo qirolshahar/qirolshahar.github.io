@@ -176,6 +176,8 @@ func _ready() -> void:
 	for sp in city.special_places:
 		if sp[0] == "bank":
 			interiors.add_bank(sp[1], sp[2], sp[3], sp[4], sp[5])
+		elif sp[0] in ["cafe", "restaurant"]:
+			interiors.add_eatery(sp[0], sp[1], sp[2], sp[3], sp[4], sp[5])
 		else:
 			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
 	interiors.robbed.connect(func(kind, amount):
@@ -1134,7 +1136,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car and not menu.visible:
 		missions.buy_engine()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car == null and not menu.visible:
-		dealer.try_buy()
+		if not dealer.try_buy():
+			interiors.try_eat(hero.global_position)
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_R and car and not menu.visible:
@@ -1721,6 +1724,9 @@ func _selftest() -> void:
 		print("SELFTEST soak done")
 		tree.quit()
 		return
+	if not renderer_test():
+		tree.quit(3)      # never ship a build that would start the full renderer on built-in graphics
+		return
 	for i in 30:
 		await tree.physics_frame
 	var p0 := hero.global_position
@@ -2199,6 +2205,9 @@ func _shots(dir: String) -> void:
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
 		["bank", func(): _view_place("bank", Vector3(0, 0.2, 7.5), 0.02)],
 		["shop", func(): _view_place("shop", Vector3(-1.0, 0.2, 4.5), -0.05)],
+		["kafe", func(): _view_place("cafe", Vector3(2.9, 0.2, 1.1), -0.12)],
+		["restoran", func(): _view_place("restaurant", Vector3(0.6, 0.2, 1.7), -0.12)],
+		["kafe_tashqi", func(): _view_place("cafe", Vector3(5.0, 0.2, 15.0), 0.06)],
 		["pistol", func():
 			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0))
 			hero.reset_physics_interpolation()
@@ -2410,7 +2419,28 @@ func _enter_test() -> void:
 	await _repair_test()
 	await _mission_test()
 	await _dealer_test()
+	await _eat_test()
 	quit_after_enter()
+
+
+## a meal in each cafe and restaurant: stand at the counter, press E, health comes back for the price of the food
+func _eat_test() -> void:
+	var tree := get_tree()
+	for pl in interiors.places:
+		if not pl.kind in ["cafe", "restaurant"]:
+			continue
+		var root: Node3D = pl.root
+		hero.global_position = root.to_global(pl.counter + Vector3(0, 0.3, 0.6))
+		hero.reset_physics_interpolation()
+		for i in 20:
+			await tree.physics_frame
+		var m0 := money
+		money = 100
+		police.health = 40.0
+		var ok: bool = interiors.try_eat(hero.global_position)
+		print("EATTEST ", pl.kind, " inside=", interiors.inside(pl, hero.global_position), " ate=", ok, " paid=", 100 - money,
+			" health=", police.health)
+		money = m0
 
 
 ## the car dealer: stand next to the first car for sale, buy it, and check it became a car the player can drive
@@ -2588,7 +2618,8 @@ func _car_entry_test(label: String, side: int, hold_w: bool) -> void:
 		Input.action_press("move_fwd")
 		for i in 180:
 			await tree.physics_frame
-		speed = car.linear_velocity.length()
+		if car != null:
+			speed = car.linear_velocity.length()
 		Input.action_release("move_fwd")
 	print("CARTEST ", label, " started=", started, " in_car=", in_car, " t=", snappedf(t, 0.1), " speed=", snappedf(speed, 0.1),
 		" phase=", _entry.get("phase", "-"), " drivers=", drivers.map(func(d): return d.mood))
@@ -2860,6 +2891,56 @@ static func _default_driver(m: String) -> String:
 	return "opengl3_angle" if _is_intel_igpu() else "opengl3"
 
 
+## Which renderer and driver to start with, from the saved choice and the graphics chip. The full renderer (Forward+,
+## Vulkan) needs a real graphics card: on built-in graphics (Intel UHD and the like) it loses the device under this
+## city and the game dies, so there it is never used, whatever was saved. On Windows the light renderer goes through
+## DirectX (ANGLE) on Intel, whose OpenGL drivers stall. Checked by the self-test on every build.
+static func renderer_for(saved: String, saved_drv: String, adapter: String, discrete: bool, windows: bool) -> Array:
+	var nm := adapter.to_lower()
+	var intel := nm.contains("intel") and not nm.contains("arc")
+	var card := discrete
+	for k in ["geforce", "rtx", "gtx", "quadro", "radeon rx", "radeon pro", "arc a", "arc b"]:
+		card = card or nm.contains(k)
+	var m := saved
+	var d := saved_drv
+	if m == "":
+		m = "forward_plus" if card else "gl_compatibility"
+	if m == "forward_plus" and (intel or not card):
+		m = "gl_compatibility"
+		d = ""
+	if m != "gl_compatibility":
+		return [m, ""]
+	if not windows:
+		return [m, ""]
+	if d == "":
+		d = "opengl3_angle" if intel else "opengl3"
+	return [m, d]
+
+
+## the renderer choice for the chips people play on; prints RENDERTEST and false when one is wrong
+static func renderer_test() -> bool:
+	var cases := [
+		# saved, saved driver, chip, discrete, windows -> renderer, driver
+		["forward_plus", "", "Intel Intel(R) UHD Graphics", false, true, "gl_compatibility", "opengl3_angle"],
+		["", "", "Intel Intel(R) UHD Graphics", false, true, "gl_compatibility", "opengl3_angle"],
+		["forward_plus", "", "Intel Intel(R) Iris(R) Xe Graphics", false, true, "gl_compatibility", "opengl3_angle"],
+		["gl_compatibility", "opengl3", "Intel Intel(R) UHD Graphics 620", false, true, "gl_compatibility", "opengl3"],
+		["forward_plus", "", "AMD Radeon(TM) Graphics", false, true, "gl_compatibility", "opengl3"],
+		["", "", "NVIDIA NVIDIA GeForce GTX 1650", true, true, "forward_plus", ""],
+		["forward_plus", "", "NVIDIA NVIDIA GeForce RTX 3060", true, true, "forward_plus", ""],
+		["forward_plus", "", "Intel Intel(R) Arc(TM) A750 Graphics", true, true, "forward_plus", ""],
+		["forward_plus", "", "Mesa llvmpipe", false, false, "gl_compatibility", ""],
+	]
+	var ok := true
+	for c in cases:
+		var r := renderer_for(c[0], c[1], c[2], c[3], c[4])
+		if r[0] != c[5] or r[1] != c[6]:
+			ok = false
+			print("RENDERTEST WRONG ", c, " -> ", r)
+	print("RENDERTEST ok=", ok, " cases=", cases.size())
+	return ok
+
+
 ## true when the game is being restarted in the other renderer
 func _pick_renderer() -> bool:
 	if _test_mode or not _shipped():
@@ -2875,22 +2956,19 @@ func _pick_renderer() -> bool:
 	if cf.load("user://settings.cfg") == OK:
 		want = String(cf.get_value("gfx2", "renderer", ""))
 		want_drv = String(cf.get_value("gfx2", "driver", ""))
-	if want == "":
-		want = "forward_plus" if _has_graphics_card() else "gl_compatibility"
-		if want == "gl_compatibility":
-			cf.load("user://settings.cfg")
-			cf.set_value("gfx2", "quality", 0)
-			cf.save("user://settings.cfg")
-	if want == "forward_plus" and (_is_intel_igpu() or not _has_graphics_card()):
-		# built-in graphics (Intel UHD and the like) lose the Vulkan device under this city and the game dies,
-		# so the full renderer is never used there, whatever was saved before
-		want = "gl_compatibility"
-		want_drv = ""
-		cf.set_value("gfx2", "quality", mini(int(cf.get_value("gfx2", "quality", 1)), 1))
-		cf.set_value("gfx2", "shadows", false)
+	var first := want == ""
+	var adapter := RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name()
+	var discrete := RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU
+	var pick := renderer_for(want, want_drv, adapter, discrete, OS.get_name() == "Windows")
+	if pick[0] == "gl_compatibility" and (first or want == "forward_plus"):
+		# the light renderer chosen for this PC, or forced on it: keep the city light enough for built-in graphics
+		cf.load("user://settings.cfg")
+		cf.set_value("gfx2", "quality", 0 if first else mini(int(cf.get_value("gfx2", "quality", 1)), 1))
+		if not first:
+			cf.set_value("gfx2", "shadows", false)
 		cf.save("user://settings.cfg")
-	if want == "gl_compatibility" and want_drv == "":
-		want_drv = _default_driver(want)
+	want = pick[0]
+	want_drv = pick[1]
 	if want != "gl_compatibility":
 		want_drv = ""
 	_save_renderer(want, want_drv)

@@ -119,7 +119,9 @@ func _draw_map() -> void:
 	# places you can go in
 	for pl in main.interiors.places:
 		var at := _to_screen((pl.root as Node3D).global_position, c)
-		_icon(at, Color(0.95, 0.78, 0.3) if pl.kind == "bank" else Color(0.4, 0.85, 0.55), "B" if pl.kind == "bank" else "D")
+		var ic: Array = {"bank": [Color(0.95, 0.78, 0.3), "B"], "cafe": [Color(0.9, 0.5, 0.3), "K"],
+			"restaurant": [Color(0.4, 0.65, 0.95), "R"]}.get(pl.kind, [Color(0.4, 0.85, 0.55), "D"])
+		_icon(at, ic[0], ic[1])
 	# the lookout at the top of the mountain road
 	var rl: Relief = main.city.relief
 	if rl and rl.mtn.size() > 1:

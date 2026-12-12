@@ -562,6 +562,191 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	places.append(place)
 
 
+
+# ---------------------------------------------------------------- cafes and restaurants
+const FOOD := {"cafe": ["Qahva va somsa", 15], "restaurant": ["Osh va choy", 40]}
+
+## kind "cafe": a bright coffee shop with small tables; "restaurant": a larger Uzbek restaurant with a tapchan
+## and long tables. Inside, E buys a meal (full health) at the counter.
+func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+	var cafe := kind == "cafe"
+	var b := Build.new()
+	b.root = Node3D.new()
+	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 6.0))
+	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	add_child(b.root)
+	b.body = StaticBody3D.new()
+	b.root.add_child(b.body)
+	var W := 16.0
+	var D := 12.0
+	var H := 4.6
+	var F := 0.12
+	var fz := D * 0.5
+	var outer := K.lin("e9dcc6") if cafe else K.lin("c8a06a")
+	var trim := K.lin("3b2a20") if cafe else K.lin("1d4f7a")
+	var accent := K.lin("c0392b") if cafe else K.lin("1f6fb2")
+	var floor_col := K.lin("8b5a3c") if cafe else K.lin("b98d5a")
+	# floor, walls, roof
+	b.solid(true, "wood", Vector3(0, F * 0.5, 0), Vector3(W, F, D), floor_col)
+	b.solid(false, "matte", Vector3(0, H * 0.5, -fz), Vector3(W, H, 0.35), outer)
+	b.solid(false, "matte", Vector3(-W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), outer)
+	b.solid(false, "matte", Vector3(W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), outer)
+	b.solid(false, "matte", Vector3(0, H + 0.15, 0), Vector3(W + 0.2, 0.3, D + 0.2), trim)
+	# front: big windows each side of the door, a sign band, a striped awning
+	for sx in [-1.0, 1.0]:
+		b.solid(false, "matte", Vector3(sx * 5.0, 0.25, fz), Vector3(6.0, 0.5, 0.3), trim)
+		b.solid(false, "glass", Vector3(sx * 5.0, 1.9, fz), Vector3(6.0, 2.8, 0.04), K.lin("d7e4e8"))
+		for k in 3:
+			b.box(false, "steel", Vector3(sx * (2.0 + k * 3.0), 1.9, fz + 0.03), Vector3(0.1, 2.8, 0.1), trim)
+	b.solid(false, "matte", Vector3(0, 3.95, fz), Vector3(W, 1.3, 0.35), trim)
+	b.box(false, "steel", Vector3(-1.1, 1.65, fz + 0.03), Vector3(0.12, 3.3, 0.12), trim)
+	b.box(false, "steel", Vector3(1.1, 1.65, fz + 0.03), Vector3(0.12, 3.3, 0.12), trim)
+	b.box(false, "glow", Vector3(0, 3.95, fz + 0.2), Vector3(8.0, 0.9, 0.06), accent)
+	_label(b.root, "KAFE  QAHVA" if cafe else "RESTORAN  SAMARQAND", Vector3(0, 3.93, fz + 0.24), 80, Color(1, 0.97, 0.9))
+	var ast := b.st(false, "paint")
+	for i in 16:
+		var c: Color = accent if i % 2 == 0 else K.lin("f4efe6")
+		var ax0 := -W * 0.5 + i * W / 16.0
+		var ax1 := ax0 + W / 16.0
+		K.quad(ast, Vector3(ax0, 3.25, fz + 0.2), Vector3(ax1, 3.25, fz + 0.2), Vector3(ax1, 2.8, fz + 1.5),
+			Vector3(ax0, 2.8, fz + 1.5), Vector3(0, 0.94, 0.33).normalized(), c)
+	# inside: warm walls, ceiling, a counter along the back wall
+	b.box(true, "matte", Vector3(0, H - 0.05, 0), Vector3(W - 0.7, 0.1, D - 0.7), K.lin("f3ece0"))
+	var wall := K.lin("efe3cf") if cafe else K.lin("f2e6d0")
+	for sx in [-1.0, 1.0]:
+		b.box(true, "matte", Vector3(sx * (W * 0.5 - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), wall)
+	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), wall)
+	# a wooden wainscot round the room
+	for sx in [-1.0, 1.0]:
+		b.box(true, "wood", Vector3(sx * (W * 0.5 - 0.22), 0.6, 0), Vector3(0.04, 1.0, D - 0.6), K.lin("6b4428"))
+	b.box(true, "wood", Vector3(0, 0.6, -fz + 0.22), Vector3(W - 0.6, 1.0, 0.04), K.lin("6b4428"))
+	var cc := Vector3(-3.0, F, -fz + 1.4)
+	b.solid(true, "wood", cc + Vector3(0, 0.55, 0), Vector3(6.0, 1.1, 0.9), K.lin("5a3a24"))
+	b.box(true, "marble", cc + Vector3(0, 1.12, 0), Vector3(6.2, 0.05, 1.0), K.lin("ece8e2") if cafe else K.lin("3a3a3c"))
+	# behind it: shelves with cups or teapots, and a menu board
+	for lv in 3:
+		b.box(true, "wood", Vector3(cc.x, F + 1.6 + lv * 0.5, -fz + 0.4), Vector3(5.5, 0.05, 0.35), K.lin("6b4428"))
+		for k in 12:
+			var col: Color = [K.lin("ffffff"), K.lin("1e6fb3"), K.lin("c0392b")][(k + lv) % 3] if not cafe else [K.lin("ffffff"), K.lin("2f2f2f"), K.lin("b5651d")][(k + lv) % 3]
+			b.box(true, "paint", Vector3(cc.x - 2.5 + k * 0.45, F + 1.72 + lv * 0.5, -fz + 0.42), Vector3(0.16, 0.2 if cafe else 0.16, 0.16), col)
+	b.box(true, "glow", Vector3(cc.x, F + 3.5, -fz + 0.24), Vector3(4.0, 0.9, 0.03), K.lin("1d1f22"))
+	var menu := "QAHVA $3   CHOY $2\nSOMSA $4   TORT $5" if cafe else "OSH $12   SHASHLIK $15\nLAG'MON $10   CHOY $3"
+	_label(b.root, menu, Vector3(cc.x, F + 3.5, -fz + 0.27), 22, Color(1.0, 0.92, 0.6))
+	if cafe:
+		# the coffee machine and a glass cake case on the counter
+		b.box(true, "steel", cc + Vector3(-2.0, 1.4, -0.1), Vector3(0.8, 0.5, 0.5), K.lin("b8bcc0"))
+		b.box(true, "paint", cc + Vector3(-2.0, 1.4, 0.16), Vector3(0.6, 0.15, 0.02), K.lin("c0392b"))
+		b.box(true, "glass", cc + Vector3(1.4, 1.38, 0.0), Vector3(1.6, 0.48, 0.7), K.lin("e6f0f2"))
+		for k in 4:
+			b.box(true, "paint", cc + Vector3(0.85 + k * 0.38, 1.23, 0.0), Vector3(0.26, 0.16, 0.26), [K.lin("6b3b1f"), K.lin("f3d1dc"), K.lin("f6e7b0"), K.lin("4a2a18")][k])
+	else:
+		# a samovar and bread on the counter
+		b.box(true, "steel", cc + Vector3(-2.0, 1.45, 0.0), Vector3(0.45, 0.6, 0.45), K.lin("c9a24a"))
+		for k in 5:
+			b.box(true, "wood", cc + Vector3(0.2 + k * 0.5, 1.2, 0.0), Vector3(0.38, 0.08, 0.38), K.lin("d39a4c"))
+	# pendant lamps
+	for i in 3:
+		for j in 2:
+			var lp := Vector3(-4.0 + i * 4.0 + 2.0, H - 0.9, -0.5 + j * 3.2)
+			b.box(true, "steel", lp + Vector3(0, 0.45, 0), Vector3(0.02, 0.8, 0.02), K.lin("2b2b2b"))
+			b.box(true, "glow", lp, Vector3(0.36, 0.22, 0.36), K.lin("ffd9a0"))
+	# tables and chairs
+	var tables: Array = []
+	if cafe:
+		for i in 3:
+			for j in 2:
+				tables.append(Vector3(-4.5 + i * 3.6 + 2.0, F, -0.4 + j * 3.0))
+	else:
+		for i in 2:
+			tables.append(Vector3(-1.5 + i * 4.2, F, 0.2))
+			tables.append(Vector3(-1.5 + i * 4.2, F, 3.2))
+	var cloth := K.lin("f4efe6") if cafe else K.lin("ffffff")
+	for t in tables:
+		var tw := 0.9 if cafe else 2.0
+		b.solid(true, "wood", t + Vector3(0, 0.37, 0), Vector3(0.12, 0.74, 0.12), K.lin("6b4428"))
+		b.box(true, "wood", t + Vector3(0, 0.76, 0), Vector3(tw, 0.04, 0.9), K.lin("7a4e2d") if cafe else cloth)
+		b.box(true, "paint", t + Vector3(0, 0.04, 0), Vector3(0.5, 0.04, 0.5), K.lin("3b2a20"))
+		var seats: Array = [Vector3(-tw * 0.5 - 0.35, 0, 0), Vector3(tw * 0.5 + 0.35, 0, 0)]
+		if not cafe:
+			seats = [Vector3(-0.5, 0, -0.75), Vector3(0.5, 0, -0.75), Vector3(-0.5, 0, 0.75), Vector3(0.5, 0, 0.75)]
+		for sp in seats:
+			var ch: Vector3 = t + sp
+			b.box(true, "wood", ch + Vector3(0, 0.45, 0), Vector3(0.42, 0.05, 0.42), K.lin("a0683c") if cafe else K.lin("8a5a2b"))
+			for lx in [-0.18, 0.18]:
+				for lz in [-0.18, 0.18]:
+					b.box(true, "wood", ch + Vector3(lx, 0.22, lz), Vector3(0.04, 0.44, 0.04), K.lin("6b4428"))
+			var back := Vector3(signf(sp.x) * 0.2, 0.75, 0) if cafe else Vector3(0, 0.75, signf(sp.z) * 0.2)
+			var bs := Vector3(0.04, 0.6, 0.42) if cafe else Vector3(0.42, 0.6, 0.04)
+			b.box(true, "wood", ch + back, bs, K.lin("a0683c") if cafe else K.lin("8a5a2b"))
+		# cups or plates on the table
+		for k in 2:
+			b.box(true, "paint", t + Vector3(-0.2 + k * 0.4, 0.82, 0), Vector3(0.12, 0.09 if cafe else 0.03, 0.12) if cafe else Vector3(0.3, 0.03, 0.3), K.lin("ffffff"))
+		if not cafe:
+			b.box(true, "paint", t + Vector3(0, 0.84, 0), Vector3(0.5, 0.06, 0.5), K.lin("e0a040"))   # a dish of plov
+	if not cafe:
+		# a tapchan in the corner: a raised platform with a low table and cushions, an ikat panel on the wall
+		var tp := Vector3(5.4, F, -3.2)
+		b.solid(true, "wood", tp + Vector3(0, 0.25, 0), Vector3(3.6, 0.5, 2.6), K.lin("6b4428"))
+		b.box(true, "paint", tp + Vector3(0, 0.52, 0), Vector3(3.4, 0.04, 2.4), K.lin("a3202a"))
+		b.box(true, "wood", tp + Vector3(0, 0.75, 0), Vector3(1.6, 0.06, 1.0), K.lin("4a2a18"))
+		for k in 6:
+			b.box(true, "paint", tp + Vector3(-1.4 + k * 0.56, 0.62, -1.05), Vector3(0.45, 0.16, 0.3), [K.lin("1f6fb2"), K.lin("e0a040"), K.lin("2a9d8f")][k % 3])
+		for k in 7:
+			b.box(true, "paint", Vector3(W * 0.5 - 0.23, 2.6, -5.0 + k * 0.55), Vector3(0.02, 1.6, 0.5), [K.lin("a3202a"), K.lin("f2c94c"), K.lin("1f6fb2"), K.lin("2a9d8f")][k % 4])
+	# plants by the windows
+	for sx in [-1.0, 1.0]:
+		var pp := Vector3(sx * 7.2, F, fz - 0.7)
+		b.solid(true, "paint", pp + Vector3(0, 0.3, 0), Vector3(0.5, 0.6, 0.5), K.lin("b5651d"))
+		b.box(true, "matte", pp + Vector3(0, 1.0, 0), Vector3(0.7, 0.9, 0.7), K.lin("2f7d3a"))
+	_finish(b, {"marble": _marble, "wood": _wood})
+	_light(b.root, Vector3(-3.0, 3.6, 0.0), 10.0, 0.9)
+	_light(b.root, Vector3(3.5, 3.6, 0.0), 10.0, 0.9)
+	var place := {"kind": kind, "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 2.2, 3.1),
+		"half": Vector3(W * 0.5, H, D * 0.5), "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
+		"counter": cc + Vector3(0, 0, 1.0)}
+	if not _staff.is_empty():
+		place.staff.append(_npc(b.root, _staff[(1 if cafe else 3) % _staff.size()], cc + Vector3(0.5, 0, -0.85), 0.0))
+	if not _people.is_empty():
+		var loops := [
+			[Vector3(-5.5, F, 1.8), Vector3(-1.0, F, 1.8), Vector3(-1.0, F, -2.4), Vector3(-5.5, F, -2.4)],
+			[Vector3(5.5, F, 4.3), Vector3(1.0, F, 4.3), Vector3(1.0, F, 1.6), Vector3(5.5, F, 1.6)],
+		]
+		for i in loops.size():
+			var lp: Array = loops[i]
+			place.people.append(_npc(b.root, _people[(i + (0 if cafe else 2)) % _people.size()], lp[0], 0.0, lp))
+	places.append(place)
+
+
+var _eat_note_t := 0.0
+
+
+## E inside a cafe or restaurant, near its counter: a meal for money brings health back to full
+func try_eat(p: Vector3) -> bool:
+	var place := eatery_at(p)
+	if place.is_empty():
+		return false
+	var root: Node3D = place.root
+	if root.to_global(place.counter).distance_to(p) > 3.5:
+		main.show_msg("Ovqat buyurtma qilish uchun peshtaxtaga boring", 3.0)
+		return false
+	var food: Array = FOOD[place.kind]
+	if main.money < int(food[1]):
+		main.show_msg("%s $%d turadi, pulingiz yetmaydi" % [food[0], food[1]], 3.0)
+		return false
+	main.money -= int(food[1])
+	main.police.health = 100.0
+	main.show_msg("Yoqimli ishtaha! %s, -$%d. Sog'lig'ingiz to'ldi" % [food[0], food[1]], 4.0)
+	_eat_note_t = 6.0
+	return true
+
+
+## the eatery the player stands in, or {} if none
+func eatery_at(p: Vector3) -> Dictionary:
+	for place in places:
+		if place.kind in FOOD and inside(place, p):
+			return place
+	return {}
+
 ## the shop's products: one MultiMesh per shape, the label drawn by shaders/goods.gdshader
 func _goods_mm(root: Node3D, items: Array, shape: int) -> void:
 	if items.is_empty():
@@ -651,6 +836,13 @@ func keep_camera_in(pivot: Vector3, want: Vector3) -> Vector3:
 
 ## hero_pos: where the player is; aim_from/aim_dir: the crosshair ray while a gun is raised (aim_dir zero if not)
 func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> void:
+	_eat_note_t = maxf(_eat_note_t - dt, 0.0)
+	if _eat_note_t <= 0.0 and main.car == null:
+		var ep := eatery_at(hero_pos)
+		if not ep.is_empty() and (ep.root as Node3D).to_global(ep.counter).distance_to(hero_pos) < 3.5:
+			var food: Array = FOOD[ep.kind]
+			main.show_msg("E — ovqatlanish: %s, $%d" % [food[0], food[1]], 3.5)
+			_eat_note_t = 4.0
 	for place in places:
 		var root: Node3D = place.root
 		var d := root.global_position.distance_to(hero_pos)
