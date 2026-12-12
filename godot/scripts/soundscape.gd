@@ -35,6 +35,7 @@ var _skid: AudioStreamPlayer
 var _scrape: AudioStreamPlayer
 var _city: AudioStreamPlayer
 var _night: AudioStreamPlayer
+var _gust: AudioStreamPlayer               ## the open-air wind out on the hills, louder the higher you stand
 var _horn: AudioStreamPlayer3D
 var _bird: AudioStreamPlayer3D
 var _step: AudioStreamPlayer3D
@@ -101,6 +102,9 @@ func setup(m: Node) -> void:
 	_night = _player2d(_make_crickets(), -60.0)
 	_city.play()
 	_night.play()
+	_gust = _player2d(_sfx("wind"), -80.0)
+	_gust.pitch_scale = 0.62
+	_gust.play()
 	var by: AudioStream = _engine_sfx(DEFAULT_ENGINE, "on", 1500.0)
 	for i in 3:
 		var p := AudioStreamPlayer3D.new()
@@ -340,13 +344,21 @@ func car_physics(car: Car, dt: float) -> void:
 func _tick_city(dt: float, car: Car) -> void:
 	var night: float = main.daynight.night if main.daynight else 0.0
 	var inside: bool = car != null
-	# a car's cabin muffles the street
-	_city.volume_db = lerpf(_city.volume_db, lerpf(-13.0, -24.0, night) - (6.0 if inside else 0.0), 1.0 - exp(-2.0 * dt))
+	# out past the ring the city's hum and horns fall away, and up on the hills the wind takes over
+	var at0: Vector3 = main.cam.global_position if main.cam else Vector3.ZERO
+	var out := smoothstep(560.0, 950.0, maxf(absf(at0.x), absf(at0.z)))
+	var high := clampf((at0.y - 15.0) / 70.0, 0.0, 1.0)
+	# (a car's cabin muffles the street)
+	_city.volume_db = lerpf(_city.volume_db, lerpf(-13.0, -24.0, night) - (6.0 if inside else 0.0) - out * 16.0, 1.0 - exp(-2.0 * dt))
+	var g := (out * 0.18 + high * 0.55) * (0.35 if inside else 1.0) * (0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.0007))
+	_gust.volume_db = lerpf(_gust.volume_db, linear_to_db(g + 0.0001) - 4.0, 1.0 - exp(-1.5 * dt))
 	_night.volume_db = lerpf(_night.volume_db, linear_to_db(clampf(night * 1.4 - 0.4, 0.0, 1.0) * 0.5 + 0.0001) - (8.0 if inside else 0.0),
 		1.0 - exp(-1.0 * dt))
 	var at: Vector3 = main.cam.global_position
 	_horn_t -= dt
-	if _horn_t <= 0.0:
+	if _horn_t <= 0.0 and out > 0.6:
+		_horn_t = 5.0
+	elif _horn_t <= 0.0:
 		_horn_t = _rng.randf_range(7.0, 22.0) * (1.0 + night * 2.0)
 		var a := _rng.randf() * TAU
 		_horn.global_position = at + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(45.0, 110.0)
