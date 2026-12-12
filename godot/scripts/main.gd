@@ -184,9 +184,19 @@ func _ready() -> void:
 			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
 	interiors.robbed.connect(func(kind, amount):
 		money += amount
-		police.crime(3 if kind == "bank" else 2)
-		show_msg("+$%d   Politsiya yo'lda — qoching!" % amount)
+		police.crime(2)
+		if kind == "bank":
+			show_msg("+$%d kassadan! Signal chalindi — seyfni burg'ulang (kassa ortida, E) yoki qoching" % amount, 6.0)
+		else:
+			show_msg("+$%d   Politsiya yo'lda — qoching!" % amount)
 		missions.on_robbed(kind))
+	interiors.heist.connect(func(step):
+		if step == "open":
+			police.crime(4)
+		elif step == "loot":
+			police.crime(4)
+		if missions:
+			missions.on_heist(step))
 	missions = Missions.new()
 	missions.process_mode = Node.PROCESS_MODE_PAUSABLE
 	missions.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -1169,7 +1179,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car and not menu.visible:
 		missions.buy_engine()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car == null and not menu.visible:
-		if not dealer.try_buy() and not interiors.try_lift(hero.global_position) \
+		if not dealer.try_buy() and not interiors.try_vault(hero.global_position) \
+				and not interiors.try_lift(hero.global_position) \
 				and not interiors.try_eat(hero.global_position):
 			interiors.try_dress(hero.global_position)
 	elif e.is_action_pressed("horn") and car:
@@ -1409,6 +1420,7 @@ func _respawn(caption: String) -> void:
 			hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 			hero.visible = true
 	police.reset()
+	interiors.drop_bag()
 	missions.on_respawn()
 	_kills = 0
 	hero.global_position = city.spawn_point
@@ -2239,6 +2251,14 @@ func _shots(dir: String) -> void:
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
 		["bank", func(): _view_place("bank", Vector3(0, 0.2, 9.5), 0.02)],
 		["bankvault", func(): _view_place("bank", Vector3(5.0, 0.2, -2.0), -0.08)],
+		["bankheist", func():
+			for pl in interiors.places:
+				if pl.has("heist"):
+					pl.heist.state = 3
+					pl.heist.alarm_t = 100.0
+					(pl.heist.door as Node3D).rotation.y = deg_to_rad(100.0)
+			_view_place("bank", Vector3(6.2, 0.2, -3.0), -0.08)],
+		["vaultin", func(): _view_place("bank", Vector3(6.4, 0.2, -7.2), -0.12)],
 		["bank2", func(): _view_place("bank", Vector3(6.5, 5.2, 9.5), -0.05)],
 		["bank3", func(): _view_place("bank", Vector3(-3.0, 10.2, 9.5), -0.05)],
 		["banktower", func(): _view_place("bank", Vector3(0, 0.2, 34.0), -0.55)],
@@ -2463,6 +2483,7 @@ func _enter_test() -> void:
 	await _dress_test()
 	await _bank_test()
 	await _move_test()
+	await _heist_test()
 	quit_after_enter()
 
 
@@ -2517,6 +2538,90 @@ func _move_test() -> void:
 		and res.stand.peak > 0.5 and res.run.peak > 0.5 and float(res.sprint_v) > 5.0 and res.stand.after == 0 and res.run.after == 0 \
 		and 1 in res.stand.kinds and 3 in res.run.kinds
 	print("MOVETEST ", res, " ok=", ok)
+
+
+## walk the hero on foot towards a point in a building, for up to max_t seconds
+func _walk_to(root: Node3D, local_goal: Vector3, max_t: float) -> float:
+	var tree := get_tree()
+	var goal := root.to_global(local_goal)
+	Input.action_press("move_fwd")
+	var t := 0.0
+	while t < max_t:
+		var d := goal - hero.global_position
+		d.y = 0.0
+		if d.length() < 0.5:
+			break
+		cam_yaw = atan2(-d.x, -d.z)
+		await tree.physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	Input.action_release("move_fwd")
+	for i in 10:
+		await tree.physics_frame
+	return t
+
+
+## the bank job: hold-up alarm, drill the vault, walk in through the door, bag the money, lose the police
+func _heist_test() -> void:
+	var tree := get_tree()
+	for pl in interiors.places:
+		if not pl.has("heist"):
+			continue
+		var root: Node3D = pl.root
+		var f := float(pl.levels[0]) if pl.has("levels") else 0.0
+		var h: Dictionary = pl.heist
+		var res := {}
+		police.reset()
+		police.cool_down = 0.0
+		missions._begin("bank")
+		hero.global_position = root.to_global(Vector3(6.4, f + 0.3, -6.3))
+		hero.reset_physics_interpolation()
+		for i in 20:
+			await tree.physics_frame
+		res.locked = not interiors.try_vault(hero.global_position) or int(h.state) == 0
+		pl.robbed = 0.0
+		h.state = 1
+		h.alarm_t = 150.0
+		interiors.robbed.emit("bank", 3000)
+		res.stars_holdup = police.stars
+		res.prompt = interiors.vault_prompt(hero.global_position)
+		interiors.try_vault(hero.global_position)
+		res.drilling = int(h.state) == 2 and missions.step == 2
+		var t := 0.0
+		while int(h.state) == 2 and t < 20.0:
+			await tree.physics_frame
+			t += 1.0 / Engine.physics_ticks_per_second
+		res.drill_s = snappedf(t, 0.1)
+		res.open = int(h.state) == 3
+		res.stars_open = police.stars
+		for i in 150:
+			await tree.physics_frame
+		res.door_deg = int(rad_to_deg((h.door as Node3D).rotation.y))
+		var walk1 := await _walk_to(root, Vector3(6.4, f, -9.0), 6.0)
+		var walk2 := await _walk_to(root, Vector3(4.9, f, -8.95), 6.0)
+		var l := root.to_local(hero.global_position)
+		res.in_vault = l.z < -7.6
+		res.walk = [snappedf(walk1, 0.1), snappedf(walk2, 0.1), l.snappedf(0.1)]
+		res.loot_prompt = interiors.vault_prompt(hero.global_position)
+		var money0 := money
+		interiors.try_vault(hero.global_position)
+		res.carried = interiors.carried
+		res.bag = interiors._bag != null and interiors._bag.visible
+		res.step_loot = missions.step
+		for i in 10:
+			await tree.physics_frame
+		res.not_yet = money == money0
+		police.reset()
+		for i in 10:
+			await tree.physics_frame
+		res.paid = money - money0
+		res.mission_done = missions.active == ""
+		interiors._heist_reset(pl)
+		var ok: bool = res.locked and res.stars_holdup >= 2 and res.drilling and res.open and res.stars_open >= 4 \
+			and res.door_deg > 80 and res.in_vault and res.carried >= 18000 and res.paid >= 18000 \
+			and res.not_yet and res.mission_done and res.step_loot == 4
+		print("HEISTTEST ", res, " ok=", ok)
+		return
+	print("HEISTTEST no bank ok=false")
 
 
 ## the bank: the lift up a floor and up again, then both flights of stairs on foot
