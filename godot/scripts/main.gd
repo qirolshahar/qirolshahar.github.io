@@ -178,6 +178,8 @@ func _ready() -> void:
 			interiors.add_bank(sp[1], sp[2], sp[3], sp[4], sp[5])
 		elif sp[0] in ["cafe", "restaurant"]:
 			interiors.add_eatery(sp[0], sp[1], sp[2], sp[3], sp[4], sp[5])
+		elif sp[0] == "clothes":
+			interiors.add_clothes(sp[1], sp[2], sp[3], sp[4], sp[5])
 		else:
 			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
 	interiors.robbed.connect(func(kind, amount):
@@ -278,6 +280,9 @@ func _load_progress() -> void:
 			var oc = cf.get_value("player", "owned_color", Color.BLACK)
 			owned_color = oc if oc is Color else Color.BLACK
 			_place_owned_car()
+		var lk := str(cf.get_value("player", "look", ""))
+		if lk != "" and lk != hero.look and _outfit_ok(lk):
+			set_look(lk)
 		var note := []
 		if money != 500:
 			note.append("Saqlangan pulingiz: $%d" % money)
@@ -287,13 +292,13 @@ func _load_progress() -> void:
 			show_msg(", ".join(note))
 	_saved_money = money
 	_saved_engine = engine_level
-	_saved_owned = owned_model + str(owned_color)
+	_saved_owned = _owned_key()
 	_progress_on = true
 	var t := Timer.new()
 	t.wait_time = 4.0
 	t.process_mode = Node.PROCESS_MODE_ALWAYS
 	t.timeout.connect(func():
-		if money != _saved_money or engine_level != _saved_engine or owned_model + str(owned_color) != _saved_owned:
+		if money != _saved_money or engine_level != _saved_engine or _owned_key() != _saved_owned:
 			_save_progress())
 	add_child(t)
 	t.start()
@@ -309,10 +314,32 @@ func _save_progress() -> void:
 	if owned_model != "":
 		cf.set_value("player", "owned_model", owned_model)
 		cf.set_value("player", "owned_color", owned_color)
+	cf.set_value("player", "look", hero.look)
 	if cf.save(PROGRESS) == OK:
 		_saved_money = money
 		_saved_engine = engine_level
-		_saved_owned = owned_model + str(owned_color)
+		_saved_owned = _owned_key()
+
+
+func _owned_key() -> String:
+	return owned_model + str(owned_color) + hero.look
+
+
+## only the clothes shop's outfits are accepted from the progress file
+func _outfit_ok(m: String) -> bool:
+	for o in preload("res://scripts/interiors.gd").OUTFITS:
+		if o[0] == m:
+			return true
+	return false
+
+
+## the player put on new clothes: swap the model and seat the gun in the new hand
+func set_look(m: String) -> void:
+	var old := hero.swap_model(m)
+	if old:
+		arsenal.rebind(hero.skel)
+		old.queue_free()
+	_save_progress()
 
 
 ## the models the dealer sells (only these are accepted from the progress file)
@@ -363,6 +390,7 @@ func _save_test() -> void:
 	money = 1234
 	engine_level = 2
 	set_owned_car("nissan_350z_2003", Color(0.6, 0.06, 0.06))
+	set_look("rb_m15")
 	await get_tree().create_timer(5.0).timeout
 	var cf := ConfigFile.new()
 	cf.load(PROGRESS)
@@ -370,11 +398,16 @@ func _save_test() -> void:
 	money = 77
 	engine_level = 0
 	owned_model = ""
+	var old_model := hero.swap_model("rb_m07")
+	if old_model:
+		arsenal.rebind(hero.skel)
+		old_model.queue_free()
 	_load_progress()
 	await get_tree().process_frame
 	var placed: bool = not parked.is_empty() and parked[0].model_id == owned_model
 	print("SAVETEST first=", first, " written=", on_disk, " loaded=", money, " engine=", engine_level,
-		" owned=", owned_model, " color=", owned_color, " placed=", placed)
+		" owned=", owned_model, " color=", owned_color, " placed=", placed, " look=", hero.look,
+		" skel=", hero.skel != null and hero.skel.is_inside_tree())
 	if keep.is_empty():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS))
 	else:
@@ -1136,8 +1169,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car and not menu.visible:
 		missions.buy_engine()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car == null and not menu.visible:
-		if not dealer.try_buy():
-			interiors.try_eat(hero.global_position)
+		if not dealer.try_buy() and not interiors.try_eat(hero.global_position):
+			interiors.try_dress(hero.global_position)
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_R and car and not menu.visible:
@@ -2207,6 +2240,8 @@ func _shots(dir: String) -> void:
 		["shop", func(): _view_place("shop", Vector3(-1.0, 0.2, 4.5), -0.05)],
 		["kafe", func(): _view_place("cafe", Vector3(2.9, 0.2, 1.1), -0.12)],
 		["restoran", func(): _view_place("restaurant", Vector3(0.6, 0.2, 1.7), -0.12)],
+		["kiyim", func(): _view_place("clothes", Vector3(1.0, 0.2, 3.0), -0.05)],
+		["kiyim_tashqi", func(): _view_place("clothes", Vector3(4.0, 0.2, 15.0), 0.06)],
 		["kafe_tashqi", func(): _view_place("cafe", Vector3(5.0, 0.2, 15.0), 0.06)],
 		["pistol", func():
 			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0))
@@ -2420,7 +2455,37 @@ func _enter_test() -> void:
 	await _mission_test()
 	await _dealer_test()
 	await _eat_test()
+	await _dress_test()
 	quit_after_enter()
+
+
+## the clothes shop: stand at an outfit, press E, the player wears it, the gun moves to the new hand; then back
+func _dress_test() -> void:
+	var tree := get_tree()
+	for pl in interiors.places:
+		if pl.kind != "clothes":
+			continue
+		var root: Node3D = pl.root
+		var lk: Array = pl.looks[4]
+		hero.global_position = root.to_global(lk[4] + Vector3(0, 0.3, 0.3))
+		hero.reset_physics_interpolation()
+		for i in 20:
+			await tree.physics_frame
+		var m0 := money
+		money = 5000
+		var at := interiors.outfit_at(hero.global_position)
+		var ok: bool = interiors.try_dress(hero.global_position)
+		for i in 30:
+			await tree.physics_frame
+		arsenal.cycle(1)
+		for i in 30:
+			await tree.physics_frame
+		var gun_ok := arsenal._socket != null and arsenal._socket.is_inside_tree() and arsenal._socket.get_child_count() > 0
+		print("DRESSTEST outfits=", pl.looks.size(), " at=", at[2] if not at.is_empty() else "-", " dressed=", ok,
+			" look=", hero.look, " paid=", 5000 - money, " anim=", hero.mm != null, " gun_socket=", gun_ok)
+		arsenal.cycle(-1)
+		money = m0
+		set_look("rb_m07")
 
 
 ## a meal in each cafe and restaurant: stand at the counter, press E, health comes back for the price of the food

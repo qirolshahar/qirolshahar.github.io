@@ -10,6 +10,7 @@ const GRAVITY := 18.0
 var model: Node3D
 var skel: Skeleton3D
 var mm: Mocap.Player
+var look := "rb_m07"            ## which person model the player wears (the clothes shop changes it)
 var yaw := 0.0
 var cam_yaw := 0.0
 var want := Vector3.ZERO
@@ -39,14 +40,27 @@ func _ready() -> void:
 	_mask = collision_mask
 	floor_snap_length = 0.35
 	floor_max_angle = deg_to_rad(50.0)
-	var sc := load("res://assets/people/rb_m07.glb") as PackedScene
+	Mocap.load_data()
+	swap_model(look)
+
+
+## put on another person model (new clothes); returns the old model, which the caller frees once the gun has
+## moved to the new hand, or null when nothing changed
+func swap_model(name: String) -> Node3D:
+	if model and name == look:
+		return null
+	var sc := load("res://assets/people/%s.glb" % name) as PackedScene
+	if sc == null:
+		return null
+	var old := model
 	model = sc.instantiate() as Node3D
 	add_child(model)
 	skel = _find_skel(model)
 	_fit_model()
-	Mocap.load_data()
-	if skel and Mocap.ready:
-		mm = Mocap.Player.new(skel)
+	model.rotation.y = yaw
+	mm = Mocap.Player.new(skel) if skel and Mocap.ready else null
+	look = name
+	return old
 
 
 ## scale the rig to 1.8 m and stand its toes on the ground, measured on the skeleton's rest pose

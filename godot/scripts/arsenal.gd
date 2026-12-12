@@ -84,6 +84,21 @@ func setup(m: Node, h: Hero, c: Camera3D) -> void:
 	_effects()
 
 
+## the player put on another model: seat the guns in the new right hand
+func rebind(sk: Skeleton3D) -> void:
+	if sk == null or _socket == null:
+		return
+	var old_socket := _socket
+	_skel = sk
+	for n in _b.keys():
+		_b[n] = _skel.find_bone(n)
+	_seat()
+	for g in old_socket.get_children():
+		old_socket.remove_child(g)
+		_socket.add_child(g)
+	old_socket.get_parent().queue_free()
+
+
 ## the gun's frame in the palm, worked out from the finger bones so the barrel runs along the hand
 func _seat() -> void:
 	var att := BoneAttachment3D.new()

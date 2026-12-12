@@ -717,6 +717,146 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 	places.append(place)
 
 
+## the clothes shop's outfits: person model, name, price. Each is worn by a still figure on a stand.
+const OUTFITS := [["rb_m02", "Sport uslubi", 300], ["rb_m03", "Kundalik", 400], ["rb_m10", "Ko'cha uslubi", 600],
+	["rb_m14", "Klassik", 900], ["rb_m15", "Oq yozgi", 500], ["rb_m17", "Biznes", 1200], ["rb_m07", "Boshlang'ich", 0]]
+
+
+## a clothes shop: seven outfits on stands along the walls, racks of shirts, a mirror and a till. E next to an
+## outfit buys it and the player wears it from then on.
+func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+	var b := Build.new()
+	b.root = Node3D.new()
+	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 6.0))
+	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	add_child(b.root)
+	b.body = StaticBody3D.new()
+	b.root.add_child(b.body)
+	var W := 16.0
+	var D := 12.0
+	var H := 4.6
+	var F := 0.12
+	var fz := D * 0.5
+	var outer := K.lin("2d2f36")
+	var trim := K.lin("111216")
+	var accent := K.lin("d4a24c")
+	b.solid(true, "marble", Vector3(0, F * 0.5, 0), Vector3(W, F, D), K.lin("e8e4de"))
+	b.solid(false, "matte", Vector3(0, H * 0.5, -fz), Vector3(W, H, 0.35), outer)
+	b.solid(false, "matte", Vector3(-W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), outer)
+	b.solid(false, "matte", Vector3(W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), outer)
+	b.solid(false, "matte", Vector3(0, H + 0.15, 0), Vector3(W + 0.2, 0.3, D + 0.2), trim)
+	# front: tall shop windows, a gold sign band
+	for sx in [-1.0, 1.0]:
+		b.solid(false, "matte", Vector3(sx * 5.0, 0.25, fz), Vector3(6.0, 0.5, 0.3), trim)
+		b.solid(false, "glass", Vector3(sx * 5.0, 1.9, fz), Vector3(6.0, 2.8, 0.04), K.lin("d7e4e8"))
+		for k in 2:
+			b.box(false, "steel", Vector3(sx * (2.0 + k * 6.0), 1.9, fz + 0.03), Vector3(0.1, 2.8, 0.1), accent)
+	b.solid(false, "matte", Vector3(0, 3.95, fz), Vector3(W, 1.3, 0.35), trim)
+	b.box(false, "steel", Vector3(-1.1, 1.65, fz + 0.03), Vector3(0.12, 3.3, 0.12), accent)
+	b.box(false, "steel", Vector3(1.1, 1.65, fz + 0.03), Vector3(0.12, 3.3, 0.12), accent)
+	b.box(false, "glow", Vector3(0, 3.95, fz + 0.2), Vector3(9.0, 0.9, 0.06), K.lin("1a1a1e"))
+	_label(b.root, "KIYIM  DO'KONI", Vector3(0, 3.93, fz + 0.24), 80, Color(0.98, 0.82, 0.45))
+	# inside: light walls, a ceiling, a dark wood band
+	b.box(true, "matte", Vector3(0, H - 0.05, 0), Vector3(W - 0.7, 0.1, D - 0.7), K.lin("f5f3ef"))
+	for sx in [-1.0, 1.0]:
+		b.box(true, "matte", Vector3(sx * (W * 0.5 - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), K.lin("efece6"))
+	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), K.lin("efece6"))
+	b.box(true, "wood", Vector3(0, 3.3, -fz + 0.22), Vector3(W - 0.6, 0.12, 0.04), K.lin("4a2f1d"))
+	# the outfits: on round stands along the back wall and the left wall
+	var stands: Array = []
+	for i in 5:
+		stands.append([Vector3(-6.0 + i * 3.0, F, -fz + 1.5), 0.0])
+	stands.append([Vector3(-W * 0.5 + 1.5, F, -0.5), PI / 2.0])
+	stands.append([Vector3(-W * 0.5 + 1.5, F, 2.5), PI / 2.0])
+	var looks: Array = []
+	for i in OUTFITS.size():
+		var o: Array = OUTFITS[i]
+		var sp: Vector3 = stands[i][0]
+		var yaw: float = stands[i][1]
+		b.solid(true, "marble", sp + Vector3(0, 0.1, 0), Vector3(1.0, 0.2, 1.0), K.lin("2b2b2f"))
+		b.box(true, "glow", sp + Vector3(0, 0.205, 0), Vector3(0.9, 0.01, 0.9), K.lin("fff1d6"))
+		var tag := "%s\n%s" % [o[1], ("$%d" % o[2]) if int(o[2]) > 0 else "bepul"]
+		var fwd := Vector3(sin(yaw), 0, cos(yaw))
+		var lb := _label(b.root, tag, sp + Vector3(0, 2.35, 0) + fwd * 0.1, 24, Color(0.1, 0.08, 0.06), yaw)
+		lb.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		var sc := load("res://assets/people_sd/%s.glb" % o[0]) as PackedScene
+		if sc:
+			var n := _npc(b.root, sc, sp + Vector3(0, 0.2, 0), yaw)
+			looks.append([n, o[0], o[1], int(o[2]), sp + fwd * 0.9])
+	# racks of shirts on the right wall, folded stacks on a table in the middle
+	var cols := [K.lin("c0392b"), K.lin("1f6fb2"), K.lin("f4efe6"), K.lin("2a2a2a"), K.lin("2a9d8f"), K.lin("e0a040"), K.lin("7d3c98")]
+	for r in 2:
+		var rz := -2.8 + r * 3.6
+		var rx := W * 0.5 - 1.0
+		b.box(true, "steel", Vector3(rx, F + 1.65, rz), Vector3(0.04, 0.04, 2.8), K.lin("b8bcc0"))
+		for lz in [-1.4, 1.4]:
+			b.box(true, "steel", Vector3(rx, F + 0.83, rz + lz), Vector3(0.04, 1.66, 0.04), K.lin("b8bcc0"))
+		for k in 12:
+			b.box(true, "paint", Vector3(rx, F + 1.18, rz - 1.25 + k * 0.23), Vector3(0.55, 0.85, 0.05), cols[(k + r * 3) % cols.size()])
+	var tb := Vector3(0.5, F, 1.2)
+	b.solid(true, "wood", tb + Vector3(0, 0.42, 0), Vector3(2.6, 0.84, 1.2), K.lin("4a2f1d"))
+	for k in 8:
+		b.box(true, "paint", tb + Vector3(-1.0 + (k % 4) * 0.66, 0.9 + (k / 4) * 0.12, -0.3 + (k % 2) * 0.6), Vector3(0.5, 0.1, 0.4), cols[k % cols.size()])
+	# a tall mirror on the left wall by the door
+	b.box(true, "steel", Vector3(-W * 0.5 + 0.24, 1.35, 4.6), Vector3(0.04, 2.3, 1.1), accent)
+	b.box(true, "glass", Vector3(-W * 0.5 + 0.27, 1.35, 4.6), Vector3(0.02, 2.2, 1.0), K.lin("e8f0f4"))
+	# the till by the right window
+	var cc := Vector3(4.6, F, 4.2)
+	b.solid(true, "wood", cc + Vector3(0, 0.55, 0), Vector3(2.4, 1.1, 0.8), K.lin("1d1d21"))
+	b.box(true, "marble", cc + Vector3(0, 1.12, 0), Vector3(2.5, 0.05, 0.9), K.lin("ece8e2"))
+	# ceiling spots
+	for i in 4:
+		for j in 2:
+			b.box(true, "glow", Vector3(-6.0 + i * 4.0, H - 0.12, -2.5 + j * 4.0), Vector3(0.5, 0.04, 0.5), K.lin("fff6e6"))
+	_finish(b, {"marble": _marble, "wood": _wood})
+	_light(b.root, Vector3(-3.0, 3.6, -1.0), 10.0, 0.9)
+	_light(b.root, Vector3(3.5, 3.6, 1.0), 10.0, 0.9)
+	var place := {"kind": "clothes", "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 2.2, 3.1),
+		"half": Vector3(W * 0.5, H, D * 0.5), "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
+		"counter": cc + Vector3(0, 0, -0.9), "looks": looks}
+	if not _staff.is_empty():
+		place.staff.append(_npc(b.root, _staff[0], cc + Vector3(0, 0, 0.85), PI))
+	if not _people.is_empty():
+		var lp := [Vector3(-3.0, F, 3.8), Vector3(3.0, F, 3.8), Vector3(3.0, F, -1.6), Vector3(-3.0, F, -1.6)]
+		place.people.append(_npc(b.root, _people[3 % _people.size()], lp[0], 0.0, lp))
+	places.append(place)
+
+
+## the outfit stand the player is next to in a clothes shop: [npc, model, name, price, front], or [] if none
+func outfit_at(p: Vector3) -> Array:
+	for place in places:
+		if place.kind != "clothes" or not inside(place, p):
+			continue
+		var root: Node3D = place.root
+		var best: Array = []
+		var bd := 1.8
+		for lk in place.looks:
+			var d := root.to_global(lk[4]).distance_to(p)
+			if d < bd:
+				bd = d
+				best = lk
+		return best
+	return []
+
+
+## E next to an outfit stand: pay for it and wear it
+func try_dress(p: Vector3) -> bool:
+	var lk := outfit_at(p)
+	if lk.is_empty():
+		return false
+	if main.hero.look == lk[1]:
+		main.show_msg("%s allaqachon ustingizda" % lk[2], 3.0)
+		return false
+	if main.money < int(lk[3]):
+		main.show_msg("%s $%d turadi, pulingiz yetmaydi" % [lk[2], lk[3]], 3.0)
+		return false
+	main.money -= int(lk[3])
+	main.set_look(lk[1])
+	main.show_msg("Yangi kiyim: %s%s. Sizga yarashdi!" % [lk[2], (", -$%d" % lk[3]) if int(lk[3]) > 0 else ""], 4.0)
+	_eat_note_t = 6.0
+	return true
+
+
 var _eat_note_t := 0.0
 
 
@@ -843,6 +983,10 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 			var food: Array = FOOD[ep.kind]
 			main.show_msg("E — ovqatlanish: %s, $%d" % [food[0], food[1]], 3.5)
 			_eat_note_t = 4.0
+		var lk := outfit_at(hero_pos)
+		if not lk.is_empty() and main.hero.look != lk[1]:
+			main.show_msg("E — kiyinish: %s, %s" % [lk[2], ("$%d" % lk[3]) if int(lk[3]) > 0 else "bepul"], 3.5)
+			_eat_note_t = 4.0
 	for place in places:
 		var root: Node3D = place.root
 		var d := root.global_position.distance_to(hero_pos)
@@ -860,6 +1004,8 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 			continue
 		for n in place.staff + place.people:
 			(n as Npc).tick(dt)
+		for lk in place.get("looks", []):
+			(lk[0] as Npc).tick(dt)
 		place.robbed = maxf(place.robbed - dt, 0.0)
 		# a hold-up: a raised gun pointed at someone working here
 		if aim_dir != Vector3.ZERO and inside(place, hero_pos) and place.robbed <= 0.0:

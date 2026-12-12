@@ -181,7 +181,7 @@ class Shaper:
 			if tilt != 0.0 and bi >= 0:
 				var par := skel.get_bone_parent(bi)
 				var pq := skel.get_bone_global_rest(par).basis.get_rotation_quaternion() if par >= 0 else Quaternion.IDENTITY
-				lean[b] = pq.inverse() * Quaternion(axis, tilt) * pq
+				lean[b] = pq.inverse() * Quaternion(axis.normalized(), tilt) * pq
 
 	static func _angle(q: Quaternion) -> float:
 		return 2.0 * acos(clampf(absf(q.normalized().w), 0.0, 1.0))
@@ -197,7 +197,7 @@ class Shaper:
 				d = -d
 			var a := 2.0 * acos(clampf(d.w, -1.0, 1.0))
 			if a > 0.0001:
-				out = (m * Quaternion(d.get_axis(), a * g)).normalized()
+				out = (m * Quaternion(d.get_axis().normalized(), a * g)).normalized()
 			if knee_min[b] > 0.0 and Shaper._angle((rest[b] as Quaternion).inverse() * out) < knee_min[b] * 0.85:
 				out = q
 		if lean.has(b):

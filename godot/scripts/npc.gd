@@ -116,7 +116,7 @@ func _hands_up() -> void:
 func _point(bone: int, child: int, d: Vector3) -> void:
 	var g := skel.get_bone_global_pose(bone)
 	var cur := (skel.get_bone_global_pose(child).origin - g.origin).normalized()
-	var ng := Basis(Quaternion(cur, d)) * g.basis.orthonormalized()
+	var ng := Basis(Quaternion(cur, d.normalized())) * g.basis.orthonormalized()
 	var parent := skel.get_bone_parent(bone)
 	var pg := skel.get_bone_global_pose(parent).basis.orthonormalized() if parent >= 0 else Basis()
 	skel.set_bone_pose_rotation(bone, Quaternion((pg.inverse() * ng).orthonormalized()))
