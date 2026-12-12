@@ -531,7 +531,7 @@ func _make_materials(city: City) -> void:
 	_mats["terrain"] = terrain
 	var road := ShaderMaterial.new()
 	road.shader = load("res://shaders/road.gdshader")
-	road.set_shader_parameter("asphalt_tex", city._tex("asphalt_c.jpg"))
+	road.set_shader_parameter("asphalt_tex", city._tex("ph_asphalt_c.jpg"))
 	road.set_shader_parameter("width", RW)
 	road.set_shader_parameter("lanes", 1.0)
 	_mats["ring"] = road
@@ -550,12 +550,12 @@ func _make_materials(city: City) -> void:
 	barrier.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mats["barrier"] = barrier
 	var pave := StandardMaterial3D.new()
-	pave.albedo_texture = city._tex("pave_c.jpg")
+	pave.albedo_texture = city._tex("ph_pave_c.jpg")
 	pave.normal_enabled = true
-	pave.normal_texture = city._tex("pave_n.jpg")
+	pave.normal_texture = city._tex("ph_pave_n.jpg")
 	pave.uv1_triplanar = true
 	pave.uv1_scale = Vector3(0.35, 0.35, 0.35)
-	pave.albedo_color = Color(0.86, 0.8, 0.72)
+	pave.albedo_color = Color(0.95, 0.92, 0.88)
 	pave.roughness = 0.85
 	_mats["pave"] = pave
 	var water := ShaderMaterial.new()

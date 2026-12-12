@@ -18,7 +18,7 @@ for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(
 for(const f of list('assets/weapons'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/weapons',f),path.join(OUT,'weapons',f)]);
 for(const f of list('assets/props'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/props',f),path.join(OUT,'props',f)]);
 for(const f of ['linden.glb','poplar.glb','linden_bark.jpg','poplar_bark.jpg','linden_leaf.webp','poplar_leaf.webp','grass_tuft.webp'])if(fs.existsSync(path.join(R,'assets/trees',f)))add('assets/trees/'+f,'trees/'+f);
-for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','grass_c.jpg','shops_c.jpg','shops_e.jpg','sky_env.jpg'])add('assets/tex/'+f,'tex/'+f);
+for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','ph_asphalt_c.jpg','ph_asphalt_n.jpg','ph_pave_c.jpg','ph_pave_n.jpg','grass_c.jpg','shops_c.jpg','shops_e.jpg','sky_env.jpg'])add('assets/tex/'+f,'tex/'+f);
 /* photographed building facades: colour, night-window emission and normal map per style */
 for(const s of ['uz0','f1','f2','uz1','gl0','of5','of6','gl1','rs0','lf0','rs1','gd0','tc0','bk0','lf1'])
   for(const k of ['_c','_e','_n'])if(fs.existsSync(path.join(R,'assets/tex',s+k+'.jpg')))add('assets/tex/'+s+k+'.jpg','tex/'+s+k+'.jpg');

@@ -111,29 +111,29 @@ func _tex(name: String) -> Texture2D:
 
 func _make_materials() -> void:
 	var asphalt := StandardMaterial3D.new()
-	asphalt.albedo_texture = _tex("asphalt_c.jpg")
+	asphalt.albedo_texture = _tex("ph_asphalt_c.jpg")
 	asphalt.normal_enabled = true
-	asphalt.normal_texture = _tex("asphalt_n.jpg")
+	asphalt.normal_texture = _tex("ph_asphalt_n.jpg")
 	asphalt.normal_scale = 0.5
 	# a lighter, slightly warm grey: sun-bleached city asphalt rather than fresh black tarmac
 	asphalt.albedo_color = Color(0.76, 0.75, 0.72)
 	asphalt.roughness = 0.92
 	asphalt.uv1_triplanar = true
 	asphalt.uv1_world_triplanar = true
-	asphalt.uv1_scale = Vector3(1, 1, 1) / 6.0
+	asphalt.uv1_scale = Vector3(1, 1, 1) / 4.5
 	asphalt.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_mats["asphalt"] = asphalt
 
 	var pave := StandardMaterial3D.new()
-	pave.albedo_texture = _tex("pave_c.jpg")
+	pave.albedo_texture = _tex("ph_pave_c.jpg")
 	pave.normal_enabled = true
-	pave.normal_texture = _tex("pave_n.jpg")
+	pave.normal_texture = _tex("ph_pave_n.jpg")
 	# warm, rosy paving slabs, as on a sunny southern boulevard
-	pave.albedo_color = Color(0.94, 0.8, 0.74)
+	pave.albedo_color = Color(0.95, 0.96, 1.0)
 	pave.roughness = 0.85
 	pave.uv1_triplanar = true
 	pave.uv1_world_triplanar = true
-	pave.uv1_scale = Vector3(1, 1, 1) / 4.0
+	pave.uv1_scale = Vector3(1, 1, 1) / 2.4
 	pave.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_mats["pave"] = pave
 

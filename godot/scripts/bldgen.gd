@@ -30,10 +30,26 @@ const STYLES := {
 		"walls": ["f2ede4", "e3d5c0", "d8d0c6", "c9c2b8"],
 		"trim": ["b8643c", "1f8a9a", "c7a37a", "2a5a9a", "3f4b5c"]},
 }
+## Photo facades: real facade photos (assets/tex, see CREDITS.md) cropped into seamless tiles. tile: the tile's size
+## in metres, fpt: floors in one tile, bpt: shop bays along one tile, gloss: how much of it is mirror glass.
+## A photo building is a plain mass wearing the photo above its ground floor, with 3D shopfronts below.
+const PHOTO := {
+	"p_uz0": {"tex": "uz0", "tile": Vector2(13.2, 6.6), "fpt": 2, "bpt": 3, "gloss": 0.0, "trim": ["ece6d8", "e2dccd"]},
+	"p_uz1": {"tex": "uz1", "tile": Vector2(13.2, 6.6), "fpt": 2, "bpt": 3, "gloss": 0.0, "trim": ["ece6d8", "dcd4c4"]},
+	"p_rs1": {"tex": "rs1", "tile": Vector2(12.8, 6.4), "fpt": 2, "bpt": 3, "gloss": 0.1, "trim": ["f1f0ec", "c9cbcc"]},
+	"p_gd0": {"tex": "gd0", "tile": Vector2(8.4, 4.2), "fpt": 1, "bpt": 2, "gloss": 0.55, "trim": ["c8a46a", "4a3a2c"]},
+	"p_tc0": {"tex": "tc0", "tile": Vector2(19.2, 9.6), "fpt": 3, "bpt": 4, "gloss": 0.15, "trim": ["e9e4da", "8a4a2e"]},
+	"p_bk0": {"tex": "bk0", "tile": Vector2(14.0, 7.0), "fpt": 2, "bpt": 4, "gloss": 0.2, "trim": ["2a2c30", "b8bcc0"]},
+	"p_lf1": {"tex": "lf1", "tile": Vector2(10.0, 5.0), "fpt": 1, "bpt": 2, "gloss": 0.05, "trim": ["cfc8b8", "3a3d42"]},
+	"p_gl0": {"tex": "gl0", "tile": Vector2(14.4, 7.2), "fpt": 2, "bpt": 3, "gloss": 0.6, "trim": ["3a3f45", "b9c0c6"]},
+	"p_gl1": {"tex": "gl1", "tile": Vector2(20.0, 10.0), "fpt": 3, "bpt": 4, "gloss": 0.5, "trim": ["c4cbd0", "3a3f45"]},
+	"p_lf0": {"tex": "lf0", "tile": Vector2(14.4, 7.2), "fpt": 2, "bpt": 3, "gloss": 0.05, "trim": ["cfc8b8", "d9d2c3"]},
+	"p_rs0": {"tex": "rs0", "tile": Vector2(18.0, 9.0), "fpt": 3, "bpt": 4, "gloss": 0.1, "trim": ["ede8df", "3a3d42"]},
+}
 const ZONE_STYLES := {
-	"down": ["office", "office", "fins", "modern", "office", "brick"],
-	"mid": ["modern", "classic", "brick", "fins", "modern", "office"],
-	"out": ["modern", "classic", "modern", "classic", "brick", "modern"],
+	"down": ["p_gl1", "office", "p_gl0", "p_tc0", "fins", "p_gd0", "p_bk0", "p_gl1", "p_rs0", "brick"],
+	"mid": ["p_uz0", "modern", "p_bk0", "p_lf0", "classic", "p_rs0", "p_uz1", "p_lf1", "p_rs1", "p_tc0", "brick"],
+	"out": ["p_uz0", "modern", "p_uz1", "classic", "p_rs1", "p_lf1", "p_lf0", "p_uz0", "p_rs0"],
 }
 const FLOORS := {"down": Vector2i(14, 26), "mid": Vector2i(7, 13), "out": Vector2i(4, 8)}
 
@@ -76,6 +92,9 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 	rng.seed = seed
 	var styles: Array = ZONE_STYLES.get(zone, ZONE_STYLES.out)
 	var sname: String = styles[rng.randi() % styles.size()]
+	if PHOTO.has(sname):
+		_photo_building(x0, z0, x1, z1, zone, sname, rng)
+		return
 	var st: Dictionary = STYLES[sname]
 	var fr: Vector2i = FLOORS.get(zone, FLOORS.out)
 	var floors := rng.randi_range(fr.x, fr.y)
@@ -181,6 +200,82 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 				_wall(sname, chunk, fx + Vector3(0, gh, 0), (right.abs() * 0.18 + out.abs() * 0.5) + Vector3(0, H - gh, 0), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 
 
+## the style dictionary a photo style uses for its shopfront modules (a "modern" shop sized to the photo's bays)
+func _photo_style(sname: String) -> Dictionary:
+	if STYLES.has(sname):
+		return STYLES[sname]
+	var ph: Dictionary = PHOTO[sname]
+	var st: Dictionary = (STYLES.modern as Dictionary).duplicate()
+	var tile: Vector2 = ph.tile
+	st.bay = tile.x / float(ph.bpt)
+	st.floor = tile.y / float(ph.fpt)
+	st.ground = 4.8
+	st.kind = 0.0
+	return st
+
+
+func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, sname: String, rng: RandomNumberGenerator) -> void:
+	var ph: Dictionary = PHOTO[sname]
+	var st := _photo_style(sname)
+	var fr: Vector2i = FLOORS.get(zone, FLOORS.out)
+	var fpt: int = ph.fpt
+	# whole tiles of floors, so the photo never ends half way up a window under the cornice
+	var floors := maxi(fpt, int(round(rng.randi_range(fr.x, fr.y) / float(fpt))) * fpt)
+	var fh: float = st.floor
+	var gh: float = st.ground
+	var bay: float = st.bay
+	var W := x1 - x0 - 1.0
+	var D := z1 - z0 - 1.0
+	var nx := maxi(2, int(W / bay))
+	var nz := maxi(2, int(D / bay))
+	W = nx * bay
+	D = nz * bay
+	var H := gh + floors * fh + 0.3
+	var base := Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5)
+	var chunk := _chunk(base, 2)
+	var trim_col := _muted(_lin(ph.trim[rng.randi() % ph.trim.size()]), 0.15, 0.95)
+	var tint := rng.randf_range(0.9, 1.04)
+	# the mass wears the photo (role 0.2); a tint near white varies neighbouring blocks of the same photo
+	_wall(sname, chunk, base, Vector3(W, H, D), Color(tint, tint, tint * rng.randf_range(0.97, 1.02), 0.2))
+	_wall(sname, chunk, base, Vector3(W + 0.16, 0.35, D + 0.16), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
+	_wall(sname, chunk, base + Vector3(0, gh - 0.45, 0), Vector3(W + 0.24, 0.45, D + 0.24), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
+	_wall(sname, chunk, base + Vector3(0, H, 0), Vector3(W + 0.4, 0.3, D + 0.4), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
+	for s in [-1.0, 1.0]:
+		_wall(sname, chunk, base + Vector3(s * (W / 2.0 - 0.1), H + 0.3, 0), Vector3(0.2, 0.8, D), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
+		_wall(sname, chunk, base + Vector3(0, H + 0.3, s * (D / 2.0 - 0.1)), Vector3(W, 0.8, 0.2), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
+	var roof := Color(0.32, 0.32, 0.33, 0.9)
+	_wall(sname, chunk, base + Vector3(rng.randf_range(-W, W) * 0.2, H + 0.3, rng.randf_range(-D, D) * 0.2), Vector3(4.0, 3.0, 3.2), roof)
+	for k in rng.randi_range(2, 5):
+		var p := base + Vector3(rng.randf_range(-W / 2 + 2, W / 2 - 2), H + 0.3, rng.randf_range(-D / 2 + 2, D / 2 - 2))
+		_wall(sname, chunk, p, Vector3(rng.randf_range(1.2, 2.4), rng.randf_range(0.8, 1.5), rng.randf_range(1.0, 2.0)), Color(0.55, 0.56, 0.57, 0.9))
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(W + 0.2, H + 1.1, D + 0.2)
+	cs.shape = sh
+	cs.position = base + Vector3(0, (H + 1.1) / 2.0, 0)
+	bodies.add_child(cs)
+	var oc := OccluderInstance3D.new()
+	var ob := BoxOccluder3D.new()
+	ob.size = Vector3(maxf(W - 1.0, 1.0), maxf(H - 0.5, 1.0), maxf(D - 1.0, 1.0))
+	oc.occluder = ob
+	oc.position = base + Vector3(0, (H - 0.5) / 2.0, 0)
+	city.add_child(oc)
+	# shopfronts along every side
+	var mchunk := _chunk(base, 1)
+	var faces := [
+		[base + Vector3(-W / 2, 0, D / 2), Vector3(1, 0, 0), Vector3(0, 0, 1), nx],
+		[base + Vector3(W / 2, 0, -D / 2), Vector3(-1, 0, 0), Vector3(0, 0, -1), nx],
+		[base + Vector3(W / 2, 0, D / 2), Vector3(0, 0, -1), Vector3(1, 0, 0), nz],
+		[base + Vector3(-W / 2, 0, -D / 2), Vector3(0, 0, 1), Vector3(-1, 0, 0), nz],
+	]
+	var awning := _lin(["c0392b", "1f6f8b", "2e8b57", "d35400", "7d3c98", "34495e", "b7950b", "a93226"][rng.randi() % 8])
+	for f in faces:
+		var basis := Basis(f[1], Vector3.UP, f[2])
+		for i in int(f[3]):
+			var at: Vector3 = f[0] + (f[1] as Vector3) * ((i + 0.5) * bay)
+			_mod(sname, "shop", mchunk, Transform3D(basis, at), Color(float(rng.randi() % 14) / 14.0, awning.r, awning.g, awning.b))
+
+
 static func _chunk(p: Vector3, size: int) -> Vector2i:
 	return Vector2i(int(floor((p.x - City.ORG) / (City.PITCH * size))), int(floor((p.z - City.ORG) / (City.PITCH * size))))
 
@@ -238,9 +333,18 @@ func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float, cast 
 func _wall_material(sname: String) -> ShaderMaterial:
 	if _wall_mat.has(sname):
 		return _wall_mat[sname]
-	var st: Dictionary = STYLES[sname]
+	var st := _photo_style(sname)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/bld_wall.gdshader")
+	if PHOTO.has(sname):
+		var ph: Dictionary = PHOTO[sname]
+		var t: String = ph.tex
+		m.set_shader_parameter("use_facade_texture", true)
+		m.set_shader_parameter("facade_albedo", load("res://assets/tex/%s_c.jpg" % t))
+		m.set_shader_parameter("facade_normal", load("res://assets/tex/%s_n.jpg" % t))
+		m.set_shader_parameter("facade_emission", load("res://assets/tex/%s_e.jpg" % t))
+		m.set_shader_parameter("tile", ph.tile)
+		m.set_shader_parameter("gloss", ph.gloss)
 	m.set_shader_parameter("kind", st.kind)
 	m.set_shader_parameter("floor_h", st.floor)
 	m.set_shader_parameter("ground_h", st.ground)
@@ -329,7 +433,7 @@ func _module(sname: String, module: String) -> Mesh:
 	var key := sname + "|" + module
 	if _mesh.has(key):
 		return _mesh[key]
-	var s: Dictionary = STYLES[sname]
+	var s := _photo_style(sname)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var frame := (s.frame as Color).srgb_to_linear()

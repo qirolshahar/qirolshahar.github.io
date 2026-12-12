@@ -18,6 +18,8 @@ uniform bool use_facade_texture = false;
 uniform sampler2D facade_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D facade_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D facade_emission : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec2 tile = vec2(13.2, 6.6);  // metres one photo tile covers
+uniform float gloss = 0.0;            // share of the photo that is mirror glass
 
 varying vec2 m;       // metres along the face from its corner, metres up
 varying float face_w;
@@ -59,6 +61,7 @@ void fragment() {
 	float metal = 0.0;
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
 	vec3 emis = vec3(0.0);
+	bool photo_wall = false;
 	if (is_roof > 0.5) {
 		col = vec3(0.30, 0.30, 0.31) * (0.85 + 0.3 * noise(m * 0.7));
 		rough = 0.95;
@@ -78,26 +81,40 @@ void fragment() {
 			rough = 0.35;
 			metal = 0.3;
 		}
-		// Photographic facade PBR: the source pack provides matched colour, normal and emissive maps.
-		// Tile at architectural scale; keep the procedural window grid for distant LODs.
-		if (use_facade_texture && cust.a < 0.8) {
-			vec2 facade_uv = m / vec2(7.0, 7.0);
-			vec4 photo = texture(facade_albedo, facade_uv);
-			col = mix(col, photo.rgb * cust.rgb * 1.35, 0.72);
-			NORMAL_MAP = texture(facade_normal, facade_uv).rgb;
-			NORMAL_MAP_DEPTH = 0.42;
-			emis += texture(facade_emission, facade_uv).rgb * (0.35 + night * 0.65);
-			rough = mix(rough, 0.72, 0.55);
+		// Photo facade (role 0.2): the photo from the top of the ground floor up, whole tiles of floors, starting at
+		// each face's corner. The shopfronts (3D) cover the ground floor.
+		if (use_facade_texture && cust.a > 0.15 && cust.a < 0.3) {
+			photo_wall = true;
+			if (m.y > ground_h) {
+				vec2 uv = vec2(m.x / tile.x, 1.0 - (m.y - ground_h) / tile.y);
+				vec3 ph = texture(facade_albedo, uv).rgb;
+				col = ph * cust.rgb;
+				NORMAL_MAP = texture(facade_normal, uv).rgb;
+				NORMAL_MAP_DEPTH = 0.7;
+				float lum = dot(ph, vec3(0.3, 0.59, 0.11));
+				// dark parts of the photo are glass: they mirror the sky and the street
+				float glass = clamp(gloss + (1.0 - smoothstep(0.08, 0.3, lum)) * 0.5, 0.0, 1.0);
+				rough = mix(0.85, 0.12, glass);
+				metal = 0.15 * glass;
+				vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+				vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
+				float fres = 0.15 + 0.85 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+				emis += sky_refl(reflect(-wv, wn)) * fres * glass * 0.45 * (1.0 - night * 0.8);
+				emis += texture(facade_emission, uv).rgb * (0.03 + night * 0.9);
+			} else {
+				col = vec3(0.16, 0.16, 0.17);
+			}
 		}
 		// weathering: darker at street level, large damp and soot patches, and rain streaks running down from the
 		// roof line. Without this a facade is one flat colour, which is what makes a city look like a toy.
-		col *= 0.78 + 0.22 * smoothstep(0.0, 7.0, m.y);
+		float wk = photo_wall ? 0.45 : 1.0;   // a photo has its own grime
+		col *= 1.0 - wk * (0.22 - 0.22 * smoothstep(0.0, 7.0, m.y));
 		float patches = noise(m * 0.09 + wpos.xz * 0.003) * 0.6 + noise(m * 0.31) * 0.4;
-		col *= 0.84 + 0.22 * patches;
+		col *= 1.0 + wk * (0.22 * patches - 0.16);
 		float streak = noise(vec2(m.x * 1.7, m.y * 0.06 + floor(m.x * 1.7) * 3.1));
-		col *= 1.0 - 0.13 * smoothstep(0.55, 0.9, streak) * smoothstep(top - 9.0, top - 0.5, m.y + 4.0 * streak);
+		col *= 1.0 - wk * 0.13 * smoothstep(0.55, 0.9, streak) * smoothstep(top - 9.0, top - 0.5, m.y + 4.0 * streak);
 		rough = clamp(rough + (patches - 0.5) * 0.12, 0.0, 1.0);
-		if (cust.a < 0.3) {
+		if (cust.a < 0.15) {
 			// the window grid (whole bays, a 0.6 m margin at each corner) for distances where the 3D windows are gone
 			float n = floor((face_w - 1.2) / bay + 0.5);
 			float bx = m.x - 0.6;

@@ -75,6 +75,9 @@ var _aim_k := 0.0
 var test_cam := false        ## tests: leave the camera where the test put it
 var _prev_speed := 0.0
 var _warming := false
+var _spinning := false        ## the loading screen turns the camera round to compile what the player will see
+var _shadows_user := false    ## the player chose shadows on or off in the menu: the start-up check leaves it alone
+var _gov_hold := 0.0          ## seconds the governor waits (after loading, after a change) before judging speed
 var _last_us := 0
 var _spike := 0.0
 var _frames := 0
@@ -302,8 +305,49 @@ func _prewarm() -> void:
 		n.global_position = spots[k]
 		n.reset_physics_interpolation()
 		n.visible = false
+	# turn the camera round where the player stands: every material in view compiles its shaders (for the sun's
+	# shadow pass too) now, behind the loading screen, not later when the player first moves the mouse
+	await _spin_warm()
+	# a slow PC: decide on shadows now, behind the loading screen. Switching them later, in play, makes the
+	# OpenGL renderer recompile every material on screen at once, and the picture freezes for seconds.
+	if shadows and _light() and not _shadows_user and not _test_mode:
+		var ms := await _measure_frames(24)
+		print("STARTUP frame %.1f ms with shadows" % ms)
+		if ms > 38.0:
+			shadows = false
+			_apply_quality()
+			await _spin_warm()
+			_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
+			_note_t = 6.0
 	_warming = false
+	_gov_hold = 25.0
 	layer.queue_free()
+
+
+func _spin_warm() -> void:
+	if cam == null:
+		return
+	var keep := cam.global_transform
+	_spinning = true
+	for pitch in [0.0, -0.35]:
+		for k in 8:
+			var b := Basis(Vector3.UP, TAU * k / 8.0) * Basis(Vector3.RIGHT, pitch)
+			cam.global_transform = Transform3D(keep.basis * b, keep.origin)
+			await get_tree().process_frame
+			await get_tree().process_frame
+	cam.global_transform = keep
+	_spinning = false
+	await get_tree().process_frame
+
+
+## the average time of n frames (ms), after a few to settle
+func _measure_frames(n: int) -> float:
+	for f in 4:
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	for f in n:
+		await get_tree().process_frame
+	return (Time.get_ticks_usec() - t0) / 1000.0 / n
 
 
 # ---------------------------------------------------------------- hang watchdog
@@ -471,7 +515,7 @@ func _apply_quality() -> void:
 		env.volumetric_fog_enabled = false
 	sun.shadow_enabled = shadows
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = [70.0, 90.0, 140.0, 200.0, 280.0][quality]
+	sun.directional_shadow_max_distance = [50.0, 65.0, 110.0, 200.0, 280.0][quality]
 	sun.directional_shadow_blend_splits = quality >= 4
 	env.fog_density = [0.0016, 0.0012, 0.0009, 0.0007, 0.0006][quality]
 	env.sdfgi_cascades = 6 if quality >= 4 else 4
@@ -510,6 +554,7 @@ func _load_settings() -> void:
 	if cf.load("user://settings.cfg") == OK:
 		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, QUALITY_NAMES.size() - 1)
 		shadows = bool(cf.get_value("gfx2", "shadows", true))
+		_shadows_user = bool(cf.get_value("gfx2", "shadows_user", false))
 		# the sunny look (v30) relies on shadows: switch them on once for settings saved before it
 		if int(cf.get_value("gfx2", "look", 0)) < 1:
 			shadows = true
@@ -524,6 +569,7 @@ func _save_settings() -> void:
 	cf.set_value("gfx2", "quality", quality)
 	cf.set_value("gfx2", "shadows", shadows)
 	cf.set_value("gfx2", "look", 1)
+	cf.set_value("gfx2", "shadows_user", _shadows_user)
 	cf.set_value("world", "time", time_mode)
 	cf.set_value("gfx", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
 	cf.save("user://settings.cfg")
@@ -922,6 +968,8 @@ func _process(dt: float) -> void:
 	if get_tree().paused:
 		return
 	_time += dt
+	if _spinning:
+		return
 	if _test_mode and _time > 3.0:
 		var now := Time.get_ticks_usec()
 		if _last_us > 0:
@@ -1298,7 +1346,7 @@ func _hud() -> void:
 	var sh := CheckButton.new()
 	sh.name = "SH"
 	sh.text = "Soyalar"
-	sh.toggled.connect(func(on): shadows = on; _apply_quality())
+	sh.toggled.connect(func(on): shadows = on; _shadows_user = true; _apply_quality())
 	box.add_child(sh)
 	var tl := Label.new()
 	tl.text = "Vaqt"
@@ -2106,12 +2154,18 @@ func _governor(dt: float) -> void:
 	_note_t -= dt
 	if _note_t > 0.0:
 		hud_hint.text = _note
-	if _test_mode:
+	if _test_mode or _warming:
+		return
+	if _gov_hold > 0.0:
+		_gov_hold -= dt
 		return
 	_fps_t += dt
 	if _fps_t < 0.0:
 		return
-	_fps_acc += Engine.get_frames_per_second()
+	# a single long frame is a one-off (a shader or a model seen for the first time), not a slow PC
+	if dt > 0.2:
+		return
+	_fps_acc += 1.0 / maxf(dt, 0.001)
 	_fps_n += 1
 	if _fps_t < 5.0:
 		return
@@ -2119,9 +2173,11 @@ func _governor(dt: float) -> void:
 	_fps_t = 0.0
 	_fps_acc = 0.0
 	_fps_n = 0
-	if avg >= 28.0:
+	if avg >= 26.0 and not (OS.get_cmdline_user_args().has("--govtest") and _note_t <= 0.0 and quality > 0):
 		return
-	if shadows:
+	# each change recompiles the materials on screen, so it is done behind a short notice, with the camera turned
+	# round once so nothing is left to compile in play, and the governor then waits before judging again
+	if shadows and not _shadows_user:
 		shadows = false
 		_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
 	elif quality > 0:
@@ -2130,7 +2186,29 @@ func _governor(dt: float) -> void:
 	else:
 		return
 	_note_t = 5.0
+	_regraphics()
+
+
+func _regraphics() -> void:
+	_warming = true
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	add_child(layer)
+	var lb := Label.new()
+	lb.text = "Grafika moslashtirilmoqda..."
+	lb.add_theme_font_size_override("font_size", 26)
+	lb.set_anchors_preset(Control.PRESET_CENTER)
+	layer.add_child(lb)
+	var was_paused := get_tree().paused
+	get_tree().paused = true
 	_apply_quality()
+	await get_tree().process_frame
+	await _spin_warm()
+	get_tree().paused = was_paused
+	layer.queue_free()
+	_warming = false
+	_gov_hold = 20.0
+	print("GOVERNOR shadows=%s quality=%d" % [shadows, quality])
 
 
 # ---------------------------------------------------------------- renderer choice

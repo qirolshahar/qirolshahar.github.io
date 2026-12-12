@@ -19,7 +19,7 @@ float band(float x, float c, float w) {
 }
 
 void fragment() {
-	vec3 col = texture(asphalt_tex, wpos.xz / 6.0).rgb * vec3(0.66, 0.67, 0.7);
+	vec3 col = texture(asphalt_tex, wpos.xz / 4.5).rgb * vec3(0.66, 0.67, 0.7);
 	float u = UV.x;
 	float v = UV.y;
 	float au = abs(u);

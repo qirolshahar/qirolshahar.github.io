@@ -103,3 +103,11 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 ## Landmarks, sky, shrubs, shop goods
 - Madrasa, mosque, the sky with clouds, shrubs and the labels on the shop goods are built from code and shaders
   (scripts/landmarks.gd, shaders/koshin.gdshader, dome.gdshader, sky.gdshader, bush.gdshader, goods.gdshader).
+
+## Godot street surfaces (v31)
+- godot/assets/tex/ph_asphalt_c.jpg, ph_asphalt_n.jpg: Poly Haven "Asphalt 02" by Rob Tuytel
+  (https://polyhaven.com/a/asphalt_02), CC0 1.0. Resized to 2048 px.
+- godot/assets/tex/ph_pave_c.jpg, ph_pave_n.jpg: Poly Haven "Concrete Pavement 02" by Charlotte Baglioni
+  (https://polyhaven.com/a/concrete_pavement_02), CC0 1.0. Resized to 2048 px.
+- Building photo facades in the Godot game reuse the facade tiles listed above (uz0, uz1, rs0, rs1, gd0, tc0, bk0,
+  lf0, lf1, gl0, gl1).
