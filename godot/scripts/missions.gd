@@ -4,6 +4,10 @@ extends Node3D
 ##   bank     - rob the bank, then lose the police
 ##   shop     - hold up the 24/7, then lose the police
 ##   delivery - take any car and bring it to the garage marker before the clock runs out
+## and three that start by driving slowly into their marker:
+##   taxi     - pick up a waiting passenger and drive them to their stop; the fare drops for every dent
+##   race     - checkpoints along the street grid against the clock
+##   escape   - three police stars at once; lose them before the clock runs out
 
 signal finished(title: String, reward: int)
 
@@ -24,8 +28,21 @@ var _mat_fix: StandardMaterial3D
 var _repairs: Array = []
 var _fix_t := 0.0             ## seconds until the workshop can be used again
 
-const TITLES := {"bank": "BANK O'G'IRLIGI", "shop": "TUNGI DO'KON", "delivery": "MASHINA YETKAZISH"}
-const REWARD := {"bank": 5000, "shop": 1000, "delivery": 1500}
+const TITLES := {"bank": "BANK O'G'IRLIGI", "shop": "TUNGI DO'KON", "delivery": "MASHINA YETKAZISH",
+	"taxi": "TAKSI", "race": "POYGA", "escape": "POLITSIYADAN QOCHISH"}
+const REWARD := {"bank": 5000, "shop": 1000, "delivery": 1500, "taxi": 600, "race": 2500, "escape": 3000}
+const CAR_KINDS := ["taxi", "race", "escape"]
+const RACE_POINTS := 7
+
+var _reward := 0
+var _passenger: Npc
+var _left_npcs: Array = []     ## [Npc, seconds left] passengers who got out, standing a moment before they go
+var _fare := 0
+var _dmg0 := 0.0
+var _out_t := 0.0             ## seconds out of the car during a driving job
+var _route: Array = []        ## race checkpoints
+var _cp := 0
+var _time0 := 0.0
 
 
 func setup(m: Node) -> void:
@@ -41,6 +58,11 @@ func setup(m: Node) -> void:
 		_add_start(pl.kind, p)
 	# the delivery job starts next to the spawn point
 	_add_start("delivery", main.city.spawn_point + Vector3(3.0, 0.0, -6.0))
+	# the driving jobs: on the road near the start, in the kerb lane
+	var g6 := City.gl(6)
+	_add_start("taxi", Vector3(g6 + 5.0, 0.02, g6 + 48.0))
+	_add_start("race", Vector3(g6 + 5.0, 0.02, g6 + 72.0))
+	_add_start("escape", Vector3(g6 + 42.0, 0.02, g6 + 5.0))
 	if main._test_mode:
 		print("SELFTEST missions starts=", _starts.size(), " far=", _far_point(main.city.spawn_point).snappedf(0.1))
 	# car workshops by the petrol stations: drive in slowly to fix and respray the car
@@ -150,11 +172,12 @@ void fragment() {
 
 
 func _add_start(kind: String, p: Vector3) -> void:
-	var n := _marker(_mat_start, 1.3)
+	var by_car: bool = kind in CAR_KINDS
+	var n := _marker(_mat_start, 2.6 if by_car else 1.3)
 	n.position = p
 	add_child(n)
 	var l := Label3D.new()
-	l.text = TITLES[kind]
+	l.text = TITLES[kind] + ("\n(mashinada kiring)" if by_car else "")
 	l.font_size = 40
 	l.outline_size = 10
 	l.outline_modulate = Color(0.05, 0.05, 0.06, 0.85)
@@ -220,9 +243,76 @@ func _begin(kind: String) -> void:
 			objective = "Do'konga kiring va sotuvchini qurol bilan qo'rqiting"
 		"delivery":
 			objective = "Istalgan mashinaga o'tiring (F)"
-	if main.arsenal.kind == 0 and kind != "delivery":
+		"taxi":
+			_begin_taxi()
+		"race":
+			_begin_race()
+		"escape":
+			main.police.cool_down = 0.0
+			main.police.crime(3)
+			timer = 150.0
+			objective = "Politsiyadan qoching: yulduzlar o'chsin"
+	_reward = REWARD[kind]
+	_out_t = 0.0
+	_time0 = timer
+	if main.arsenal.kind == 0 and kind in ["bank", "shop"]:
 		main.arsenal.select(1)
 	main.show_msg(TITLES[kind] + " — boshlandi", 4.0)
+
+
+## a passenger waits at a bus stop a few blocks away
+func _begin_taxi() -> void:
+	var pp := _player_pos()
+	var stop := _stop_near(pp, 110.0, 300.0)
+	var t: Transform3D = stop[1]
+	_set_goal(stop[0])
+	var people: Array = main.interiors._people
+	if not people.is_empty():
+		_passenger = Npc.new()
+		add_child(_passenger)
+		_passenger.global_position = Vector3(t.origin.x, City.SIDEWALK_H, t.origin.z) + t.basis.z * 1.3
+		_passenger.setup(people[_rng.randi() % people.size()], atan2(t.basis.z.x, t.basis.z.z))
+	objective = "Yo'lovchini bekatdan oling"
+
+
+## a route through the street grid: each leg turns onto a cross street and runs one to three blocks
+func _begin_race() -> void:
+	var pp := _player_pos()
+	var i := clampi(roundi((pp.x - City.ORG) / City.PITCH), 1, City.NB - 1)
+	var j := clampi(roundi((pp.z - City.ORG) / City.PITCH), 1, City.NB - 1)
+	_route.clear()
+	var seen := {Vector2i(i, j): true}
+	var along_x := _rng.randf() < 0.5
+	var total := _flat_d(pp, Vector3(City.gl(i), 0, City.gl(j)))
+	var last := Vector3(City.gl(i), 0.02, City.gl(j))
+	_route.append(last)
+	var guard := 0
+	while _route.size() < RACE_POINTS and guard < 60:
+		guard += 1
+		var ok := false
+		for attempt in 12:
+			var n := _rng.randi_range(1, 3) * (1 if _rng.randf() < 0.5 else -1)
+			var ni := i + (n if along_x else 0)
+			var nj := j + (0 if along_x else n)
+			if ni < 1 or ni > City.NB - 1 or nj < 1 or nj > City.NB - 1 or seen.has(Vector2i(ni, nj)):
+				continue
+			i = ni
+			j = nj
+			ok = true
+			break
+		along_x = not along_x
+		if not ok:
+			continue
+		seen[Vector2i(i, j)] = true
+		var p := Vector3(City.gl(i), 0.02, City.gl(j))
+		total += _flat_d(last, p)
+		last = p
+		_route.append(p)
+	_cp = 0
+	_set_goal(_route[0])
+	_goal.scale = Vector3(2.6, 1.0, 2.6)
+	timer = 15.0 + total / 15.0
+	objective = "Nazorat nuqtalaridan o'ting: 1/%d" % _route.size()
 
 
 func _set_goal(p: Vector3) -> void:
@@ -236,11 +326,16 @@ func _end(ok: bool, why := "") -> void:
 	active = ""
 	objective = ""
 	_goal.visible = false
+	_goal.scale = Vector3.ONE
+	if _passenger:
+		_passenger.queue_free()
+		_passenger = null
+	_route.clear()
 	for s in _starts:
 		s.node.visible = true
-	_done_t[kind] = 90.0 if ok else 20.0
+	_done_t[kind] = (15.0 if kind == "taxi" else 90.0) if ok else 20.0
 	if ok:
-		var r: int = REWARD[kind]
+		var r: int = _reward
 		main.money += r
 		main.show_msg("MISSIYA BAJARILDI!  +$%d" % r, 6.0)
 		finished.emit(TITLES[kind], r)
@@ -262,20 +357,25 @@ func on_respawn() -> void:
 
 ## a pavement point next to a bus stop far from where the player is
 func _far_point(from: Vector3) -> Vector3:
+	return _stop_near(from, 260.0, 520.0)[0]
+
+
+## [the kerb lane in front of a bus shelter, the shelter's transform] at a distance between dmin and dmax
+func _stop_near(from: Vector3, dmin: float, dmax: float) -> Array:
 	var stops: Array = main.city.bus_stops
 	if stops.is_empty():
-		return from + Vector3(200, 0, 0)
-	var best := Vector3.ZERO
+		return [from + Vector3(200, 0, 0), Transform3D(Basis(), from + Vector3(200, 0, 0))]
+	var best := []
 	var tries := 0
-	while tries < 40:
+	while tries < 60:
 		tries += 1
 		var t: Transform3D = stops[_rng.randi() % stops.size()]
 		var p := t.origin + t.basis.z * 3.6      # out on the kerb lane in front of the shelter
 		p.y = 0.02
 		var d := _flat_d(p, from)
-		if d > 260.0 and d < 520.0:
-			return p
-		best = p
+		if d > dmin and d < dmax:
+			return [p, t]
+		best = [p, t]
 	return best
 
 
@@ -292,19 +392,50 @@ func tick(dt: float) -> void:
 			_done_t.erase(k)
 	var pp := _player_pos()
 	_tick_repair(dt, pp)
+	if _passenger:
+		_passenger.tick(dt)
+	for k in range(_left_npcs.size() - 1, -1, -1):
+		var e: Array = _left_npcs[k]
+		(e[0] as Npc).tick(dt)
+		e[1] -= dt
+		if e[1] <= 0.0:
+			(e[0] as Npc).queue_free()
+			_left_npcs.remove_at(k)
 	if active == "":
-		if main.car != null:
-			return
+		var c: Car = main.car
 		for s in _starts:
 			if _done_t.has(s.kind):
 				s.node.visible = false
 				continue
 			s.node.visible = true
-			if _flat_d(pp, s.pos) < 1.5 and absf(pp.y - s.pos.y) < 2.0:
+			if (s.kind in CAR_KINDS) != (c != null):
+				continue
+			if c == null:
+				if _flat_d(pp, s.pos) < 1.5 and absf(pp.y - s.pos.y) < 2.0:
+					_begin(s.kind)
+					return
+			elif _flat_d(pp, s.pos) < 4.0 and c.linear_velocity.length() < 9.0:
 				_begin(s.kind)
 				return
 		return
+	if active in CAR_KINDS and active != "escape":
+		_out_t = _out_t + dt if main.car == null else 0.0
+		if _out_t > 25.0:
+			_end(false, "mashinani tashlab ketdingiz")
+			return
 	match active:
+		"taxi":
+			_tick_taxi(dt, pp)
+		"race":
+			_tick_race(dt, pp)
+		"escape":
+			timer -= dt
+			objective = "Politsiyadan qoching: yulduzlar o'chsin"
+			if main.police.stars == 0:
+				_reward = REWARD.escape + int(maxf(timer, 0.0)) * 10
+				_end(true)
+			elif timer <= 0.0:
+				_end(false, "vaqt tugadi")
 		"bank", "shop":
 			if step == 1 and main.police.stars == 0:
 				_end(true)
@@ -327,6 +458,75 @@ func tick(dt: float) -> void:
 					_end(true)
 
 
+func _tick_taxi(dt: float, pp: Vector3) -> void:
+	var c: Car = main.car
+	var here := c != null and _flat_d(pp, _goal_pos) < 5.0 and c.linear_velocity.length() < 3.0
+	if step == 0:
+		if c == null:
+			objective = "Mashinaga qayting!"
+			return
+		objective = "Yo'lovchini bekatdan oling  (%d m)" % int(_flat_d(pp, _goal_pos))
+		if _passenger:
+			# the passenger turns to watch the car come
+			var to := pp - _passenger.global_position
+			if to.length() < 40.0:
+				_passenger.post_yaw = atan2(to.x, to.z)
+		if here:
+			if _passenger:
+				_passenger.queue_free()
+				_passenger = null
+			step = 1
+			_dmg0 = c.damage
+			var dest: Array = _stop_near(pp, 220.0, 480.0)
+			_set_goal(dest[0])
+			var d := _flat_d(pp, _goal_pos)
+			timer = 25.0 + d / 9.0
+			_time0 = timer
+			_fare = 300 + int(d * 2.0)
+			main.show_msg("Yo'lovchi o'tirdi. Manzilga eltib qo'ying", 3.0)
+		return
+	timer -= dt
+	objective = "Yo'lovchini manzilga eltib qo'ying  (%d m)" % int(_flat_d(pp, _goal_pos)) if c else "Mashinaga qayting!"
+	if timer <= 0.0:
+		_end(false, "yo'lovchi kechikkani uchun tushib qoldi")
+		return
+	if here:
+		var dent := clampf((c.damage - _dmg0) * 2.0, 0.0, 0.8)
+		var tip := 0.3 if timer > _time0 * 0.4 else 0.0
+		_reward = int(_fare * (1.0 + tip - dent))
+		var people: Array = main.interiors._people
+		if not people.is_empty():
+			var n := Npc.new()
+			add_child(n)
+			n.global_position = c.door_point() + Vector3(0, 0.1, 0)
+			n.setup(people[_rng.randi() % people.size()], c.rotation.y + PI / 2.0)
+			_left_npcs.append([n, 6.0])
+		_end(true)
+		if tip > 0.0:
+			main.show_msg("Yo'lovchi xursand, choychaqa qoldirdi!  +$%d" % _reward, 5.0)
+		elif dent > 0.05:
+			main.show_msg("Mashina urilgani uchun haq kamaydi:  +$%d" % _reward, 5.0)
+
+
+func _tick_race(dt: float, pp: Vector3) -> void:
+	timer -= dt
+	if timer <= 0.0:
+		_end(false, "vaqt tugadi")
+		return
+	objective = "Nazorat nuqtasi %d/%d  (%d m)" % [_cp + 1, _route.size(), int(_flat_d(pp, _goal_pos))]
+	if main.car == null:
+		objective = "Mashinaga qayting!"
+		return
+	if _flat_d(pp, _goal_pos) < 9.0:
+		_cp += 1
+		if _cp >= _route.size():
+			_reward = REWARD.race + (700 if timer > _time0 * 0.25 else 0)
+			_end(true)
+			return
+		_set_goal(_route[_cp])
+		main.show_msg("Nazorat nuqtasi %d/%d" % [_cp, _route.size()], 1.5)
+
+
 ## where the jobs start, for the map (none while a job runs)
 func starts_for_map() -> Array:
 	var out: Array = []
@@ -346,6 +546,8 @@ func hud_text() -> String:
 	if active == "":
 		return ""
 	var s: String = TITLES[active] + "\n" + objective
-	if active == "delivery" and step == 1:
+	if (active == "delivery" and step == 1) or (active == "taxi" and step == 1) or active in ["race", "escape"]:
 		s += "\nVaqt: %d s" % int(maxf(timer, 0.0))
+	if active == "taxi" and step == 1:
+		s += "   ·   Haq: $%d" % _fare
 	return s

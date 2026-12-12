@@ -1963,6 +1963,7 @@ func _shots(dir: String) -> void:
 		["panorama", func(): _view_at(Vector3(612.0, Relief.ring_y(Vector2(615.0, 615.0)) + 0.2, 612.0), atan2(1.0, 1.25), 0.0)],
 		["sign", func(): _view_at(Vector3(4.0, Relief.ring_y(Vector2(0.0, -650.0)) + 0.2, -640.0), 0.0, 0.1)],
 		["avenue", func(): _view_at(Vector3(3.0, 0.2, -380.0), 0.0, 0.06)],
+		["jobs", func(): _view_at(Vector3(10.5, 0.2, 30.0), PI + 0.45, -0.06)],
 		["cafe", func():
 			var best: Array = city.cafes[0]
 			for c in city.cafes:
@@ -2194,7 +2195,50 @@ func _enter_test() -> void:
 	await _car_entry_test("far_side_holding_w", -1, true)
 	await _car_entry_test("jack", 0, true)
 	await _repair_test()
+	await _mission_test()
 	quit_after_enter()
+
+
+## drives (by placing the car) through the taxi, race and police escape jobs and prints how each ended
+func _mission_test() -> void:
+	var tree := get_tree()
+	if car == null:
+		print("MISSIONTEST no car")
+		return
+	var got := []
+	missions.finished.connect(func(title: String, r: int) -> void: got.append([title, r]))
+	for kind in ["taxi", "race", "escape"]:
+		missions._done_t.clear()
+		var st: Dictionary = {}
+		for s in missions._starts:
+			if s.kind == kind:
+				st = s
+		await _place_car(st.pos)
+		for i in 10:
+			await tree.physics_frame
+		var began: bool = missions.active == kind
+		var stars0: int = police.stars
+		var hops := 0
+		while missions.active == kind and hops < 12:
+			hops += 1
+			if kind == "escape":
+				police.reset()
+			else:
+				await _place_car(missions._goal_pos)
+			for i in 20:
+				await tree.physics_frame
+		print("MISSIONTEST ", kind, " began=", began, " stars_at_start=", stars0, " hops=", hops, " still_active=",
+			missions.active == kind, " passenger_left=", missions._left_npcs.size())
+	print("MISSIONTEST rewards ", got)
+
+
+func _place_car(p: Vector3) -> void:
+	car.global_position = p + Vector3(0, 0.8, 0)
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	car.reset_physics_interpolation()
+	for i in 4:
+		await get_tree().physics_frame
 
 
 func _repair_test() -> void:
