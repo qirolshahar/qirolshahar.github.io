@@ -2,8 +2,6 @@ class_name Posture
 extends Node
 ## Small touches laid over the hero's motion capture, every frame:
 ##  - feet on the ground: on a slope, a kerb or a step each foot is put on what is under it and the hips drop to suit
-##  - jumping tucks the legs up, landing bends the knees by how hard the fall was
-##  - running into a turn leans the body into it; speeding up tips it forward
 ##  - the head turns towards where the camera looks (within what a neck can do)
 
 var hero: Hero
@@ -13,14 +11,7 @@ var _b := {}
 var _model: Node3D
 var _model_y := 0.0
 var _drop := 0.0          ## hips lowered for the feet on uneven ground (m, <= 0)
-var _land := 0.0          ## knee bend after a landing (m)
 var _air := 0.0           ## 0 on the ground .. 1 well up in a jump
-var _fall_v := 0.0
-var _was_floor := true
-var _lean := 0.0
-var _pitch := 0.0
-var _last_yaw := 0.0
-var _last_speed := 0.0
 var _look := Vector2.ZERO
 var _w := 0.0             ## overall weight (0 while seated / held)
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -59,40 +50,22 @@ func _process(dt: float) -> void:
 	_w = move_toward(_w, 0.0 if seated else 1.0, dt * 6.0)
 	if _w <= 0.001:
 		_model.position.y = _model_y
-		_model.rotation.x = 0.0
-		_model.rotation.z = 0.0
 		_drop = 0.0
-		_land = 0.0
 		return
 	var hv := Vector3(hero.velocity.x, 0, hero.velocity.z)
 	var speed := hv.length()
 	var on_floor := hero.is_on_floor()
 	var F := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
 	var R := F.cross(Vector3.UP)
-	# ---- jump and landing
-	if not on_floor:
-		_fall_v = minf(_fall_v, hero.velocity.y)
-		_air = move_toward(_air, 1.0, dt * 4.0)
-	else:
-		if not _was_floor and _fall_v < -2.5:
-			_land = clampf(-_fall_v * 0.035, 0.06, 0.28)
-		_fall_v = 0.0
-		_air = move_toward(_air, 0.0, dt * 8.0)
-	_was_floor = on_floor
-	_land = move_toward(_land, 0.0, dt * 0.9)
-	# ---- lean into turns, tip forward when speeding up
-	var yaw_rate := wrapf(hero.yaw - _last_yaw, -PI, PI) / maxf(dt, 0.001)
-	_last_yaw = hero.yaw
-	var accel := (speed - _last_speed) / maxf(dt, 0.001)
-	_last_speed = speed
+	# jumps, landings and the lean into turns come from the captured clips (Loco) and the hero itself;
+	# here only: keep the feet off the ground while airborne or in a jump clip
 	var aiming: bool = main.arsenal.aiming
-	var want_lean := clampf(-yaw_rate * speed * 0.03, -0.22, 0.22) if on_floor and not aiming else 0.0
-	_lean = lerpf(_lean, want_lean, 1.0 - exp(-6.0 * dt))
-	var want_pitch := clampf(accel * 0.018, -0.08, 0.12) if on_floor and speed > 0.5 else 0.0
-	_pitch = lerpf(_pitch, want_pitch, 1.0 - exp(-5.0 * dt))
-	_turn(_b.Spine, F, _lean * 0.6 * _w)
-	_turn(_b.Spine1, F, _lean * 0.4 * _w)
-	_turn(_b.Spine, R, -_pitch * _w)
+	if not on_floor:
+		_air = move_toward(_air, 1.0, dt * 6.0)
+	else:
+		_air = move_toward(_air, 0.0, dt * 6.0)
+	if hero.loco and (hero.loco.jump != 0 or hero.loco.land_w > 0.05):
+		_air = 1.0
 	# ---- feet on the ground
 	var space := hero.get_world_3d().direct_space_state
 	var base_y := hero.global_position.y
@@ -113,19 +86,16 @@ func _process(dt: float) -> void:
 			deltas[i] = clampf((hit.position as Vector3).y - base_y, -0.4, 0.4)
 	var want_drop := minf(minf(deltas[0], deltas[1]), 0.0) * ik_w
 	_drop = lerpf(_drop, want_drop, 1.0 - exp(-14.0 * dt))
-	var tuck := _air * 0.22 * _w
-	_model.position.y = _model_y + _drop - _land * _w
+	_model.position.y = _model_y + _drop
 	# legs: each ankle where it should be over the ground; tucked up in a jump; knees bent after a landing
-	var need: bool = tuck > 0.001 or _land > 0.001 or absf(_drop) > 0.004 or absf(float(deltas[0])) > 0.01 or absf(float(deltas[1])) > 0.01
+	var need: bool = absf(_drop) > 0.004 or absf(float(deltas[0])) > 0.01 or absf(float(deltas[1])) > 0.01
 	if need:
 		for i in 2:
 			var s: String = sides[i]
 			var hip_b: int = _b[s + "UpLeg"]
 			var a: Vector3 = _sk.global_transform * _sk.get_bone_global_pose(_b[s + "Foot"]).origin
 			# a was moved down with the hips (drop and landing): put it back, then onto its own ground
-			var target := a + Vector3.UP * (-_drop + _land * _w + float(deltas[i]) * ik_w + tuck)
-			if tuck > 0.001:
-				target += F * tuck * 0.35
+			var target := a + Vector3.UP * (-_drop + float(deltas[i]) * ik_w)
 			# the knee keeps the way the capture points it (just a little forward, so a straight leg bends forwards)
 			var knee := _sk.global_transform * _sk.get_bone_global_pose(_b[s + "Leg"]).origin
 			_two_bone(hip_b, _b[s + "Leg"], _b[s + "Foot"], target, knee + F * 0.25, 1.0)

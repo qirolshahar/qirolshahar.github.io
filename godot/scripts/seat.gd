@@ -106,7 +106,7 @@ func _process(dt: float) -> void:
 	var cy := atan2(xf.basis.z.x, xf.basis.z.z)
 	# heading: the hero's own yaw blended onto the car's
 	var yaw := lerp_angle(hero.yaw, cy, yaw_k)
-	hero.model.rotation.y = yaw
+	hero.model.rotation = Vector3(0.0, yaw, 0.0)
 	# placement: the hips go onto the seat; the body tilts with the car on a hill
 	if place > 0.001 or sit > 0.001:
 		var tb := tilt(c, xf)
