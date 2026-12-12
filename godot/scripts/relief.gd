@@ -376,6 +376,134 @@ func _build_mountain_road() -> void:
 	wm.mesh = st.commit()
 	wm.material_override = _mats["barrier"]
 	add_child(wm)
+	_lookout_props(end)
+
+
+## benches and coin viewers along the lookout's wall, and the national flag at its back
+func _lookout_props(end: Vector3) -> void:
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.45, 0.3, 0.18)
+	wood.roughness = 0.8
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(0.12, 0.13, 0.14)
+	iron.metallic = 0.7
+	iron.roughness = 0.4
+	var green := StandardMaterial3D.new()
+	green.albedo_color = Color(0.1, 0.38, 0.28)
+	green.metallic = 0.5
+	green.roughness = 0.4
+	var body := StaticBody3D.new()
+	add_child(body)
+	var parts := []   # [mesh, material, transform]
+	for a: float in [0.3, 0.5, 0.7]:
+		var d := Vector3(cos(PI * a), 0, sin(PI * a))
+		var xf := Transform3D(Basis(d.cross(Vector3.UP).normalized(), Vector3.UP, -d), end + d * (LOOKOUT_R - 4.0))
+		parts.append([Vector3(2.4, 0.08, 0.5), wood, xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.48, 0))])
+		parts.append([Vector3(2.4, 0.45, 0.07), wood, xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.78, 0.24))])
+		for sx in [-1.0, 1.0]:
+			parts.append([Vector3(0.08, 0.48, 0.5), iron, xf * Transform3D(Basis.IDENTITY, Vector3(sx, 0.24, 0))])
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(2.4, 0.9, 0.6)
+		cs.shape = box
+		cs.transform = xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.45, 0.05))
+		body.add_child(cs)
+	for a: float in [0.4, 0.6]:
+		var d := Vector3(cos(PI * a), 0, sin(PI * a))
+		var xf := Transform3D(Basis(d.cross(Vector3.UP).normalized(), Vector3.UP, -d), end + d * (LOOKOUT_R - 1.8))
+		parts.append([Vector3(0.14, 1.1, 0.14), green, xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.55, 0))])
+		parts.append([Vector3(0.36, 0.34, 0.5), green, xf * Transform3D(Basis(Vector3.RIGHT, 0.2), Vector3(0, 1.25, 0))])
+		parts.append([Vector3(0.42, 0.14, 0.12), iron, xf * Transform3D(Basis(Vector3.RIGHT, 0.2), Vector3(0, 1.3, -0.28))])
+	var st := SurfaceTool.new()
+	for mat in [wood, iron, green]:
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var any := false
+		for pr in parts:
+			if pr[1] != mat:
+				continue
+			var bm := BoxMesh.new()
+			bm.size = pr[0]
+			st.append_from(bm, 0, pr[2])
+			any = true
+		if not any:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = mat
+		mi.visibility_range_end = 260.0
+		add_child(mi)
+	# the flag: a pole and a cloth that ripples in the wind
+	var at := end + Vector3(0, 0, -(LOOKOUT_R - 3.0))
+	var pole := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.07
+	pm.bottom_radius = 0.12
+	pm.height = 14.0
+	pm.radial_segments = 8
+	var pole_mat := StandardMaterial3D.new()
+	pole_mat.albedo_color = Color(0.85, 0.86, 0.88)
+	pole_mat.metallic = 0.8
+	pole_mat.roughness = 0.3
+	pm.material = pole_mat
+	pole.mesh = pm
+	pole.position = at + Vector3(0, 7.0, 0)
+	add_child(pole)
+	var cloth := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(4.8, 2.4)
+	plane.subdivide_width = 24
+	plane.subdivide_depth = 8
+	plane.orientation = PlaneMesh.FACE_Z
+	plane.center_offset = Vector3(2.4, 0, 0)
+	var sh := Shader.new()
+	sh.code = FLAG_SHADER
+	var fm := ShaderMaterial.new()
+	fm.shader = sh
+	plane.material = fm
+	cloth.mesh = plane
+	cloth.position = at + Vector3(0, 12.6, 0)
+	cloth.rotation.y = 0.6
+	cloth.visibility_range_end = 900.0
+	add_child(cloth)
+
+
+const FLAG_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+void vertex() {
+	float k = clamp(VERTEX.x / 4.8, 0.0, 1.0);
+	float w = sin(VERTEX.x * 1.7 - TIME * 4.2) * 0.22 + sin(VERTEX.x * 3.1 - TIME * 6.3 + VERTEX.y) * 0.07;
+	VERTEX.z += w * k;
+	VERTEX.y -= k * k * 0.18;
+	NORMAL = normalize(vec3(-cos(VERTEX.x * 1.7 - TIME * 4.2) * 0.37 * k, 0.0, 1.0));
+}
+void fragment() {
+	vec2 uv = UV;
+	vec3 blue = vec3(0.0, 0.6, 0.71);
+	vec3 green = vec3(0.12, 0.71, 0.23);
+	vec3 red = vec3(0.81, 0.07, 0.15);
+	vec3 col = vec3(0.97);
+	if (uv.y < 0.32) col = blue;
+	else if (uv.y < 0.345) col = red;
+	else if (uv.y > 0.68) col = green;
+	else if (uv.y > 0.655) col = red;
+	// the crescent and the twelve stars on the blue band
+	vec2 p = vec2(uv.x * 2.0, uv.y);
+	float moon = step(length(p - vec2(0.2, 0.16)), 0.1) * (1.0 - step(length(p - vec2(0.235, 0.16)), 0.09));
+	float stars = 0.0;
+	for (int r = 0; r < 3; r++) {
+		for (int c = 0; c < 5; c++) {
+			if ((r == 0 && c < 2) || (r == 1 && c < 1)) continue;
+			vec2 sp = vec2(0.36 + float(c) * 0.075, 0.07 + float(r) * 0.085);
+			stars += step(length(p - sp), 0.018);
+		}
+	}
+	col = mix(col, vec3(1.0), clamp(moon + stars, 0.0, 1.0) * step(uv.y, 0.32));
+	ALBEDO = col;
+	ROUGHNESS = 0.85;
+	BACKLIGHT = vec3(0.25);
+}
+"""
 
 
 ## the ground height under a point, read from the baked grid (only inside the near terrain)
@@ -1120,6 +1248,14 @@ func _plant(city: City) -> void:
 		# keep the slope in front of the hill sign clear
 		if absf(x) < 130.0 and zz > SIGN_Z - 30.0 and zz < SIGN_Z + 260.0:
 			continue
+		# and the mountain road, its lookout and the mast beside it
+		if not mtn.is_empty() and zz < -600.0 and x > -280.0 and x < 660.0:
+			var me := mtn[mtn.size() - 1]
+			var lp := Vector2(me.x, me.z)
+			if p.distance_to(lp) < LOOKOUT_R + 8.0 or p.distance_to(lp + Vector2(-58.0, -34.0)) < 8.0:
+				continue
+			if float(_mtn_near(p)[0]) < CW / 2.0 + 6.0:
+				continue
 		var h := height(x, zz)
 		if h > 150.0:
 			continue

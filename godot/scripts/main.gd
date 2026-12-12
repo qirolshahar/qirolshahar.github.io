@@ -1738,6 +1738,16 @@ func _shots(dir: String) -> void:
 			var p := e + Vector3(10.0, 0.2, 14.0)
 			var to := e + Vector3(-58.0, 0.0, -34.0) - p
 			_view_at(p, atan2(-to.x, -to.z), -0.32)],
+		["flag", func():
+			var e: Vector3 = city.relief.mtn[city.relief.mtn.size() - 1]
+			var p := e + Vector3(9.0, 0.2, -12.0)
+			var to := e + Vector3(1.0, 10.0, -23.0) - p
+			_view_at(p, atan2(-to.x, -to.z), -0.2)],
+		["benches", func():
+			var e: Vector3 = city.relief.mtn[city.relief.mtn.size() - 1]
+			var p := e + Vector3(-9.0, 0.2, 6.0)
+			var to := e + Vector3(0.0, 0.0, 22.0) - p
+			_view_at(p, atan2(-to.x, -to.z), 0.15)],
 		["panorama", func(): _view_at(Vector3(612.0, Relief.ring_y(Vector2(615.0, 615.0)) + 0.2, 612.0), atan2(1.0, 1.25), 0.0)],
 		["sign", func(): _view_at(Vector3(4.0, Relief.ring_y(Vector2(0.0, -650.0)) + 0.2, -640.0), 0.0, 0.1)],
 		["avenue", func(): _view_at(Vector3(3.0, 0.2, -380.0), 0.0, 0.06)],
