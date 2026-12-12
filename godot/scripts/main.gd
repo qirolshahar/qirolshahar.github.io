@@ -2407,6 +2407,36 @@ func _shots(dir: String) -> void:
 					(pl.heist.door as Node3D).rotation.y = deg_to_rad(100.0)
 			_view_place("bank", Vector3(6.2, 0.2, -3.0), -0.08)],
 		["vaultin", func(): _view_place("bank", Vector3(6.4, 0.2, -7.2), -0.12)],
+		["heli", func():
+			test_cam = true
+			var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
+			p0.y = City.rise(p0) + 0.2
+			hero.global_position = p0
+			hero.reset_physics_interpolation()
+			police.reset()
+			police.cool_down = 0.0
+			police.crime(4)
+			police._heli_tick(0.016, p0)
+			police.heli.global_position = p0 + Vector3(10, maxf(police.HELI_HEIGHT, police._top_y(p0 + Vector3(10, 0, 10)) - p0.y + 12.0), 10)
+			var hp: Vector3 = police.heli.global_position
+			police.heli.rotation = Vector3(-0.08, 0.6, 0.0)
+			var hb: Basis = police.heli.global_transform.basis
+			cam.global_position = hp + hb.x * 12.0 + hb.z * 2.5 + Vector3(0, 1.5, 0)
+			cam.look_at(hp, Vector3.UP)],
+		["roadblock", func():
+			test_cam = true
+			var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
+			p0.y = City.rise(p0) + 0.2
+			hero.global_position = p0
+			hero.reset_physics_interpolation()
+			police.reset()
+			police.cool_down = 0.0
+			police.crime(3)
+			police.try_roadblock(p0, Vector3(15, 0, 0))
+			var bp: Vector3 = police.blocks[0].pos if not police.blocks.is_empty() else p0 + Vector3(150, 0, 0)
+			cam.global_position = bp + Vector3(-13.0, 6.5, 3.0)
+			cam.look_at(bp + Vector3(0, 0.6, 0), Vector3.UP)
+			print("SHOT roadblock at ", bp, " blocks=", police.blocks.size(), " cam=", cam.global_position)],
 		["bank2", func(): _view_place("bank", Vector3(6.5, 5.2, 9.5), -0.05)],
 		["bank3", func(): _view_place("bank", Vector3(-3.0, 10.2, 9.5), -0.05)],
 		["banktower", func(): _view_place("bank", Vector3(0, 0.2, 34.0), -0.55)],
@@ -2816,6 +2846,7 @@ func _enter_test() -> void:
 	await _bank_test()
 	await _move_test()
 	await _heist_test()
+	await _chase_test()
 	quit_after_enter()
 
 
@@ -2870,6 +2901,60 @@ func _move_test() -> void:
 		and res.stand.peak > 0.5 and res.run.peak > 0.5 and float(res.sprint_v) > 5.0 and res.stand.after == 0 and res.run.after == 0 \
 		and 1 in res.stand.kinds and 3 in res.run.kinds
 	print("MOVETEST ", res, " ok=", ok)
+
+
+## a four-star chase on a city street: a roadblock goes up ahead, the helicopter flies in and keeps over the player,
+## then everyone stands down
+func _chase_test() -> void:
+	var tree := get_tree()
+	var res := {}
+	var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
+	p0.y = City.rise(p0) + 0.3
+	hero.global_position = p0
+	hero.reset_physics_interpolation()
+	for i in 20:
+		await tree.physics_frame
+	police.reset()
+	police.cool_down = 0.0
+	police.crime(4)
+	res.block = police.try_roadblock(hero.global_position, Vector3(15, 0, 0))
+	if res.block:
+		var bk: Dictionary = police.blocks[0]
+		var ys := []
+		for u in bk.units:
+			var c: Car = u.car
+			ys.append(snappedf(c.global_position.y - (bk.pos as Vector3).y, 0.01))
+		res.block_dist = snappedf((bk.pos as Vector3).distance_to(hero.global_position), 0.1)
+		res.block_y = ys
+		res.block_cops = bk.cops.size()
+	var t := 0.0
+	var near_t := 0.0
+	var dmin := 9999.0
+	while t < 14.0:
+		police.health = 100.0
+		await tree.physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		var hp: Vector3 = police.heli.global_position
+		var dh := Vector2(hp.x - hero.global_position.x, hp.z - hero.global_position.z).length()
+		dmin = minf(dmin, dh)
+		if dh < police.HELI_SEES:
+			near_t += 1.0 / Engine.physics_ticks_per_second
+	var hp2: Vector3 = police.heli.global_position
+	res.heli_on = police.heli_on and police.heli.visible
+	res.heli_dmin = snappedf(dmin, 0.1)
+	res.heli_alt = snappedf(hp2.y - hero.global_position.y, 0.1)
+	res.heli_seen_s = snappedf(near_t, 0.1)
+	res.stars = police.stars
+	res.units = police.units.size()
+	police.reset()
+	for i in 10:
+		await tree.physics_frame
+	res.cleared = police.blocks.is_empty() and not police.heli_on and not police.heli.visible and police.officers.is_empty() \
+		and police.units.is_empty()
+	var ok: bool = res.block and res.block_cops >= 1 and absf(float(res.block_y[0])) < 1.0 and absf(float(res.block_y[1])) < 1.0 \
+		and res.heli_on and res.heli_dmin < 30.0 and res.heli_alt > 18.0 and res.heli_alt < 45.0 and res.heli_seen_s > 3.0 \
+		and res.stars >= 4 and res.cleared
+	print("CHASETEST ", res, " ok=", ok)
 
 
 ## walk the hero on foot towards a point in a building, for up to max_t seconds

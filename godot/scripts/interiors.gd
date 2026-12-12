@@ -1736,6 +1736,14 @@ func _fruit_mm(root: Node3D, items: Array) -> void:
 
 
 # ---------------------------------------------------------------- update
+## true when the point is inside any building with an interior (out of sight of the sky)
+func inside_any(p: Vector3) -> bool:
+	for place in places:
+		if inside(place, p):
+			return true
+	return false
+
+
 func inside(place: Dictionary, p: Vector3) -> bool:
 	var l: Vector3 = (place.root as Node3D).to_local(p)
 	var h: Vector3 = place.half
