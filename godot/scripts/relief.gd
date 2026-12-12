@@ -59,6 +59,11 @@ func build(city: City) -> void:
 	_build_terrain()
 	_build_far_terrain()
 	_build_water()
+	var boats: Node3D = preload("res://scripts/boats.gd").new()
+	boats.name = "Boats"
+	boats.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(boats)
+	boats.setup(WATER_Y)
 	_build_ring_road()
 	_build_ramps()
 	_build_mountain_road()

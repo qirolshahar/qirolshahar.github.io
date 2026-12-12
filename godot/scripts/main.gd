@@ -2084,6 +2084,7 @@ func _shots(dir: String) -> void:
 		["hill", func(): _view_at(Vector3(City.gl(3) + 5.0, 0.2, -120.0), 0.0, 0.03)],
 		["hillside", func(): _view_at(Vector3(City.gl(9) + 5.0, 0.2, City.gl(10) + 30.0), 0.0, -0.04)],
 		["osma", func(): _view_at(Vector3(554.0, city.relief.susp_deck_at(554.0, 0.0) + 0.3, 2.5), -PI / 2.0, 0.12)],
+		["qayiq", func(): _view_at(Vector3(572.0, city.relief.ground_at(572.0, -62.0) + 0.3, -62.0), atan2(-32.0, 38.0), -0.16)],
 		["osma_yon", func(): _view_at(Vector3(566.0, city.relief.ground_at(566.0, 78.0) + 0.3, 78.0), atan2(-34.0, 78.0), 0.16)],
 		["cafe", func():
 			var best: Array = city.cafes[0]
