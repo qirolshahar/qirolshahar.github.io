@@ -1169,7 +1169,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car and not menu.visible:
 		missions.buy_engine()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car == null and not menu.visible:
-		if not dealer.try_buy() and not interiors.try_eat(hero.global_position):
+		if not dealer.try_buy() and not interiors.try_lift(hero.global_position) \
+				and not interiors.try_eat(hero.global_position):
 			interiors.try_dress(hero.global_position)
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
@@ -2236,7 +2237,11 @@ func _shots(dir: String) -> void:
 		["lookout", func(): _view_at(city.relief.mtn[city.relief.mtn.size() - 1] + Vector3(0, 0.2, 21.0), PI, 0.2)],
 		["hills", func(): _view_at(Vector3(-646.0, Relief.ring_y(Vector2(-650.0, -380.0)) + 0.2, -380.0), PI / 2.0 + 0.4, -0.02)],
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
-		["bank", func(): _view_place("bank", Vector3(0, 0.2, 7.5), 0.02)],
+		["bank", func(): _view_place("bank", Vector3(0, 0.2, 9.5), 0.02)],
+		["bankvault", func(): _view_place("bank", Vector3(5.0, 0.2, -2.0), -0.08)],
+		["bank2", func(): _view_place("bank", Vector3(6.5, 5.2, 9.5), -0.05)],
+		["bank3", func(): _view_place("bank", Vector3(-3.0, 10.2, 9.5), -0.05)],
+		["banktower", func(): _view_place("bank", Vector3(0, 0.2, 34.0), -0.55)],
 		["shop", func(): _view_place("shop", Vector3(-1.0, 0.2, 4.5), -0.05)],
 		["kafe", func(): _view_place("cafe", Vector3(2.9, 0.2, 1.1), -0.12)],
 		["restoran", func(): _view_place("restaurant", Vector3(0.6, 0.2, 1.7), -0.12)],
@@ -2456,7 +2461,55 @@ func _enter_test() -> void:
 	await _dealer_test()
 	await _eat_test()
 	await _dress_test()
+	await _bank_test()
 	quit_after_enter()
+
+
+## the bank: the lift up a floor and up again, then both flights of stairs on foot
+func _bank_test() -> void:
+	var tree := get_tree()
+	for pl in interiors.places:
+		if pl.kind != "bank" or not pl.has("levels"):
+			continue
+		var root: Node3D = pl.root
+		var lv: Array = pl.levels
+		var ys := []
+		hero.global_position = root.to_global(Vector3(0.0, float(lv[0]) + 0.3, -2.0))
+		hero.reset_physics_interpolation()
+		for i in 30:
+			await tree.physics_frame
+		var at0 := interiors.lift_at(hero.global_position)
+		for k in 2:
+			interiors.try_lift(hero.global_position)
+			for i in 40:
+				await tree.physics_frame
+			ys.append(snappedf(root.to_local(hero.global_position).y, 0.01))
+		var lift_ok: bool = absf(float(ys[0]) - float(lv[1])) < 0.2 and absf(float(ys[1]) - float(lv[2])) < 0.2
+		var stairs := []
+		for leg in [[Vector3(11.1, float(lv[0]) + 0.3, 7.5), Vector3(11.1, 0, -6.0), float(lv[1])],
+				[Vector3(-11.1, float(lv[1]) + 0.3, -5.0), Vector3(-11.1, 0, 8.0), float(lv[2])]]:
+			hero.global_position = root.to_global(leg[0])
+			hero.reset_physics_interpolation()
+			for i in 20:
+				await tree.physics_frame
+			var goal := root.to_global(leg[1])
+			Input.action_press("move_fwd")
+			var t := 0.0
+			while t < 9.0:
+				var d := goal - hero.global_position
+				d.y = 0.0
+				if d.length() < 0.6:
+					break
+				cam_yaw = atan2(-d.x, -d.z)
+				await tree.physics_frame
+				t += 1.0 / Engine.physics_ticks_per_second
+			Input.action_release("move_fwd")
+			for i in 20:
+				await tree.physics_frame
+			var y := root.to_local(hero.global_position).y
+			stairs.append([snappedf(y, 0.01), y > float(leg[2]) - 0.3, snappedf(t, 0.1)])
+		print("BANKTEST lift_prompt=", at0, " lift_y=", ys, " lift_ok=", lift_ok, " stairs=", stairs,
+			" ok=", lift_ok and stairs[0][1] and stairs[1][1])
 
 
 ## the clothes shop: stand at an outfit, press E, the player wears it, the gun moves to the new hand; then back

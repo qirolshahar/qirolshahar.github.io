@@ -196,214 +196,629 @@ func _npc(root: Node3D, scene: PackedScene, local: Vector3, yaw: float, loop: Ar
 
 
 # ---------------------------------------------------------------- the bank
+## Qirol Bank: a modern blue glass tower. Its three lowest floors can be walked through: the cash hall (tellers, ATMs,
+## the vault, a lounge), the business centre (a meeting room, open offices) and the VIP floor (the director's office,
+## a stock-market wall, a cafe). A full-height atrium holds a glass lift and a hanging piece of coloured light panels;
+## two flights of floating stairs join the floors too. The offices above are seen from outside only.
+const BANK_LV := [0.15, 5.15, 10.15]        ## the floor levels, local y
+const BANK_ROOF := 15.15                    ## the roof over the third floor
+const BANK_TOWER := 62.0
+const BANK_FLOORS := ["1-qavat: kassa zali", "2-qavat: biznes markazi", "3-qavat: VIP zal va kafe"]
+const PAL := ["1fb5a8", "ff8a3d", "e0418f", "7a5cff", "9bd13a", "ffc93c", "3aa6ff"]
+
+var _props := {}
+var _tglass: StandardMaterial3D
+
+
+## a free CC0 model from assets/props (Poly Haven), drawn near only and without a shadow
+func _prop(root: Node3D, name: String, pos: Vector3, yaw := 0.0, scale := 1.0) -> Node3D:
+	var sc: PackedScene = _props.get(name)
+	if sc == null:
+		sc = load("res://assets/props/%s.glb" % name) as PackedScene
+		if sc == null:
+			return null
+		_props[name] = sc
+	var n := sc.instantiate() as Node3D
+	n.position = pos
+	n.rotation.y = yaw
+	n.scale = Vector3.ONE * scale
+	root.add_child(n)
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 45.0
+		mi.visibility_range_end_margin = 5.0
+	return n
+
+
+## something solid that is drawn by something else (a model, a sloped part)
+func _coll(b: Build, c: Vector3, s: Vector3, bs := Basis()) -> void:
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = s
+	cs.shape = sh
+	cs.transform = Transform3D(bs, c)
+	b.body.add_child(cs)
+
+
+func _in_hole(holes: Array, x: float, z: float) -> bool:
+	for h in holes:
+		if x > float(h[0]) and x < float(h[2]) and z > float(h[1]) and z < float(h[3]):
+			return true
+	return false
+
+
+## a floor slab over the footprint, its top at y, with rectangular holes [x0, z0, x1, z1] (the atrium, a stairwell);
+## the underside gets a light ceiling
+func _slab(b: Build, top: float, hw: float, hd: float, holes: Array, mat: String, col: Color) -> void:
+	var xs: Array = [-hw, hw]
+	var zs: Array = [-hd, hd]
+	for h in holes:
+		xs.append(float(h[0]))
+		xs.append(float(h[2]))
+		zs.append(float(h[1]))
+		zs.append(float(h[3]))
+	xs.sort()
+	zs.sort()
+	for j in zs.size() - 1:
+		var za: float = zs[j]
+		var zb: float = zs[j + 1]
+		if zb - za < 0.01 or za < -hd or zb > hd:
+			continue
+		var zm := (za + zb) * 0.5
+		var i := 0
+		while i < xs.size() - 1:
+			var xa: float = xs[i]
+			if float(xs[i + 1]) - xa < 0.001 or xa < -hw or _in_hole(holes, (xa + float(xs[i + 1])) * 0.5, zm):
+				i += 1
+				continue
+			var k := i + 1
+			while k < xs.size() - 1 and float(xs[k + 1]) <= hw and (float(xs[k + 1]) - float(xs[k]) < 0.001 \
+					or not _in_hole(holes, (float(xs[k]) + float(xs[k + 1])) * 0.5, zm)):
+				k += 1
+			var xb: float = xs[k]
+			var c := Vector3((xa + xb) * 0.5, top - 0.15, zm)
+			b.solid(true, mat, c, Vector3(xb - xa, 0.3, zb - za), col)
+			b.box(true, "matte", c - Vector3(0, 0.16, 0), Vector3(xb - xa, 0.02, zb - za), K.lin("f4f3f0"))
+			i = k
+
+
+## a glass balustrade with a steel handrail from a to c (along x or z), standing on the floor at a.y
+func _rail(b: Build, a: Vector3, c: Vector3, top_col: Color) -> void:
+	var mid := (a + c) * 0.5
+	var ln := a.distance_to(c)
+	var ax := absf(c.x - a.x) > absf(c.z - a.z)
+	b.box(true, "glass", mid + Vector3(0, 0.55, 0), Vector3(ln, 0.95, 0.03) if ax else Vector3(0.03, 0.95, ln), K.lin("cfe6ee"))
+	b.box(true, "steel", mid + Vector3(0, 1.06, 0), Vector3(ln + 0.05, 0.06, 0.08) if ax else Vector3(0.08, 0.06, ln + 0.05), top_col)
+	_coll(b, mid + Vector3(0, 1.1, 0), Vector3(ln, 2.2, 0.12) if ax else Vector3(0.12, 2.2, ln))
+
+
+## a straight flight of floating steps from (za, ya) up to (zb, yb), x0..x1 wide. The feet ride a hidden ramp;
+## on the open side (x = skirt_x) a glass balustrade, and a coloured panel closes the space under the steps.
+func _flight(b: Build, x0: float, x1: float, za: float, ya: float, zb: float, yb: float, skirt_x: float, col: Color) -> void:
+	var n := 20
+	var w := x1 - x0
+	var xc := (x0 + x1) * 0.5
+	var tread := absf(zb - za) / n
+	var back := signf(za - zb)          # toward the bottom of the flight
+	for i in n:
+		var top := ya + (yb - ya) * (i + 0.5) / n
+		var zc := za + (zb - za) * (i + 0.5) / n
+		b.box(true, "wood", Vector3(xc, top - 0.06, zc), Vector3(w, 0.12, tread + 0.03), K.lin("c79a68"))
+		b.box(true, "glow", Vector3(xc, top - 0.1, zc + back * tread * 0.5), Vector3(w - 0.2, 0.025, 0.025), col)
+	var a := Vector3(xc, ya, za)
+	var c := Vector3(xc, yb, zb)
+	var ln := a.distance_to(c)
+	var bs := Basis.looking_at(-(c - a).normalized(), Vector3.UP)
+	_coll(b, (a + c) * 0.5 - bs.y * 0.1, Vector3(w, 0.2, ln), bs)
+	for sx in [x0 + 0.4, x1 - 0.4]:
+		K.box(b.st(true, "paint"), Vector3.ZERO, Vector3(0.12, 0.28, ln), K.lin("2b2e35"), 0.0,
+			Transform3D(bs, Vector3(sx, (ya + yb) * 0.5, (za + zb) * 0.5) - bs.y * 0.27))
+	var bal := Vector3(skirt_x, (ya + yb) * 0.5 + 0.55, (za + zb) * 0.5)
+	K.box(b.st(true, "glass"), Vector3.ZERO, Vector3(0.03, 0.95, ln), K.lin("cfe6ee"), 0.0, Transform3D(bs, bal))
+	K.box(b.st(true, "steel"), Vector3(0, 0.52, 0), Vector3(0.08, 0.06, ln), K.lin("c0c6cc"), 0.0, Transform3D(bs, bal))
+	_coll(b, bal + Vector3(0, 0.5, 0), Vector3(0.12, 2.0, ln), bs)
+	var p0 := Vector3(skirt_x, ya, za)
+	var p1 := Vector3(skirt_x, ya, zb)
+	var p2 := Vector3(skirt_x, yb - 0.3, zb)
+	var st := b.st(true, "matte")
+	K.tri(st, p0, p1, p2, Vector3.RIGHT, col, 0.0)
+	K.tri(st, p0, p2, p1, Vector3.LEFT, col, 0.0)
+	var cs := CollisionShape3D.new()
+	var cv := ConvexPolygonShape3D.new()
+	var e := Vector3(0.08, 0, 0)
+	cv.points = PackedVector3Array([p0 - e, p1 - e, p2 - e, p0 + e, p1 + e, p2 + e])
+	cs.shape = cv
+	b.body.add_child(cs)
+
+
 func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
-	b.root.position = Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5)
-	b.root.position = City.lift(b.root.position)   # downtown is level, so one lift suits the whole building
+	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5))
 	b.root.rotation.y = 0.0 if front_z > 0 else PI
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
-	var W := 22.0
-	var D := 19.0
-	var H := 9.0
-	var F := 0.15                         # floor height above the pavement
-	var stone := K.lin("ddd3c1")
-	var stone2 := K.lin("c9bea9")
-	var white := K.lin("f1ede4")
-	var cream := K.lin("efe6d4")
-	var gold := K.lin("c9a24a")
-	var wood := K.lin("8a5a36")
-	# floor (marble) and a porch with steps
-	b.solid(true, "marble", Vector3(0, F * 0.5, 0), Vector3(W, F, D), K.lin("f2ece0"))
-	b.box(true, "marble", Vector3(0, F + 0.002, 0), Vector3(W - 2.0, 0.004, D - 2.0), K.lin("e9e2d4"))
-	b.box(true, "marble", Vector3(0, F + 0.004, 2.0), Vector3(3.0, 0.004, D - 6.0), K.lin("8c3b2e"))   # a red runner
-	b.solid(false, "marble", Vector3(0, F * 0.5, D * 0.5 + 1.8), Vector3(W, F, 3.6), stone)
-	b.solid(false, "matte", Vector3(0, 0.04, D * 0.5 + 3.8), Vector3(W, 0.08, 0.5), stone2)
-	# walls
-	var t := 0.45
-	b.solid(false, "matte", Vector3(0, H * 0.5, -D * 0.5), Vector3(W, H, t), stone)
-	b.solid(false, "matte", Vector3(-W * 0.5, H * 0.5, 0), Vector3(t, H, D), stone)
-	b.solid(false, "matte", Vector3(W * 0.5, H * 0.5, 0), Vector3(t, H, D), stone)
-	# front wall: the door in the middle, two tall windows each side
-	var fz := D * 0.5
-	var spans := [[-11.0, -8.5], [-6.5, -4.5], [-2.5, -1.7], [1.7, 2.5], [4.5, 6.5], [8.5, 11.0]]
-	for sp in spans:
-		var a: float = sp[0]
-		var c: float = sp[1]
-		b.solid(false, "matte", Vector3((a + c) * 0.5, H * 0.5, fz), Vector3(c - a, H, t), stone)
-	for wx in [[-8.5, -6.5], [-4.5, -2.5], [2.5, 4.5], [6.5, 8.5]]:
-		var a2: float = wx[0]
-		var c2: float = wx[1]
-		var mid := (a2 + c2) * 0.5
-		b.solid(false, "matte", Vector3(mid, 0.6, fz), Vector3(c2 - a2, 1.2, t), stone)
-		b.solid(false, "matte", Vector3(mid, (6.8 + H) * 0.5, fz), Vector3(c2 - a2, H - 6.8, t), stone)
-		b.box(false, "glass", Vector3(mid, 4.0, fz), Vector3(c2 - a2, 5.6, 0.04), K.lin("b9ccd4"))
-		# bronze glazing bars
-		b.box(false, "steel", Vector3(mid, 4.0, fz + 0.03), Vector3(0.05, 5.6, 0.05), K.lin("6e5434"))
-		for yy in [2.6, 4.6]:
-			b.box(false, "steel", Vector3(mid, yy, fz + 0.03), Vector3(c2 - a2, 0.05, 0.05), K.lin("6e5434"))
-		b.box(false, "matte", Vector3(mid, 1.15, fz + 0.3), Vector3(c2 - a2 + 0.3, 0.12, 0.25), white)
-	b.solid(false, "matte", Vector3(0, (3.8 + H) * 0.5, fz), Vector3(3.4, H - 3.8, t), stone)
-	# door surround
-	b.box(false, "matte", Vector3(0, 3.95, fz + 0.26), Vector3(4.0, 0.3, 0.1), white)
+	if _tglass == null:
+		_tglass = StandardMaterial3D.new()
+		_tglass.vertex_color_use_as_albedo = true
+		_tglass.vertex_color_is_srgb = false
+		_tglass.metallic = 0.85
+		_tglass.roughness = 0.07
+	var hw := 13.0
+	var hd := 11.0
+	var F: float = BANK_LV[0]
+	var L2: float = BANK_LV[1]
+	var L3: float = BANK_LV[2]
+	var R := BANK_ROOF
+	var T := BANK_TOWER
+	var fz := hd - 0.1
+	var white := K.lin("f4f2ee")
+	var tg := K.lin("2d4d6e")
+	var mul := K.lin("8f9baa")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2027
+	# ---- outside: a blue glass tower, white floor bands, lines of coloured light up the corners
+	b.solid(false, "marble", Vector3(0, F * 0.5, hd + 2.0), Vector3(2 * hw, F, 4.0), K.lin("dedbd4"))
+	b.solid(false, "tglass", Vector3(-hw + 0.15, T * 0.5, 0), Vector3(0.3, T, 2 * hd), tg)
+	b.solid(false, "tglass", Vector3(hw - 0.15, T * 0.5, 0), Vector3(0.3, T, 2 * hd), tg)
+	b.solid(false, "tglass", Vector3(0, T * 0.5, -hd + 0.15), Vector3(2 * hw, T, 0.3), tg)
+	b.solid(false, "tglass", Vector3(0, (R + T) * 0.5, fz), Vector3(2 * hw, T - R, 0.2), tg)
+	b.solid(false, "matte", Vector3(0, T + 0.25, 0), Vector3(2 * hw + 0.4, 0.5, 2 * hd + 0.4), white)
+	# the three glass floors at the front, and the way in
+	var gc := K.lin("c7dde6")
+	b.solid(false, "glass", Vector3((-hw - 1.7) * 0.5, L2 * 0.5, fz), Vector3(hw - 1.7, L2, 0.06), gc)
+	b.solid(false, "glass", Vector3((hw + 1.7) * 0.5, L2 * 0.5, fz), Vector3(hw - 1.7, L2, 0.06), gc)
+	b.solid(false, "glass", Vector3(0, (3.75 + L2) * 0.5, fz), Vector3(3.4, L2 - 3.75, 0.06), gc)
+	b.solid(false, "glass", Vector3(0, (L2 + R) * 0.5, fz), Vector3(2 * hw, R - L2, 0.06), gc)
+	for k in 11:
+		var mx := -hw + k * 2.6
+		var y0 := 3.75 if k == 5 else 0.0
+		b.box(false, "steel", Vector3(mx, (y0 + R) * 0.5, fz + 0.06), Vector3(0.1, R - y0, 0.14), mul)
+	for s in [-1.7, 1.7]:
+		b.box(false, "steel", Vector3(s, 1.9, fz + 0.06), Vector3(0.12, 3.8, 0.16), mul)
+	b.box(false, "steel", Vector3(0, 3.78, fz + 0.06), Vector3(3.5, 0.1, 0.16), mul)
+	for k in 3:
+		var by: float = (BANK_LV[k + 1] if k < 2 else R) - 0.15
+		b.box(false, "matte", Vector3(0, by, hd + 0.05), Vector3(2 * hw + 0.2, 0.42, 0.26), white)
+		b.box(false, "glow", Vector3(0, by - 0.25, hd + 0.14), Vector3(2 * hw, 0.08, 0.04), K.lin(PAL[[0, 1, 2][k]]))
+	# the tower: a mullion grid on every face, some offices lit
+	var faces := [[Vector3(0, 0, hd + 0.03), Vector3.RIGHT, 2 * hw, R], [Vector3(0, 0, -hd - 0.03), Vector3.RIGHT, 2 * hw, 0.0],
+		[Vector3(-hw - 0.03, 0, 0), Vector3.BACK, 2 * hd, 0.0], [Vector3(hw + 0.03, 0, 0), Vector3.BACK, 2 * hd, 0.0]]
+	var warm := ["7a6a4a", "6b5d43", "4a5a6e", "5f5a52"]
+	for f in faces:
+		var o: Vector3 = f[0]
+		var u: Vector3 = f[1]
+		var span: float = f[2]
+		var y0: float = f[3]
+		var thin := Vector3(0.12, 0, 0.12) - u * 0.12
+		var cols := int(round(span / 2.6))
+		for k in cols + 1:
+			var p := o + u * (-span * 0.5 + k * span / cols)
+			b.box(false, "steel", p + Vector3(0, (y0 + T) * 0.5, 0), Vector3(0.12, T - y0, 0.12), mul)
+		var yy := y0 + 3.6 if y0 > 0.0 else 3.6
+		while yy < T - 3.0:
+			b.box(false, "steel", o + Vector3(0, yy, 0), u * span + Vector3(0, 0.12, 0) + thin, mul)
+			if yy > R + 1.0:
+				for k in cols:
+					if rng.randf() < 0.3:
+						var p2 := o + u * (-span * 0.5 + (k + 0.5) * span / cols) + Vector3(0, yy + 1.8, 0)
+						b.box(false, "glow", p2, u * (span / cols - 0.4) + Vector3(0, 2.6, 0) + thin * 0.2, K.lin(warm[rng.randi() % warm.size()]))
+			yy += 3.6
+	# coloured light up the four corners, and a lit crown with the name
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			for k in 10:
+				var y1 := T * k / 10.0
+				b.box(false, "glow", Vector3(sx * (hw + 0.08), y1 + T / 20.0, sz * (hd + 0.08)), Vector3(0.2, T / 10.0, 0.2),
+					K.lin(PAL[[0, 6, 3, 2, 1][int(k / 2)]]))
+	b.box(false, "matte", Vector3(0, T - 3.4, 0), Vector3(2 * hw + 0.6, 0.5, 2 * hd + 0.6), white)
+	b.box(false, "glow", Vector3(0, T - 3.75, 0), Vector3(2 * hw + 0.5, 0.12, 2 * hd + 0.5), K.lin(PAL[0]))
+	for side in [1.0, -1.0]:
+		var sg := _label(b.root, "QIROL BANK", Vector3(0, T - 1.6, side * (hd + 0.12)), 160, Color(1, 1, 1), 0.0 if side > 0 else PI)
+		sg.pixel_size = 0.018
+		sg.visibility_range_end = 0.0
+	var fs := _label(b.root, "QIROL BANK", Vector3(0, R + 1.6, hd + 0.12), 140, Color(1.0, 0.86, 0.45))
+	fs.pixel_size = 0.016
+	# a canopy over the doors, planters on the forecourt
+	b.solid(false, "matte", Vector3(0, 4.35, hd + 1.9), Vector3(9.0, 0.35, 3.8), white)
+	b.box(false, "glow", Vector3(0, 4.16, hd + 1.9), Vector3(8.4, 0.02, 3.4), K.lin("fff1d6"))
+	b.box(false, "glow", Vector3(0, 4.35, hd + 3.81), Vector3(9.0, 0.14, 0.02), K.lin(PAL[0]))
+	_label(b.root, "QIROL BANK", Vector3(0, 4.78, hd + 3.5), 80, Color(1, 1, 1))
 	for s in [-1.0, 1.0]:
-		b.box(false, "matte", Vector3(s * 1.85, 1.95, fz + 0.26), Vector3(0.3, 3.9, 0.1), white)
-	# rusticated base courses on the outside
-	for y in [1.4, 2.8]:
-		b.box(false, "matte", Vector3(0, y, fz + 0.24), Vector3(W, 0.05, 0.04), stone2)
-	# roof, cornice and parapet
-	b.solid(false, "matte", Vector3(0, H + 0.15, 0), Vector3(W + 0.2, 0.3, D + 0.2), stone2)
-	b.box(false, "matte", Vector3(0, H + 0.45, fz + 0.15), Vector3(W + 0.6, 0.3, 0.7), white)
-	b.box(false, "matte", Vector3(0, H + 0.9, 0), Vector3(W, 0.6, D), stone)
-	# portico: six columns, an entablature, a pediment
-	var pz := fz + 2.6
-	for cx in [-8.2, -5.0, -2.4, 2.4, 5.0, 8.2]:
-		var p := Vector3(cx, F, pz)
-		K.tube(b.st(false, "matte"), p + Vector3(0, 0.45, 0), p + Vector3(0, 7.4, 0), 0.42, 0.36, 14, white, 0.0)
-		b.box(false, "matte", p + Vector3(0, 0.22, 0), Vector3(1.1, 0.45, 1.1), white)
-		b.box(false, "matte", p + Vector3(0, 7.55, 0), Vector3(1.0, 0.3, 1.0), white)
-		var cs := CollisionShape3D.new()
-		var sh := CylinderShape3D.new()
-		sh.radius = 0.45
-		sh.height = 7.5
-		cs.shape = sh
-		cs.position = p + Vector3(0, 3.75, 0)
-		b.body.add_child(cs)
-	b.box(false, "matte", Vector3(0, 8.25, pz - 0.6), Vector3(W - 1.0, 1.1, 2.6), white)
-	b.box(false, "matte", Vector3(0, 8.85, pz - 0.6), Vector3(W - 0.6, 0.12, 2.8), stone2)
-	var pst := b.st(false, "matte")
-	var pa := Vector3(-W * 0.5 + 0.3, 8.9, pz + 0.7)
-	var pb := Vector3(W * 0.5 - 0.3, 8.9, pz + 0.7)
-	var pc := Vector3(0, 11.0, pz + 0.7)
-	K.tri(pst, pa, pb, pc, Vector3.BACK, white, 0.0)
-	var pa2 := pa - Vector3(0, 0, 2.6)
-	var pb2 := pb - Vector3(0, 0, 2.6)
-	var pc2 := pc - Vector3(0, 0, 2.6)
-	K.quad(pst, pa, pc, pc2, pa2, Vector3(-0.7, 0.7, 0).normalized(), stone2)
-	K.quad(pst, pc, pb, pb2, pc2, Vector3(0.7, 0.7, 0).normalized(), stone2)
-	K.tri(pst, pa + Vector3(0.6, 0.3, -0.05), pb + Vector3(-0.6, 0.3, -0.05), pc + Vector3(0, -0.4, -0.05), Vector3.BACK, K.lin("e4dccb"), 0.0)
-	# name in bronze letters over the columns
-	_label(b.root, "MILLIY BANK", Vector3(0, 8.25, pz + 0.72), 96, Color(0.75, 0.58, 0.28))
-	# --- the hall
-	var ci := 8.2
-	b.box(true, "matte", Vector3(0, ci + 0.05, 0), Vector3(W - 0.9, 0.1, D - 0.9), cream)
-	# coffered ceiling: glowing panels in a grid
-	for ix in 5:
-		for iz in 4:
-			var cp := Vector3(-8.0 + ix * 4.0, ci - 0.02, -6.0 + iz * 4.0)
-			b.box(true, "matte", cp + Vector3(0, -0.12, 0), Vector3(3.6, 0.2, 3.6), K.lin("e8dcc4"))
-			b.box(true, "glow", cp + Vector3(0, -0.23, 0), Vector3(2.4, 0.02, 2.4), K.lin("fff2d8"))
-	# inner wall panelling: a wood wainscot and a gold band
-	for side in [-1.0, 1.0]:
-		b.box(true, "wood", Vector3(side * (W * 0.5 - 0.26), 0.75, 0), Vector3(0.05, 1.2, D - 1.0), wood)
-		b.box(true, "steel", Vector3(side * (W * 0.5 - 0.26), 1.38, 0), Vector3(0.05, 0.05, D - 1.0), gold)
-	b.box(true, "wood", Vector3(0, 0.75, -D * 0.5 + 0.26), Vector3(W - 1.0, 1.2, 0.05), wood)
-	# teller counter behind glass
-	var cz := -3.6
-	b.solid(true, "wood", Vector3(0, F + 0.55, cz), Vector3(16.0, 1.1, 0.9), wood)
-	b.box(true, "marble", Vector3(0, F + 1.13, cz + 0.05), Vector3(16.2, 0.06, 1.05), K.lin("2b2b2e"))
-	b.solid(true, "glass", Vector3(0, F + 1.8, cz - 0.2), Vector3(16.0, 1.3, 0.03), K.lin("d5e4ea"))
-	for i in 5:
-		var gx := -8.0 + i * 4.0
-		b.box(true, "steel", Vector3(gx, F + 1.8, cz - 0.2), Vector3(0.06, 1.3, 0.06), gold)
-	b.box(true, "steel", Vector3(0, F + 2.47, cz - 0.2), Vector3(16.0, 0.06, 0.08), gold)
+		K.tube(b.st(false, "steel"), Vector3(s * 4.1, F, hd + 3.4), Vector3(s * 4.1, 4.2, hd + 3.4), 0.1, 0.1, 10, K.lin("b8bec6"))
+		_coll(b, Vector3(s * 4.1, 2.1, hd + 3.4), Vector3(0.25, 4.2, 0.25))
+		b.solid(false, "paint", Vector3(s * 8.6, F + 0.3, hd + 2.2), Vector3(4.0, 0.6, 1.2), K.lin("33373f"))
+		b.box(false, "glow", Vector3(s * 8.6, F + 0.12, hd + 2.81), Vector3(3.8, 0.05, 0.02), K.lin(PAL[2]))
+		for k in 3:
+			_prop(b.root, "potted_plant_04", Vector3(s * 8.6 + (k - 1) * 1.2, F + 0.6, hd + 2.2), rng.randf() * TAU, 3.2)
+
+	# ---- inside: floors, ceilings, walls in colour
+	var ATR := [-6.0, -1.0, 6.0, 7.0]
+	var ST1 := [9.4, -3.75, 12.75, 6.25]
+	var ST2 := [-12.75, -3.75, -9.4, 6.25]
+	var iw := hw - 0.3
+	var idp := hd - 0.3
+	b.solid(true, "marble", Vector3(0, F * 0.5, 0), Vector3(2 * iw, F, 2 * hd), K.lin("f1eee8"))
+	_slab(b, L2, iw, idp, [ATR, ST1], "wood", K.lin("d4b48c"))
+	_slab(b, L3, iw, idp, [ATR, ST2], "marble", K.lin("50535c"))
+	_slab(b, R, iw, idp, [], "matte", white)
+	# the slabs reach on to the front glass
+	for sl in [[L2, "wood", "d4b48c"], [L3, "marble", "50535c"], [R, "matte", "f4f2ee"]]:
+		var ty: float = sl[0]
+		b.solid(true, sl[1], Vector3(0, ty - 0.15, (idp + fz - 0.03) * 0.5), Vector3(2 * iw, 0.3, fz - 0.03 - idp), K.lin(sl[2]))
+	# a coloured rose in the floor under the atrium
+	var rs := b.st(true, "marble")
+	var rc := [[2.6, PAL[0]], [2.2, "f4f2ee"], [1.8, PAL[1]], [1.35, "f4f2ee"], [0.9, PAL[2]], [0.45, PAL[5]]]
+	for i in rc.size():
+		K.disc(rs, Vector3(0, F + 0.002 + i * 0.002, 4.2), Vector3.UP, rc[i][0], 40, K.lin(rc[i][1]))
+	var walls := [["1fb5a8", "f3efe6", "1b2440"], ["ff8a3d", "7a5cff", "f3efe6"], ["e0418f", "8a6446", "2a2140"]]
+	for k in 3:
+		var y0: float = BANK_LV[k]
+		var y1: float = (BANK_LV[k + 1] if k < 2 else R) - 0.3
+		var ym := (y0 + y1) * 0.5
+		var cl: Array = walls[k]
+		b.box(true, "matte", Vector3(-iw + 0.015, ym, 0), Vector3(0.01, y1 - y0, 2 * idp), K.lin(cl[0]))
+		b.box(true, "matte", Vector3(iw - 0.015, ym, 0), Vector3(0.01, y1 - y0, 2 * idp), K.lin(cl[1]))
+		b.box(true, "matte", Vector3(0, ym, -idp + 0.015), Vector3(2 * iw - 0.04, y1 - y0, 0.01), K.lin(cl[2]))
+		# LED strips in the ceiling, away from the atrium and the stairwells
+		var cy := y1 - 0.02
+		for z in [-9.5, -7.0, -4.6, 8.3, 9.9]:
+			b.box(true, "glow", Vector3(0, cy, z), Vector3(2 * iw - 1.0, 0.03, 0.12), K.lin("fff4e0"))
+		for x in [-8.0, 8.0]:
+			b.box(true, "glow", Vector3(x, cy, 3.0), Vector3(0.12, 0.03, 7.6), K.lin("fff4e0"))
+		if k > 0:
+			# the atrium's edge: a band of colour and glass balustrades
+			var col := K.lin(PAL[[0, 6, 2][k]])
+			b.box(true, "glow", Vector3(0, y0 - 0.15, -1.0), Vector3(12.0, 0.1, 0.03), col)
+			b.box(true, "glow", Vector3(0, y0 - 0.15, 7.0), Vector3(12.0, 0.1, 0.03), col)
+			b.box(true, "glow", Vector3(-6.0, y0 - 0.15, 3.0), Vector3(0.03, 0.1, 8.0), col)
+			b.box(true, "glow", Vector3(6.0, y0 - 0.15, 3.0), Vector3(0.03, 0.1, 8.0), col)
+			_rail(b, Vector3(-6.0, y0, -1.0), Vector3(-1.2, y0, -1.0), col)
+			_rail(b, Vector3(1.2, y0, -1.0), Vector3(6.0, y0, -1.0), col)
+			_rail(b, Vector3(-6.0, y0, 7.0), Vector3(6.0, y0, 7.0), col)
+			_rail(b, Vector3(-6.0, y0, -1.0), Vector3(-6.0, y0, 7.0), col)
+			_rail(b, Vector3(6.0, y0, -1.0), Vector3(6.0, y0, 7.0), col)
+	# a skylight over the atrium
+	for ix in 3:
+		for iz in 2:
+			b.box(true, "glow", Vector3(-4.0 + ix * 4.0, R - 0.33, 1.0 + iz * 4.0), Vector3(3.4, 0.03, 3.4), K.lin("e6f4ff"))
+	# the stairs: up the right wall to the second floor, up the left wall to the third
+	_flight(b, 9.6, 12.6, 6.25, F, -3.75, L2, 9.5, K.lin(PAL[0]))
+	b.solid(true, "matte", Vector3(11.1, (F + L2 - 0.3) * 0.5, -3.8), Vector3(3.2, L2 - 0.3 - F, 0.1), K.lin(PAL[0]))
+	_rail(b, Vector3(9.4, L2, -3.75), Vector3(9.4, L2, 6.25), K.lin(PAL[6]))
+	_rail(b, Vector3(9.4, L2, 6.25), Vector3(12.7, L2, 6.25), K.lin(PAL[6]))
+	_flight(b, -12.6, -9.6, -3.75, L2, 6.25, L3, -9.5, K.lin(PAL[1]))
+	b.solid(true, "matte", Vector3(-11.1, (L2 + L3 - 0.3) * 0.5, 6.3), Vector3(3.2, L3 - 0.3 - L2, 0.1), K.lin(PAL[1]))
+	_rail(b, Vector3(-9.4, L3, -3.75), Vector3(-9.4, L3, 6.25), K.lin(PAL[2]))
+	_rail(b, Vector3(-12.7, L3, -3.75), Vector3(-9.4, L3, -3.75), K.lin(PAL[2]))
+	_label(b.root, "Zinapoya: 2-qavat", Vector3(11.1, F + 2.9, 7.4), 34, Color(1, 1, 1))
+	_label(b.root, "Zinapoya: 3-qavat", Vector3(-11.1, L2 + 2.9, -4.9), 34, Color(1, 1, 1), PI)
+	# the glass lift in the middle of the atrium, its doors toward the back
+	var lift_h := R - F
+	var lm := (F + R) * 0.5
+	for sx in [-1.1, 1.1]:
+		for sz in [-1.0, 1.2]:
+			b.box(true, "steel", Vector3(sx, lm, sz), Vector3(0.12, lift_h, 0.12), K.lin("c0c6cc"))
+	b.box(true, "glass", Vector3(-1.1, lm, 0.1), Vector3(0.03, lift_h, 2.2), K.lin("d5ecf2"))
+	b.box(true, "glass", Vector3(1.1, lm, 0.1), Vector3(0.03, lift_h, 2.2), K.lin("d5ecf2"))
+	b.box(true, "glass", Vector3(0, lm, 1.2), Vector3(2.2, lift_h, 0.03), K.lin("d5ecf2"))
+	_coll(b, Vector3(0, lm, 0.1), Vector3(2.2, lift_h, 2.2))
+	for k in 3:
+		var y0: float = BANK_LV[k]
+		var y1: float = (BANK_LV[k + 1] if k < 2 else R) - 0.3
+		b.box(true, "steel", Vector3(-0.5, y0 + 1.2, -1.02), Vector3(0.98, 2.4, 0.04), K.lin("aab2ba"))
+		b.box(true, "steel", Vector3(0.5, y0 + 1.2, -1.02), Vector3(0.98, 2.4, 0.04), K.lin("aab2ba"))
+		b.box(true, "steel", Vector3(0, y0 + 2.45, -1.03), Vector3(2.2, 0.1, 0.06), K.lin("6f7882"))
+		b.box(true, "glass", Vector3(0, (y0 + 2.5 + y1 + 0.3) * 0.5, -1.0), Vector3(2.2, y1 + 0.3 - y0 - 2.5, 0.03), K.lin("d5ecf2"))
+		b.box(true, "glow", Vector3(0, y0 + 2.75, -1.05), Vector3(0.5, 0.36, 0.02), K.lin(PAL[[0, 6, 2][k]]))
+		_label(b.root, str(k + 1), Vector3(0, y0 + 2.75, -1.07), 30, Color(1, 1, 1), PI)
+		_label(b.root, "LIFT", Vector3(0, y0 + 3.15, -1.07), 22, Color(1, 1, 1), PI)
+	var cabin := Node3D.new()
+	var cparts := {}
+	var cs1 := StreetKit._st(cparts, "steel")
+	K.box(cs1, Vector3(0, 0.05, 0), Vector3(1.9, 0.1, 1.9), K.lin("9aa3ab"))
+	K.box(cs1, Vector3(0, 2.55, 0), Vector3(1.9, 0.1, 1.9), K.lin("9aa3ab"))
+	K.box(cs1, Vector3(0, 1.0, 0.9), Vector3(1.6, 0.05, 0.05), K.lin("d8dde2"))
+	K.box(StreetKit._st(cparts, "glow"), Vector3(0, 2.49, 0), Vector3(1.5, 0.02, 1.5), K.lin("fff4e0"))
+	K.box(StreetKit._st(cparts, "glow"), Vector3(0, 2.3, 0.93), Vector3(1.7, 0.08, 0.02), K.lin(PAL[3]))
+	K.box(cs1, Vector3(0, 1.2, 0.94), Vector3(1.8, 2.3, 0.02), K.lin("c9d1d8"))
+	var cmi := MeshInstance3D.new()
+	cmi.mesh = StreetKit.finish(cparts)
+	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cmi.visibility_range_end = 70.0
+	cabin.add_child(cmi)
+	cabin.position = Vector3(0, F, 0.1)
+	b.root.add_child(cabin)
+	# a hanging piece of coloured light panels, spiralling up round the lift
+	for i in 18:
+		var ang := TAU * i / 7.3
+		var p := Vector3(cos(ang) * 4.3, 6.0 + i * 0.4, 3.6 + sin(ang) * 2.1)
+		var bs := Basis(Vector3.UP, PI * 0.5 - ang)
+		K.box(b.st(true, "glow"), Vector3.ZERO, Vector3(0.95, 0.6, 0.03), K.lin(PAL[i % PAL.size()]), 0.0, Transform3D(bs, p))
+		K.box(b.st(true, "paint"), Vector3.ZERO, Vector3(1.05, 0.7, 0.02), K.lin("f4f2ee"), 0.0, Transform3D(bs, p))
+		K.tube(b.st(true, "steel"), p + Vector3(0, 0.38, 0), Vector3(p.x, R - 0.3, p.z), 0.008, 0.008, 4, K.lin("d0d4d8"), 0.0, false)
+
+	# ---- the cash hall (first floor)
+	# ATMs on the teal wall, the exchange rates, a lounge by the window
 	for i in 3:
-		var tx := -5.0 + i * 5.0
-		# window number, a monitor and a card reader for each teller
-		_label(b.root, str(i + 1), Vector3(tx, F + 2.75, cz - 0.15), 64, Color(0.95, 0.85, 0.55))
-		b.box(true, "glow", Vector3(tx, F + 2.75, cz - 0.2), Vector3(0.5, 0.4, 0.02), K.lin("1c2a3a"))
-		b.box(true, "paint", Vector3(tx + 0.4, F + 1.42, cz - 0.4), Vector3(0.5, 0.34, 0.04), K.lin("15171a"))
-		b.box(true, "glow", Vector3(tx + 0.4, F + 1.42, cz - 0.37), Vector3(0.44, 0.28, 0.01), K.lin("3a6ea8"))
-		b.box(true, "paint", Vector3(tx - 0.5, F + 1.2, cz + 0.3), Vector3(0.1, 0.06, 0.16), K.lin("202226"))
-	# staff side: desks and the vault in the back wall
-	b.solid(true, "wood", Vector3(-6.0, F + 0.38, -7.6), Vector3(2.4, 0.76, 1.1), wood)
-	b.solid(true, "wood", Vector3(-1.5, F + 0.38, -7.6), Vector3(2.4, 0.76, 1.1), wood)
-	var vc := Vector3(6.5, F + 1.7, -D * 0.5 + 0.3)
-	K.disc(b.st(true, "steel"), vc + Vector3(0, 0, 0.12), Vector3.BACK, 1.55, 28, K.lin("8d9196"))
-	K.tube(b.st(true, "steel"), vc, vc + Vector3(0, 0, 0.12), 1.55, 1.55, 28, K.lin("6c7075"), 0.25, false)
-	K.disc(b.st(true, "steel"), vc + Vector3(0, 0, 0.16), Vector3.BACK, 1.2, 24, K.lin("a3a8ad"))
-	for k in 6:
-		var ang := TAU * k / 6.0
-		var tip := vc + Vector3(cos(ang) * 0.55, sin(ang) * 0.55, 0.3)
-		K.tube(b.st(true, "steel"), vc + Vector3(0, 0, 0.3), tip, 0.03, 0.03, 6, K.lin("c9ccd0"))
-	K.tube(b.st(true, "steel"), vc + Vector3(0, 0, 0.16), vc + Vector3(0, 0, 0.32), 0.12, 0.12, 12, K.lin("c9ccd0"))
-	for k in 8:
-		var a3 := TAU * k / 8.0
-		b.box(true, "steel", vc + Vector3(cos(a3) * 1.38, sin(a3) * 1.38, 0.2), Vector3(0.12, 0.12, 0.1), K.lin("b5b9bd"))
-	# ATMs on the left wall
-	for z in [1.0, 3.2]:
-		var ap := Vector3(-W * 0.5 + 0.6, F, z)
-		b.solid(true, "paint", ap + Vector3(0, 0.85, 0), Vector3(0.7, 1.7, 0.9), K.lin("2a4d7a"))
+		var ap := Vector3(-iw + 0.4, F, 1.4 + i * 1.4)
+		b.solid(true, "paint", ap + Vector3(0, 0.85, 0), Vector3(0.7, 1.7, 0.9), K.lin("eef1f4"))
 		b.box(true, "glow", ap + Vector3(0.36, 1.25, 0), Vector3(0.01, 0.32, 0.42), K.lin("63a7e8"))
 		b.box(true, "steel", ap + Vector3(0.38, 0.95, 0), Vector3(0.06, 0.2, 0.36), K.lin("aeb3b8"))
-		b.box(true, "glow", ap + Vector3(0.36, 1.62, 0), Vector3(0.01, 0.1, 0.6), K.lin("f2c94c"))
-	# waiting benches, plants and queue posts
-	for bx in [-6.0, 6.0]:
-		for i in 2:
-			var bp := Vector3(bx, F, 2.0 + i * 2.4)
-			b.solid(true, "wood", bp + Vector3(0, 0.44, 0), Vector3(2.6, 0.08, 0.6), K.lin("6b3f22"))
-			b.box(true, "wood", bp + Vector3(0, 0.75, -0.28), Vector3(2.6, 0.5, 0.06), K.lin("6b3f22"))
-			for s in [-1.1, 1.1]:
-				b.box(true, "steel", bp + Vector3(s, 0.2, 0), Vector3(0.06, 0.4, 0.5), K.lin("aeb3b8"))
-	for p in [Vector3(-9.8, F, -1.5), Vector3(9.8, F, -1.5), Vector3(-9.8, F, 7.6), Vector3(9.8, F, 7.6)]:
-		K.tube(b.st(true, "matte"), p, p + Vector3(0, 0.7, 0), 0.32, 0.4, 12, K.lin("3a3a3c"), 0.0)
-		var leaf := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.65
-		sm.height = 1.5
-		sm.radial_segments = 10
-		sm.rings = 6
-		var lm := StandardMaterial3D.new()
-		lm.albedo_color = Color(0.12, 0.32, 0.1)
-		lm.roughness = 0.8
-		sm.material = lm
-		leaf.mesh = sm
-		leaf.position = p + Vector3(0, 1.35, 0)
-		leaf.visibility_range_end = 70.0
-		b.root.add_child(leaf)
-	for i in 6:
-		var qp := Vector3(-3.0 + i * 1.2, F, -1.6)
-		K.tube(b.st(true, "steel"), qp, qp + Vector3(0, 0.95, 0), 0.03, 0.03, 8, gold)
-		K.disc(b.st(true, "steel"), qp + Vector3(0, 0.01, 0), Vector3.UP, 0.16, 10, gold)
-		if i < 5:
-			var a4 := qp + Vector3(0, 0.88, 0)
-			var b4 := qp + Vector3(1.2, 0.88, 0)
-			K.tube(b.st(true, "paint"), a4, a4.lerp(b4, 0.5) + Vector3(0, -0.12, 0), 0.025, 0.025, 6, K.lin("8a1c1c"), 0.0, false)
-			K.tube(b.st(true, "paint"), a4.lerp(b4, 0.5) + Vector3(0, -0.12, 0), b4, 0.025, 0.025, 6, K.lin("8a1c1c"), 0.0, false)
-	# chandeliers
-	for x in [-5.5, 5.5]:
-		var cp2 := Vector3(x, ci - 1.6, 3.0)
-		K.tube(b.st(true, "steel"), cp2 + Vector3(0, 1.4, 0), cp2 + Vector3(0, 0.2, 0), 0.03, 0.03, 6, gold)
-		K.tube(b.st(true, "steel"), cp2, cp2 + Vector3(0, 0.25, 0), 0.7, 0.5, 16, gold)
-		K.disc(b.st(true, "glow"), cp2 + Vector3(0, -0.01, 0), Vector3.DOWN, 0.66, 16, K.lin("fff0c8"))
-	_label(b.root, "KASSA", Vector3(0, F + 3.3, cz - 0.15), 72, Color(0.95, 0.85, 0.55))
-	_finish(b, {"marble": _marble, "wood": _wood})
-	_light(b.root, Vector3(-5.0, 6.5, 1.0), 14.0, 1.1)
-	_light(b.root, Vector3(5.0, 6.5, 1.0), 14.0, 1.1)
-	_light(b.root, Vector3(0.0, 4.5, -6.5), 9.0, 0.8)
+		b.box(true, "glow", ap + Vector3(0.36, 1.62, 0), Vector3(0.01, 0.12, 0.84), K.lin(PAL[[3, 6, 2][i]]))
+	_label(b.root, "BANKOMAT 24/7", Vector3(-iw + 0.07, F + 2.3, 2.8), 40, Color(1, 1, 1), PI * 0.5)
+	b.box(true, "glow", Vector3(-iw + 0.06, F + 2.5, -2.6), Vector3(0.04, 2.0, 3.0), K.lin("0f1a2e"))
+	var rates := _label(b.root, "VALYUTA KURSLARI\nUSD     12 850\nEUR     13 940\nRUB          142\nKZT          25.6",
+		Vector3(-iw + 0.09, F + 2.5, -2.6), 34, Color(1.0, 0.85, 0.35), PI * 0.5)
+	rates.line_spacing = 6.0
+	_prop(b.root, "wall_clock", Vector3(-iw + 0.06, F + 3.95, -2.6), PI * 0.5, 2.2)
+	_prop(b.root, "sofa_03", Vector3(-iw + 0.55, F, 7.9), PI * 0.5)
+	_coll(b, Vector3(-iw + 0.55, F + 0.45, 7.9), Vector3(0.95, 0.9, 2.8))
+	_prop(b.root, "coffee_table_round_01", Vector3(-10.0, F, 7.9))
+	_coll(b, Vector3(-10.0, F + 0.25, 7.9), Vector3(1.2, 0.5, 1.2))
+	for z in [6.6, 9.2]:
+		_prop(b.root, "modern_arm_chair_01", Vector3(-8.4, F, z), -PI * 0.5)
+		_coll(b, Vector3(-8.4, F + 0.5, z), Vector3(0.9, 1.0, 0.85))
+	# a round information desk with a teal ring of light
+	var dc := Vector3(-4.5, F, 3.5)
+	K.tube(b.st(true, "paint"), dc, dc + Vector3(0, 1.05, 0), 1.1, 1.1, 28, K.lin("f6f6f4"), 0.25, false)
+	K.disc(b.st(true, "marble"), dc + Vector3(0, 1.06, 0), Vector3.UP, 1.18, 28, K.lin("2b2d33"))
+	K.tube(b.st(true, "glow"), dc + Vector3(0, 0.12, 0), dc + Vector3(0, 0.18, 0), 1.12, 1.12, 28, K.lin(PAL[0]), 0.25, false)
+	var dcs := CollisionShape3D.new()
+	var dcy := CylinderShape3D.new()
+	dcy.radius = 1.15
+	dcy.height = 1.1
+	dcs.shape = dcy
+	dcs.position = dc + Vector3(0, 0.55, 0)
+	b.body.add_child(dcs)
+	_label(b.root, "MA'LUMOT", dc + Vector3(0, 1.55, 1.05), 30, Color(1, 1, 1))
+	# a ticket machine for the queue
+	b.solid(true, "paint", Vector3(3.0, F + 0.7, 7.0), Vector3(0.55, 1.4, 0.4), K.lin("f2f2f2"))
+	b.box(true, "glow", Vector3(3.0, F + 1.1, 7.21), Vector3(0.4, 0.3, 0.01), K.lin(PAL[1]))
+	_label(b.root, "NAVBAT", Vector3(3.0, F + 1.55, 7.22), 22, Color(0.2, 0.2, 0.25))
+	# a lounge on the right, under the window
+	for x in [5.0, 7.6]:
+		_prop(b.root, "sofa_01", Vector3(x, F, 10.15), PI)
+		_coll(b, Vector3(x, F + 0.4, 10.15), Vector3(1.6, 0.8, 0.7))
+	_prop(b.root, "modern_coffee_table_01", Vector3(6.3, F, 9.0), PI * 0.5)
+	_coll(b, Vector3(6.3, F + 0.2, 9.0), Vector3(1.2, 0.4, 0.6))
+	for p in [Vector3(-12.0, F, 10.3), Vector3(-12.0, F, 5.5), Vector3(8.9, F, 10.3), Vector3(-7.0, F, -3.0), Vector3(7.0, F, -3.0)]:
+		K.tube(b.st(true, "paint"), p, p + Vector3(0, 0.55, 0), 0.32, 0.4, 16, K.lin(PAL[rng.randi() % PAL.size()]), 0.0)
+		_prop(b.root, "potted_plant_04", p + Vector3(0, 0.5, 0), rng.randf() * TAU, 4.5)
+		_coll(b, p + Vector3(0, 0.5, 0), Vector3(0.8, 1.0, 0.8))
+	# the teller counter: white, a teal line of light, glass above, four numbered windows
+	var cz := -4.6
+	b.solid(true, "paint", Vector3(0, F + 0.55, cz), Vector3(15.0, 1.1, 0.8), K.lin("f7f7f5"))
+	b.box(true, "marble", Vector3(0, F + 1.13, cz + 0.05), Vector3(15.2, 0.06, 1.0), K.lin("2b2d33"))
+	b.box(true, "glow", Vector3(0, F + 0.12, cz + 0.41), Vector3(15.0, 0.06, 0.02), K.lin(PAL[0]))
+	b.solid(true, "glass", Vector3(0, F + 1.78, cz - 0.2), Vector3(15.0, 1.25, 0.03), K.lin("d5e4ea"))
+	var wx := [-5.6, -1.9, 1.9, 5.6]
+	for i in 4:
+		var x: float = wx[i]
+		b.box(true, "glow", Vector3(x, F + 2.7, cz - 0.2), Vector3(0.9, 0.45, 0.04), K.lin(PAL[[0, 1, 2, 3][i]]))
+		_label(b.root, str(i + 1), Vector3(x, F + 2.7, cz - 0.17), 48, Color(1, 1, 1))
+		b.box(true, "paint", Vector3(x + 0.45, F + 1.42, cz - 0.4), Vector3(0.5, 0.34, 0.04), K.lin("15171a"))
+		b.box(true, "glow", Vector3(x + 0.45, F + 1.42, cz - 0.37), Vector3(0.44, 0.28, 0.01), K.lin("3a6ea8"))
+	_label(b.root, "KASSA", Vector3(0, F + 3.45, cz - 0.15), 64, Color(0.1, 0.55, 0.52))
+	# the back wall: the bank's name in light
+	_label(b.root, "QIROL BANK", Vector3(-6.0, F + 3.2, -idp + 0.06), 110, Color(1.0, 0.86, 0.45))
+	b.box(true, "glow", Vector3(-6.0, F + 2.35, -idp + 0.05), Vector3(7.5, 0.06, 0.02), K.lin(PAL[5]))
+	# two desks for the staff, with laptops
+	for x in [-9.0, -4.8]:
+		_prop(b.root, "metal_office_desk", Vector3(x, F, -8.2))
+		_prop(b.root, "classic_laptop", Vector3(x, F + 0.79, -8.2), PI, 0.8)
+		_prop(b.root, "greenchair_01", Vector3(x, F, -7.0), PI)
+		_coll(b, Vector3(x, F + 0.4, -8.2), Vector3(2.0, 0.8, 0.95))
+	# the vault: a steel room with a round door and a thick window onto shelves of gold and money
+	var vz := -7.6
+	var vcol := K.lin("5a6270")
+	var vh := L2 - 0.3 - F
+	b.solid(true, "paint", Vector3(1.75, F + vh * 0.5, vz), Vector3(0.5, vh, 0.3), vcol)
+	b.solid(true, "paint", Vector3(6.6, F + vh * 0.5, vz), Vector3(5.2, vh, 0.3), vcol)
+	b.solid(true, "paint", Vector3(3.0, F + 0.45, vz), Vector3(2.0, 0.9, 0.3), vcol)
+	b.solid(true, "paint", Vector3(3.0, (2.7 + F + vh) * 0.5, vz), Vector3(2.0, F + vh - 2.7, 0.3), vcol)
+	b.solid(true, "glass", Vector3(3.0, 1.8, vz), Vector3(2.0, 1.8, 0.06), K.lin("bcd6de"))
+	b.solid(true, "paint", Vector3(1.5, F + vh * 0.5, (vz - idp) * 0.5), Vector3(0.3, vh, idp + vz), vcol)
+	b.solid(true, "paint", Vector3(9.2, F + vh * 0.5, (vz - idp) * 0.5), Vector3(0.3, vh, idp + vz), vcol)
+	for lvl in 3:
+		var sy := F + 0.5 + lvl * 0.7
+		b.box(true, "steel", Vector3(5.3, sy, -10.1), Vector3(7.0, 0.04, 0.8), K.lin("b5bac0"))
+		for k in 12:
+			var gx := 2.2 + k * 0.55
+			if (k + lvl) % 3 == 0:
+				b.box(true, "paint", Vector3(gx, sy + 0.1, -10.1), Vector3(0.4, 0.16, 0.6), K.lin("3f7a3a"))
+			else:
+				b.box(true, "steel", Vector3(gx, sy + 0.06, -10.1), Vector3(0.42, 0.1, 0.2), K.lin("e0b24a"))
+				b.box(true, "steel", Vector3(gx, sy + 0.16, -10.1), Vector3(0.36, 0.1, 0.18), K.lin("e0b24a"))
+	b.box(true, "glow", Vector3(5.3, L2 - 0.33, -9.2), Vector3(6.5, 0.02, 2.4), K.lin("fff0c8"))
+	var vc := Vector3(6.4, F + 1.75, vz + 0.16)
+	K.disc(b.st(true, "steel"), vc + Vector3(0, 0, 0.05), Vector3.BACK, 1.5, 28, K.lin("8d9196"))
+	K.tube(b.st(true, "steel"), vc, vc + Vector3(0, 0, 0.05), 1.5, 1.5, 28, K.lin("6c7075"), 0.25, false)
+	K.disc(b.st(true, "steel"), vc + Vector3(0, 0, 0.09), Vector3.BACK, 1.15, 24, K.lin("a3a8ad"))
+	for k in 6:
+		var ang := TAU * k / 6.0
+		K.tube(b.st(true, "steel"), vc + Vector3(0, 0, 0.22), vc + Vector3(cos(ang) * 0.55, sin(ang) * 0.55, 0.22), 0.03, 0.03, 6, K.lin("c9ccd0"))
+	K.tube(b.st(true, "steel"), vc + Vector3(0, 0, 0.09), vc + Vector3(0, 0, 0.24), 0.12, 0.12, 12, K.lin("c9ccd0"))
+	for k in 8:
+		var a3 := TAU * k / 8.0
+		b.box(true, "steel", vc + Vector3(cos(a3) * 1.33, sin(a3) * 1.33, 0.12), Vector3(0.12, 0.12, 0.1), K.lin("b5b9bd"))
+	_label(b.root, "SEYF", Vector3(6.4, F + 3.85, vz + 0.17), 44, Color(1.0, 0.85, 0.4))
+	# safe-deposit boxes behind the stairs
+	for r in 5:
+		for k in 6:
+			var lp := Vector3(9.95 + k * 0.45, F + 0.45 + r * 0.5, -idp + 0.18)
+			b.box(true, "steel", lp, Vector3(0.42, 0.46, 0.3), K.lin("aab0b6"))
+			b.box(true, "steel", lp + Vector3(0, 0, 0.16), Vector3(0.06, 0.06, 0.03), K.lin("e0b24a"))
+	_coll(b, Vector3(11.1, F + 1.4, -idp + 0.18), Vector3(2.8, 2.6, 0.32))
+	_prop(b.root, "security_camera_01", Vector3(-iw + 0.3, L2 - 0.6, idp - 0.4), PI * 0.75)
+	_prop(b.root, "security_camera_01", Vector3(iw - 0.3, L2 - 0.6, -idp + 0.4), -PI * 0.25)
+
+	# ---- the business centre (second floor)
+	var mz := -6.0
+	b.solid(true, "glass", Vector3(-9.65, L2 + 2.2, mz), Vector3(6.1, 4.4, 0.04), K.lin("d5e4ea"))
+	b.solid(true, "glass", Vector3(-4.7, L2 + 2.2, mz), Vector3(1.4, 4.4, 0.04), K.lin("d5e4ea"))
+	b.solid(true, "glass", Vector3(-4.0, L2 + 2.2, (mz - idp) * 0.5), Vector3(0.04, 4.4, idp + mz), K.lin("d5e4ea"))
+	b.box(true, "steel", Vector3(-8.35, L2 + 4.42, mz), Vector3(8.7, 0.06, 0.08), K.lin("6f7882"))
+	b.box(true, "glow", Vector3(-8.35, L2 + 1.0, mz + 0.03), Vector3(8.7, 0.05, 0.01), K.lin(PAL[1]))
+	_label(b.root, "MAJLISLAR ZALI", Vector3(-9.0, L2 + 2.6, mz + 0.05), 40, Color(0.95, 0.5, 0.2))
+	b.solid(true, "wood", Vector3(-8.4, L2 + 0.74, -8.35), Vector3(5.0, 0.06, 1.4), K.lin("efe7dc"))
+	b.solid(true, "paint", Vector3(-8.4, L2 + 0.36, -8.35), Vector3(4.2, 0.7, 0.4), K.lin("2b2e35"))
+	for i in 3:
+		var x := -10.2 + i * 1.8
+		_prop(b.root, "greenchair_01", Vector3(x, L2, -7.3), PI)
+		_prop(b.root, "greenchair_01", Vector3(x, L2, -9.4))
+	b.box(true, "glow", Vector3(-8.4, L2 + 2.3, -idp + 0.05), Vector3(3.8, 2.1, 0.02), K.lin("13203a"))
+	for k in 6:
+		var bh := 0.3 + k * 0.22
+		b.box(true, "glow", Vector3(-9.8 + k * 0.5, L2 + 1.5 + bh * 0.5, -idp + 0.07), Vector3(0.32, bh, 0.01), K.lin(PAL[k]))
+	_label(b.root, "O'SISH  +38%", Vector3(-8.4, L2 + 3.0, -idp + 0.08), 30, Color(1, 1, 1))
+	# open-plan desks
+	for i in 3:
+		var x := 1.5 + i * 3.0
+		_prop(b.root, "metal_office_desk", Vector3(x, L2, -8.3))
+		_prop(b.root, "classic_laptop", Vector3(x - 0.4, L2 + 0.79, -8.3), PI, 0.8)
+		_prop(b.root, "potted_plant_04", Vector3(x + 0.7, L2 + 0.79, -8.4), rng.randf() * TAU, 1.0)
+		_coll(b, Vector3(x, L2 + 0.4, -8.3), Vector3(2.0, 0.8, 0.95))
+	_prop(b.root, "modern_arm_chair_01", Vector3(4.5, L2, -9.4))
+	# a bright corner of beanbags on a lime rug, and a lounge by the window
+	K.disc(b.st(true, "matte"), Vector3(-10.0, L2 + 0.004, 8.6), Vector3.UP, 2.0, 32, K.lin(PAL[4]))
+	for p in [Vector3(-11.4, L2, 8.0), Vector3(-10.0, L2, 9.7), Vector3(-8.6, L2, 8.1)]:
+		_prop(b.root, "ottoman_01", p, rng.randf() * TAU, 1.1)
+		_coll(b, p + Vector3(0, 0.33, 0), Vector3(0.9, 0.66, 0.9))
+	K.disc(b.st(true, "matte"), Vector3(9.4, L2 + 0.004, 8.7), Vector3.UP, 2.1, 32, K.lin(PAL[3]))
+	for x in [8.0, 10.6]:
+		_prop(b.root, "mid_century_lounge_chair", Vector3(x, L2, 9.6), PI)
+		_coll(b, Vector3(x, L2 + 0.5, 9.6), Vector3(1.0, 1.0, 1.1))
+	_prop(b.root, "modern_coffee_table_01", Vector3(9.3, L2, 8.1), PI * 0.5)
+	_coll(b, Vector3(9.3, L2 + 0.2, 8.1), Vector3(1.2, 0.4, 0.6))
+	for p in [Vector3(-7.0, L2, 10.3), Vector3(12.0, L2, 10.3), Vector3(6.8, L2, -2.0)]:
+		K.tube(b.st(true, "paint"), p, p + Vector3(0, 0.55, 0), 0.32, 0.4, 16, K.lin(PAL[rng.randi() % PAL.size()]), 0.0)
+		_prop(b.root, "potted_plant_04", p + Vector3(0, 0.5, 0), rng.randf() * TAU, 4.5)
+		_coll(b, p + Vector3(0, 0.5, 0), Vector3(0.8, 1.0, 0.8))
+
+	# ---- the VIP floor (third floor)
+	var vf := -5.5
+	b.solid(true, "glass", Vector3(4.4, L3 + 2.2, vf), Vector3(4.8, 4.4, 0.04), K.lin("d5e4ea"))
+	b.solid(true, "glass", Vector3(10.35, L3 + 2.2, vf), Vector3(4.7, 4.4, 0.04), K.lin("d5e4ea"))
+	b.solid(true, "glass", Vector3(2.0, L3 + 2.2, (vf - idp) * 0.5), Vector3(0.04, 4.4, idp + vf), K.lin("d5e4ea"))
+	b.box(true, "steel", Vector3(7.35, L3 + 4.42, vf), Vector3(10.7, 0.06, 0.08), K.lin("c9a24a"))
+	_label(b.root, "DIREKTOR", Vector3(4.4, L3 + 2.6, vf + 0.05), 38, Color(0.85, 0.65, 0.3))
+	_prop(b.root, "metal_office_desk", Vector3(7.4, L3, -8.6))
+	_prop(b.root, "classic_laptop", Vector3(7.4, L3 + 0.79, -8.6), PI, 0.8)
+	_coll(b, Vector3(7.4, L3 + 0.4, -8.6), Vector3(2.0, 0.8, 0.95))
+	_prop(b.root, "modern_arm_chair_01", Vector3(7.4, L3, -9.7))
+	for x in [6.4, 8.4]:
+		_prop(b.root, "mid_century_lounge_chair", Vector3(x, L3, -7.1), PI)
+	_prop(b.root, "sofa_03", Vector3(iw - 0.55, L3, -8.2), -PI * 0.5)
+	_coll(b, Vector3(iw - 0.55, L3 + 0.45, -8.2), Vector3(0.95, 0.9, 2.8))
+	for k in 3:
+		b.box(true, "glow", Vector3(4.2 + k * 1.6, L3 + 2.5, -idp + 0.06), Vector3(1.2, 1.6, 0.02), K.lin(PAL[[2, 5, 6][k]]))
+		b.box(true, "glow", Vector3(4.2 + k * 1.6, L3 + 2.5, -idp + 0.07), Vector3(0.7, 0.9, 0.01), K.lin(PAL[[3, 1, 0][k]]))
+	# the stock-market wall
+	b.box(true, "glow", Vector3(-6.4, L3 + 2.4, -idp + 0.06), Vector3(9.0, 3.2, 0.02), K.lin("0e1626"))
+	for k in 16:
+		var bh2 := 0.4 + absf(sin(k * 1.7)) * 1.6
+		b.box(true, "glow", Vector3(-10.2 + k * 0.5, L3 + 1.1 + bh2 * 0.5, -idp + 0.08), Vector3(0.3, bh2, 0.01),
+			K.lin("3bd16f" if sin(k * 2.3) > -0.3 else "e5484d"))
+	_label(b.root, "BIRJA   QRL +4.2%   USD 12 850   OLTIN +1.1%", Vector3(-6.4, L3 + 3.65, -idp + 0.09), 30, Color(1.0, 0.85, 0.35))
+	for x in [-9.0, -7.0, -5.0]:
+		_prop(b.root, "greenchair_01", Vector3(x, L3, -7.6), PI)
+	# the cafe: a bar with stools, little tables by the window
+	b.solid(true, "paint", Vector3(10.45, L3 + 0.52, 7.2), Vector3(3.9, 1.05, 0.7), K.lin("f7f7f5"))
+	b.box(true, "marble", Vector3(10.45, L3 + 1.07, 7.2), Vector3(4.0, 0.05, 0.85), K.lin("2b2d33"))
+	b.box(true, "glow", Vector3(10.45, L3 + 0.15, 7.56), Vector3(3.9, 0.06, 0.02), K.lin(PAL[2]))
+	b.solid(true, "paint", Vector3(10.5, L3 + 0.48, 5.4), Vector3(3.8, 0.95, 0.6), K.lin("3a2f2a"))
+	b.box(true, "steel", Vector3(9.6, L3 + 1.2, 5.4), Vector3(0.6, 0.5, 0.45), K.lin("c0c6cc"))
+	b.box(true, "glow", Vector3(11.4, L3 + 2.2, 5.1), Vector3(2.0, 1.0, 0.03), K.lin("2a1a14"))
+	_label(b.root, "KAFE\nQahva  $5\nChoy  $3", Vector3(11.4, L3 + 2.2, 5.13), 26, Color(1.0, 0.8, 0.45))
+	for k in 4:
+		_prop(b.root, "bar_chair_round_01", Vector3(9.0 + k * 1.0, L3, 8.1), rng.randf() * TAU)
+	_coll(b, Vector3(10.5, L3 + 0.4, 8.1), Vector3(3.9, 0.8, 0.5))
+	_prop(b.root, "coffee_table_round_01", Vector3(4.6, L3, 9.4), 0.0, 0.8)
+	_prop(b.root, "greenchair_01", Vector3(3.5, L3, 9.4), PI * 0.5)
+	_prop(b.root, "greenchair_01", Vector3(5.7, L3, 9.4), -PI * 0.5)
+	_coll(b, Vector3(4.6, L3 + 0.3, 9.4), Vector3(3.0, 0.6, 1.1))
+	_prop(b.root, "sofa_01", Vector3(-7.6, L3, 10.15), PI)
+	_coll(b, Vector3(-7.6, L3 + 0.4, 10.15), Vector3(1.6, 0.8, 0.7))
+	for p in [Vector3(-5.0, L3, 10.3), Vector3(2.0, L3, 10.3), Vector3(-6.8, L3, -2.0)]:
+		K.tube(b.st(true, "paint"), p, p + Vector3(0, 0.55, 0), 0.32, 0.4, 16, K.lin(PAL[rng.randi() % PAL.size()]), 0.0)
+		_prop(b.root, "potted_plant_04", p + Vector3(0, 0.5, 0), rng.randf() * TAU, 4.5)
+		_coll(b, p + Vector3(0, 0.5, 0), Vector3(0.8, 1.0, 0.8))
+	for k in 3:
+		_label(b.root, BANK_FLOORS[k], Vector3(-3.4, float(BANK_LV[k]) + 2.9, -1.05), 26, Color(1, 1, 1), PI)
+
+	_finish(b, {"marble": _marble, "wood": _wood, "tglass": _tglass})
+	_light(b.root, Vector3(0.0, 4.2, -2.5), 16.0, 1.0)
+	_light(b.root, Vector3(0.0, 4.2, 8.0), 13.0, 0.8)
+	_light(b.root, Vector3(0.0, 9.3, 2.0), 17.0, 0.9)
+	_light(b.root, Vector3(0.0, 14.3, 2.0), 17.0, 0.9)
 	var place := {"kind": "bank", "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 3.4, 3.6),
-		"half": Vector3(W * 0.5, H, D * 0.5), "staff": [], "people": [], "robbed": 0.0, "fear": 0.0}
-	# people: three tellers, a guard by the door, customers going between the queue, the ATMs and the benches
+		"half": Vector3(hw, R, hd), "levels": BANK_LV, "top": R, "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
+		"lift": {"cabin": cabin, "level": 0}}
+	# people: tellers, the desk, the offices, a barista; customers, a guard, visitors upstairs
 	if not _staff.is_empty():
-		for i in 3:
-			place.staff.append(_npc(b.root, _staff[i % _staff.size()], Vector3(-5.0 + i * 5.0, F, cz - 1.0), 0.0))
-		place.staff.append(_npc(b.root, _staff[3 % _staff.size()], Vector3(-6.0, F, -8.6), 0.0))
+		var sp := [[Vector3(-5.6, F, -5.5), 0.0], [Vector3(-1.9, F, -5.5), 0.0], [Vector3(1.9, F, -5.5), 0.0],
+			[Vector3(-4.5, F, 3.5), 0.0], [Vector3(-9.0, F, -9.2), 0.0], [Vector3(-11.6, L2, -8.35), PI * 0.5],
+			[Vector3(1.5, L2, -9.3), 0.0], [Vector3(10.4, L3, 6.3), 0.0], [Vector3(4.0, L3, -8.2), PI * 0.5]]
+		for i in sp.size():
+			place.staff.append(_npc(b.root, _staff[i % _staff.size()], sp[i][0], sp[i][1]))
 	if not _people.is_empty():
-		var g := _npc(b.root, _people[0], Vector3(3.0, F, fz - 1.4), PI)
-		place.people.append(g)
+		place.people.append(_npc(b.root, _people[0], Vector3(2.6, F, 9.6), PI))
 		var loops := [
-			[Vector3(-5.0, F, -2.6), Vector3(-6.0, F, 2.6), Vector3(-W * 0.5 + 1.5, F, 1.0)],
-			[Vector3(0.0, F, -2.6), Vector3(2.0, F, 5.0), Vector3(6.0, F, 4.8)],
-			[Vector3(5.0, F, -2.6), Vector3(-W * 0.5 + 1.5, F, 3.2), Vector3(-2.0, F, 6.5)],
-			[Vector3(-1.5, F, 7.0), Vector3(1.5, F, -2.0), Vector3(7.5, F, 0.5)],
+			[Vector3(-5.6, F, -3.3), Vector3(-10.9, F, 1.5), Vector3(-10.9, F, 4.5)],
+			[Vector3(-1.9, F, -3.3), Vector3(-2.0, F, 8.5), Vector3(3.0, F, 6.2), Vector3(2.6, F, -3.0)],
+			[Vector3(5.6, F, -3.3), Vector3(7.5, F, 4.0), Vector3(6.0, F, 7.6)],
+			[Vector3(-7.6, L2, -3.0), Vector3(7.6, L2, -3.0), Vector3(7.6, L2, 8.0), Vector3(-7.6, L2, 8.0)],
+			[Vector3(-7.6, L3, -3.0), Vector3(7.6, L3, -3.0), Vector3(7.6, L3, 8.0), Vector3(-7.6, L3, 8.0)],
 		]
 		for i in loops.size():
 			var lp: Array = loops[i]
-			var n := _npc(b.root, _people[(i + 1) % _people.size()], lp[0], 0.0, lp)
-			place.people.append(n)
+			place.people.append(_npc(b.root, _people[(i + 1) % _people.size()], lp[0], 0.0, lp))
 	places.append(place)
+
+
+## the bank's floor for a height (local y)
+func _level_of(y: float) -> int:
+	var k := 0
+	for i in BANK_LV.size():
+		if y > float(BANK_LV[i]) - 0.6:
+			k = i
+	return k
+
+
+## standing at a lift door: the floor the lift will take you to (0-based), or -1
+func lift_at(p: Vector3) -> int:
+	for place in places:
+		if not place.has("lift"):
+			continue
+		var l := (place.root as Node3D).to_local(p)
+		if absf(l.x) < 1.5 and l.z < -0.9 and l.z > -3.0 and l.y < BANK_ROOF and l.y > -1.0:
+			return (_level_of(l.y) + 1) % BANK_LV.size()
+	return -1
+
+
+## E at a lift door: up a floor (from the top, back down to the hall)
+func try_lift(p: Vector3) -> bool:
+	for place in places:
+		if not place.has("lift"):
+			continue
+		var root: Node3D = place.root
+		var l := root.to_local(p)
+		if not (absf(l.x) < 1.5 and l.z < -0.9 and l.z > -3.0 and l.y < BANK_ROOF and l.y > -1.0):
+			continue
+		var cur := _level_of(l.y)
+		var nxt := (cur + 1) % BANK_LV.size()
+		place.lift.level = nxt
+		var hero: CharacterBody3D = main.hero
+		hero.global_position = root.to_global(Vector3(l.x, l.y - float(BANK_LV[cur]) + float(BANK_LV[nxt]) + 0.05, l.z))
+		hero.velocity = Vector3.ZERO
+		hero.reset_physics_interpolation()
+		main.show_msg(BANK_FLOORS[nxt], 3.0)
+		_eat_note_t = 3.5
+		return true
+	return false
 
 
 # ---------------------------------------------------------------- the shop
@@ -969,7 +1384,16 @@ func keep_camera_in(pivot: Vector3, want: Vector3) -> Vector3:
 		var m := 0.55
 		l.x = clampf(l.x, -h.x + m, h.x - m)
 		l.z = clampf(l.z, -h.z + m, h.z - m)
-		l.y = clampf(l.y, 0.6, h.y - 0.45)
+		var lo := 0.6
+		var hi := h.y - 0.45
+		if place.has("levels"):
+			# a building of several floors: the camera stays on the floor the player is on
+			var pl := root.to_local(pivot)
+			var lv: Array = place.levels
+			var k := _level_of(pl.y)
+			lo = float(lv[k]) + 0.6
+			hi = (float(lv[k + 1]) if k + 1 < lv.size() else float(place.top)) - 0.75
+		l.y = clampf(l.y, lo, hi)
 		return root.to_global(l)
 	return want
 
@@ -987,6 +1411,10 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 		if not lk.is_empty() and main.hero.look != lk[1]:
 			main.show_msg("E — kiyinish: %s, %s" % [lk[2], ("$%d" % lk[3]) if int(lk[3]) > 0 else "bepul"], 3.5)
 			_eat_note_t = 4.0
+		var lf := lift_at(hero_pos)
+		if lf >= 0:
+			main.show_msg("E — lift: %d-qavatga" % (lf + 1), 3.0)
+			_eat_note_t = 3.5
 	for place in places:
 		var root: Node3D = place.root
 		var d := root.global_position.distance_to(hero_pos)
@@ -1002,6 +1430,9 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 			body.position = body.position.move_toward(target, dt * 2.2)
 		if d > 60.0:
 			continue
+		if place.has("lift"):
+			var cab: Node3D = place.lift.cabin
+			cab.position.y = move_toward(cab.position.y, float(BANK_LV[place.lift.level]), dt * 3.0)
 		for n in place.staff + place.people:
 			(n as Npc).tick(dt)
 		for lk in place.get("looks", []):

@@ -119,3 +119,9 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - `amb_cafe.ogg`: "Café Atmo_loop.wav" by hannagreen, https://freesound.org/s/394702/, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 - `amb_rain.ogg`: "Rain Loop" by qubodup, https://freesound.org/s/212580/, CC BY 3.0 (also offered as CC0).
 - `amb_storm.ogg`: "AMBIENT LOOP - Perfect Spectacular Hi-Quality Rain + Thunderstorm 001.mp3" by Arctura, https://freesound.org/s/39825/, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+
+## Bank interior (Godot v44)
+- assets/props: Poly Haven models bar_chair_round_01, classic_laptop, coffee_table_round_01, greenchair_01,
+  metal_office_desk, mid_century_lounge_chair, modern_arm_chair_01, modern_coffee_table_01, ottoman_01,
+  potted_plant_04, security_camera_01, sofa_01, sofa_03, wall_clock (https://polyhaven.com/models), CC0 1.0.
+  1K textures, converted from glTF to GLB.
