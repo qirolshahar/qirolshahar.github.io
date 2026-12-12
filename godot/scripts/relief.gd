@@ -331,6 +331,13 @@ func _build_mountain_road() -> void:
 		return
 	_ribbon(mtn, CW, false, _mats["ramp"], [[-1.0, 14.0]], 64, true)
 	_pillars_along(mtn, CW, false)
+	# lamps up the winding road, swapping sides, so it shows as a lit ribbon up the hill at night
+	var side := 1.0
+	for i in range(20, mtn.size() - 8, 11):
+		var t := _tangent(mtn, i, false)
+		var d := t.cross(Vector3.UP).normalized() * side
+		_lamps.append([mtn[i] + d * (CW / 2.0) + Vector3(0, 0.9, 0), atan2(-d.x, -d.z)])
+		side = -side
 	# the lookout: a round paved space with a low wall on the city side
 	var end := mtn[mtn.size() - 1]
 	var disc := CylinderMesh.new()
@@ -652,7 +659,7 @@ func _build_ring_road() -> void:
 	s = 0.0
 	for i in n:
 		var p := ring[i]
-		if i % 12 == 0:
+		if i % 9 == 0:
 			var t := _tangent(ring, i, true)
 			var outward := -Vector3(-t.z, 0, t.x).normalized()
 			_lamps.append([p + outward * (RW / 2.0) + Vector3(0, 0.9, 0), atan2(-outward.x, -outward.z)])
@@ -748,7 +755,7 @@ func _build_lamps(city: City) -> void:
 		lamp_heads.append(xf * Vector3(0, 8.45, 2.55))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	mmi.visibility_range_end = 700.0
+	# the multimesh sits at the origin, so a range would hide every ring lamp once the player is out on the ring
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
@@ -908,6 +915,9 @@ func set_night(k: float) -> void:
 		(_mats["sign"] as StandardMaterial3D).emission_energy_multiplier = 0.35 + k * 2.0
 	if _mats.has("crown"):
 		(_mats["crown"] as ShaderMaterial).set_shader_parameter("night", k)
+	# pale concrete catches the moon too strongly: dim it a little at night so the lamps lead
+	(_mats["barrier"] as StandardMaterial3D).albedo_color = Color(0.88, 0.87, 0.84).lerp(Color(0.5, 0.52, 0.56), k)
+	(_mats["concrete"] as StandardMaterial3D).albedo_color = Color(0.8, 0.78, 0.74).lerp(Color(0.46, 0.48, 0.52), k)
 
 
 # ---------------------------------------------------------------- trees
