@@ -1613,6 +1613,49 @@ func _ringtest() -> void:
 			break
 	print("RINGTEST loop travelled=", travelled, "/", n, " min_up=", snappedf(min_up, 0.01), " max_dy=", snappedf(max_dy, 0.01),
 		" slow_frames=", slow, " max_kmh=", int(max_kmh), " off_line=", snappedf(Vector2(c.global_position.x - rel.ring[idx].x, c.global_position.z - rel.ring[idx].z).length(), 0.1))
+	# the mountain road: from the ring junction up to the lookout
+	var m := rel.mtn
+	if m.size() > 10:
+		var dir0 := (m[3] - m[0])
+		dir0.y = 0.0
+		c.global_transform = Transform3D(Basis.looking_at(-dir0.normalized(), Vector3.UP), m[0] + Vector3(0, 0.7, 0) - dir0.normalized() * 14.0 + dir0.normalized().cross(Vector3.UP) * 2.5)
+		c.linear_velocity = Vector3.ZERO
+		c.angular_velocity = Vector3.ZERO
+		c.reset_physics_interpolation()
+		var mi := 0
+		var mslow := 0
+		var mmin_up := 1.0
+		var mmax_dy := 0.0
+		for f in 60 * 150:
+			await tree.physics_frame
+			var pos := c.global_position
+			var best := mi
+			var bd := 1e9
+			for k in 25:
+				var j := mini(mi + k, m.size() - 1)
+				var d := Vector2(m[j].x - pos.x, m[j].z - pos.z).length()
+				if d < bd:
+					bd = d
+					best = j
+			mi = best
+			if mi >= m.size() - 3:
+				break
+			var a := m[mini(mi + 5, m.size() - 1)]
+			var tg := a + (m[mini(mi + 6, m.size() - 1)] - m[mini(mi + 4, m.size() - 1)]).cross(Vector3.UP).normalized() * 2.5
+			var loc := c.global_transform.affine_inverse() * tg
+			var kmh := c.speed_kmh()
+			var t0 := (m[mini(mi + 2, m.size() - 1)] - m[mi]).normalized()
+			var t1 := (m[mini(mi + 16, m.size() - 1)] - m[mini(mi + 14, m.size() - 1)]).normalized()
+			var vmax := 70.0 if t0.dot(t1) > 0.95 else 42.0
+			c.drive(1.0 / 60.0, 0.9 if kmh < vmax else (-0.6 if kmh > vmax + 8.0 else 0.0), clampf(loc.x / maxf(loc.z, 4.0) * 2.5, -1.0, 1.0), false)
+			mmin_up = minf(mmin_up, c.global_transform.basis.y.y)
+			mmax_dy = maxf(mmax_dy, absf(pos.y - m[mi].y))
+			if kmh < 5.0 and f > 180:
+				mslow += 1
+				if mslow % 600 == 1:
+					print("RT slow at mi=", mi, " pos=", pos.snapped(Vector3.ONE * 0.1), " road_y=", snappedf(m[mi].y, 0.1), " fwd=", (-c.global_transform.basis.z).snapped(Vector3.ONE * 0.01))
+		print("RINGTEST mountain reached=", mi, "/", m.size() - 1, " y=", snappedf(c.global_position.y, 0.1), " top=", snappedf(m[m.size() - 1].y, 0.1),
+			" min_up=", snappedf(mmin_up, 0.01), " max_dy=", snappedf(mmax_dy, 0.01), " slow_frames=", mslow)
 	# ring traffic: stand by the ring for a while, then check the cars keep to the road and to their gaps
 	c.queue_free()
 	if ring_traffic:
@@ -1640,6 +1683,15 @@ func _ringtest() -> void:
 						min_gap = minf(min_gap, absf(wrapf(a.s - b.s, -ring_traffic.total / 2.0, ring_traffic.total / 2.0)))
 		print("RINGTEST traffic shown=", shown, "/", ring_traffic.items.size(), " min_same_lane_gap=", snappedf(min_gap, 0.1), " max_height_off=", snappedf(max_off, 0.01))
 	tree.quit()
+
+
+## from the ravine's floor beside the mountain road's bridge, looking up at it
+func _view_ravine() -> void:
+	var rel: Relief = city.relief
+	var c: Vector2 = rel._rv_a + rel._rv_d * 90.0
+	var y := rel.height(c.x, c.y)
+	var to := Vector3(rel._rv_a.x - c.x, 0, rel._rv_a.y - c.y)
+	_view_at(Vector3(c.x, y + 0.2, c.y), atan2(-to.x, -to.z), -0.3)
 
 
 # screenshots for checking the look (godot -- --shots=<dir>)
@@ -1678,6 +1730,9 @@ func _shots(dir: String) -> void:
 		["sign", func(): _view_at(Vector3(4.0, Relief.ring_y(Vector2(0.0, -650.0)) + 0.2, -640.0), 0.0, 0.1)],
 		["avenue", func(): _view_at(Vector3(3.0, 0.2, -380.0), 0.0, 0.06)],
 		["rampsign", func(): _view_at(Vector3(530.0, 0.2, 6.0), -PI / 2.0, 0.05)],
+		["mtnroad", func(): _view_at(city.relief.mtn[40] + Vector3(0, 0.2, 0), atan2(-(city.relief.mtn[48] - city.relief.mtn[40]).x, -(city.relief.mtn[48] - city.relief.mtn[40]).z), 0.02)],
+		["ravine", func(): _view_ravine()],
+		["lookout", func(): _view_at(city.relief.mtn[city.relief.mtn.size() - 1] + Vector3(0, 0.2, 21.0), PI, 0.2)],
 		["hills", func(): _view_at(Vector3(-646.0, Relief.ring_y(Vector2(-650.0, -380.0)) + 0.2, -380.0), PI / 2.0 + 0.4, -0.02)],
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
 		["bank", func(): _view_place("bank", Vector3(0, 0.2, 7.5), 0.02)],

@@ -82,6 +82,17 @@ func nearest_s(p: Vector3) -> Array:
 	return [best * STEP, sqrt(bd)]
 
 
+func _lane_clear(it: Dictionary, k: int, gap: float) -> bool:
+	for j in items.size():
+		if j == k:
+			continue
+		var o: Dictionary = items[j]
+		if o.lane == it.lane and o.dir == it.dir and is_instance_valid(o.car) and (o.car as Node3D).visible:
+			if absf(wrapf(o.s - it.s, -total / 2.0, total / 2.0)) < gap:
+				return false
+	return true
+
+
 func _place(it: Dictionary) -> void:
 	var t: TrafficCar = it.car
 	var sm := _sample(it.s)
@@ -132,8 +143,12 @@ func step(dt: float, focus: Vector3, player_car: Car) -> void:
 		var rel := wrapf(it.s - ps, -total / 2.0, total / 2.0)
 		if not _active or not t.visible or absf(rel) > NEAR:
 			# (re)start it out of sight: behind the player for its direction, spread along its lane
-			var back: float = -it.dir * _rng.randf_range(NEAR * 0.55, NEAR * 0.95) if _active else _rng.randf_range(-NEAR, NEAR)
-			it.s = ps + back
+			# a few tries for a spot clear of the other cars in the same lane
+			for attempt in 8:
+				var back: float = -it.dir * _rng.randf_range(NEAR * 0.55, NEAR * 0.95) if _active else _rng.randf_range(-NEAR, NEAR)
+				it.s = ps + back
+				if _lane_clear(it, k, 28.0):
+					break
 			t.visible = true
 			_place(it)
 			t.reset_physics_interpolation()

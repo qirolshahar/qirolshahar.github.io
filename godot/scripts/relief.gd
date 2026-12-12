@@ -34,6 +34,12 @@ var _road_faces := PackedVector3Array()   ## collision triangles of roads, decks
 var _pillars: Array = []                  ## Transform3D of bridge pillars (unit cylinder scaled)
 var _lamps: Array = []
 var _beams: Array = []                    ## Transform3D of the cross beams on top of each pair of pillars
+var mtn := PackedVector3Array()          ## the mountain road's centre line, from the ring up to the lookout
+var _mtn_ready := false
+var _mtn_cells := {}                      ## Vector2i(cell) -> segment indices near it
+var _rv_a := Vector2.ZERO                 ## the ravine the mountain road bridges: a line through _rv_a along _rv_d
+var _rv_d := Vector2.RIGHT
+var _rv_on := false
 
 
 func build(city: City) -> void:
@@ -47,18 +53,21 @@ func build(city: City) -> void:
 	_make_river()
 	_make_ring()
 	_make_ramps()
+	_make_mountain_road()
 	_build_terrain()
 	_build_far_terrain()
 	_build_water()
 	_build_ring_road()
 	_build_ramps()
+	_build_mountain_road()
 	_build_pillars()
 	_build_lamps(city)
 	_build_hill_sign()
 	_build_ramp_signs()
 	_plant(city)
 	_build_collision()
-	print("RELIEF built in ", Time.get_ticks_msec() - t0, " ms, trees=", tree_count, " pillars=", _pillars.size())
+	print("RELIEF built in ", Time.get_ticks_msec() - t0, " ms, trees=", tree_count, " pillars=", _pillars.size(),
+		" mountain road=", mtn.size() * int(STEP), "m top=", snappedf(mtn[mtn.size() - 1].y, 0.1) if mtn.size() > 0 else 0.0)
 
 
 # ---------------------------------------------------------------- shapes
@@ -162,6 +171,10 @@ func height(x: float, z: float) -> float:
 		for c in CORNER_H:
 			var cp := Vector2(c.x, c.y) * R
 			h += float(CORNER_H[c]) * 1.3 * exp(-(p - cp).length_squared() / (2.0 * 220.0 * 220.0)) * smoothstep(0.0, 50.0, sd)
+		if _rv_on:
+			h -= _ravine(p)
+	if _mtn_ready and z < -620.0 and x > -260.0 and x < 640.0:
+		h = _mtn_ground(p, h)
 	# the ring road's embankment
 	var yr := ring_y(ring_near(p))
 	var w := 1.0 - smoothstep(RW / 2.0 + 5.0, RW / 2.0 + 48.0, absf(sd))
@@ -183,6 +196,176 @@ func height(x: float, z: float) -> float:
 		h = lerpf(BED_Y, h, smoothstep(10.0, 30.0, dv))
 	# meet the city's edge level
 	return lerpf(-0.03, h, smoothstep(EDGE, EDGE + 10.0, maxf(absf(x), absf(z))))
+
+
+# ---------------------------------------------------------------- mountain road
+## from the north side of the ring, a two-lane road winds up the hills, crosses a ravine on a tall bridge and ends
+## at a lookout behind the big letters, looking back over them at the city
+const MTN_CTRL := [Vector2(130, -658), Vector2(132, -700), Vector2(160, -800), Vector2(250, -890), Vector2(370, -950),
+	Vector2(460, -1040), Vector2(490, -1160), Vector2(420, -1270), Vector2(290, -1325), Vector2(150, -1330),
+	Vector2(40, -1300), Vector2(-10, -1285)]
+const MTN_GRADE := 0.085
+const LOOKOUT_R := 26.0
+
+
+func _make_mountain_road() -> void:
+	# a smooth curve through the control points (Catmull-Rom), sampled about every STEP metres
+	var flat := PackedVector2Array()
+	var c := MTN_CTRL
+	for i in c.size() - 1:
+		var p0: Vector2 = c[maxi(i - 1, 0)]
+		var p1: Vector2 = c[i]
+		var p2: Vector2 = c[i + 1]
+		var p3: Vector2 = c[mini(i + 2, c.size() - 1)]
+		var segs := maxi(2, int(p1.distance_to(p2) / STEP))
+		for k in segs:
+			var t := float(k) / segs
+			var t2 := t * t
+			var t3 := t2 * t
+			flat.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	flat.append(c[c.size() - 1])
+	var n := flat.size()
+	# heights: the natural ground, smoothed, with the climb limited; the ravine is crossed level
+	var raw := PackedFloat32Array()
+	raw.resize(n)
+	for i in n:
+		raw[i] = height(flat[i].x, flat[i].y)
+	var ys := PackedFloat32Array()
+	ys.resize(n)
+	for i in n:
+		var acc := 0.0
+		var cnt := 0
+		for k in range(maxi(0, i - 12), mini(n, i + 13)):
+			acc += raw[k]
+			cnt += 1
+		ys[i] = acc / cnt
+	ys[0] = ring_y(ring_near(flat[0]))
+	for i in range(1, n):
+		var lim := Vector2(flat[i] - flat[i - 1]).length() * MTN_GRADE
+		ys[i] = clampf(ys[i], ys[i - 1] - lim, ys[i - 1] + lim)
+	# the first metres run level off the ring
+	for i in mini(4, n):
+		ys[i] = ys[0]
+	for i in range(4, n):
+		var lim := Vector2(flat[i] - flat[i - 1]).length() * MTN_GRADE
+		ys[i] = clampf(ys[i], ys[i - 1] - lim, ys[i - 1] + lim)
+	# the lookout is level with the road where the road reaches it
+	var lend := flat[n - 1]
+	for i in n:
+		if flat[i].distance_to(lend) < LOOKOUT_R + 4.0:
+			for j in range(i + 1, n):
+				ys[j] = ys[i]
+			break
+	for i in n:
+		mtn.append(Vector3(flat[i].x, ys[i], flat[i].y))
+	# the ravine: across the road about two fifths of the way up
+	var ri := int(n * 0.42)
+	var t := (flat[mini(ri + 1, n - 1)] - flat[maxi(ri - 1, 0)]).normalized()
+	_rv_a = flat[ri]
+	_rv_d = Vector2(-t.y, t.x)
+	_rv_on = true
+	# segments by 50 m cell, for quick nearest-point lookups
+	for i in n - 1:
+		var a := flat[i]
+		var b := flat[i + 1]
+		var lo := Vector2i(floori((minf(a.x, b.x) - 60.0) / 50.0), floori((minf(a.y, b.y) - 60.0) / 50.0))
+		var hi := Vector2i(floori((maxf(a.x, b.x) + 60.0) / 50.0), floori((maxf(a.y, b.y) + 60.0) / 50.0))
+		for cx in range(lo.x, hi.x + 1):
+			for cz in range(lo.y, hi.y + 1):
+				var key := Vector2i(cx, cz)
+				if not _mtn_cells.has(key):
+					_mtn_cells[key] = []
+				(_mtn_cells[key] as Array).append(i)
+	_mtn_ready = true
+
+
+## how much the ravine lowers the ground at p
+func _ravine(p: Vector2) -> float:
+	var q := p - _rv_a
+	var along := q.dot(_rv_d)
+	var across := q.dot(Vector2(_rv_d.y, -_rv_d.x))
+	return 52.0 * exp(-across * across / (2.0 * 18.0 * 18.0)) * (1.0 - smoothstep(220.0, 420.0, absf(along)))
+
+
+## distance from p to the mountain road's centre line and the road's height there (or [1e9, 0])
+func _mtn_near(p: Vector2) -> Array:
+	var key := Vector2i(floori(p.x / 50.0), floori(p.y / 50.0))
+	if not _mtn_cells.has(key):
+		return [1e9, 0.0, -1]
+	var bd := 1e9
+	var by := 0.0
+	var bi := -1
+	for i: int in _mtn_cells[key]:
+		var a := Vector2(mtn[i].x, mtn[i].z)
+		var b := Vector2(mtn[i + 1].x, mtn[i + 1].z)
+		var ab := b - a
+		var f := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+		var d := p.distance_to(a + ab * f)
+		if d < bd:
+			bd = d
+			by = lerpf(mtn[i].y, mtn[i + 1].y, f)
+			bi = i
+	return [bd, by, bi]
+
+
+## the ground cut down to the road and filled up under it (but left open under the ravine bridge), and the lookout
+func _mtn_ground(p: Vector2, h: float) -> float:
+	var q := _mtn_near(p)
+	var end := Vector2(mtn[mtn.size() - 1].x, mtn[mtn.size() - 1].z)
+	var de := p.distance_to(end)
+	if de < LOOKOUT_R + 40.0:
+		h = lerpf(h, mtn[mtn.size() - 1].y - 0.3, 1.0 - smoothstep(LOOKOUT_R - 2.0, LOOKOUT_R + 10.0, de))
+	if q[0] > CW / 2.0 + 46.0:
+		return h
+	var ry: float = q[1] - 0.3
+	var w := 1.0 - smoothstep(CW / 2.0 + 3.0, CW / 2.0 + 44.0, q[0])
+	if h < ry:
+		# no fill in the ravine, so the bridge stands over open air
+		var rv := absf((p - _rv_a).dot(Vector2(_rv_d.y, -_rv_d.x)))
+		w *= smoothstep(28.0, 70.0, rv)
+	return lerpf(h, ry, w)
+
+
+func _build_mountain_road() -> void:
+	if mtn.size() < 2:
+		return
+	_ribbon(mtn, CW, false, _mats["ramp"], [[-1.0, 14.0]], 64, true)
+	_pillars_along(mtn, CW, false)
+	# the lookout: a round paved space with a low wall on the city side
+	var end := mtn[mtn.size() - 1]
+	var disc := CylinderMesh.new()
+	disc.top_radius = LOOKOUT_R
+	disc.bottom_radius = LOOKOUT_R
+	disc.height = 0.6
+	disc.radial_segments = 40
+	disc.material = _mats["pave"]
+	var dm := MeshInstance3D.new()
+	dm.mesh = disc
+	dm.position = end + Vector3(0, -0.29, 0)
+	add_child(dm)
+	var pad := CylinderShape3D.new()
+	pad.radius = LOOKOUT_R
+	pad.height = 0.6
+	var pb := StaticBody3D.new()
+	var pcs := CollisionShape3D.new()
+	pcs.shape = pad
+	pb.add_child(pcs)
+	pb.position = dm.position
+	add_child(pb)
+	# a low wall round the south half, facing the city over the letters
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 24
+	for k in segs:
+		var a0 := PI * 0.08 + PI * 0.84 * k / segs
+		var a1 := PI * 0.08 + PI * 0.84 * (k + 1) / segs
+		var pa := end + Vector3(cos(a0), 0, sin(a0)) * (LOOKOUT_R - 0.4)
+		var pb2 := end + Vector3(cos(a1), 0, sin(a1)) * (LOOKOUT_R - 0.4)
+		_barrier(st, pa, pb2, Vector3(cos((a0 + a1) * 0.5), 0, sin((a0 + a1) * 0.5)))
+	var wm := MeshInstance3D.new()
+	wm.mesh = st.commit()
+	wm.material_override = _mats["barrier"]
+	add_child(wm)
 
 
 ## the ground height under a point, read from the baked grid (only inside the near terrain)
@@ -228,6 +411,15 @@ func _make_materials(city: City) -> void:
 	barrier.roughness = 0.8
 	barrier.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mats["barrier"] = barrier
+	var pave := StandardMaterial3D.new()
+	pave.albedo_texture = city._tex("pave_c.jpg")
+	pave.normal_enabled = true
+	pave.normal_texture = city._tex("pave_n.jpg")
+	pave.uv1_triplanar = true
+	pave.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	pave.albedo_color = Color(0.86, 0.8, 0.72)
+	pave.roughness = 0.85
+	_mats["pave"] = pave
 	var water := ShaderMaterial.new()
 	water.shader = load("res://shaders/water.gdshader")
 	_mats["water"] = water
@@ -339,7 +531,7 @@ func _build_water() -> void:
 # ---------------------------------------------------------------- roads
 ## a road strip along a centre line: top (uv: metres across, metres along), side skirts and, where asked, barriers.
 ## gaps: Array of [from, to] distances along where the left (inner) barrier is left out
-func _ribbon(pts: PackedVector3Array, width: float, closed: bool, mat: Material, left_gaps: Array, chunk := 50, both := false) -> void:
+func _ribbon(pts: PackedVector3Array, width: float, closed: bool, mat: Material, left_gaps: Array, chunk := 50, both := false, right_gaps := []) -> void:
 	var n := pts.size()
 	var cnt := n if closed else n - 1
 	var s := 0.0
@@ -385,6 +577,10 @@ func _ribbon(pts: PackedVector3Array, width: float, closed: bool, mat: Material,
 				var gap := false
 				if sgn > 0.0 or both:
 					for g in left_gaps:
+						if s + seg > g[0] and s < g[1]:
+							gap = true
+				if sgn < 0.0:
+					for g in right_gaps:
 						if s + seg > g[0] and s < g[1]:
 							gap = true
 				if not gap:
@@ -437,10 +633,13 @@ func _tangent(pts: PackedVector3Array, i: int, closed: bool) -> Vector3:
 func _build_ring_road() -> void:
 	# inner barrier gaps where each ramp comes in: distances along the loop
 	var gaps: Array = []
+	var out_gaps: Array = []
 	var s := 0.0
 	var n := ring.size()
 	for i in n:
 		var p := ring[i]
+		if not mtn.is_empty() and absf(p.x - mtn[0].x) < CW / 2.0 + 1.5 and absf(p.z - mtn[0].z) < RW:
+			out_gaps.append([s - 2.0, s + 2.0])
 		for r in ramps:
 			var c := Vector2(r[1].x, r[1].z)
 			var near := ring_near(c)
@@ -448,7 +647,7 @@ func _build_ring_road() -> void:
 				gaps.append([s - 2.0, s + 2.0])
 		s += p.distance_to(ring[(i + 1) % n])
 	# the loop runs clockwise seen from above, so its left side is the inside of the ring
-	_ribbon(ring, RW, true, _mats["ring"], gaps)
+	_ribbon(ring, RW, true, _mats["ring"], gaps, 50, false, out_gaps)
 	_pillars_along(ring, RW, true)
 	s = 0.0
 	for i in n:

@@ -15,7 +15,7 @@ const ROAD_Y := 0.0
 ## light = the OpenGL renderer for PCs without a graphics card: shorter draw distances
 var light := false
 var TREE_RANGE := 260.0
-var BUILDING_RANGE := 950.0
+var BUILDING_RANGE := 1450.0   ## the city-wide building meshes: far enough to see the skyline from the hills
 var PROP_RANGE := 110.0
 
 const MODELS := {

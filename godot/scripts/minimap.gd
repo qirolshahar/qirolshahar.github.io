@@ -93,6 +93,11 @@ func _draw_map() -> void:
 			rg.append(Vector2(rel.ring[i].x, rel.ring[i].z) - off)
 		rg.append(rg[0])
 		_inner.draw_polyline(rg, ROAD, Relief.RW)
+		var mr := PackedVector2Array()
+		for i in range(0, rel.mtn.size(), 3):
+			mr.append(Vector2(rel.mtn[i].x, rel.mtn[i].z) - off)
+		if mr.size() > 1:
+			_inner.draw_polyline(mr, ROAD, Relief.CW)
 	var w := City.PITCH - 2.0 * City.RH
 	var view := R * metres_per_px * 1.45
 	for b in main.city.blocks:
