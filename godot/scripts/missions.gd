@@ -377,7 +377,30 @@ func _end(ok: bool, why := "") -> void:
 func on_robbed(kind: String) -> void:
 	if active == kind and step == 0:
 		step = 1
-		objective = "Politsiyadan qutuling — yulduzlar o'chsin"
+		if kind == "bank":
+			objective = "Seyfni burg'ulang (kassa ortidagi eshik, E) yoki qochib qutuling"
+		else:
+			objective = "Politsiyadan qutuling — yulduzlar o'chsin"
+
+
+## the bank vault reports each stage: drill, open, loot, safe
+func on_heist(what: String) -> void:
+	if active != "bank":
+		return
+	match what:
+		"drill":
+			step = 2
+			objective = "Burg'u ishlayapti — seyf yonida turing"
+		"open":
+			step = 3
+			objective = "Seyf ochildi — ichkariga kiring va pulni oling (E)"
+		"loot":
+			step = 4
+			_reward = REWARD.bank * 2
+			objective = "Sumka bilan politsiyadan qutuling — yulduzlar o'chsin"
+		"safe":
+			if step == 4:
+				_end(true)
 
 
 func on_respawn() -> void:
@@ -469,6 +492,9 @@ func tick(dt: float) -> void:
 		"bank", "shop":
 			if step == 1 and main.police.stars == 0:
 				_end(true)
+			elif active == "bank" and step in [2, 3] and main.police.stars == 0 \
+					and main.interiors._heist_state() == 0:
+				_end(false, "seyf yopilib qoldi")
 		"delivery":
 			if step == 0:
 				if main.car != null:

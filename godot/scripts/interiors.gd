@@ -6,6 +6,7 @@ extends Node3D
 
 signal robbed(kind: String, amount: int)
 signal message(text: String)
+signal heist(step: String)     ## the bank job: "drill", "open", "loot", "safe"
 
 const K := preload("res://scripts/meshkit.gd")
 
@@ -616,7 +617,13 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	var vcol := K.lin("5a6270")
 	var vh := L2 - 0.3 - F
 	b.solid(true, "paint", Vector3(1.75, F + vh * 0.5, vz), Vector3(0.5, vh, 0.3), vcol)
-	b.solid(true, "paint", Vector3(6.6, F + vh * 0.5, vz), Vector3(5.2, vh, 0.3), vcol)
+	# the vault's doorway (x 5.4..7.4, 2.6 m high) with a steel frame; the door itself swings on a hinge
+	b.solid(true, "paint", Vector3(4.7, F + vh * 0.5, vz), Vector3(1.4, vh, 0.3), vcol)
+	b.solid(true, "paint", Vector3(8.3, F + vh * 0.5, vz), Vector3(1.8, vh, 0.3), vcol)
+	b.solid(true, "paint", Vector3(6.4, (F + 2.6 + F + vh) * 0.5, vz), Vector3(2.0, vh - 2.6, 0.3), vcol)
+	for fx in [5.32, 7.48]:
+		b.box(true, "steel", Vector3(fx, F + 1.34, vz + 0.17), Vector3(0.16, 2.68, 0.05), K.lin("b5b9bd"))
+	b.box(true, "steel", Vector3(6.4, F + 2.68, vz + 0.17), Vector3(2.32, 0.16, 0.05), K.lin("b5b9bd"))
 	b.solid(true, "paint", Vector3(3.0, F + 0.45, vz), Vector3(2.0, 0.9, 0.3), vcol)
 	b.solid(true, "paint", Vector3(3.0, (2.7 + F + vh) * 0.5, vz), Vector3(2.0, F + vh - 2.7, 0.3), vcol)
 	b.solid(true, "glass", Vector3(3.0, 1.8, vz), Vector3(2.0, 1.8, 0.06), K.lin("bcd6de"))
@@ -633,18 +640,9 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 				b.box(true, "steel", Vector3(gx, sy + 0.06, -10.1), Vector3(0.42, 0.1, 0.2), K.lin("e0b24a"))
 				b.box(true, "steel", Vector3(gx, sy + 0.16, -10.1), Vector3(0.36, 0.1, 0.18), K.lin("e0b24a"))
 	b.box(true, "glow", Vector3(5.3, L2 - 0.33, -9.2), Vector3(6.5, 0.02, 2.4), K.lin("fff0c8"))
-	var vc := Vector3(6.4, F + 1.75, vz + 0.16)
-	K.disc(b.st(true, "steel"), vc + Vector3(0, 0, 0.05), Vector3.BACK, 1.5, 28, K.lin("8d9196"))
-	K.tube(b.st(true, "steel"), vc, vc + Vector3(0, 0, 0.05), 1.5, 1.5, 28, K.lin("6c7075"), 0.25, false)
-	K.disc(b.st(true, "steel"), vc + Vector3(0, 0, 0.09), Vector3.BACK, 1.15, 24, K.lin("a3a8ad"))
-	for k in 6:
-		var ang := TAU * k / 6.0
-		K.tube(b.st(true, "steel"), vc + Vector3(0, 0, 0.22), vc + Vector3(cos(ang) * 0.55, sin(ang) * 0.55, 0.22), 0.03, 0.03, 6, K.lin("c9ccd0"))
-	K.tube(b.st(true, "steel"), vc + Vector3(0, 0, 0.09), vc + Vector3(0, 0, 0.24), 0.12, 0.12, 12, K.lin("c9ccd0"))
-	for k in 8:
-		var a3 := TAU * k / 8.0
-		b.box(true, "steel", vc + Vector3(cos(a3) * 1.33, sin(a3) * 1.33, 0.12), Vector3(0.12, 0.12, 0.1), K.lin("b5b9bd"))
 	_label(b.root, "SEYF", Vector3(6.4, F + 3.85, vz + 0.17), 44, Color(1.0, 0.85, 0.4))
+	_coll(b, Vector3(5.3, F + 1.1, -10.1), Vector3(7.0, 2.2, 0.8))
+	var heist := _vault_kit(b.root, Vector3(7.4, F, vz), F, idp)
 	# safe-deposit boxes behind the stairs
 	for r in 5:
 		for k in 6:
@@ -756,7 +754,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	_light(b.root, Vector3(0.0, 14.3, 2.0), 17.0, 0.9)
 	var place := {"kind": "bank", "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 3.4, 3.6),
 		"half": Vector3(hw, R, hd), "levels": BANK_LV, "top": R, "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
-		"lift": {"cabin": cabin, "level": 0}}
+		"lift": {"cabin": cabin, "level": 0}, "heist": heist}
 	# people: tellers, the desk, the offices, a barista; customers, a guard, visitors upstairs
 	if not _staff.is_empty():
 		var sp := [[Vector3(-5.6, F, -5.5), 0.0], [Vector3(-1.9, F, -5.5), 0.0], [Vector3(1.9, F, -5.5), 0.0],
@@ -819,6 +817,378 @@ func try_lift(p: Vector3) -> bool:
 		_eat_note_t = 3.5
 		return true
 	return false
+
+
+# ---------------------------------------------------------------- the bank job
+## Holding up a teller sets off the alarm; then the vault behind the counter can be drilled (stay beside the drill),
+## the steel door swings open, the money goes into a bag on the player's back, and it is theirs once the police
+## lose them. Caught or killed, the bag is lost.
+const DRILL_TIME := 12.0
+const VAULT_FRONT := Vector3(6.4, 0.15, -6.9)
+const LOOT := Vector3(4.3, 0.15, -8.95)
+var carried := 0               ## money in the bag, not yet the player's
+var _bag: Node3D = null
+static var _alarm_wav: AudioStreamWAV = null
+static var _drill_wav: AudioStreamWAV = null
+
+
+static func _wav(data: PackedFloat32Array, rate: int) -> AudioStreamWAV:
+	var bytes := PackedByteArray()
+	bytes.resize(data.size() * 2)
+	for i in data.size():
+		bytes.encode_s16(i * 2, int(clampf(data[i], -1.0, 1.0) * 26000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = bytes
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = data.size()
+	return w
+
+
+## an alarm bell: two tones, struck fast
+static func _make_alarm() -> AudioStreamWAV:
+	var rate := 22050
+	var n := int(rate * 1.2)
+	var d := PackedFloat32Array()
+	d.resize(n)
+	var ph := 0.0
+	for i in n:
+		var t := float(i) / rate
+		var f := 940.0 if t < 0.6 else 760.0
+		ph += f / rate * TAU
+		var strike := exp(-fmod(t, 1.0 / 16.0) * 40.0)
+		d[i] = (sin(ph) * 0.6 + sin(ph * 2.76) * 0.25 + sin(ph * 5.4) * 0.1) * (0.35 + 0.65 * strike)
+	return _wav(d, rate)
+
+
+## a heavy drill: a rough low motor with grinding on top
+static func _make_drill() -> AudioStreamWAV:
+	var rate := 22050
+	var n := int(rate * 0.5)
+	var d := PackedFloat32Array()
+	d.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var ph := 0.0
+	var nz := 0.0
+	for i in n:
+		ph += 142.0 / rate
+		var saw := fposmod(ph, 1.0) * 2.0 - 1.0
+		nz = lerpf(nz, rng.randf_range(-1.0, 1.0), 0.35)
+		var grind := nz * (0.5 + 0.5 * sin(float(i) / rate * TAU * 26.0))
+		d[i] = saw * 0.38 + sin(ph * TAU * 2.0) * 0.2 + grind * 0.35
+	return _wav(d, rate)
+
+
+func _kit_mesh(parts: Dictionary, range_end := 70.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = StreetKit.finish(parts)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = range_end
+	return mi
+
+
+## the vault door on its hinge, the drill, the money trolley, the alarm's lights and sounds
+func _vault_kit(root: Node3D, hinge: Vector3, F: float, idp: float) -> Dictionary:
+	# the door: 2.0 x 2.6 m of steel, its round lock wheel and bolts facing the hall
+	var door := AnimatableBody3D.new()
+	door.sync_to_physics = false
+	door.position = hinge
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(2.0, 2.6, 0.3)
+	cs.shape = sh
+	cs.position = Vector3(-1.0, 1.3, 0.0)
+	door.add_child(cs)
+	var dp := {}
+	var ds := StreetKit._st(dp, "steel")
+	K.box(ds, Vector3(-1.0, 1.3, 0.0), Vector3(1.96, 2.56, 0.28), K.lin("8d9196"))
+	var c := Vector3(-1.0, 1.3, 0.15)
+	K.disc(ds, c + Vector3(0, 0, 0.01), Vector3.BACK, 0.92, 28, K.lin("a3a8ad"))
+	K.tube(ds, c, c + Vector3(0, 0, 0.06), 0.92, 0.92, 28, K.lin("6c7075"), 0.25, false)
+	K.disc(ds, c + Vector3(0, 0, 0.07), Vector3.BACK, 0.7, 24, K.lin("bfc3c7"))
+	for k in 6:
+		var ang := TAU * k / 6.0
+		K.tube(ds, c + Vector3(0, 0, 0.2), c + Vector3(cos(ang) * 0.5, sin(ang) * 0.5, 0.2), 0.03, 0.03, 6, K.lin("d9dcdf"))
+	K.tube(ds, c + Vector3(0, 0, 0.07), c + Vector3(0, 0, 0.24), 0.1, 0.1, 12, K.lin("d9dcdf"))
+	for k in 10:
+		var a3 := TAU * k / 10.0
+		K.box(ds, c + Vector3(cos(a3) * 0.82, sin(a3) * 0.82, 0.08), Vector3(0.09, 0.09, 0.06), K.lin("c9ccd0"))
+	for y in [0.35, 1.3, 2.25]:
+		K.box(ds, Vector3(-0.04, y, 0.0), Vector3(0.12, 0.3, 0.36), K.lin("5c6066"))
+	K.box(ds, Vector3(-1.0, 1.3, -0.15), Vector3(1.7, 2.3, 0.02), K.lin("9aa0a6"))
+	door.add_child(_kit_mesh(dp))
+	root.add_child(door)
+	# the drill, clamped to the door's wheel: an orange motor on three legs, the bit spinning into the lock
+	var drill := Node3D.new()
+	drill.position = c + Vector3(0, 0, 0.12)
+	var rp := {}
+	var bodyc := K.lin("e07a1f")
+	K.box(StreetKit._st(rp, "paint"), Vector3(0, 0, 0.42), Vector3(0.3, 0.3, 0.4), bodyc)
+	K.tube(StreetKit._st(rp, "paint"), Vector3(0, 0, 0.62), Vector3(0, 0, 0.8), 0.1, 0.1, 10, K.lin("2a2c30"))
+	K.box(StreetKit._st(rp, "steel"), Vector3(0, 0.22, 0.42), Vector3(0.06, 0.14, 0.3), K.lin("2a2c30"))
+	for k in 3:
+		var la := TAU * k / 3.0 + 0.5
+		K.tube(StreetKit._st(rp, "steel"), Vector3(0, 0, 0.42), Vector3(cos(la) * 0.45, -1.42 + (0.0 if sin(la) < 0.0 else 0.6), 0.9), 0.025, 0.025, 6, K.lin("6f7378"))
+	drill.add_child(_kit_mesh(rp))
+	var bit := Node3D.new()
+	var bp := {}
+	K.tube(StreetKit._st(bp, "steel"), Vector3(0, 0, 0.0), Vector3(0, 0, 0.24), 0.035, 0.035, 8, K.lin("dfe2e5"))
+	K.box(StreetKit._st(bp, "steel"), Vector3(0, 0, 0.12), Vector3(0.12, 0.02, 0.2), K.lin("dfe2e5"))
+	bit.add_child(_kit_mesh(bp))
+	drill.add_child(bit)
+	drill.visible = false
+	door.add_child(drill)
+	# the money: a steel trolley stacked with banded notes and gold bars, two full bags on top
+	var loot := Node3D.new()
+	loot.position = LOOT
+	var lp := {}
+	var stl := StreetKit._st(lp, "steel")
+	K.box(stl, Vector3(0, 0.45, 0), Vector3(1.4, 0.05, 0.75), K.lin("b5bac0"))
+	K.box(stl, Vector3(0, 0.12, 0), Vector3(1.4, 0.04, 0.75), K.lin("b5bac0"))
+	for cx in [-0.65, 0.65]:
+		for cz in [-0.33, 0.33]:
+			K.box(stl, Vector3(cx, 0.28, cz), Vector3(0.04, 0.56, 0.04), K.lin("8d9196"))
+	var cash := StreetKit._st(lp, "paint")
+	for i in 4:
+		for j in 3:
+			for k in 2:
+				var bp2 := Vector3(-0.5 + i * 0.33, 0.52 + k * 0.1, -0.24 + j * 0.24)
+				K.box(cash, bp2, Vector3(0.3, 0.09, 0.2), K.lin("4f8a43" if (i + j + k) % 3 else "3f7a3a"))
+				K.box(cash, bp2, Vector3(0.06, 0.095, 0.205), K.lin("f2e3b3"))
+	for i in 3:
+		K.box(StreetKit._st(lp, "steel"), Vector3(-0.4 + i * 0.3, 0.2, 0.0), Vector3(0.26, 0.1, 0.13), K.lin("e0b24a"))
+	K.tube(StreetKit._st(lp, "paint"), Vector3(-0.3, 0.86, -0.1), Vector3(0.3, 0.86, -0.1), 0.16, 0.16, 10, K.lin("2f3b2c"))
+	K.tube(StreetKit._st(lp, "paint"), Vector3(-0.2, 0.86, 0.2), Vector3(0.35, 0.86, 0.2), 0.14, 0.14, 10, K.lin("3a2f2a"))
+	loot.add_child(_kit_mesh(lp, 45.0))
+	root.add_child(loot)
+	var lc := StaticBody3D.new()
+	var lcs := CollisionShape3D.new()
+	var lsh := BoxShape3D.new()
+	lsh.size = Vector3(1.45, 0.95, 0.8)
+	lcs.shape = lsh
+	lcs.position = LOOT + Vector3(0, 0.48, 0)
+	lc.add_child(lcs)
+	root.add_child(lc)
+	# the alarm: red lights blinking on the walls, over the counter and over the vault, and a bell
+	var alarm := Node3D.new()
+	var ap := {}
+	var red := K.lin("ff1a14")
+	var gl := StreetKit._st(ap, "glow")
+	K.box(gl, Vector3(6.4, F + 2.95, -7.4), Vector3(0.8, 0.14, 0.06), red)
+	for x in [-12.62, 12.62]:
+		for z in [-2.0, 6.0]:
+			K.box(gl, Vector3(x, F + 3.8, z), Vector3(0.06, 0.32, 0.32), red)
+	for x in [-7.6, 7.6]:
+		K.box(gl, Vector3(x, F + 2.6, -4.6), Vector3(0.2, 0.2, 0.2), red)
+	K.box(gl, Vector3(0.0, F + 3.9, -idp + 0.04), Vector3(1.4, 0.16, 0.04), red)
+	alarm.add_child(_kit_mesh(ap))
+	alarm.visible = false
+	root.add_child(alarm)
+	var light := OmniLight3D.new()
+	light.position = Vector3(1.5, F + 3.3, -3.5)
+	light.light_color = Color(1.0, 0.12, 0.08)
+	light.omni_range = 15.0
+	light.light_energy = 2.2
+	light.shadow_enabled = false
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 50.0
+	light.distance_fade_length = 10.0
+	light.visible = false
+	root.add_child(light)
+	if _alarm_wav == null:
+		_alarm_wav = _make_alarm()
+		_drill_wav = _make_drill()
+	var bell := AudioStreamPlayer3D.new()
+	bell.stream = _alarm_wav
+	bell.unit_size = 14.0
+	bell.max_db = -3.0
+	bell.max_distance = 140.0
+	bell.position = Vector3(0, F + 3.5, 0)
+	root.add_child(bell)
+	var dsnd := AudioStreamPlayer3D.new()
+	dsnd.stream = _drill_wav
+	dsnd.unit_size = 6.0
+	dsnd.max_db = -4.0
+	dsnd.max_distance = 50.0
+	dsnd.position = VAULT_FRONT + Vector3(0, 1.3, -0.2)
+	root.add_child(dsnd)
+	return {"state": 0, "t": 0.0, "door": door, "drill": drill, "bit": bit, "loot": loot, "alarm": alarm, "light": light,
+		"bell": bell, "dsnd": dsnd, "alarm_t": 0.0, "blink": 0.0, "note": 0.0, "away": 0.0}
+
+
+func _heist_of(p: Vector3) -> Dictionary:
+	for place in places:
+		if place.has("heist") and inside(place, p):
+			var l := (place.root as Node3D).to_local(p)
+			if _level_of(l.y) == 0:
+				return place
+	return {}
+
+
+## what E would do here in the bank job, for the hint on screen ("" if nothing)
+func vault_prompt(p: Vector3) -> String:
+	var place := _heist_of(p)
+	if place.is_empty():
+		return ""
+	var h: Dictionary = place.heist
+	var l := (place.root as Node3D).to_local(p)
+	if int(h.state) == 1 and Vector2(l.x - VAULT_FRONT.x, l.z - VAULT_FRONT.z).length() < 2.0 and l.z > -7.6:
+		return "E — seyfni burg'ulash"
+	if int(h.state) == 3 and Vector2(l.x - LOOT.x, l.z - LOOT.z).length() < 1.9:
+		return "E — pulni sumkaga solish"
+	return ""
+
+
+## E at the vault: drill it (once the alarm is on), or bag the money once it is open
+func try_vault(p: Vector3) -> bool:
+	var place := _heist_of(p)
+	if place.is_empty():
+		return false
+	var h: Dictionary = place.heist
+	var l := (place.root as Node3D).to_local(p)
+	if int(h.state) == 3 and Vector2(l.x - LOOT.x, l.z - LOOT.z).length() < 1.9:
+		h.state = 4
+		(h.loot as Node3D).visible = false
+		carried += randi_range(18000, 26000)
+		_show_bag(true)
+		main.show_msg("Sumkada $%d! Politsiyadan qutuling — shunda pul sizniki bo'ladi" % carried, 5.0)
+		_eat_note_t = 5.0
+		heist.emit("loot")
+		return true
+	if Vector2(l.x - VAULT_FRONT.x, l.z - VAULT_FRONT.z).length() < 2.0 and l.z > -7.6:
+		match int(h.state):
+			0:
+				main.show_msg("Seyf qulflangan. Avval kassirni qurol bilan qo'rqiting.", 4.0)
+			1:
+				h.state = 2
+				h.t = 0.0
+				h.note = 1.0
+				(h.drill as Node3D).visible = true
+				main.show_msg("Burg'u o'rnatildi. Seyf yonida turing (%d soniya)" % int(DRILL_TIME), 4.0)
+				heist.emit("drill")
+			2:
+				main.show_msg("Burg'u ishlayapti: %d%%" % int(float(h.t) / DRILL_TIME * 100.0), 2.0)
+			_:
+				return false
+		_eat_note_t = 3.0
+		return true
+	return false
+
+
+func _heist_tick(place: Dictionary, dt: float, d: float, hero_pos: Vector3) -> void:
+	var h: Dictionary = place.heist
+	var root: Node3D = place.root
+	if int(h.state) != 0 and d > 160.0:
+		h.away += dt
+		if h.away > 45.0:
+			_heist_reset(place)
+	else:
+		h.away = 0.0
+	h.alarm_t = maxf(float(h.alarm_t) - dt, 0.0)
+	var on: bool = h.alarm_t > 0.0 and d < 120.0
+	h.blink += dt
+	var lit: bool = on and fmod(float(h.blink), 0.7) < 0.35
+	(h.alarm as Node3D).visible = lit
+	(h.light as Node3D).visible = lit
+	var bell: AudioStreamPlayer3D = h.bell
+	if on and not bell.playing:
+		bell.play()
+	elif not on and bell.playing:
+		bell.stop()
+	var door: Node3D = h.door
+	var open_to := deg_to_rad(100.0) if int(h.state) >= 3 else 0.0
+	if door.rotation.y != open_to:
+		door.rotation.y = move_toward(door.rotation.y, open_to, dt * 0.8)
+	var dsnd: AudioStreamPlayer3D = h.dsnd
+	if int(h.state) != 2:
+		if dsnd.playing:
+			dsnd.stop()
+		return
+	var l := root.to_local(hero_pos)
+	var near := Vector2(l.x - VAULT_FRONT.x, l.z - VAULT_FRONT.z).length() < 3.2 and _level_of(l.y) == 0 and main.car == null
+	h.note -= dt
+	if near:
+		h.t += dt
+		(h.bit as Node3D).rotation.z += dt * 40.0
+		if not dsnd.playing:
+			dsnd.play()
+		if h.note <= 0.0:
+			main.show_msg("Burg'u: %d%%" % int(float(h.t) / DRILL_TIME * 100.0), 1.5)
+			_eat_note_t = 1.5
+			h.note = 1.0
+	else:
+		if dsnd.playing:
+			dsnd.stop()
+		if h.note <= 0.0:
+			main.show_msg("Burg'u to'xtadi — seyf yoniga qayting", 2.0)
+			h.note = 2.5
+	if float(h.t) >= DRILL_TIME:
+		h.state = 3
+		(h.drill as Node3D).visible = false
+		dsnd.stop()
+		main._play("boom", root.to_global(VAULT_FRONT))
+		main.show_msg("Seyf ochildi! Ichkariga kiring va pulni oling (E)", 5.0)
+		_eat_note_t = 5.0
+		heist.emit("open")
+
+
+## the bank vault's stage (0 shut, 1 alarm on, 2 drilling, 3 open, 4 looted); -1 without a bank
+func _heist_state() -> int:
+	for place in places:
+		if place.has("heist"):
+			return int(place.heist.state)
+	return -1
+
+
+func _heist_reset(place: Dictionary) -> void:
+	var h: Dictionary = place.heist
+	h.state = 0
+	h.t = 0.0
+	h.alarm_t = 0.0
+	h.away = 0.0
+	(h.door as Node3D).rotation.y = 0.0
+	(h.drill as Node3D).visible = false
+	(h.loot as Node3D).visible = true
+	place.robbed = 0.0
+
+
+## the bag of money on the player's back
+func _show_bag(v: bool) -> void:
+	if v and _bag == null:
+		_bag = Node3D.new()
+		var bp := {}
+		K.tube(StreetKit._st(bp, "paint"), Vector3(-0.24, 0, 0), Vector3(0.24, 0, 0), 0.17, 0.17, 12, K.lin("2f3b2c"))
+		K.box(StreetKit._st(bp, "paint"), Vector3(0, 0.17, 0), Vector3(0.36, 0.03, 0.05), K.lin("1e241c"))
+		K.box(StreetKit._st(bp, "paint"), Vector3(0, 0.0, -0.17), Vector3(0.22, 0.12, 0.02), K.lin("d7c27a"))
+		_bag.add_child(_kit_mesh(bp))
+		main.hero.add_child(_bag)
+	if _bag:
+		_bag.visible = v
+
+
+## caught or killed: the bag is gone
+func drop_bag() -> void:
+	carried = 0
+	_show_bag(false)
+
+
+func _bag_tick() -> void:
+	if carried <= 0:
+		return
+	var hero = main.hero
+	if _bag:
+		_bag.rotation = Vector3(0, hero.yaw, 0)
+		_bag.position = Basis(Vector3.UP, hero.yaw) * Vector3(0, 1.12, -0.24)
+	if main.police.stars == 0:
+		main.money += carried
+		main.show_msg("Pul xavfsiz joyda: +$%d" % carried, 5.0)
+		_eat_note_t = 5.0
+		carried = 0
+		_show_bag(false)
+		heist.emit("safe")
 
 
 # ---------------------------------------------------------------- the shop
@@ -1415,6 +1785,11 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 		if lf >= 0:
 			main.show_msg("E — lift: %d-qavatga" % (lf + 1), 3.0)
 			_eat_note_t = 3.5
+		var vt := vault_prompt(hero_pos)
+		if vt != "":
+			main.show_msg(vt, 3.0)
+			_eat_note_t = 3.5
+	_bag_tick()
 	for place in places:
 		var root: Node3D = place.root
 		var d := root.global_position.distance_to(hero_pos)
@@ -1428,6 +1803,8 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 					near = true
 			var target: Vector3 = closed + Vector3(leaf[2], 0, 0) * (1.0 if near else 0.0)
 			body.position = body.position.move_toward(target, dt * 2.2)
+		if place.has("heist"):
+			_heist_tick(place, dt, d, hero_pos)
 		if d > 60.0:
 			continue
 		if place.has("lift"):
@@ -1455,7 +1832,10 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 				if place.fear > 3.5:
 					place.fear = 0.0
 					place.robbed = 240.0
-					var amount := randi_range(9000, 16000) if place.kind == "bank" else randi_range(600, 1500)
+					var amount := randi_range(3000, 5000) if place.kind == "bank" else randi_range(600, 1500)
+					if place.has("heist") and int(place.heist.state) == 0:
+						place.heist.state = 1
+						place.heist.alarm_t = 150.0
 					robbed.emit(place.kind, amount)
 			else:
 				place.fear = maxf(place.fear - dt * 0.5, 0.0)
