@@ -33,6 +33,7 @@ var _knock_t := 0.0
 var _idx := PackedInt32Array()
 var _hips := -1
 var _shaper: Mocap.Shaper = null     ## made the first time this person runs
+var _loco: Loco.Player = null       ## real motion-capture clips (walk / run / stand), when they loaded
 var _k := 1.0
 var _i := 538.0
 var _range := Vector2i(WALK_A, WALK_B)
@@ -95,7 +96,9 @@ func setup(scene: PackedScene) -> void:
 		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_walk = randi() % WALKS.size()
 	speed = float(WALKS[_walk][2]) * randf_range(1.05, 1.3)
-	_run_speed = randf_range(2.5, 3.2)
+	_run_speed = randf_range(3.4, 4.4)
+	if skel and Loco.load_data():
+		_loco = Loco.Player.new(skel, false, "Slouch walk" if randf() < 0.22 else "Walk")
 	_lane = randf_range(-0.9, 1.3)
 	_pause_in = randf_range(15.0, 60.0)
 	_range = Vector2i(WALKS[_walk][0], WALKS[_walk][1])
@@ -297,7 +300,12 @@ func knock(v: Vector3) -> void:
 
 
 func _animate(dt: float, walking: bool) -> void:
-	if skel == null or not Mocap.ready or state == "knocked" or state == "dead":
+	if skel == null or state == "knocked" or state == "dead":
+		return
+	if _loco:
+		_loco.tick(dt, Vector2(vel.x, vel.z).length() if walking else 0.0, true)
+		return
+	if not Mocap.ready:
 		return
 	# the gait that fits how fast they really move, played at the rate that keeps the feet from sliding
 	var v := Vector2(vel.x, vel.z).length()

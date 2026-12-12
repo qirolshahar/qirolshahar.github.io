@@ -366,13 +366,17 @@ func _tick_officer(o: Dictionary, dt: float) -> void:
 	var want_range := 1.2 if stars <= 2 else 9.0
 	var moving := on_foot and dist > want_range
 	if moving:
-		var v := to.normalized() * (3.6 if dist > 6.0 else 2.0)
+		var v := to.normalized() * (4.4 if dist > 6.0 else 2.0)
 		n.global_position += v * dt
 		n.global_position.y = City.rise(n.global_position) + (City.SIDEWALK_H if _on_pavement(n.global_position) else City.ROAD_Y)
 	if dist > 0.2:
 		n.rotation.y = lerp_angle(n.rotation.y, atan2(to.x, to.z), 1.0 - exp(-10.0 * dt))
-	# body: the capture's walk while moving, the idle when standing
-	if sk and Mocap.ready:
+	# body: the motion-capture clips, walking or running at the speed moved, standing still otherwise
+	if sk and not o.has("loco") and Loco.load_data():
+		o.loco = Loco.Player.new(sk, false)
+	if o.has("loco"):
+		(o.loco as Loco.Player).tick(dt, ((4.4 if dist > 6.0 else 2.0) if moving else 0.0), true)
+	elif sk and Mocap.ready:
 		var a := 538.0 if moving else 60.0
 		var b := 578.0 if moving else 420.0
 		if o.i < a or o.i >= b - 1.0:

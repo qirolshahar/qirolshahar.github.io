@@ -24,6 +24,7 @@ var _arms := PackedInt32Array()
 var _yaw := 0.0
 var _model_y := 0.0
 var _fall := 0.0
+var _loco: Loco.Player = null
 
 
 func setup(scene: PackedScene, yaw: float) -> void:
@@ -80,7 +81,16 @@ func tick(dt: float) -> void:
 
 
 func _animate(dt: float, walking: bool) -> void:
-	if skel == null or not Mocap.ready:
+	if skel == null:
+		return
+	if _loco == null and Loco.load_data():
+		_loco = Loco.Player.new(skel, false)
+	if _loco:
+		_loco.tick(dt, speed if walking else 0.0, true)
+		if scared > 0.0:
+			_hands_up()
+		return
+	if not Mocap.ready:
 		return
 	var a := float(WALK_A if walking else IDLE_A)
 	var b := float(WALK_B if walking else IDLE_B)

@@ -1772,7 +1772,7 @@ func _selftest() -> void:
 	Input.action_release("move_fwd")
 	var p1 := hero.global_position
 	print("SELFTEST walked ", snappedf(p0.distance_to(p1), 0.01), " m on floor=", hero.is_on_floor(), " y=", snappedf(p1.y, 0.01),
-		" mm_frame=", hero.mm.i if hero.mm else -1.0)
+		" mm_frame=", hero.mm.i if hero.mm else -1.0, " loco=", hero.loco != null)
 	# city life: cars move, stop at lights, people walk and cross
 	var snap := {}
 	for t in traffic.cars:
@@ -2462,7 +2462,61 @@ func _enter_test() -> void:
 	await _eat_test()
 	await _dress_test()
 	await _bank_test()
+	await _move_test()
 	quit_after_enter()
+
+
+## on foot: run and sprint speeds, a standing jump (crouch first, then up) and a running leap, both landing
+func _move_test() -> void:
+	var tree := get_tree()
+	hero.global_position = city.spawn_point
+	hero.reset_physics_interpolation()
+	for i in 30:
+		await tree.physics_frame
+	var res := {}
+	for mode in ["stand", "run"]:
+		hero.global_position = city.spawn_point
+		hero.reset_physics_interpolation()
+		hero.velocity = Vector3.ZERO
+		for i in 20:
+			await tree.physics_frame
+		if mode == "run":
+			Input.action_press("move_fwd")
+			Input.action_press("sprint")
+			for i in 70:
+				await tree.physics_frame
+			res["sprint_v"] = snappedf(Vector2(hero.velocity.x, hero.velocity.z).length(), 0.1)
+		var y0 := hero.global_position.y
+		Input.action_press("jump")
+		await tree.physics_frame
+		Input.action_release("jump")
+		var t := 0.0
+		var lift := -1.0
+		var peak := 0.0
+		var kinds := {}
+		var landed := false
+		while t < 2.5:
+			await tree.process_frame
+			t += get_process_delta_time()
+			var h := hero.global_position.y - y0
+			peak = maxf(peak, h)
+			if lift < 0.0 and h > 0.05:
+				lift = t
+			if hero.loco:
+				kinds[hero.loco.jump] = true
+			if lift > 0.0 and hero.is_on_floor() and h < 0.2:
+				landed = true
+				break
+		for i in 40:
+			await tree.process_frame
+		Input.action_release("move_fwd")
+		Input.action_release("sprint")
+		res[mode] = {"lift_s": snappedf(lift, 0.01), "peak": snappedf(peak, 0.01), "kinds": kinds.keys(), "landed": landed,
+			"after": hero.loco.jump if hero.loco else -1, "land_w": snappedf(hero.loco.land_w, 0.01) if hero.loco else 0.0}
+	var ok: bool = res.stand.landed and res.run.landed and res.stand.lift_s > 0.12 and res.run.lift_s < 0.1 \
+		and res.stand.peak > 0.5 and res.run.peak > 0.5 and float(res.sprint_v) > 5.0 and res.stand.after == 0 and res.run.after == 0 \
+		and 1 in res.stand.kinds and 3 in res.run.kinds
+	print("MOVETEST ", res, " ok=", ok)
 
 
 ## the bank: the lift up a floor and up again, then both flights of stairs on foot
@@ -2535,7 +2589,7 @@ func _dress_test() -> void:
 			await tree.physics_frame
 		var gun_ok := arsenal._socket != null and arsenal._socket.is_inside_tree() and arsenal._socket.get_child_count() > 0
 		print("DRESSTEST outfits=", pl.looks.size(), " at=", at[2] if not at.is_empty() else "-", " dressed=", ok,
-			" look=", hero.look, " paid=", 5000 - money, " anim=", hero.mm != null, " gun_socket=", gun_ok)
+			" look=", hero.look, " paid=", 5000 - money, " anim=", hero.loco != null or hero.mm != null, " gun_socket=", gun_ok)
 		arsenal.cycle(-1)
 		money = m0
 		set_look("rb_m07")
