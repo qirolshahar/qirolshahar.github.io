@@ -75,6 +75,10 @@ var _aim_k := 0.0
 var test_cam := false        ## tests: leave the camera where the test put it
 var _prev_speed := 0.0
 var _warming := false
+## true once the first warm-up is over and the player is in the game
+var _played := false
+## a note left by the watchdog after a freeze, shown once the game is running
+var _heal_note := ""
 var _spinning := false        ## the loading screen turns the camera round to compile what the player will see
 var _shadows_user := false    ## the player chose shadows on or off in the menu: the start-up check leaves it alone
 var _gov_hold := 0.0          ## seconds the governor waits (after loading, after a change) before judging speed
@@ -320,6 +324,10 @@ func _prewarm() -> void:
 			_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
 			_note_t = 6.0
 	_warming = false
+	_played = true
+	if _heal_note != "":
+		_note = _heal_note
+		_note_t = 9.0
 	_gov_hold = 25.0
 	layer.queue_free()
 
@@ -359,18 +367,27 @@ var _wd: Thread
 var _wd_quit := false
 var _wd_info := ""
 var _gpu := ""
+var _drv := ""
+var _method := ""
+var _intel := false
 
 
 func _mark_render() -> void:
 	_phase = "render (drawing the frame / video driver)"
-	_wd_info = "hero=%s car=%s fps=%d draws=%d" % [str(hero.global_position.snappedf(0.1)) if hero else "-",
+	_wd_info = "hero=%s car=%s fps=%d draws=%d q=%d shadows=%s warm=%s" % [str(hero.global_position.snappedf(0.1)) if hero else "-",
 		car.model_id if car else "none", Engine.get_frames_per_second(),
-		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)]
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		quality, shadows, _warming]
 
 
 func _start_watchdog() -> void:
 	_gpu = RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name() + " " + \
-		str(OS.get_video_adapter_driver_info())
+		str(OS.get_video_adapter_driver_info()) + " " + RenderingServer.get_current_rendering_method() + "/" + \
+		RenderingServer.get_current_rendering_driver_name()
+	_drv = RenderingServer.get_current_rendering_driver_name()
+	_method = RenderingServer.get_current_rendering_method()
+	_intel = _is_intel_igpu()
+	print("GFX ", _gpu)
 	if OS.get_cmdline_user_args().has("--hangtest"):
 		get_tree().create_timer(4.0).timeout.connect(func(): OS.delay_msec(4500))
 	_wd = Thread.new()
@@ -401,6 +418,8 @@ func _watchdog() -> void:
 				f.seek_end()
 				f.store_line(msg)
 				f.close()
+			if _played and not _warming and not _test_mode:
+				_heal_after_hang()
 
 
 func _exit_tree() -> void:
@@ -559,6 +578,14 @@ func _load_settings() -> void:
 		if int(cf.get_value("gfx2", "look", 0)) < 1:
 			shadows = true
 		time_mode = clampi(int(cf.get_value("world", "time", 0)), 0, 2)
+		var sc := ConfigFile.new()
+		if sc.load("user://safe.cfg") == OK and String(sc.get_value("safe", "pending", "")) == "lite":
+			quality = 0
+			shadows = false
+			_shadows_user = false
+			sc.set_value("safe", "pending", "")
+			sc.set_value("safe", "lite_done", true)
+			sc.save("user://safe.cfg")
 		var fs := bool(cf.get_value("gfx", "fullscreen", false))
 		if fs:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -566,6 +593,7 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
+	cf.load("user://settings.cfg")
 	cf.set_value("gfx2", "quality", quality)
 	cf.set_value("gfx2", "shadows", shadows)
 	cf.set_value("gfx2", "look", 1)
@@ -1366,15 +1394,26 @@ func _hud() -> void:
 			_refresh_menu())
 		trow.add_child(tb)
 	var rl := Label.new()
-	rl.text = "Render: " + ("Yengil (videokartasiz kompyuter)" if _light() else "To'liq (videokarta)")
+	var dx := RenderingServer.get_current_rendering_driver_name() == "opengl3_angle"
+	rl.text = "Render: " + ("Yengil" + (" (DirectX)" if dx else " (OpenGL)") if _light() else "To'liq (videokarta)")
 	box.add_child(rl)
 	var rb := Button.new()
 	rb.text = "To'liq renderga o'tish (videokarta kerak)" if _light() else "Yengil renderga o'tish (videokartasiz)"
 	rb.pressed.connect(func():
 		var m := "forward_plus" if _light() else "gl_compatibility"
-		_save_renderer(m)
-		_restart_with(m))
+		var d := _default_driver(m)
+		_save_renderer(m, d)
+		_restart_with(m, d))
 	box.add_child(rb)
+	if _light() and OS.get_name() == "Windows":
+		# the same light renderer through the other driver: a fix to try when the game stalls or freezes
+		var db := Button.new()
+		db.text = "OpenGL orqali ishlatish" if dx else "DirectX orqali ishlatish (qotsa sinab ko'ring)"
+		db.pressed.connect(func():
+			var d := "opengl3" if dx else "opengl3_angle"
+			_save_renderer("gl_compatibility", d)
+			_restart_with("gl_compatibility", d))
+		box.add_child(db)
 	var fs := Button.new()
 	fs.text = "To'liq ekran (F11)"
 	fs.pressed.connect(func():
@@ -2049,10 +2088,14 @@ func _hitch() -> void:
 		print("HITCH police_spawn_ms=", (Time.get_ticks_usec() - tp) / 1000.0)
 		tree.quit()
 		return
+	var walk := OS.get_environment("HITCH_MODE") == "walk"
 	if shoot:
 		arsenal.select(2)
 		arsenal.force_aim = true
 		police.crime(3)
+	elif walk:
+		# on foot: walk and run while the camera keeps turning, as when the player starts walking with the mouse
+		Input.action_press("move_fwd")
 	else:
 		var c := _nearest_car(hero.global_position, 999.0)
 		hero.global_position = c.door_point()
@@ -2078,8 +2121,15 @@ func _hitch() -> void:
 			marks.append(("police " if u1 != u0 else "") + ("fire " if arsenal.force_fire else ""))
 			last = now0
 			continue
+		if walk:
+			cam_yaw += 0.03 * sin(i * 0.02) + 0.01
+			cam_pitch = clampf(0.25 * sin(i * 0.013), -1.2, 0.6)
+			if (i / 200) % 2 == 1:
+				Input.action_press("sprint")
+			else:
+				Input.action_release("sprint")
 		# steer now and then so the drive turns corners and passes new streets
-		var phase := (i / 90) % 6
+		var phase := (i / 90) % 6 if not walk else 0
 		Input.action_release("move_left"); Input.action_release("move_right")
 		if phase == 2:
 			Input.action_press("move_left")
@@ -2237,42 +2287,117 @@ func _has_graphics_card() -> bool:
 	return false
 
 
-func _save_renderer(m: String) -> void:
+func _save_renderer(m: String, drv := "") -> void:
 	var cf := ConfigFile.new()
 	cf.load("user://settings.cfg")
 	cf.set_value("gfx2", "renderer", m)
+	cf.set_value("gfx2", "driver", drv)
 	cf.save("user://settings.cfg")
+
+
+static func _is_intel_igpu() -> bool:
+	var nm := (RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name()).to_lower()
+	return nm.contains("intel") and not nm.contains("arc")
+
+
+## On Windows the light renderer can talk to the graphics chip two ways: through its OpenGL driver ("opengl3"),
+## or through DirectX by way of ANGLE ("opengl3_angle"). Intel's OpenGL drivers on Windows are known to stall and
+## freeze, so built-in Intel graphics get DirectX.
+static func _default_driver(m: String) -> String:
+	if m != "gl_compatibility" or OS.get_name() != "Windows":
+		return ""
+	return "opengl3_angle" if _is_intel_igpu() else "opengl3"
 
 
 ## true when the game is being restarted in the other renderer
 func _pick_renderer() -> bool:
 	if _test_mode or not OS.has_feature("template"):
 		return false
+	var sc := ConfigFile.new()
+	if sc.load("user://safe.cfg") == OK and String(sc.get_value("safe", "note", "")) != "":
+		_heal_note = String(sc.get_value("safe", "note", ""))
+		sc.set_value("safe", "note", "")
+		sc.save("user://safe.cfg")
 	var cf := ConfigFile.new()
 	var want := ""
+	var want_drv := ""
 	if cf.load("user://settings.cfg") == OK:
 		want = String(cf.get_value("gfx2", "renderer", ""))
+		want_drv = String(cf.get_value("gfx2", "driver", ""))
 	if want == "":
 		want = "forward_plus" if _has_graphics_card() else "gl_compatibility"
-		_save_renderer(want)
 		if want == "gl_compatibility":
 			cf.load("user://settings.cfg")
 			cf.set_value("gfx2", "quality", 0)
 			cf.save("user://settings.cfg")
+	if want == "gl_compatibility" and want_drv == "":
+		want_drv = _default_driver(want)
+	if want != "gl_compatibility":
+		want_drv = ""
+	_save_renderer(want, want_drv)
 	var cur := RenderingServer.get_current_rendering_method()
-	if want == cur or OS.get_cmdline_args().has("--rendering-method"):
+	var cur_drv := RenderingServer.get_current_rendering_driver_name()
+	var relaunched := OS.get_cmdline_args().has("--rendering-method") or OS.get_cmdline_args().has("--rendering-driver")
+	if relaunched:
+		# the relaunch asked for a driver this PC could not start: keep the one that runs, so it doesn't ask again
+		if want == cur and want_drv != "" and want_drv != cur_drv:
+			_save_renderer(cur, cur_drv)
+			_write_override(cur, cur_drv)
 		return false
-	_restart_with(want)
+	if want == cur and (want_drv == "" or want_drv == cur_drv):
+		return false
+	_restart_with(want, want_drv)
 	return true
 
 
-func _restart_with(m: String) -> void:
+func _write_override(m: String, drv := "") -> void:
 	var f := FileAccess.open(OS.get_executable_path().get_base_dir().path_join("override.cfg"), FileAccess.WRITE)
 	if f:
-		f.store_string("[rendering]\nrenderer/rendering_method=\"%s\"\n" % m)
+		var t := "[rendering]\nrenderer/rendering_method=\"%s\"\n" % m
+		if drv != "":
+			t += "gl_compatibility/driver.windows=\"%s\"\n" % drv
+		f.store_string(t)
 		f.close()
-	OS.create_process(OS.get_executable_path(), ["--rendering-method", m])
+
+
+func _restart_with(m: String, drv := "") -> void:
+	_write_override(m, drv)
+	var args := ["--rendering-method", m]
+	if drv != "":
+		args += ["--rendering-driver", drv]
+	OS.create_process(OS.get_executable_path(), args)
 	get_tree().quit()
+
+
+## Called from the watchdog thread when the game froze for 3 s in play. The frozen game may never come back, so
+## the next start is set up in a safer way, one step at a time: Vulkan -> OpenGL, OpenGL -> DirectX (Windows),
+## then the lowest graphics with no shadows. Only files are touched here, as the main thread may be stuck.
+func _heal_after_hang() -> void:
+	if not OS.has_feature("template"):
+		return
+	var sc := ConfigFile.new()
+	sc.load("user://safe.cfg")
+	if String(sc.get_value("safe", "pending", "")) != "" or String(sc.get_value("safe", "note", "")) != "":
+		return
+	var note := ""
+	if _method == "forward_plus":
+		# no RenderingServer calls here: this runs on the watchdog thread
+		var d := ("opengl3_angle" if _intel else "opengl3") if OS.get_name() == "Windows" else ""
+		_save_renderer("gl_compatibility", d)
+		_write_override("gl_compatibility", d)
+		note = "O'yin oldingi safar qotib qoldi: yengil grafika rejimiga o'tildi"
+	elif OS.get_name() == "Windows" and _drv == "opengl3":
+		_save_renderer("gl_compatibility", "opengl3_angle")
+		_write_override("gl_compatibility", "opengl3_angle")
+		note = "O'yin oldingi safar qotib qoldi: grafika DirectX orqali ishlaydigan qilindi"
+	elif not bool(sc.get_value("safe", "lite_done", false)):
+		sc.set_value("safe", "pending", "lite")
+		note = "O'yin oldingi safar qotib qoldi: grafika \"Past\" qilindi, soyalar o'chirildi"
+	else:
+		return
+	sc.set_value("safe", "note", note)
+	sc.save("user://safe.cfg")
+	print("SAFE next start: ", note)
 
 
 func _tris() -> String:
