@@ -120,6 +120,10 @@ func _draw_map() -> void:
 	for pl in main.interiors.places:
 		var at := _to_screen((pl.root as Node3D).global_position, c)
 		_icon(at, Color(0.95, 0.78, 0.3) if pl.kind == "bank" else Color(0.4, 0.85, 0.55), "B" if pl.kind == "bank" else "D")
+	# the lookout at the top of the mountain road
+	var rl: Relief = main.city.relief
+	if rl and rl.mtn.size() > 1:
+		_icon(_to_screen(rl.mtn[rl.mtn.size() - 1], c), Color(0.75, 0.55, 0.95), "C")
 	# jobs and the goal
 	for s in main.missions.starts_for_map():
 		_pin(_to_screen(s, c), Color(1.0, 0.82, 0.2))
