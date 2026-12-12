@@ -36,6 +36,7 @@ var _time := 0.0
 var _test_mode := false
 var traffic: Traffic
 var ring_traffic: RingTraffic
+var mtn_traffic: RingTraffic
 var arsenal: Arsenal
 var police: Police
 var sound: Soundscape
@@ -116,6 +117,11 @@ func _ready() -> void:
 		ring_traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(ring_traffic)
 		ring_traffic.setup(city.relief, traffic._car_scenes, _light())
+		if city.relief.mtn.size() > 10:
+			mtn_traffic = RingTraffic.new()
+			mtn_traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
+			add_child(mtn_traffic)
+			mtn_traffic.setup_mountain(city.relief, traffic._car_scenes, _light())
 	cam = Camera3D.new()
 	cam.fov = 62.0
 	cam.near = 0.08
@@ -878,6 +884,9 @@ func _physics_process(dt: float) -> void:
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, cars)
 		if ring_traffic:
 			ring_traffic.step(dt, car.global_position if car else hero.global_position, car)
+		if mtn_traffic:
+			mtn_traffic.focus_body = hero
+			mtn_traffic.step(dt, car.global_position if car else hero.global_position, car)
 	_phase = "physics: police"
 	if not _warming:
 		police.step(dt)
@@ -1682,6 +1691,32 @@ func _ringtest() -> void:
 					if a != b and a.lane == b.lane and a.dir == b.dir:
 						min_gap = minf(min_gap, absf(wrapf(a.s - b.s, -ring_traffic.total / 2.0, ring_traffic.total / 2.0)))
 		print("RINGTEST traffic shown=", shown, "/", ring_traffic.items.size(), " min_same_lane_gap=", snappedf(min_gap, 0.1), " max_height_off=", snappedf(max_off, 0.01))
+	if mtn_traffic:
+		var mspot := rel.mtn[rel.mtn.size() / 2] + Vector3(0, 0.5, 0)
+		var mgap := 1e9
+		var moff := 0.0
+		var mshown := 0
+		var seen_max := 0
+		for f in 60 * 40:
+			hero.global_position = mspot
+			await tree.physics_frame
+			if f % 30 != 0:
+				continue
+			mshown = 0
+			var mv: Array = []
+			for it in mtn_traffic.items:
+				var t: TrafficCar = it.car
+				if is_instance_valid(t) and t.visible:
+					mshown += 1
+					mv.append(it)
+					var sm: Array = mtn_traffic._sample(it.s)
+					moff = maxf(moff, absf(t.global_position.y - (sm[0] as Vector3).y))
+			seen_max = maxi(seen_max, mshown)
+			for a2 in mv:
+				for b2 in mv:
+					if a2 != b2:
+						mgap = minf(mgap, absf(wrapf(a2.s - b2.s, -mtn_traffic.total / 2.0, mtn_traffic.total / 2.0)))
+		print("RINGTEST mtn_traffic seen_max=", seen_max, "/", mtn_traffic.items.size(), " total=", snappedf(mtn_traffic.total, 1.0), " min_gap=", snappedf(mgap, 0.1), " max_height_off=", snappedf(moff, 0.01))
 	tree.quit()
 
 

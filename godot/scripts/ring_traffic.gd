@@ -17,6 +17,12 @@ var items: Array = []         ## {car, s, lane, dir, speed}
 var _scenes := {}
 var _rng := RandomNumberGenerator.new()
 var _active := false
+var lanes: Array = LANES
+var speeds: Array = SPEEDS
+var one_way := false          ## every car runs the same way round the loop (the mountain road's up-and-back loop)
+var hide_ends := 0.0          ## cars are hidden this close to the loop's start, where the mountain loop turns back on itself
+var near := NEAR
+var focus_body: Node3D        ## the player on foot: cars stop short of them too
 
 
 func setup(relief: Relief, scenes: Dictionary, light: bool) -> void:
@@ -41,6 +47,46 @@ func setup(relief: Relief, scenes: Dictionary, light: bool) -> void:
 		_add_car(k)
 
 
+## cars that go up the mountain road on its right side, round the lookout and back down: an up-and-back loop
+func setup_mountain(relief: Relief, scenes: Dictionary, light: bool) -> void:
+	_scenes = scenes
+	count = 3 if light else 4
+	lanes = [3.0]
+	speeds = [12.5]
+	one_way = true
+	hide_ends = 14.0
+	near = 600.0
+	_rng.randomize()
+	var m := relief.mtn
+	var path := PackedVector3Array()
+	for i in m.size() - 1:
+		path.append(m[i])
+	# round the lookout, keeping well inside its benches
+	var top := m[m.size() - 1]
+	var inn := (m[m.size() - 2] - top)
+	inn.y = 0.0
+	var a0 := atan2(inn.z, inn.x)
+	for k in 25:
+		var a := a0 - TAU * k / 24.0
+		path.append(top + Vector3(cos(a), 0, sin(a)) * 11.0)
+	for i in range(m.size() - 2, 0, -1):
+		path.append(m[i])
+	var n := path.size()
+	var acc := 0.0
+	var next := 0.0
+	for i in n - 1:
+		var a := path[i]
+		var b := path[i + 1]
+		var d := maxf(a.distance_to(b), 0.001)
+		while next <= acc + d:
+			pts.append(a.lerp(b, (next - acc) / d))
+			next += STEP
+		acc += d
+	total = pts.size() * STEP
+	for k in count:
+		_add_car(k)
+
+
 func _add_car(k: int) -> void:
 	var ids := _scenes.keys()
 	if ids.is_empty():
@@ -50,8 +96,9 @@ func _add_car(k: int) -> void:
 	add_child(t)
 	t.global_position = Vector3(0, -420, k * 8.0)
 	t.visible = false
-	var lane := k % 2
-	items.append({"car": t, "s": 0.0, "lane": lane, "dir": 1 if (k / 2) % 2 == 0 else -1, "speed": SPEEDS[lane]})
+	var lane := k % lanes.size()
+	var dir := 1 if one_way or (k / 2) % 2 == 0 else -1
+	items.append({"car": t, "s": 0.0, "lane": lane, "dir": dir, "speed": speeds[lane], "live": false})
 
 
 func _sample(s: float) -> Array:
@@ -87,7 +134,7 @@ func _lane_clear(it: Dictionary, k: int, gap: float) -> bool:
 		if j == k:
 			continue
 		var o: Dictionary = items[j]
-		if o.lane == it.lane and o.dir == it.dir and is_instance_valid(o.car) and (o.car as Node3D).visible:
+		if o.lane == it.lane and o.dir == it.dir and is_instance_valid(o.car) and o.live:
 			if absf(wrapf(o.s - it.s, -total / 2.0, total / 2.0)) < gap:
 				return false
 	return true
@@ -99,15 +146,19 @@ func _place(it: Dictionary) -> void:
 	var pos: Vector3 = sm[0]
 	var tan: Vector3 = sm[1] * it.dir
 	var right := tan.cross(Vector3.UP).normalized()
-	pos += right * LANES[it.lane]
+	pos += right * lanes[it.lane]
 	t.where = pos
 	t.speed = it.speed
 	t.global_transform = Transform3D(Basis.looking_at(-tan, Vector3.UP), pos + Vector3(0, 0.02, 0))
+	if hide_ends > 0.0:
+		var ss := fposmod(it.s, total)
+		t.visible = ss > hide_ends and ss < total - hide_ends
 
 
 func _park(it: Dictionary, k: int) -> void:
 	var t: TrafficCar = it.car
 	t.visible = false
+	it.live = false
 	t.global_position = Vector3(0, -420, k * 8.0)
 
 
@@ -135,28 +186,30 @@ func step(dt: float, focus: Vector3, player_car: Car) -> void:
 			var nw: Dictionary = items.pop_back()
 			nw.lane = lane
 			nw.dir = dir
-			nw.speed = SPEEDS[lane]
-			nw.s = ps - dir * NEAR
+			nw.speed = speeds[lane]
+			nw.s = ps - dir * near
 			items.insert(k, nw)
 			it = nw
 		var t: TrafficCar = it.car
 		var rel := wrapf(it.s - ps, -total / 2.0, total / 2.0)
-		if not _active or not t.visible or absf(rel) > NEAR:
+		if not _active or not it.live or absf(rel) > near:
 			# (re)start it out of sight: behind the player for its direction, spread along its lane
 			# a few tries for a spot clear of the other cars in the same lane
 			for attempt in 8:
-				var back: float = -it.dir * _rng.randf_range(NEAR * 0.55, NEAR * 0.95) if _active else _rng.randf_range(-NEAR, NEAR)
+				var back: float = -it.dir * _rng.randf_range(near * 0.55, near * 0.95) if _active else _rng.randf_range(-near, near)
 				it.s = ps + back
 				if _lane_clear(it, k, 28.0):
 					break
 			t.visible = true
+			it.live = true
 			_place(it)
 			t.reset_physics_interpolation()
 			continue
 		# slow down behind the player's car when it is in the lane ahead
-		var target: float = SPEEDS[it.lane]
-		if player_car:
-			var to := player_car.global_position - t.where
+		var target: float = speeds[it.lane]
+		var blocker: Node3D = player_car if player_car else (focus_body if is_instance_valid(focus_body) else null)
+		if blocker:
+			var to := blocker.global_position - t.where
 			var fwd := t.global_transform.basis.z
 			var ahead := to.dot(fwd)
 			var side := absf(to.dot(fwd.cross(Vector3.UP)))
