@@ -16,6 +16,8 @@ var top_speed := 50.0
 var tune := 0                  ## engine upgrade level bought at a workshop (only the player's car gets it)
 var length := 4.5
 var half_width := 0.9
+var roof := 1.45               ## top of the body, in the car's frame
+var floor_y := 0.0             ## the ground under the tyres, in the car's frame
 var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
 var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
@@ -124,6 +126,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		(wn as Node3D).rotation = Vector3(0, -PI / 2.0, 0)
 		_wheels.append(vw)
 		ground = minf(ground, centre.y - radius)
+	roof = box.end.y
+	floor_y = ground
 	# body collision: the hull from just above the wheels' contact to the roof
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
@@ -194,7 +198,7 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.clearcoat_roughness = 0.1
 			elif nm.contains("Glass") and not nm.contains("Mirror"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.78)
+				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.42)
 				sm.metallic = 0.2
 				sm.roughness = 0.06
 			elif nm == "Lamp_White":

@@ -1,0 +1,250 @@
+class_name Seat
+extends Node
+## The hero's body against a car: reaching for the door handle, ducking in, sitting with the feet on the pedals and
+## the hands on the wheel (turning it with the steering), and the reverse on the way out. Laid over the motion
+## capture every frame with two-bone IK; main drives the blends (sit, duck, hand targets) through the steps.
+
+var hero: Hero
+var car: Car = null            ## the car the body is posed against; null: nothing to do
+var sit := 0.0                 ## 0 standing .. 1 seated
+var duck := 0.0                ## head and back bowed under the door frame
+var place := 0.0               ## 0: the hero stays where main put it .. 1: hips on the seat, tilted with the car
+var yaw_k := 0.0               ## 0: the hero's own yaw .. 1: facing the car's way
+var wheel := 0.0               ## hands on the steering wheel
+var base := Vector3.ZERO       ## where main stands the hero in a transition (place blends from here to the seat)
+var hand_r := Vector3.ZERO     ## world target for the right hand (door handle) and its weight
+var hand_r_w := 0.0
+var hand_l := Vector3.ZERO     ## world target for the left hand (pulling the door shut, pushing it open)
+var hand_l_w := 0.0
+var _steer := 0.0
+var _sk: Skeleton3D
+var _b := {}
+
+
+func setup(h: Hero) -> void:
+	hero = h
+	process_priority = 60
+	rebind()
+
+
+func rebind() -> void:
+	_sk = hero.skel
+	_b.clear()
+	if _sk == null:
+		return
+	for n in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightArm",
+			"RightForeArm", "RightHand", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"]:
+		_b[n] = _sk.find_bone(n)
+	for side in ["Left", "Right"]:
+		var fingers := PackedInt32Array()
+		for f in ["Index", "Middle", "Ring", "Pinky"]:
+			for j in 3:
+				fingers.append(_sk.find_bone(side + "Hand" + f + str(j + 1)))
+		_b[side + "Fingers"] = fingers
+		_b[side + "Idx"] = _sk.find_bone(side + "HandIndex1")
+		_b[side + "Pk"] = _sk.find_bone(side + "HandPinky1")
+
+
+func active() -> bool:
+	return car != null and is_instance_valid(car)
+
+
+# ---------------------------------------------------------------- the car's driving position, in the car's frame
+## hip point on the driver's seat (the door side is +X)
+static func hip_local(c: Car) -> Vector3:
+	var h := c.roof - c.floor_y
+	var y := c.floor_y + clampf(h * 0.36, 0.48, 0.95)
+	var z := (c._hinge.z - c._door_len * 0.74) if c._door else -0.03 * c.length
+	return Vector3(c.half_width * 0.4, y, z)
+
+
+static func wheel_local(c: Car) -> Vector3:
+	return hip_local(c) + Vector3(0.0, 0.36, 0.44)
+
+
+static func pedal_local(c: Car) -> Vector3:
+	var hp := hip_local(c)
+	return Vector3(hp.x, c.floor_y + 0.2, hp.z + 0.72)
+
+
+## where the driver's door handle is now (follows the door as it swings), in world space
+static func handle_world(c: Car) -> Vector3:
+	var hp := hip_local(c)
+	if c._door:
+		var e := c.door_open * c.door_open * (3.0 - 2.0 * c.door_open)
+		var rest := Vector3(c.half_width - 0.02, hp.y + 0.38, c._hinge.z - c._door_len * 0.88)
+		var arm := rest - c._hinge
+		var rot := Basis(Vector3.UP, -Car.DOOR_ANGLE * e) * arm
+		return c.global_transform * (c._hinge + rot)
+	return c.global_transform * Vector3(c.half_width, hp.y + 0.38, hp.z - 0.3)
+
+
+## the inside of the door, where the hand pulls it shut from the seat
+static func inner_handle_world(c: Car) -> Vector3:
+	var hp := hip_local(c)
+	if c._door:
+		var e := c.door_open * c.door_open * (3.0 - 2.0 * c.door_open)
+		var rest := Vector3(c.half_width - 0.15, hp.y + 0.3, c._hinge.z - c._door_len * 0.45)
+		var rot := Basis(Vector3.UP, -Car.DOOR_ANGLE * e) * (rest - c._hinge)
+		return c.global_transform * (c._hinge + rot)
+	return c.global_transform * Vector3(c.half_width - 0.15, hp.y + 0.3, hp.z + 0.25)
+
+
+## the car's tilt (pitch and roll) without its heading
+static func tilt(c: Car, xf: Transform3D) -> Basis:
+	var z := xf.basis.z
+	var cy := atan2(z.x, z.z)
+	return (xf.basis.orthonormalized() * Basis(Vector3.UP, -cy)).orthonormalized()
+
+
+# ---------------------------------------------------------------- every frame, after the motion capture
+func _process(dt: float) -> void:
+	if not active() or _sk == null or not hero.visible:
+		return
+	var c := car
+	var xf := c.get_global_transform_interpolated()
+	var cy := atan2(xf.basis.z.x, xf.basis.z.z)
+	# heading: the hero's own yaw blended onto the car's
+	var yaw := lerp_angle(hero.yaw, cy, yaw_k)
+	hero.model.rotation.y = yaw
+	# placement: the hips go onto the seat; the body tilts with the car on a hill
+	if place > 0.001 or sit > 0.001:
+		var tb := tilt(c, xf)
+		hero.global_basis = Basis().slerp(tb, place)
+		var hips_w := _sk.global_transform * _sk.get_bone_global_pose(_b.Hips).origin
+		var off := hips_w - hero.global_position
+		var hl := hip_local(c)
+		var target := xf * hl - off
+		# sitting down outside the seat still lowers the hips: by how much lower the seat is than standing hips
+		var drop := maxf(off.y - (hl.y - c.floor_y) + 0.05, 0.0) * sit
+		var from := base - Vector3.UP * drop
+		hero.global_position = from.lerp(target, place)
+		hero.reset_physics_interpolation()
+	var F := (hero.global_basis * Basis(Vector3.UP, yaw)) * Vector3.BACK
+	F = Vector3(F.x, F.y, F.z).normalized()
+	var UP := hero.global_basis.y.normalized()
+	var R := F.cross(UP).normalized()
+	# a bow of the back and the head (under the door frame), and the seated lean back against the seat
+	# (a positive turn about R tips the body back)
+	var lean := -duck * 0.55 + sit * 0.14
+	if absf(lean) > 0.001:
+		_turn(_b.Spine, R, lean * 0.45)
+		_turn(_b.Spine1, R, lean * 0.35)
+		_turn(_b.Neck, R, -duck * 0.35)
+	# legs: feet forward onto the floor or the pedals, knees up
+	if sit > 0.001:
+		var ped := xf * pedal_local(c) if place > 0.5 else Vector3.ZERO
+		for s in [-1.0, 1.0]:
+			var side := "Left" if s < 0.0 else "Right"
+			var hip_b: int = _b[side + "UpLeg"]
+			var hip_w := _sk.global_transform * _sk.get_bone_global_pose(hip_b).origin
+			var stand_foot := _sk.global_transform * _sk.get_bone_global_pose(_b[side + "Foot"]).origin
+			# seated: the feet in front of the hips, on the floor (right foot on the pedals)
+			var seated_foot := hip_w + F * 0.62 - UP * 0.38
+			if place > 0.5:
+				var lateral := R * (-0.13 if s < 0.0 else 0.13)
+				seated_foot = seated_foot.lerp(ped + lateral - R * 0.06, place)
+			var foot := stand_foot.lerp(seated_foot, sit)
+			_two_bone(hip_b, _b[side + "Leg"], _b[side + "Foot"], foot, hip_w + F * 1.0 + UP * 0.6 + R * s * 0.15, 1.0)
+	# hands on the wheel: grips at ten to two, turned with the steering
+	if wheel > 0.001:
+		_steer = lerpf(_steer, clampf(c._steer / maxf(c.max_steer, 0.01), -1.0, 1.0), 1.0 - exp(-12.0 * dt))
+		var wc := xf * wheel_local(c)
+		var axis := (F * 0.35 + UP * 0.94).normalized()      # the wheel leans back towards the driver
+		var wr := R
+		var wu := axis.cross(wr).normalized()
+		var ang := -_steer * 1.6
+		for s in [-1.0, 1.0]:
+			var a := ang + (0.95 if s > 0.0 else PI - 0.95)
+			var grip := wc + (wr * cos(a) + wu * sin(a)) * 0.18
+			var side := "Right" if s > 0.0 else "Left"
+			var sh := _sk.global_transform * _sk.get_bone_global_pose(_b[side + "Arm"]).origin
+			_two_bone(_b[side + "Arm"], _b[side + "ForeArm"], _b[side + "Hand"], grip, sh - UP * 0.5 + R * s * 0.45 - F * 0.1, wheel)
+			_curl(side, wheel)
+		# a glance into the turn
+		_turn(_b.Head, UP, _steer * 0.25 * wheel)
+	if hand_r_w > 0.001:
+		var sh_r := _sk.global_transform * _sk.get_bone_global_pose(_b.RightArm).origin
+		_two_bone(_b.RightArm, _b.RightForeArm, _b.RightHand, hand_r, sh_r - UP * 0.6 + R * 0.35, hand_r_w)
+		_curl("Right", hand_r_w * 0.8)
+	if hand_l_w > 0.001:
+		var sh_l := _sk.global_transform * _sk.get_bone_global_pose(_b.LeftArm).origin
+		_two_bone(_b.LeftArm, _b.LeftForeArm, _b.LeftHand, hand_l, sh_l - UP * 0.6 - R * 0.35, hand_l_w)
+		_curl("Left", hand_l_w * 0.8)
+
+
+## back to plain standing, nothing posed
+func clear() -> void:
+	car = null
+	sit = 0.0
+	duck = 0.0
+	place = 0.0
+	yaw_k = 0.0
+	wheel = 0.0
+	hand_r_w = 0.0
+	hand_l_w = 0.0
+	if hero:
+		hero.global_basis = Basis()
+		hero.reset_physics_interpolation()
+
+
+# ---------------------------------------------------------------- bone helpers (skeleton space, world inputs)
+func _turn(bone: int, axis_w: Vector3, ang: float) -> void:
+	if bone < 0:
+		return
+	var ax := (_sk.global_transform.affine_inverse().basis * axis_w).normalized()
+	var g := _sk.get_bone_global_pose(bone).basis.orthonormalized()
+	_set_global_rot(bone, Basis(ax, ang) * g, 1.0)
+
+
+func _curl(side: String, w: float) -> void:
+	var idx: int = _b.get(side + "Idx", -1)
+	var pk: int = _b.get(side + "Pk", -1)
+	if idx < 0 or pk < 0:
+		return
+	var fingers: PackedInt32Array = _b[side + "Fingers"]
+	for i in fingers.size():
+		var b := fingers[i]
+		if b < 0:
+			continue
+		var top := (_sk.get_bone_global_pose(idx).origin - _sk.get_bone_global_pose(pk).origin).normalized()
+		var ang: float = [1.0, 1.3, 0.8][i % 3]
+		var gb := _sk.get_bone_global_pose(b).basis.orthonormalized()
+		_set_global_rot(b, Basis(top, ang) * gb, w)
+
+
+func _set_global_rot(bone: int, gb: Basis, w: float) -> void:
+	var parent := _sk.get_bone_parent(bone)
+	var pg := _sk.get_bone_global_pose(parent).basis.orthonormalized() if parent >= 0 else Basis()
+	var local := Quaternion((pg.inverse() * gb).orthonormalized())
+	var cur := _sk.get_bone_pose_rotation(bone)
+	_sk.set_bone_pose_rotation(bone, cur.slerp(local, w))
+
+
+func _two_bone(a: int, b: int, c: int, target_w: Vector3, pole_w: Vector3, w: float) -> void:
+	if a < 0 or b < 0 or c < 0:
+		return
+	var inv := _sk.global_transform.affine_inverse()
+	var T := inv * target_w
+	var P := inv * pole_w
+	var A := _sk.get_bone_global_pose(a).origin
+	var B := _sk.get_bone_global_pose(b).origin
+	var C := _sk.get_bone_global_pose(c).origin
+	var lab := A.distance_to(B)
+	var lbc := B.distance_to(C)
+	var at := T - A
+	var lat := clampf(at.length(), absf(lab - lbc) + 0.01, (lab + lbc) * 0.999)
+	var ad := at.normalized()
+	var cos_a := clampf((lab * lab + lat * lat - lbc * lbc) / (2.0 * lab * lat), -1.0, 1.0)
+	var perp := (P - A) - ad * (P - A).dot(ad)
+	if perp.length() < 0.001:
+		perp = Vector3.DOWN
+	perp = perp.normalized()
+	var E := A + (ad * cos_a + perp * sqrt(1.0 - cos_a * cos_a)) * lab
+	var Tc := A + ad * lat
+	var ga := _sk.get_bone_global_pose(a).basis.orthonormalized()
+	_set_global_rot(a, Basis(Quaternion((B - A).normalized(), (E - A).normalized())) * ga, w)
+	var B2 := _sk.get_bone_global_pose(b).origin
+	var C2 := _sk.get_bone_global_pose(c).origin
+	var gb := _sk.get_bone_global_pose(b).basis.orthonormalized()
+	_set_global_rot(b, Basis(Quaternion((C2 - B2).normalized(), (Tc - B2).normalized())) * gb, w)

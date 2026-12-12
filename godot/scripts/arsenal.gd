@@ -313,7 +313,17 @@ func select(k: int) -> void:
 	_reload = 0.0
 	for i in _guns.size():
 		if _guns[i]:
-			(_guns[i] as Node3D).visible = i == kind
+			(_guns[i] as Node3D).visible = i == kind and not stowed
+
+
+## guns out of sight (getting into or sitting in a car) or back in the hand
+var stowed := false
+
+func stow(on: bool) -> void:
+	stowed = on
+	for i in _guns.size():
+		if _guns[i]:
+			(_guns[i] as Node3D).visible = i == kind and not on
 
 
 func cycle(d: int) -> void:
@@ -511,7 +521,7 @@ static func _ray_capsule(o: Vector3, d: Vector3, a: Vector3, b: Vector3, r: floa
 
 # ---------------------------------------------------------------- aiming pose
 func _process(_dt: float) -> void:
-	if _skel == null or kind == 0 or not hero.visible:
+	if _skel == null or kind == 0 or not hero.visible or stowed:
 		return
 	var g: Node3D = _guns[kind]
 	if g == null:
