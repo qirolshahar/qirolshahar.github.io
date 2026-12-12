@@ -111,3 +111,11 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   (https://polyhaven.com/a/concrete_pavement_02), CC0 1.0. Resized to 2048 px.
 - Building photo facades in the Godot game reuse the facade tiles listed above (uz0, uz1, rs0, rs1, gd0, tc0, bk0,
   lf0, lf1, gl0, gl1).
+
+## Real ambience recordings (godot/sfx/amb)
+- Taken from the Rediom ambient set (https://github.com/72F-Studio/rediom-ambient), which keeps the original Freesound recordings; looped and levelled for this game by `godot/tools/make_ambience.py`.
+- `amb_birds.ogg`: "Forest birds - ambient seamless loop" by Magnesus, https://freesound.org/s/723913/, CC0 1.0.
+- `amb_crickets.ogg`: "Forest at night, crickets, cicadas and insects in the Sian Ka'an Biosphere Reserve" by felix.blume, https://freesound.org/s/328293/, CC0 1.0.
+- `amb_cafe.ogg`: "Café Atmo_loop.wav" by hannagreen, https://freesound.org/s/394702/, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- `amb_rain.ogg`: "Rain Loop" by qubodup, https://freesound.org/s/212580/, CC BY 3.0 (also offered as CC0).
+- `amb_storm.ogg`: "AMBIENT LOOP - Perfect Spectacular Hi-Quality Rain + Thunderstorm 001.mp3" by Arctura, https://freesound.org/s/39825/, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).

@@ -15,12 +15,43 @@ var _lost := 0.0
 var _away := Vector3.ZERO
 
 
-func start(m: Node, c: Car, scene: PackedScene) -> void:
+var _drag_from := Vector3.ZERO
+var _drag_to := Vector3.ZERO
+var _drag_yaw := 0.0
+
+
+func start(m: Node, c: Car, scene: PackedScene, drag := false) -> void:
 	main = m
 	car = c
 	setup(scene)
 	speed = 1.1
-	thrown_out()
+	if drag:
+		_begin_drag()
+	else:
+		thrown_out()
+
+
+## pulled out by the collar: from the seat, out through the open door, stumbling backwards
+func _begin_drag() -> void:
+	var out := car.global_transform.basis.x
+	out.y = 0.0
+	out = out.normalized()
+	var door := car.door_point()
+	_drag_from = car.global_transform * Vector3(car.half_width * 0.28, 0.0, car.length * 0.04)
+	_drag_from.y = door.y
+	_drag_to = Vector3(door.x, City.SIDEWALK_H if _on_pavement_at(door) else City.ROAD_Y, door.z) + out * 0.9
+	_drag_from.y = _drag_to.y
+	_drag_yaw = atan2(out.x, out.z)        # facing out of the car, towards the player pulling
+	position = _drag_from
+	yaw = _drag_yaw
+	model.rotation.y = yaw
+	reset_physics_interpolation()
+	visible = true
+	state = "walk"
+	mood = "dragged"
+	_t = 0.0
+	if car.driver == self:
+		car.driver = null
 
 
 ## out of the driver's door onto the road, a short tumble
@@ -62,6 +93,20 @@ func step(dt: float) -> bool:
 	_t += dt
 	var car_ok := is_instance_valid(car) and not car.is_queued_for_deletion()
 	match mood:
+		"dragged":
+			# half a second hauled out past the door, leaning back, feet scrabbling; then shoved down on the road
+			var k := clampf(_t / 0.55, 0.0, 1.0)
+			var e := k * k * (3.0 - 2.0 * k)
+			position = _drag_from.lerp(_drag_to, e)
+			vel = (_drag_to - _drag_from) / 0.55
+			model.rotation.y = _drag_yaw
+			model.rotation.x = lerpf(0.0, -0.45, e)
+			_animate(dt, true)
+			if k >= 1.0:
+				model.rotation.x = 0.0
+				thrown_out()
+				vel = vel.normalized() * 3.2 + Vector3(0, 1.8, 0)
+			return true
 		"down":
 			tick(dt, Callable(), true)
 			if _t > 1.5 and vel == Vector3.ZERO:

@@ -212,7 +212,10 @@ func _ready() -> void:
 		if a.begins_with("--shots="):
 			_test_mode = true
 			_shots(a.substr(8))
-	if OS.get_cmdline_user_args().has("--hitch"):
+	if OS.get_cmdline_user_args().has("--entertest"):
+		_test_mode = true
+		_enter_test()
+	elif OS.get_cmdline_user_args().has("--hitch"):
 		_hitch()
 	elif OS.get_cmdline_user_args().has("--measure"):
 		_measure()
@@ -638,11 +641,38 @@ func _nearest_car(p: Vector3, max_d: float) -> Car:
 	var best: Car = null
 	var bd := max_d
 	for c in cars:
-		var d := c.door_point().distance_to(p)
+		var d := minf(c.door_point().distance_to(p), _body_dist(c, p) + 1.2)
 		if d < bd:
 			bd = d
 			best = c
 	return best
+
+
+## how far p is from the car's body, on the ground plane (0 next to it, whichever side)
+static func _body_dist(c: Car, p: Vector3) -> float:
+	var l := c.global_transform.affine_inverse() * p
+	var dx := maxf(absf(l.x) - c.half_width, 0.0)
+	var dz := maxf(absf(l.z) - c.length * 0.5, 0.0)
+	return Vector2(dx, dz).length()
+
+
+## where to walk next to reach the driver's door without walking into the car: round the nearer end first
+static func _door_path(c: Car, from: Vector3) -> Vector3:
+	var door := c.door_point()
+	var l := c.global_transform.affine_inverse() * from
+	var dl := c.global_transform.affine_inverse() * door
+	var side := signf(dl.x)
+	var hw := c.half_width
+	var hl := c.length * 0.5
+	if l.x * side > hw + 0.25:
+		return door
+	var end := signf(l.z) if absf(l.z) > 0.01 else 1.0
+	var zend := end * (hl + 0.9)
+	if absf(l.z) < hl + 0.6:
+		# beside the car on the wrong side: walk along it to the nearer end
+		return c.global_transform * Vector3(clampf(l.x, -hw - 0.8, hw + 0.8) if absf(l.x) > hw else (-hw - 0.8) * side, 0.0, zend)
+	# past the end: round the corner on the door side
+	return c.global_transform * Vector3((hw + 0.9) * side, 0.0, zend)
 
 
 func _toggle_car() -> void:
@@ -692,7 +722,8 @@ func _begin_entry() -> void:
 			return
 		c.linear_velocity = Vector3.ZERO
 		jack = true
-	_entry = {"car": c, "phase": "walk", "t": 0.0, "jack": jack, "from": Vector3.ZERO}
+	var keys := Input.get_vector("move_left", "move_right", "move_fwd", "move_back").length() > 0.5
+	_entry = {"car": c, "phase": "walk", "t": 0.0, "jack": jack, "from": Vector3.ZERO, "free": not keys}
 	hero.auto = true
 
 
@@ -716,30 +747,41 @@ func _tick_entry(dt: float) -> void:
 	var door := c.door_point()
 	var inward := c.global_position - door
 	inward.y = 0.0
-	hero.auto_to = door
+	hero.auto_to = door if _entry.phase != "walk" else _door_path(c, hero.global_position)
 	hero.auto_face = atan2(inward.x, inward.z)
 	match _entry.phase:
 		"walk":
 			var to := door - hero.global_position
 			to.y = 0.0
 			var d := to.length()
+			# keys still held from walking up don't cancel; only a fresh press after letting go does
 			var keys := Input.get_vector("move_left", "move_right", "move_fwd", "move_back").length() > 0.5
-			if (keys and _entry.t > 0.35) or d > 9.0 or _entry.t > 5.0 or c.linear_velocity.length() > 4.0:
+			if not keys:
+				_entry.free = true
+			if (keys and _entry.free and _entry.t > 0.35) or d > 12.0 or _entry.t > 8.0 or c.linear_velocity.length() > 4.0:
 				_cancel_entry()
-			elif d < 0.3 or (_entry.t > 3.0 and d < 1.0):
+			elif d < 0.3 or (_entry.t > 3.0 and d < 1.0) or (_entry.t > 6.0 and d < 1.8):
 				_entry.phase = "open"
 				_entry.t = 0.0
 				c.set_door(true)
 				_play("door_open", door)
-				if _entry.jack:
-					_spawn_driver(c)
-				elif c.driver is JackedDriver:
+				if c.driver is JackedDriver:
 					# the owner is driving it away: out they go again
 					(c.driver as JackedDriver).eject()
 		"open":
 			# turned to the door, the hand on the handle; pulling someone out takes a moment longer
 			# the door swings open first (and the driver is pulled out of a car from the traffic)
-			if _entry.t > (0.85 if _entry.jack else 0.5) and c.door_open > 0.85:
+			# a car from the traffic: once the door is open, the driver is hauled out (and the hero steps back with them)
+			if _entry.jack and not _entry.get("pulled", false) and c.door_open > 0.6:
+				_entry.pulled = true
+				_entry.pull_t = _entry.t
+				_spawn_driver(c, true)
+				sound.body_hit(door)
+			if _entry.jack and _entry.get("pulled", false):
+				var pk := clampf((_entry.t - float(_entry.pull_t)) / 0.55, 0.0, 1.0)
+				var back := -inward.normalized() * sin(pk * PI) * 0.7
+				hero.auto_to = door + back
+			if _entry.t > (1.35 if _entry.jack else 0.5) and c.door_open > 0.85 and (not _entry.jack or _entry.get("pulled", false)):
 				_entry.phase = "in"
 				_entry.t = 0.0
 				_entry.from = hero.global_position
@@ -837,13 +879,13 @@ func _play_later(n: String, c: Node3D, after: float) -> void:
 			_play(n, c.global_position))
 
 
-func _spawn_driver(c: Car) -> void:
+func _spawn_driver(c: Car, drag := false) -> void:
 	if traffic._people.is_empty():
 		return
 	var d := JackedDriver.new()
 	d.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(d)
-	d.start(self, c, traffic._people[randi() % traffic._people.size()])
+	d.start(self, c, traffic._people[randi() % traffic._people.size()], drag)
 	drivers.append(d)
 
 
@@ -2052,6 +2094,115 @@ func _side_cam(dist: float) -> void:
 	var r := f.cross(Vector3.UP)
 	cam.global_position = hero.global_position + Vector3(0, 1.0, 0) + r * dist + f * 0.3
 	cam.look_at(hero.global_position + Vector3(0, 0.9, 0), Vector3.UP)
+
+
+## Development check (godot -- --entertest): walks the player from the pavement through the door of each shop and
+## the bank, then up to a parked car and into it, and prints whether each worked.
+func _enter_test() -> void:
+	var tree := get_tree()
+	for i in 90:
+		await tree.physics_frame
+	for pl in interiors.places:
+		var root: Node3D = pl.root
+		var half: Vector3 = pl.half
+		hero.global_position = root.to_global(Vector3(0.0, 0.3, half.z + 5.0))
+		hero.reset_physics_interpolation()
+		var goal := root.to_global(Vector3(0.0, 0.0, half.z - 4.0))
+		Input.action_press("move_fwd")
+		var t := 0.0
+		var closest := 1e9
+		while t < 9.0:
+			var d := goal - hero.global_position
+			d.y = 0.0
+			closest = minf(closest, d.length())
+			if d.length() < 0.6:
+				break
+			cam_yaw = atan2(-d.x, -d.z)
+			await tree.physics_frame
+			t += 1.0 / Engine.physics_ticks_per_second
+		Input.action_release("move_fwd")
+		var l := root.to_local(hero.global_position)
+		if not interiors.inside(pl, hero.global_position):
+			var q := PhysicsShapeQueryParameters3D.new()
+			var sp := SphereShape3D.new()
+			sp.radius = 0.6
+			q.shape = sp
+			var fwd := (goal - hero.global_position)
+			fwd.y = 0.0
+			q.transform = Transform3D(Basis(), hero.global_position + fwd.normalized() * 0.45 + Vector3(0, 0.75, 0))
+			sp.radius = 0.7
+			q.exclude = [hero.get_rid()]
+			for h in get_world_3d().direct_space_state.intersect_shape(q, 8):
+				var c: Object = h.collider
+				print("ENTERTEST blocker ", c, " ", (c as Node).get_path() if c is Node else "", " shape=", h.shape)
+			for leaf in pl.doors:
+				print("ENTERTEST door ", (leaf[0] as Node3D).position, " closed=", leaf[1])
+		print("ENTERTEST ", pl.kind, " inside=", interiors.inside(pl, hero.global_position), " t=", snappedf(t, 0.1),
+			" local=", l.snappedf(0.1), " closest=", snappedf(closest, 0.1))
+	await _car_entry_test("near_door", 1, false)
+	await _car_entry_test("far_side_holding_w", -1, true)
+	await _car_entry_test("jack", 0, true)
+	quit_after_enter()
+
+
+## one way of getting into a car: side 1 starts by the door, -1 on the far side, 0 next to a car from the traffic
+func _car_entry_test(label: String, side: int, hold_w: bool) -> void:
+	var tree := get_tree()
+	if car != null:
+		_leave_car(0.0)
+		car = null
+	var c: Car = null
+	if side == 0:
+		for tc in traffic.cars:
+			if (tc as Node3D).visible:
+				var tp := (tc as Node3D).global_position
+				hero.global_position = tp + (tc as Node3D).global_transform.basis.x * 2.2 + Vector3(0, 0.6, 0)
+				break
+	else:
+		var best := 1e9
+		for pc in cars:
+			if pc.driver == null and pc != car and pc.linear_velocity.length() < 0.5:
+				var dd := pc.global_position.distance_to(hero.global_position)
+				if dd < best:
+					best = dd
+					c = pc
+		if c == null:
+			print("CARTEST ", label, " no parked car")
+			return
+		hero.global_position = c.global_transform * Vector3((c.half_width + 2.5) * side, 0.6, 0.0)
+	hero.reset_physics_interpolation()
+	for i in 20:
+		await tree.physics_frame
+	if hold_w:
+		Input.action_press("move_fwd")
+	_begin_entry()
+	var started := not _entry.is_empty()
+	var t := 0.0
+	while t < 9.0 and car == null:
+		await tree.physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	Input.action_release("move_fwd")
+	var in_car := car != null
+	var speed := 0.0
+	if in_car:
+		Input.action_press("move_fwd")
+		for i in 180:
+			await tree.physics_frame
+		speed = car.linear_velocity.length()
+		Input.action_release("move_fwd")
+	print("CARTEST ", label, " started=", started, " in_car=", in_car, " t=", snappedf(t, 0.1), " speed=", snappedf(speed, 0.1),
+		" phase=", _entry.get("phase", "-"), " drivers=", drivers.map(func(d): return d.mood))
+	_cancel_entry()
+	if car != null:
+		_leave_car(0.0)
+		car = null
+	for i in 10:
+		await tree.physics_frame
+
+
+func quit_after_enter() -> void:
+	await get_tree().create_timer(0.5).timeout
+	get_tree().quit()
 
 
 ## Development check (godot -- --hitch): drives through the city and lists the frames that took much longer than

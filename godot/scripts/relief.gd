@@ -916,27 +916,33 @@ func _build_hill_sign() -> void:
 		var xx := (i - (n - 1) / 2.0) * SIGN_STEP
 		for dz in [0.0, 40.0, 80.0]:
 			top = maxf(top, height(xx, SIGN_Z + dz) - dz * 0.12)
+	# a dark board behind the letters, and the same words on its back: from the lookout behind the sign it reads
+	# the right way round instead of showing the letters' mirrored backs
+	var board_mat := StandardMaterial3D.new()
+	board_mat.albedo_color = Color(0.13, 0.13, 0.14)
+	board_mat.roughness = 0.85
+	var board_mesh := BoxMesh.new()
+	board_mesh.size = Vector3(SIGN_STEP + 0.7, 26.0, 0.5)
+	board_mesh.material = board_mat
 	for i in n:
-		var ch := SIGN_TEXT[i]
-		if ch == " ":
-			continue
 		var x := (i - (n - 1) / 2.0) * SIGN_STEP
 		var g := minf(height(x - 5.0, SIGN_Z + 2.0), height(x + 5.0, SIGN_Z + 2.0))
 		g = minf(g, height(x, SIGN_Z))
-		var tm := TextMesh.new()
-		tm.text = ch
-		tm.font_size = 128
-		tm.pixel_size = 0.21
-		tm.depth = 1.2
-		tm.curve_step = 2.0
-		tm.material = mat
-		var mi := MeshInstance3D.new()
-		mi.mesh = tm
-		mi.visibility_range_end = 4000.0
-		add_child(mi)
 		var base := Vector3(x, top + 12.0, SIGN_Z)
 		# leaning back a little into the hill, and turned slightly toward the middle like a fan
-		mi.transform = Transform3D(Basis(Vector3.UP, -x / 900.0) * Basis(Vector3.RIGHT, -0.12), base)
+		var lean := Basis(Vector3.UP, -x / 900.0) * Basis(Vector3.RIGHT, -0.12)
+		var slot := Transform3D(lean, base)
+		var board := MeshInstance3D.new()
+		board.mesh = board_mesh
+		board.visibility_range_end = 4000.0
+		board.transform = slot * Transform3D(Basis(), Vector3(0, -2.8, -1.05))
+		add_child(board)
+		var ch := SIGN_TEXT[i]
+		if ch != " ":
+			add_child(_sign_letter(ch, mat, slot))
+		var back_ch := SIGN_TEXT[n - 1 - i]
+		if back_ch != " ":
+			add_child(_sign_letter(back_ch, mat, slot * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -2.1))))
 		for sx in [-3.2, 3.2]:
 			var post := MeshInstance3D.new()
 			var bm := BoxMesh.new()
@@ -944,15 +950,30 @@ func _build_hill_sign() -> void:
 			bm.size = Vector3(0.4, ph, 0.4)
 			bm.material = post_mat
 			post.mesh = bm
-			post.position = Vector3(x + sx, g - 1.0 + ph * 0.5, SIGN_Z - 2.2)
+			post.position = Vector3(x + sx, g - 1.0 + ph * 0.5, SIGN_Z - 3.6)
 			post.visibility_range_end = 1600.0
 			add_child(post)
 		var cs := CollisionShape3D.new()
 		var sh := BoxShape3D.new()
-		sh.size = Vector3(14.0, 20.0, 2.5)
+		sh.size = Vector3(SIGN_STEP, 24.0, 3.8)
 		cs.shape = sh
-		cs.position = base + Vector3(0, -1.0, -0.8)
+		cs.position = base + Vector3(0, -2.5, -1.0)
 		body.add_child(cs)
+
+
+func _sign_letter(ch: String, mat: Material, xf: Transform3D) -> MeshInstance3D:
+	var tm := TextMesh.new()
+	tm.text = ch
+	tm.font_size = 128
+	tm.pixel_size = 0.21
+	tm.depth = 1.2
+	tm.curve_step = 2.0
+	tm.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = tm
+	mi.visibility_range_end = 4000.0
+	mi.transform = xf
+	return mi
 
 
 ## green signs over each ramp where it leaves the city: "Halqa yo'l"

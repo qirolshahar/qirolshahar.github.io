@@ -121,6 +121,7 @@ func _physics_process(dt: float) -> void:
 	else:
 		velocity.y -= GRAVITY * dt
 	move_and_slide()
+	_step_up(dt)
 	# turn towards travel in an arc rather than snapping; when aiming, towards the crosshair
 	if auto and want.length() < 0.3:
 		yaw = lerp_angle(yaw, auto_face, 1.0 - exp(-9.0 * dt))
@@ -131,6 +132,29 @@ func _physics_process(dt: float) -> void:
 		var turn_rate := lerpf(7.0, 4.5, clampf(hv.length() / SPRINT, 0.0, 1.0))
 		yaw = lerp_angle(yaw, target, 1.0 - exp(-turn_rate * dt))
 	model.rotation.y = yaw
+
+
+## walking into a low edge (a kerb, a doorstep, a shop's floor) steps up onto it instead of stopping dead
+const STEP_H := 0.36
+
+func _step_up(dt: float) -> void:
+	if not is_on_floor() or not is_on_wall() or want.length() < 0.5:
+		return
+	var dir := Vector3(want.x, 0, want.z).normalized()
+	var ahead := dir * maxf(want.length() * dt, 0.08)
+	var up := Vector3(0, STEP_H, 0)
+	var t := global_transform
+	if test_move(t, up):
+		return
+	if test_move(t.translated(up), ahead):
+		return
+	# room above the edge: lift, go over, and let the floor snap settle onto the step
+	var probe := t.translated(up + ahead)
+	var col := KinematicCollision3D.new()
+	if not test_move(probe, Vector3(0, -STEP_H - 0.05, 0), col):
+		return
+	var drop := col.get_travel().y
+	global_position += up + ahead + Vector3(0, drop, 0)
 
 
 func _process(dt: float) -> void:

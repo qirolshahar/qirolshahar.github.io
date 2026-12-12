@@ -35,6 +35,8 @@ var _skid: AudioStreamPlayer
 var _scrape: AudioStreamPlayer
 var _city: AudioStreamPlayer
 var _night: AudioStreamPlayer
+var _cafe: AudioStreamPlayer3D               ## people talking at the nearest pavement cafe
+var _cafe_t := 0.0
 var _gust: AudioStreamPlayer               ## the open-air wind out on the hills, louder the higher you stand
 var _horn: AudioStreamPlayer3D
 var _bird: AudioStreamPlayer3D
@@ -98,8 +100,15 @@ func setup(m: Node) -> void:
 		sp.attenuation_filter_cutoff_hz = 9000.0
 		add_child(sp)
 		_shots.append(sp)
-	_city = _player2d(_make_city(), -20.0)
-	_night = _player2d(_make_crickets(), -60.0)
+	# real recordings (see assets/ASSET-CREDITS.md): birds in the trees by day, crickets at night
+	_city = _player2d(_amb("amb_birds"), -60.0)
+	_night = _player2d(_amb("amb_crickets"), -60.0)
+	_cafe = AudioStreamPlayer3D.new()
+	_cafe.stream = _amb("amb_cafe")
+	_cafe.unit_size = 5.0
+	_cafe.max_distance = 40.0
+	_cafe.volume_db = -6.0
+	add_child(_cafe)
 	_city.play()
 	_night.play()
 	_gust = _player2d(_sfx("wind"), -80.0)
@@ -133,6 +142,14 @@ func setup(m: Node) -> void:
 	_step.unit_size = 3.0
 	_step.max_polyphony = 2
 	add_child(_step)
+
+
+## a looped real ambience recording from sfx/amb (made by tools/make_ambience.py)
+func _amb(n: String) -> AudioStream:
+	var st := load("res://sfx/amb/" + n + ".ogg") as AudioStreamOggVorbis
+	if st:
+		st.loop = true
+	return st
 
 
 func _sfx(n: String) -> AudioStream:
@@ -349,7 +366,25 @@ func _tick_city(dt: float, car: Car) -> void:
 	var out := smoothstep(560.0, 950.0, maxf(absf(at0.x), absf(at0.z)))
 	var high := clampf((at0.y - 15.0) / 70.0, 0.0, 1.0)
 	# (a car's cabin muffles the street)
-	_city.volume_db = lerpf(_city.volume_db, lerpf(-13.0, -24.0, night) - (6.0 if inside else 0.0) - out * 16.0, 1.0 - exp(-2.0 * dt))
+	var birds := clampf(1.0 - night * 1.6, 0.0, 1.0) * (0.35 if inside else 1.0)
+	_city.volume_db = lerpf(_city.volume_db, linear_to_db(birds * 0.55 + 0.0001), 1.0 - exp(-2.0 * dt))
+	_cafe_t -= dt
+	if _cafe_t <= 0.0 and main.city:
+		_cafe_t = 1.0
+		var best := 45.0 * 45.0
+		var spot := Vector3.ZERO
+		for c in main.city.cafes:
+			var d := (c[0] as Vector3).distance_squared_to(at0)
+			if d < best:
+				best = d
+				spot = c[0]
+		if spot != Vector3.ZERO:
+			_cafe.global_position = spot + Vector3(0, 1.2, 0)
+			if not _cafe.playing:
+				_cafe.play(_rng.randf() * 30.0)
+		elif _cafe.playing:
+			_cafe.stop()
+	_cafe.volume_db = -6.0 - (10.0 if inside else 0.0)
 	var g := (out * 0.18 + high * 0.55) * (0.35 if inside else 1.0) * (0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.0007))
 	_gust.volume_db = lerpf(_gust.volume_db, linear_to_db(g + 0.0001) - 4.0, 1.0 - exp(-1.5 * dt))
 	_night.volume_db = lerpf(_night.volume_db, linear_to_db(clampf(night * 1.4 - 0.4, 0.0, 1.0) * 0.5 + 0.0001) - (8.0 if inside else 0.0),
@@ -368,7 +403,7 @@ func _tick_city(dt: float, car: Car) -> void:
 	_bird_t -= dt
 	if _bird_t <= 0.0:
 		_bird_t = _rng.randf_range(2.5, 9.0)
-		if night < 0.3 and not inside:
+		if false:
 			var a2 := _rng.randf() * TAU
 			_bird.stream = _birds[_rng.randi() % _birds.size()]
 			_bird.global_position = at + Vector3(cos(a2), _rng.randf_range(4.0, 9.0), sin(a2)) * _rng.randf_range(10.0, 30.0)
