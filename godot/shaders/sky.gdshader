@@ -80,7 +80,7 @@ void sky() {
 			vec3 far_col = mix(vec3(0.33, 0.41, 0.55), haze, 0.32 + 0.25 * smoothstep(0.0, 0.03, r1 - d.y) * 0.0);
 			// snow on the high peaks, lit on the sun's side
 			float snowline = r1 - (0.018 + 0.01 * noise(vec2(az * 60.0, 1.0))) * north;
-			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.03, 0.06, r1);
+			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.05, 0.09, r1) * smoothstep(0.5, 0.9, north);
 			far_col = mix(far_col, vec3(0.93, 0.95, 1.0), sn * 0.9 * (1.0 - 0.75 * night));
 			col = mix(far_col, col * 0.45, night * 0.96);
 		}

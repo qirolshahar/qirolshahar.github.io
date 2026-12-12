@@ -54,6 +54,8 @@ func build(city: City) -> void:
 	_build_ramps()
 	_build_pillars()
 	_build_lamps(city)
+	_build_hill_sign()
+	_build_ramp_signs()
 	_plant(city)
 	_build_collision()
 	print("RELIEF built in ", Time.get_ticks_msec() - t0, " ms, trees=", tree_count, " pillars=", _pillars.size())
@@ -552,6 +554,129 @@ func _build_lamps(city: City) -> void:
 	add_child(mmi)
 
 
+## big white letters on the hill north of the city, lit at night: the city's name seen from every avenue heading north
+const SIGN_TEXT := "QIROL SHAHAR"
+const SIGN_Z := -1150.0
+const SIGN_STEP := 19.0
+
+func _build_hill_sign() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.97, 0.96, 0.93)
+	mat.roughness = 0.55
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.95, 0.82)
+	mat.emission_energy_multiplier = 0.35
+	_mats["sign"] = mat
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color(0.32, 0.31, 0.3)
+	post_mat.roughness = 0.8
+	var body := StaticBody3D.new()
+	add_child(body)
+	var n := SIGN_TEXT.length()
+	# one straight row: every letter at the same height, high enough to clear the hill's bumps in front of it
+	var top := -1e9
+	for i in n:
+		var xx := (i - (n - 1) / 2.0) * SIGN_STEP
+		for dz in [0.0, 40.0, 80.0]:
+			top = maxf(top, height(xx, SIGN_Z + dz) - dz * 0.12)
+	for i in n:
+		var ch := SIGN_TEXT[i]
+		if ch == " ":
+			continue
+		var x := (i - (n - 1) / 2.0) * SIGN_STEP
+		var g := minf(height(x - 5.0, SIGN_Z + 2.0), height(x + 5.0, SIGN_Z + 2.0))
+		g = minf(g, height(x, SIGN_Z))
+		var tm := TextMesh.new()
+		tm.text = ch
+		tm.font_size = 128
+		tm.pixel_size = 0.21
+		tm.depth = 1.2
+		tm.curve_step = 2.0
+		tm.material = mat
+		var mi := MeshInstance3D.new()
+		mi.mesh = tm
+		mi.visibility_range_end = 4000.0
+		add_child(mi)
+		var base := Vector3(x, top + 12.0, SIGN_Z)
+		# leaning back a little into the hill, and turned slightly toward the middle like a fan
+		mi.transform = Transform3D(Basis(Vector3.UP, -x / 900.0) * Basis(Vector3.RIGHT, -0.12), base)
+		for sx in [-3.2, 3.2]:
+			var post := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			var ph := base.y - 4.0 - (g - 1.0)
+			bm.size = Vector3(0.4, ph, 0.4)
+			bm.material = post_mat
+			post.mesh = bm
+			post.position = Vector3(x + sx, g - 1.0 + ph * 0.5, SIGN_Z - 2.2)
+			post.visibility_range_end = 1600.0
+			add_child(post)
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(14.0, 20.0, 2.5)
+		cs.shape = sh
+		cs.position = base + Vector3(0, -1.0, -0.8)
+		body.add_child(cs)
+
+
+## green signs over each ramp where it leaves the city: "Halqa yo'l"
+func _build_ramp_signs() -> void:
+	var board := StandardMaterial3D.new()
+	board.albedo_color = Color(0.05, 0.42, 0.24)
+	board.roughness = 0.5
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color(0.55, 0.56, 0.58)
+	post_mat.metallic = 0.6
+	post_mat.roughness = 0.4
+	for r in ramps:
+		var a: Vector3 = r[0]
+		var b: Vector3 = r[1]
+		var out := Vector3(b.x - a.x, 0, b.z - a.z).normalized()
+		var side := out.cross(Vector3.UP).normalized()
+		var at := a + out * 6.0
+		var root := Node3D.new()
+		# the board faces drivers coming out of the city
+		root.transform = Transform3D(Basis(side, Vector3.UP, -out), at)
+		add_child(root)
+		for sx in [-CW / 2.0 - 0.6, CW / 2.0 + 0.6]:
+			var post := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.16
+			cm.bottom_radius = 0.18
+			cm.height = 7.2
+			cm.radial_segments = 8
+			cm.material = post_mat
+			post.mesh = cm
+			post.position = Vector3(sx, 3.6, 0)
+			root.add_child(post)
+		var beam := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(CW + 1.6, 0.25, 0.25)
+		bm.material = post_mat
+		beam.mesh = bm
+		beam.position = Vector3(0, 6.9, 0)
+		root.add_child(beam)
+		var pane := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(7.4, 1.9, 0.12)
+		pm.material = board
+		pane.mesh = pm
+		pane.position = Vector3(0, 6.3, 0.2)
+		root.add_child(pane)
+		var lbl := Label3D.new()
+		lbl.text = "HALQA YO'L  ↑"
+		lbl.font_size = 96
+		lbl.outline_size = 0
+		lbl.pixel_size = 0.0082
+		lbl.modulate = Color(0.98, 0.98, 0.96)
+		lbl.position = Vector3(0, 6.3, 0.3)
+		lbl.double_sided = false
+		lbl.visibility_range_end = 220.0
+		root.add_child(lbl)
+		for node in root.get_children():
+			if node is MeshInstance3D:
+				(node as MeshInstance3D).visibility_range_end = 400.0
+
+
 func _build_collision() -> void:
 	var body := StaticBody3D.new()
 	# slippery, so a car that rubs a barrier slides along it rather than sticking
@@ -580,6 +705,8 @@ func _build_collision() -> void:
 func set_night(k: float) -> void:
 	(_mats["water"] as ShaderMaterial).set_shader_parameter("night", k)
 	(_mats["terrain"] as ShaderMaterial).set_shader_parameter("night", k)
+	if _mats.has("sign"):
+		(_mats["sign"] as StandardMaterial3D).emission_energy_multiplier = 0.35 + k * 2.0
 	if _mats.has("crown"):
 		(_mats["crown"] as ShaderMaterial).set_shader_parameter("night", k)
 
@@ -615,6 +742,9 @@ func _plant(city: City) -> void:
 		if forest.get_noise_2d(x, zz) < -0.05 + rng.randf() * 0.3:
 			continue
 		if x > 520.0 and x < 1100.0 and _river_d(p) < 34.0:
+			continue
+		# keep the slope in front of the hill sign clear
+		if absf(x) < 130.0 and zz > SIGN_Z - 30.0 and zz < SIGN_Z + 260.0:
 			continue
 		var h := height(x, zz)
 		if h > 150.0:

@@ -35,6 +35,7 @@ var _sfx := {}
 var _time := 0.0
 var _test_mode := false
 var traffic: Traffic
+var ring_traffic: RingTraffic
 var arsenal: Arsenal
 var police: Police
 var sound: Soundscape
@@ -110,6 +111,11 @@ func _ready() -> void:
 	add_child(traffic)
 	traffic.setup(_light())
 	traffic.ped_hit.connect(func(at): sound.body_hit(at))
+	if city.relief:
+		ring_traffic = RingTraffic.new()
+		ring_traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(ring_traffic)
+		ring_traffic.setup(city.relief, traffic._car_scenes, _light())
 	cam = Camera3D.new()
 	cam.fov = 62.0
 	cam.near = 0.08
@@ -870,6 +876,8 @@ func _physics_process(dt: float) -> void:
 	_phase = "physics: traffic"
 	if cam and not _warming:
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, cars)
+		if ring_traffic:
+			ring_traffic.step(dt, car.global_position if car else hero.global_position, car)
 	_phase = "physics: police"
 	if not _warming:
 		police.step(dt)
@@ -1605,6 +1613,32 @@ func _ringtest() -> void:
 			break
 	print("RINGTEST loop travelled=", travelled, "/", n, " min_up=", snappedf(min_up, 0.01), " max_dy=", snappedf(max_dy, 0.01),
 		" slow_frames=", slow, " max_kmh=", int(max_kmh), " off_line=", snappedf(Vector2(c.global_position.x - rel.ring[idx].x, c.global_position.z - rel.ring[idx].z).length(), 0.1))
+	# ring traffic: stand by the ring for a while, then check the cars keep to the road and to their gaps
+	c.queue_free()
+	if ring_traffic:
+		var spot := rel.ring[n / 2] + Vector3(0, 0.5, 0)
+		var min_gap := 1e9
+		var max_off := 0.0
+		var shown := 0
+		for f in 60 * 30:
+			hero.global_position = spot
+			await tree.physics_frame
+			if f % 30 != 0:
+				continue
+			shown = 0
+			var vis: Array = []
+			for it in ring_traffic.items:
+				var t: TrafficCar = it.car
+				if is_instance_valid(t) and t.visible:
+					shown += 1
+					vis.append(it)
+					var sm: Array = ring_traffic._sample(it.s)
+					max_off = maxf(max_off, absf(t.global_position.y - (sm[0] as Vector3).y))
+			for a in vis:
+				for b in vis:
+					if a != b and a.lane == b.lane and a.dir == b.dir:
+						min_gap = minf(min_gap, absf(wrapf(a.s - b.s, -ring_traffic.total / 2.0, ring_traffic.total / 2.0)))
+		print("RINGTEST traffic shown=", shown, "/", ring_traffic.items.size(), " min_same_lane_gap=", snappedf(min_gap, 0.1), " max_height_off=", snappedf(max_off, 0.01))
 	tree.quit()
 
 
@@ -1641,6 +1675,9 @@ func _shots(dir: String) -> void:
 		["bridge", func(): _view_at(Vector3(572.0, 0.2, -470.0), atan2(-28.0, 150.0), 0.12)],
 		["ramp", func(): _view_at(Vector3(525.0, 0.2, 3.0), -PI / 2.0, 0.0)],
 		["panorama", func(): _view_at(Vector3(612.0, Relief.ring_y(Vector2(615.0, 615.0)) + 0.2, 612.0), atan2(1.0, 1.25), 0.0)],
+		["sign", func(): _view_at(Vector3(4.0, Relief.ring_y(Vector2(0.0, -650.0)) + 0.2, -640.0), 0.0, 0.1)],
+		["avenue", func(): _view_at(Vector3(3.0, 0.2, -380.0), 0.0, 0.06)],
+		["rampsign", func(): _view_at(Vector3(530.0, 0.2, 6.0), -PI / 2.0, 0.05)],
 		["hills", func(): _view_at(Vector3(-646.0, Relief.ring_y(Vector2(-650.0, -380.0)) + 0.2, -380.0), PI / 2.0 + 0.4, -0.02)],
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
 		["bank", func(): _view_place("bank", Vector3(0, 0.2, 7.5), 0.02)],
