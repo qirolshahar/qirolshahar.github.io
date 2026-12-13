@@ -1009,7 +1009,7 @@ static func _chunk(pos: Vector3) -> Vector2i:
 	return Vector2i(int(floor((pos.x - ORG) / PITCH)), int(floor((pos.z - ORG) / PITCH)))
 
 
-func _tree(pos: Vector3, s: float, kind := "") -> void:
+func _tree(pos: Vector3, s: float, kind := "") -> Array:
 	if kind == "":
 		kind = "poplar" if _rng.randf() < 0.5 else "linden"
 	var base := 0.8 if kind == "poplar" else 0.82
@@ -1029,6 +1029,15 @@ func _tree(pos: Vector3, s: float, kind := "") -> void:
 	cs.shape = _tree_shape
 	cs.position = pos + Vector3(0, 2, 0)
 	_tree_body.add_child(cs)
+	return [key, cs]
+
+
+## takes back the tree _tree() just planted (its record), e.g. where a bus shelter turns out to stand
+func _untree(rec: Array) -> void:
+	var list: Array = _tree_xf.get(rec[0], [])
+	if not list.is_empty():
+		list.pop_back()
+	(rec[1] as CollisionShape3D).free()
 
 
 func _flush_trees() -> void:
@@ -1293,13 +1302,14 @@ func _build_street_dressing() -> void:
 			if b.type == "park" or b.type == "stadium":
 				continue
 			# a grass strip along the kerb between the lamps, planted with plane trees and shrubs
+			var verge_tree: Array = []
 			for seg in [[15.0, 33.0], [39.0, 57.0]]:
 				var sa: float = seg[0]
 				var se: float = seg[1]
 				var mid: Vector3 = o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H + 0.012, 0)
 				var yaw_b := Basis(Vector3.UP, atan2(dir.x, dir.z))
 				_verges.append(on_ground(Transform3D(yaw_b * Basis.from_scale(Vector3(1.4, 1, se - sa)), mid)))
-				_tree(o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H, 0), 0.72 + _rng.randf() * 0.15, "linden")
+				verge_tree = _tree(o + dir * ((sa + se) * 0.5) - nrm * 1.05 + Vector3(0, SIDEWALK_H, 0), 0.72 + _rng.randf() * 0.15, "linden")
 				for bt in [sa + 2.5, se - 2.5]:
 					if _rng.randf() < 0.75:
 						_bush(o + dir * bt - nrm * 1.05 + Vector3(0, SIDEWALK_H, 0), Vector3(1.4, 0.8 + _rng.randf() * 0.3, 1.1), _rng.randf() < 0.3)
@@ -1311,6 +1321,9 @@ func _build_street_dressing() -> void:
 			# a bus stop on some sides of the busier blocks
 			var stop_here: bool = b.type != "out" and _rng.randf() < 0.28
 			if stop_here:
+				# the shelter stands where the second verge tree was: no tree growing through its roof
+				if not verge_tree.is_empty():
+					_untree(verge_tree)
 				var sp: Vector3 = lift(o + dir * 47.0 - nrm * 2.4 + Vector3(0, SIDEWALK_H, 0))
 				_shelters.append([Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp), _rng.randi() % 3])
 				bus_stops.append(Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp))

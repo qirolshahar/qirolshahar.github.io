@@ -47,6 +47,7 @@ var _heli_lamps: Array = []
 var _heli_fire := 3.0
 var _heli_note := false
 var _roof_t := 0.0
+var _heli_off := Vector2(10.0, 10.0)   ## where it hovers beside the player: over the lowest roof nearby, not on top of a tower
 var _roof_y := -1000.0           ## the highest roof under and ahead of the helicopter, so it flies over the towers
 var _blink := 0.0
 var _hurt_t := 0.0
@@ -1567,17 +1568,34 @@ func _heli_tick(dt: float, p: Vector3) -> bool:
 		var lead: Vector3 = (main.car.linear_velocity if main.car else Vector3.ZERO) * 1.2
 		lead.y = 0.0
 		var ground := maxf(p.y, City.rise(p + lead))
-		goal = Vector3(p.x + lead.x + 10.0, ground + HELI_HEIGHT, p.z + lead.z + 10.0)
+		if _roof_t - dt <= 0.0:
+			# hover beside the player over the lowest roof round them, so it doesn't sit up at a tower's height
+			var c := p + lead
+			var best := _top_y(Vector3(c.x + _heli_off.x, 0, c.z + _heli_off.y)) - 3.0
+			for k in 8:
+				var o := Vector2(cos(k * TAU / 8.0), sin(k * TAU / 8.0)) * 13.0
+				var r := _top_y(Vector3(c.x + o.x, 0, c.z + o.y))
+				if r < best:
+					best = r
+					_heli_off = o
+		goal = Vector3(p.x + lead.x + _heli_off.x, ground + HELI_HEIGHT, p.z + lead.z + _heli_off.y)
 	_roof_t -= dt
 	if _roof_t <= 0.0:
 		_roof_t = 0.3
 		var ahead := Vector3(_heli_v.x, 0, _heli_v.z)
 		_roof_y = maxf(maxf(_top_y(hp), _top_y(hp + ahead * 0.8)), _top_y(goal))
-		_roof_y = maxf(_roof_y, maxf(_top_y(hp + ahead * 1.6), _top_y(hp + ahead * 2.6)))
+		if ahead.length() > 12.0:
+			# far ahead only at speed: hovering slowly beside a tower it shouldn't keep bobbing up over it
+			_roof_y = maxf(_roof_y, maxf(_top_y(hp + ahead * 1.6), _top_y(hp + ahead * 2.6)))
 	goal.y = maxf(goal.y, _roof_y + 12.0)
 	var to := goal - hp
-	var desire := to.limit_length(HELI_SPEED) if to.length() > 8.0 else to * (HELI_SPEED / 8.0) * 0.6
-	desire.y = clampf((goal.y - hp.y) * 1.2, -14.0, 16.0)  # height held on its own, so it never dives down to the street
+	# slow down in time to stop over the goal instead of overshooting it into the towers beyond
+	var flat_to := Vector3(to.x, 0, to.z)
+	var spd := minf(HELI_SPEED, sqrt(2.0 * 7.0 * maxf(flat_to.length() - 2.0, 0.0)))
+	var desire := flat_to.normalized() * spd if flat_to.length() > 0.5 else Vector3.ZERO
+	# height held on its own, braking in time so it never dives down to the street
+	var dy := goal.y - hp.y
+	desire.y = clampf(signf(dy) * sqrt(2.0 * 5.0 * absf(dy)), -20.0, 16.0)
 	_heli_v = _heli_v.move_toward(desire, 9.0 * dt)
 	if hp.y < _roof_y + 9.0:
 		# a roof is coming up under it: climb first, so it never clips into a tower

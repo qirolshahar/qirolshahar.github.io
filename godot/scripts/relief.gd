@@ -1097,7 +1097,7 @@ func _build_hill_sign() -> void:
 	board_mat.albedo_color = Color(0.13, 0.13, 0.14)
 	board_mat.roughness = 0.85
 	var board_mesh := BoxMesh.new()
-	board_mesh.size = Vector3(SIGN_STEP + 0.7, 26.0, 0.5)
+	board_mesh.size = Vector3(SIGN_STEP + 0.7, 27.8, 0.5)
 	board_mesh.material = board_mat
 	for i in n:
 		var x := (i - (n - 1) / 2.0) * SIGN_STEP
@@ -1110,14 +1110,15 @@ func _build_hill_sign() -> void:
 		var board := MeshInstance3D.new()
 		board.mesh = board_mesh
 		board.visibility_range_end = 4000.0
-		board.transform = slot * Transform3D(Basis(), Vector3(0, -2.8, -1.05))
+		board.transform = slot * Transform3D(Basis(), Vector3(0, -1.9, -1.05))
 		add_child(board)
 		var ch := SIGN_TEXT[i]
 		if ch != " ":
 			add_child(_sign_letter(ch, mat, slot))
 		var back_ch := SIGN_TEXT[n - 1 - i]
 		if back_ch != " ":
-			add_child(_sign_letter(back_ch, mat, slot * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -2.1))))
+			# a little smaller and higher than the front ones: the lookout's wall would hide their feet (L read as I)
+			add_child(_sign_letter(back_ch, mat, slot * Transform3D(Basis(Vector3.UP, PI).scaled(Vector3(0.8, 0.8, 1.0)), Vector3(0, 4.5, -2.1))))
 		for sx in [-3.2, 3.2]:
 			var post := MeshInstance3D.new()
 			var bm := BoxMesh.new()
