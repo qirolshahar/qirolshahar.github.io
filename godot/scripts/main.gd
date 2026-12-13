@@ -31,6 +31,9 @@ var _note := ""
 var cam_yaw := 0.0
 var cam_pitch := -0.18
 var cam_dist := 4.2
+var mouse_sens := 1.0          ## the menu's mouse sensitivity, 1 = standard
+var mouse_invert := false      ## mouse up looks down (off by default, like most games)
+var car_zoom := 1.0            ## the mouse wheel moves the car camera nearer or farther
 var _car_cam_yaw := 0.0
 var _sfx := {}
 var _time := 0.0
@@ -812,6 +815,8 @@ func _load_settings() -> void:
 			shadows = true
 		time_mode = clampi(int(cf.get_value("world", "time", 0)), 0, 2)
 		weather_mode = clampi(int(cf.get_value("world", "weather", 0)), 0, Weather.NAMES.size() - 1)
+		mouse_sens = clampf(float(cf.get_value("input", "mouse_sens", 1.0)), 0.3, 2.5)
+		mouse_invert = cf.get_value("input", "mouse_invert", false) == true
 		var sc := ConfigFile.new()
 		if sc.load("user://safe.cfg") == OK and String(sc.get_value("safe", "pending", "")) == "lite":
 			quality = 0
@@ -834,6 +839,8 @@ func _save_settings() -> void:
 	cf.set_value("gfx2", "shadows_user", _shadows_user)
 	cf.set_value("world", "time", time_mode)
 	cf.set_value("world", "weather", weather_mode)
+	cf.set_value("input", "mouse_sens", mouse_sens)
+	cf.set_value("input", "mouse_invert", mouse_invert)
 	cf.set_value("gfx", "fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
 	cf.save("user://settings.cfg")
 
@@ -1306,14 +1313,23 @@ func _play(n: String, at: Vector3) -> void:
 # ---------------------------------------------------------------- loop
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		cam_yaw -= e.relative.x * 0.0028
-		cam_pitch = clampf(cam_pitch - e.relative.y * 0.0024, -1.2, 0.6)
-		_car_cam_yaw -= e.relative.x * 0.0028
+		# mouse right turns right, mouse down looks down (unless the player chose inverted in the menu)
+		var sx := 0.0026 * mouse_sens
+		var sy := 0.0022 * mouse_sens * (-1.0 if mouse_invert else 1.0)
+		cam_yaw -= e.relative.x * sx
+		cam_pitch = clampf(cam_pitch + e.relative.y * sy, -1.2, 0.6)
+		_car_cam_yaw -= e.relative.x * sx
 	elif e is InputEventMouseButton and e.pressed:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP:
-			cam_dist = maxf(2.2, cam_dist - 0.4)
+			if car:
+				car_zoom = maxf(0.7, car_zoom - 0.1)
+			else:
+				cam_dist = maxf(2.2, cam_dist - 0.4)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			cam_dist = minf(9.0, cam_dist + 0.4)
+			if car:
+				car_zoom = minf(1.6, car_zoom + 0.1)
+			else:
+				cam_dist = minf(9.0, cam_dist + 0.4)
 		elif menu and not menu.visible:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if e.is_action_pressed("menu"):
@@ -1441,10 +1457,15 @@ func _process(dt: float) -> void:
 		var free_look := Input.get_last_mouse_velocity().length() > 5.0
 		if not free_look:
 			_car_cam_yaw = lerp_angle(_car_cam_yaw, target_yaw, 1.0 - exp(-2.4 * dt))
-		var dist := 6.2 + car.length * 0.35 + clampf(v.length() / 30.0, 0.0, 1.0) * 1.6
+		# close behind the car (about 5.5 m for a sedan, a little more at speed); the wheel zooms
+		var dist := (3.5 + car.length * 0.3 + clampf(v.length() / 30.0, 0.0, 1.0) * 0.8) * car_zoom
 		var back := Vector3(sin(_car_cam_yaw), 0, cos(_car_cam_yaw))
-		var target := cxf.origin + Vector3(0, 1.3, 0)
-		var want := target - back * dist + Vector3(0, 1.6 + cam_pitch * -2.0, 0)
+		var target := cxf.origin + Vector3(0, 1.15, 0)
+		# mouse down lifts the camera to look down on the car, mouse up lowers it
+		var want := target - back * dist + Vector3(0, 1.3 + clampf(cam_pitch * 1.6, -0.6, 1.0), 0)
+		# the follow below eases in at rate 10/s, which leaves it v/10 behind a moving car: lead by that much so
+		# the car stays this close at speed too
+		want += Vector3(v.x, 0, v.z) * 0.1 * _cam_k
 		# just in: the camera eases round from the walking view instead of jumping behind the car
 		_cam_k = minf(_cam_k + dt / 0.9, 1.0)
 		if not test_cam:
@@ -1455,7 +1476,7 @@ func _process(dt: float) -> void:
 			look = cur.lerp(look, lerpf(0.15, 1.0, _cam_k * _cam_k))
 		if not test_cam:
 			cam.look_at(look, Vector3.UP)
-		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
+		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
 		hud_speed.text = "%d" % int(car.speed_kmh())
 		var hp := int(round((1.0 - car.damage) * 100.0))
 		hud_car_hp.text = "Mashina holati: %d%%" % hp + ("   ·   Motor %d/3" % engine_level if engine_level > 0 else "")
@@ -1850,6 +1871,29 @@ func _hud() -> void:
 			_save_settings()
 			_refresh_menu())
 		wrow.add_child(wb)
+	var ml := Label.new()
+	ml.name = "ML"
+	box.add_child(ml)
+	var ms := HSlider.new()
+	ms.name = "MS"
+	ms.min_value = 0.3
+	ms.max_value = 2.5
+	ms.step = 0.1
+	ms.value = mouse_sens
+	ms.custom_minimum_size = Vector2(0, 24)
+	ms.value_changed.connect(func(v: float):
+		mouse_sens = v
+		_save_settings()
+		_refresh_menu())
+	box.add_child(ms)
+	var mi := CheckButton.new()
+	mi.name = "MI"
+	mi.text = "Sichqoncha teskari (yuqoriga = pastga qarash)"
+	mi.button_pressed = mouse_invert
+	mi.toggled.connect(func(on: bool):
+		mouse_invert = on
+		_save_settings())
+	box.add_child(mi)
 	var rl := Label.new()
 	var dx := RenderingServer.get_current_rendering_driver_name() == "opengl3_angle"
 	rl.text = "Render: " + ("Yengil" + (" (DirectX)" if dx else " (OpenGL)") if _light() else "To'liq (videokarta)")
@@ -1909,6 +1953,9 @@ func _refresh_menu() -> void:
 	if trow:
 		for i in trow.get_child_count():
 			(trow.get_child(i) as Button).button_pressed = i == time_mode
+	var ml := menu.find_child("ML", true, false) as Label
+	if ml:
+		ml.text = "Sichqoncha sezgirligi: %d%%" % int(round(mouse_sens * 100.0))
 	var wrow := menu.find_child("W", true, false)
 	if wrow:
 		for i in wrow.get_child_count():
