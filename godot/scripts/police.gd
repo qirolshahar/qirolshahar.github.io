@@ -51,12 +51,20 @@ var _blink := 0.0
 var _hurt_t := 0.0
 var _regen_t := 0.0
 var cool_down := 0.0           ## after being busted or wasted: no new police for a moment
+var arrest := {}               ## the officer putting the cuffs on: o, phase, t, f0 (the way the hero is turned), m0
+var _cuff_snd: AudioStreamPlayer3D
+var _still_t := 0.0             ## how long the player's car has stood still (officers walk up to it)
 
 
 func setup(m: Node) -> void:
 	main = m
 	_rng.randomize()
 	_siren = _make_siren()
+	process_priority = 60          # after the hero's motion capture, posture and gun: the arrest poses go on top
+	_cuff_snd = AudioStreamPlayer3D.new()
+	_cuff_snd.stream = _make_cuff()
+	_cuff_snd.unit_size = 4.0
+	add_child(_cuff_snd)
 	_decal_mat = StandardMaterial3D.new()
 	_decal_mat.albedo_texture = load("res://assets/decals/police_side.webp")
 	_decal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -99,7 +107,7 @@ func prebuild() -> void:
 		var sk := Hero._find_skel(model)
 		if sk:
 			Hero.fit_rig(model, sk, n)
-		_park_cop([n, model, sk, model.transform])
+		_park_cop([n, model, sk, model.transform, _arm_cop(sk)])
 	_build_heli()
 
 
@@ -118,6 +126,8 @@ func _park_car(u: Dictionary) -> void:
 func _park_cop(entry: Array) -> void:
 	var n: Node3D = entry[0]
 	(entry[1] as Node3D).transform = entry[3]
+	if entry.size() > 4 and entry[4]:
+		(entry[4] as Node3D).visible = true
 	n.visible = false
 	n.process_mode = Node.PROCESS_MODE_DISABLED
 	n.global_position = Vector3(0, -500.0, 0)
@@ -154,6 +164,65 @@ func _make_siren() -> AudioStreamWAV:
 	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	w.loop_end = n
 	return w
+
+
+## handcuffs closing: the ratchet's quick clicks, then the lock
+func _make_cuff() -> AudioStreamWAV:
+	var rate := 22050
+	var n := int(rate * 0.55)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var clicks := [0.0, 0.05, 0.1, 0.15, 0.2, 0.38]
+	var r := RandomNumberGenerator.new()
+	r.seed = 7
+	for i in n:
+		var t := float(i) / rate
+		var s := 0.0
+		for ci in clicks.size():
+			var dt: float = t - float(clicks[ci])
+			if dt >= 0.0 and dt < 0.08:
+				var g := 1.0 if ci == clicks.size() - 1 else 0.55
+				s += (r.randf_range(-1.0, 1.0) * exp(-dt * 900.0) + sin(dt * TAU * 3400.0) * exp(-dt * 260.0) * 0.6 \
+					+ sin(dt * TAU * 5100.0) * exp(-dt * 380.0) * 0.3) * g
+		data.encode_s16(i * 2, int(clampf(s * 0.7, -1.0, 1.0) * 30000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = data
+	return w
+
+
+## a pistol in an officer's right hand: the player's Glock, seated in the palm the same way (from the finger bones)
+func _arm_cop(sk: Skeleton3D) -> Node3D:
+	if sk == null:
+		return null
+	var sc := load("res://assets/weapons/glock.glb") as PackedScene
+	var mid := sk.find_bone("RightHandMiddle1")
+	var idx := sk.find_bone("RightHandIndex1")
+	var pk := sk.find_bone("RightHandPinky1")
+	if sc == null or mid < 0 or idx < 0 or pk < 0:
+		return null
+	var att := BoneAttachment3D.new()
+	att.bone_name = "RightHand"
+	sk.add_child(att)
+	var u := 1.0 / maxf(sk.global_transform.basis.get_scale().x, 0.000001)
+	var along := sk.get_bone_rest(mid).origin.normalized()
+	var pi_: Vector3 = sk.get_bone_rest(idx).origin
+	var pp: Vector3 = sk.get_bone_rest(pk).origin
+	var top := pi_ - pp
+	top = (top - along * top.dot(along)).normalized()
+	var side := top.cross(along).normalized()
+	var palm := (pi_ + pp) * 0.5 - along * 0.022 * u + side * 0.03 * u
+	var socket := Node3D.new()
+	socket.transform = Transform3D(Basis(side, top, along).scaled(Vector3.ONE * u), palm)
+	att.add_child(socket)
+	var g := sc.instantiate() as Node3D
+	g.position = -Arsenal.GRIP[1]
+	for mi in Car._meshes(g):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	socket.add_child(g)
+	return socket
 
 
 # ---------------------------------------------------------------- crimes
@@ -278,10 +347,14 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 	var th := 1.0
 	if absf(ang) > 0.6 and speed > 11.0:
 		th = -0.6
-	var close := 9.0 if main.car == null else 0.0
+	# pull up short of a player on foot (or of a stopped car at one or two stars: they walk the rest); ram otherwise
+	var calm_stop: bool = main.car == null or (stars <= 2 and (main.car as Car).linear_velocity.length() < 8.0)
+	var close := 9.0 if calm_stop else 0.0
 	if dist < close + 4.0:
 		th = -1.0 if speed > 1.0 else 0.0
-	elif dist < close + 18.0 and main.car == null:
+	elif calm_stop and dist < close + 4.0 + speed * speed / 14.0:
+		th = -1.0                                  # braking in time to stop short, not into the back of them
+	elif dist < close + 18.0 and calm_stop:
 		th = 0.7 if speed < 5.0 else -0.4
 	# stuck against something: back off and try again
 	if u.reverse > 0.0:
@@ -334,11 +407,30 @@ func _officer_out(u: Dictionary) -> void:
 		return
 	u.out = true
 	var c: Car = u.car
-	for i in (2 if stars >= 3 else 1):
-		var at := c.global_transform * Vector3((c.half_width + 0.6) * (1 if i == 0 else -1), 0, 0.3)
+	if stars <= 2:
+		# the driver's door swings open and the officer steps out behind it, pistol up over the door
+		c.set_door(true)
+		main._play("door_open", c.global_position)
+	for i in (2 if stars >= 2 else 1):
+		var from_l := Vector3((c.half_width + 0.6) * (1 if i == 0 else -1), 0, 0.3)
+		var cover_l := from_l
+		if stars <= 2:
+			if i == 0:
+				from_l = main._gap_local(c)
+				cover_l = main._stand_local(c, 1.0)
+			else:
+				# the partner covers from behind the far rear corner
+				from_l = Vector3(-(c.half_width + 0.45), 0, 0.2)
+				cover_l = Vector3(-(c.half_width + 0.55), 0, -c.length * 0.32)
+		var at := c.global_transform * from_l
 		at.y = City.rise(at) + (City.ROAD_Y if not _on_pavement(at) else City.SIDEWALK_H)
-		if _spawn_cop(at, false).is_empty():
+		var o := _spawn_cop(at, false)
+		if o.is_empty():
 			return
+		o.unit = u
+		o.st = "door"
+		o.from_l = from_l
+		o.cover_l = cover_l
 
 
 ## an officer from the pool standing at a point; posted ones hold their ground behind a roadblock
@@ -356,7 +448,9 @@ func _spawn_cop(at: Vector3, posted: bool) -> Dictionary:
 	n.reset_physics_interpolation()
 	var o := {"node": n, "model": model, "skel": sk, "entry": entry, "hp": 60.0, "fire": 1.0 + _rng.randf(), "i": 538.0,
 		"dead": false, "t": 0.0, "arm": sk.find_bone("RightArm") if sk else -1, "fore": sk.find_bone("RightForeArm") if sk else -1,
-		"posted": posted, "y": at.y}
+		"posted": posted, "y": at.y, "st": "walk", "kneel": 0.0, "gun": entry[4] if entry.size() > 4 else null}
+	if o.gun:
+		(o.gun as Node3D).visible = true
 	officers.append(o)
 	return o
 
@@ -375,12 +469,16 @@ func _tick_officer(o: Dictionary, dt: float) -> void:
 		(o.model as Node3D).rotation.x = lerpf((o.model as Node3D).rotation.x, -PI / 2.0, 1.0 - exp(-7.0 * dt))
 		(o.model as Node3D).position.y = lerpf((o.model as Node3D).position.y, 0.15, 1.0 - exp(-7.0 * dt))
 		return
+	if stars <= 2:
+		_tick_calm(o, dt)
+		return
+	o.kneel = 0.0
 	var target: Vector3 = main.hero.global_position
 	var to := target - n.global_position
 	to.y = 0.0
 	var dist := to.length()
 	var on_foot: bool = main.car == null
-	var want_range := 1.2 if stars <= 2 else 9.0
+	var want_range := 9.0
 	var moving: bool = on_foot and dist > want_range and (not o.get("posted", false) or dist < 30.0)
 	if moving:
 		var v := to.normalized() * (4.4 if dist > 6.0 else 2.0)
@@ -390,40 +488,10 @@ func _tick_officer(o: Dictionary, dt: float) -> void:
 			o.posted = false
 	if dist > 0.2:
 		n.rotation.y = lerp_angle(n.rotation.y, atan2(to.x, to.z), 1.0 - exp(-10.0 * dt))
-	# body: the motion-capture clips, walking or running at the speed moved, standing still otherwise
-	if sk and not o.has("loco") and Loco.load_data():
-		o.loco = Loco.Player.new(sk, false)
-	if o.has("loco"):
-		(o.loco as Loco.Player).tick(dt, ((4.4 if dist > 6.0 else 2.0) if moving else 0.0), true)
-	elif sk and Mocap.ready:
-		var a := 538.0 if moving else 60.0
-		var b := 578.0 if moving else 420.0
-		if o.i < a or o.i >= b - 1.0:
-			o.i = a
-		o.i += dt * 30.0 * (2.4 if moving and dist > 6.0 else 1.0)
-		var i0 := int(o.i)
-		var fr: float = o.i - i0
-		for bi in Mocap.nb:
-			var bone := sk.find_bone(Mocap.bones[bi]) if not o.has("idx") else (o.idx as PackedInt32Array)[bi]
-			if bone >= 0:
-				sk.set_bone_pose_rotation(bone, Mocap.pose(i0, fr, bi))
-		if not o.has("idx"):
-			var idx := PackedInt32Array()
-			for nm in Mocap.bones:
-				idx.append(sk.find_bone(nm))
-			o.idx = idx
+	_animate(o, dt, ((4.4 if dist > 6.0 else 2.0) if moving else 0.0))
 	if not on_foot:
 		if stars >= 3:
 			_fire_at_car(o, sk, dt)
-		return
-	if stars <= 2:
-		# arrest: hands on a player who is not running away
-		if dist < 1.5 and main.hero.velocity.length() < 2.0:
-			o.t += dt
-			if o.t > 1.2:
-				busted.emit()
-		else:
-			o.t = 0.0
 		return
 	# armed response: aim the right arm at the player and fire every so often
 	if sk and o.arm >= 0 and dist < 40.0:
@@ -438,6 +506,464 @@ func _tick_officer(o: Dictionary, dt: float) -> void:
 		var chance := clampf(0.55 - dist * 0.012 - main.hero.velocity.length() * 0.05, 0.08, 0.55)
 		if _rng.randf() < chance:
 			hurt(_rng.randf_range(7.0, 12.0))
+
+
+## the officer's body: the motion-capture clips, walking or running at the speed moved, standing still otherwise
+func _animate(o: Dictionary, dt: float, speed: float) -> void:
+	var sk: Skeleton3D = o.skel
+	if sk and not o.has("loco") and Loco.load_data():
+		o.loco = Loco.Player.new(sk, false)
+	if o.has("loco"):
+		(o.loco as Loco.Player).tick(dt, speed, true)
+	elif sk and Mocap.ready:
+		var moving := speed > 0.1
+		var a := 538.0 if moving else 60.0
+		var b := 578.0 if moving else 420.0
+		if o.i < a or o.i >= b - 1.0:
+			o.i = a
+		o.i += dt * 30.0 * (2.4 if speed > 3.0 else 1.0)
+		var i0 := int(o.i)
+		var fr: float = o.i - i0
+		if not o.has("idx"):
+			var idx := PackedInt32Array()
+			for nm in Mocap.bones:
+				idx.append(sk.find_bone(nm))
+			o.idx = idx
+		for bi in Mocap.nb:
+			var bone := (o.idx as PackedInt32Array)[bi]
+			if bone >= 0:
+				sk.set_bone_pose_rotation(bone, Mocap.pose(i0, fr, bi))
+	# down on one knee (beside a cuffed player): the model lowered and the legs bent to suit
+	var m: Node3D = o.model
+	var base: Transform3D = (o.entry as Array)[3]
+	var kw: float = o.get("kneel", 0.0)
+	m.position.y = base.origin.y - 0.43 * kw
+	if sk and kw > 0.01:
+		var f := (o.node as Node3D).global_transform.basis.z
+		f.y = 0.0
+		f = f.normalized()
+		_aim(sk, _bone(o, "RightUpLeg"), _bone(o, "RightLeg"), Vector3.DOWN, kw)
+		_aim(sk, _bone(o, "RightLeg"), _bone(o, "RightFoot"), -f, kw)
+		_aim(sk, _bone(o, "LeftUpLeg"), _bone(o, "LeftLeg"), (f + Vector3.DOWN * 0.1).normalized(), kw)
+		_aim(sk, _bone(o, "LeftLeg"), _bone(o, "LeftFoot"), Vector3.DOWN, kw)
+
+
+# ---------------------------------------------------------------- arrests (one or two stars)
+## out of the car behind the open door with the pistol up, then walking in with it aimed (running if the player
+## runs), to the player on foot or to the door of the player's stopped car; the partner covers from a few metres
+func _tick_calm(o: Dictionary, dt: float) -> void:
+	var n: Node3D = o.node
+	var hero: Hero = main.hero
+	var pc: Car = main.car
+	o.t += dt
+	if o.get("posted", false):
+		o.posted = false
+		o.st = "walk"
+	if is_same(arrest.get("o"), o):
+		return                                  # posed by _tick_arrest
+	var hp := hero.global_position
+	var u: Dictionary = o.get("unit", {})
+	var uc: Car = u.get("car") if not u.is_empty() else null
+	if uc != null and not is_instance_valid(uc):
+		uc = null
+	var goal := hp
+	var face := hp
+	var spd := 0.0
+	var aim := true
+	var reach := Vector3.INF
+	var stop_at := 1.1
+	var st: String = o.st
+	if st == "door":
+		if uc == null:
+			o.st = "walk"
+		else:
+			var k := _smooth(0.0, 0.7, o.t)
+			var at: Vector3 = uc.global_transform * (o.from_l as Vector3).lerp(o.cover_l, k)
+			goal = at
+			spd = 1.4 if k < 1.0 else 0.0
+			stop_at = 0.02
+			aim = k > 0.4
+			# hold behind the door a moment, longer if the player is far off; out after a runner straight away
+			var far := hp.distance_to(n.global_position) > 30.0
+			if (o.t > 1.7 and not far) or o.t > 4.0 or (pc == null and hero.velocity.length() > 3.0 and o.t > 0.6):
+				o.st = "walk"
+				o.t = 0.0
+	elif st == "walk":
+		var hv := hero.velocity.length()
+		if pc:
+			goal = pc.global_transform * main._stand_local(pc, 0.0)
+			face = pc.global_position
+			stop_at = 0.25
+		var dist := Vector2(goal.x - n.global_position.x, goal.z - n.global_position.z).length()
+		var run := dist > 9.0 or (pc == null and hv > 3.0)
+		spd = 4.4 if run else 1.5
+		aim = not run
+		if not arrest.is_empty():
+			# someone else has the cuffs on: cover from a few metres off
+			var away := n.global_position - hp
+			away.y = 0.0
+			goal = hp + away.normalized() * 3.0 if away.length() > 0.1 else n.global_position
+			stop_at = 0.3
+			spd = 1.5
+			aim = true
+		elif stars == 0 or (pc and pc.linear_velocity.length() > 5.0 and dist > 18.0):
+			o.st = "back"
+		elif pc and dist < 0.45 and pc.linear_velocity.length() < 2.0 and main._exit.is_empty():
+			o.st = "open"
+			o.t = 0.0
+		elif pc == null and dist < 1.3 and hv < 2.0 and hero.is_on_floor() and main._exit.is_empty() and not hero.hold:
+			_start_arrest(o, null)
+			return
+	elif st == "open":
+		# the player's door: hand on the handle, pulled wide, then reach in for the driver
+		if pc == null or pc.linear_velocity.length() > 3.0:
+			o.st = "walk"
+		else:
+			if o.t > 0.15 and pc.door_want < 0.5:
+				pc.set_door(true)
+				main._play("door_open", pc.global_position)
+			var k := _smooth(0.1, 0.6, o.t)
+			var hl: Vector3 = main._stand_local(pc, 0.0)
+			goal = pc.global_transform * hl.lerp(hl + Vector3(0.55, 0, -0.35), k)
+			stop_at = 0.02
+			spd = 1.5
+			face = pc.global_position
+			aim = false
+			reach = pc.global_transform * Vector3(pc.half_width - 0.1, pc.floor_y + 1.0, hl.z + 0.3) if pc.door_open > 0.4 \
+				else pc.global_transform * (hl + Vector3(-0.2, 1.0, 0.0))
+			if pc.door_open > 0.6 and o.t > 0.5 and arrest.is_empty():
+				_start_arrest(o, pc)
+				return
+	elif st == "back":
+		# the player got away in a car (or the stars are gone): back to the police car and in
+		if uc == null:
+			_retire(o)
+			return
+		goal = uc.global_transform * main._gap_local(uc)
+		face = goal
+		spd = 4.4 if goal.distance_to(n.global_position) > 6.0 else 1.5
+		stop_at = 0.35
+		aim = false
+		if stars > 0 and pc == null and hp.distance_to(n.global_position) < 25.0:
+			o.st = "walk"
+		elif Vector2(goal.x - n.global_position.x, goal.z - n.global_position.z).length() < 0.45:
+			_retire(o)
+			return
+	var moved := _walk_to(n, goal, spd, stop_at, dt)
+	var to := face - n.global_position
+	to.y = 0.0
+	if to.length() > 0.2:
+		n.rotation.y = lerp_angle(n.rotation.y, atan2(to.x, to.z), 1.0 - exp(-10.0 * dt))
+	o.kneel = 0.0
+	_animate(o, dt, moved)
+	var sk: Skeleton3D = o.skel
+	if o.gun:
+		(o.gun as Node3D).visible = reach == Vector3.INF
+	if sk == null:
+		return
+	if reach != Vector3.INF:
+		_reach(o, reach, 1.0)
+	elif aim:
+		_aim_two(o, hp + Vector3(0, 1.1 if pc == null else 1.0, 0))
+
+
+## step towards a point at a walking pace on the ground; returns the speed actually moved
+func _walk_to(n: Node3D, goal: Vector3, spd: float, stop_at: float, dt: float) -> float:
+	var d := goal - n.global_position
+	d.y = 0.0
+	var dl := d.length()
+	if dl <= stop_at or spd <= 0.0:
+		return 0.0
+	var step := minf(spd * dt, dl - stop_at)
+	n.global_position += d / dl * step
+	n.global_position.y = City.rise(n.global_position) + (City.SIDEWALK_H if _on_pavement(n.global_position) else City.ROAD_Y)
+	return step / maxf(dt, 0.0001)
+
+
+## an officer gets back into the police car: gone from the street, the car free to drive again
+func _retire(o: Dictionary) -> void:
+	var u: Dictionary = o.get("unit", {})
+	for i in range(officers.size() - 1, -1, -1):
+		if is_same(officers[i], o):
+			officers.remove_at(i)
+			break
+	o.parked = true
+	_park_cop(o.entry)
+	if u.is_empty():
+		return
+	for other in officers:
+		if is_same(other.get("unit"), u):
+			return
+	u.out = false
+	var c: Car = u.car
+	if is_instance_valid(c) and c.door_want > 0.5:
+		c.set_door(false)
+		main._play("door_shut", c.global_position)
+
+
+func _start_arrest(o: Dictionary, from_car: Car) -> void:
+	arrest = {"o": o, "phase": "pull", "t": 0.0, "car": from_car}
+	o.st = "arrest"
+	main.arrested = true
+	if from_car == null:
+		_hold_hero()
+	else:
+		main._begin_exit()
+
+
+## the player stops being theirs to move: turned away from the officer, hands up
+func _hold_hero() -> void:
+	var hero: Hero = main.hero
+	main._cancel_entry()
+	hero.velocity = Vector3.ZERO
+	hero.auto = false
+	hero.face_lock = false
+	hero.hold = true
+	main.arsenal.select(0)
+	var on: Node3D = (arrest.o as Dictionary).node
+	var f := hero.global_position - on.global_position
+	f.y = 0.0
+	if f.length() < 0.1:
+		f = Basis(Vector3.UP, hero.yaw) * Vector3(0, 0, 1)
+	arrest.f0 = f.normalized()
+	arrest.yaw0 = hero.yaw
+	arrest.m0 = hero.model.transform
+	arrest.phase = "turn"
+	arrest.t = 0.0
+
+
+const ARREST_T := {"turn": 0.9, "cuff": 1.5, "down": 1.8}
+
+func _tick_arrest(dt: float) -> void:
+	if arrest.is_empty():
+		return
+	var o: Dictionary = arrest.o
+	if o.get("dead", false) or o.get("parked", false):
+		_end_arrest()
+		return
+	arrest.t += dt
+	var t: float = arrest.t
+	var hero: Hero = main.hero
+	var n: Node3D = o.node
+	var hp := hero.global_position
+	var goal := n.global_position
+	var face := hp
+	var reach := Vector3.INF
+	var aim_at := Vector3.INF
+	var kneel := 0.0
+	match arrest.phase:
+		"pull":
+			# hand on the driver, out they come (hurried along)
+			var c: Car = arrest.car
+			if is_instance_valid(c):
+				goal = c.global_transform * (main._stand_local(c, 0.0) + Vector3(0.75, 0, -0.45))
+				face = hp
+			reach = hp + Vector3(0, 1.05, 0)
+			if not main._exit.is_empty():
+				main._tick_exit(dt * 0.6)
+			if main.car == null and main._exit.is_empty():
+				_hold_hero()
+			elif t > 6.0:
+				_end_arrest()
+				busted.emit()
+				return
+		"turn":
+			var f0: Vector3 = arrest.f0
+			hero.yaw = lerp_angle(arrest.yaw0, atan2(f0.x, f0.z), _smooth(0.0, 0.7, t))
+			goal = hp - f0 * 0.8
+			face = hp + f0
+			aim_at = hp + Vector3(0, 1.0, 0)
+		"cuff":
+			var f0: Vector3 = arrest.f0
+			goal = hp - f0 * 0.55
+			face = hp + f0
+			reach = hp + Vector3(0, 0.98, 0) - f0 * 0.12
+			if t - dt < 0.75 and t >= 0.75:
+				_cuff_snd.global_position = hp + Vector3(0, 1.0, 0)
+				_cuff_snd.play()
+		"down", "held":
+			var f0: Vector3 = arrest.f0
+			var s := f0.cross(Vector3.UP).normalized()
+			var k := 1.0 if arrest.phase == "held" else _smooth(0.1, 1.1, t)
+			goal = (hp - f0 * 0.55).lerp(hp + f0 * 0.65 + s * 0.62, k)
+			face = n.global_position - s
+			kneel = 1.0 if arrest.phase == "held" else _smooth(0.5, 1.2, t)
+			reach = hp + f0 * 0.75 + Vector3(0, 0.3, 0)
+	t = arrest.t
+	if ARREST_T.has(arrest.phase) and t >= float(ARREST_T[arrest.phase]):
+		arrest.phase = {"turn": "cuff", "cuff": "down", "down": "held"}[arrest.phase]
+		arrest.t = 0.0
+		if arrest.phase == "held":
+			busted.emit()
+	var moved := _walk_to(n, goal, 1.6, 0.02, dt)
+	var to := face - n.global_position
+	to.y = 0.0
+	if to.length() > 0.05:
+		n.rotation.y = lerp_angle(n.rotation.y, atan2(to.x, to.z), 1.0 - exp(-10.0 * dt))
+	o.kneel = kneel
+	_animate(o, dt, moved)
+	if o.gun:
+		(o.gun as Node3D).visible = aim_at != Vector3.INF
+	if o.skel:
+		if reach != Vector3.INF:
+			_reach(o, reach, 1.0)
+		elif aim_at != Vector3.INF:
+			_aim_two(o, aim_at)
+
+
+## the player's body during an arrest, laid over the motion capture every frame: hands up, then behind the back,
+## then down on the knees and flat on the front
+func _process(_dt: float) -> void:
+	if arrest.is_empty() or not arrest.has("m0"):
+		return
+	var hero: Hero = main.hero
+	var sk: Skeleton3D = hero.skel
+	var m: Node3D = hero.model
+	var ph: String = arrest.phase
+	var t: float = arrest.t
+	var up_k := 0.0
+	var cuff_k := 0.0
+	var kneel := 0.0
+	var fall := 0.0
+	match ph:
+		"turn":
+			up_k = _smooth(0.0, 0.6, t)
+		"cuff":
+			up_k = 1.0 - _smooth(0.0, 0.7, t)
+			cuff_k = _smooth(0.25, 0.9, t)
+		"down":
+			cuff_k = 1.0
+			kneel = _smooth(0.0, 0.6, t)
+			fall = _smooth(0.55, 1.5, t)
+		"held":
+			cuff_k = 1.0
+			kneel = 1.0
+			fall = 1.0
+	# the body: knees to the ground, then tipped forward about them onto the chest
+	var m0: Transform3D = arrest.m0
+	var sc := m0.basis.get_scale()
+	var b := Basis(Vector3.UP, hero.yaw) * Basis(Vector3.RIGHT, fall * PI * 0.5)
+	var knee := Vector3(0, 0.5, 0)
+	var pos := Vector3(0, 0.5 * (1.0 - kneel), 0) - b * knee + Vector3(0, 0.14 * fall, 0)
+	m.transform = Transform3D(b.scaled(sc), m0.origin + pos)
+	if sk == null:
+		return
+	var f0 := Basis(Vector3.UP, hero.yaw) * Vector3(0, 0, 1)
+	if kneel > 0.0:
+		var thigh := Vector3.DOWN.slerp(-f0, fall)
+		for side in ["Left", "Right"]:
+			_aim(sk, _hbone(side + "UpLeg"), _hbone(side + "Leg"), thigh, kneel)
+			_aim(sk, _hbone(side + "Leg"), _hbone(side + "Foot"), (-f0 + Vector3.DOWN * 0.08 * (1.0 - fall)).normalized(), kneel)
+	var bu := m.global_transform.basis.y.normalized()
+	var bf := m.global_transform.basis.z.normalized()
+	var chest := sk.global_transform * sk.get_bone_global_pose(maxi(_hbone("Spine2"), 0)).origin
+	for side in ["Left", "Right"]:
+		var sh_b := _hbone(side + "Arm")
+		var fa_b := _hbone(side + "ForeArm")
+		var h_b := _hbone(side + "Hand")
+		if sh_b < 0 or fa_b < 0 or h_b < 0:
+			continue
+		var sh := sk.global_transform * sk.get_bone_global_pose(sh_b).origin
+		var out := sh - chest
+		out -= bu * out.dot(bu) + bf * out.dot(bf)
+		out = out.normalized()
+		if up_k > 0.0:
+			_aim(sk, sh_b, fa_b, (out + bu * 0.2).normalized(), up_k)
+			_aim(sk, fa_b, h_b, (bu - bf * 0.1 + out * 0.1).normalized(), up_k)
+		if cuff_k > 0.0:
+			_aim(sk, sh_b, fa_b, (-bu - bf * 0.45 + out * 0.12).normalized(), cuff_k)
+			_aim(sk, fa_b, h_b, (-out - bf * 0.55 + bu * 0.15).normalized(), cuff_k)
+
+
+func _end_arrest() -> void:
+	if arrest.is_empty():
+		return
+	var hero: Hero = main.hero
+	if arrest.has("m0"):
+		hero.model.transform = arrest.m0
+	hero.hold = false
+	var o: Dictionary = arrest.o
+	if o.get("st", "") == "arrest":
+		o.st = "walk"
+		o.kneel = 0.0
+	arrest = {}
+	main.arrested = false
+
+
+# ---------------------------------------------------------------- posing bones
+var _hb := {}
+
+func _hbone(nm: String) -> int:
+	var sk: Skeleton3D = main.hero.skel
+	if _hb.get("_sk") != sk:
+		_hb = {"_sk": sk}
+	if not _hb.has(nm):
+		_hb[nm] = sk.find_bone(nm) if sk else -1
+	return _hb[nm]
+
+
+func _bone(o: Dictionary, nm: String) -> int:
+	if not o.has("b"):
+		o.b = {}
+	var b: Dictionary = o.b
+	if not b.has(nm):
+		b[nm] = (o.skel as Skeleton3D).find_bone(nm) if o.skel else -1
+	return b[nm]
+
+
+## turn a bone so the line to its child points along a world direction, by weight w over its current pose
+static func _aim(sk: Skeleton3D, bone: int, child: int, dir_w: Vector3, w: float) -> void:
+	if bone < 0 or child < 0 or w <= 0.001 or dir_w.length_squared() < 0.0001:
+		return
+	var d := (sk.global_transform.basis.orthonormalized().inverse() * dir_w).normalized()
+	var g := sk.get_bone_global_pose(bone)
+	var cur := sk.get_bone_global_pose(child).origin - g.origin
+	if cur.length_squared() < 0.000001:
+		return
+	cur = cur.normalized()
+	if cur.dot(d) < -0.999:
+		d = (d + g.basis.x.normalized() * 0.02).normalized()
+	var ng := Basis(Quaternion(cur, d)) * g.basis.orthonormalized()
+	var parent := sk.get_bone_parent(bone)
+	var pg := sk.get_bone_global_pose(parent).basis.orthonormalized() if parent >= 0 else Basis()
+	var q := Quaternion((pg.inverse() * ng).orthonormalized())
+	sk.set_bone_pose_rotation(bone, sk.get_bone_pose_rotation(bone).slerp(q, clampf(w, 0.0, 1.0)))
+
+
+## both hands on the pistol, arms out towards a point (the stance American police aim in)
+func _aim_two(o: Dictionary, target: Vector3) -> void:
+	var sk: Skeleton3D = o.skel
+	var ra := _bone(o, "RightArm")
+	var la := _bone(o, "LeftArm")
+	if ra < 0 or la < 0:
+		return
+	var sr := sk.global_transform * sk.get_bone_global_pose(ra).origin
+	var sl := sk.global_transform * sk.get_bone_global_pose(la).origin
+	var mid := (sr + sl) * 0.5
+	var dir := (target - mid).normalized()
+	var grip := mid + dir * 0.5 + Vector3(0, -0.05, 0)
+	_aim(sk, ra, _bone(o, "RightForeArm"), grip - sr, 1.0)
+	_aim(sk, _bone(o, "RightForeArm"), _bone(o, "RightHand"), grip - sr, 1.0)
+	_aim(sk, la, _bone(o, "LeftForeArm"), grip - sl, 1.0)
+	_aim(sk, _bone(o, "LeftForeArm"), _bone(o, "LeftHand"), grip - sl, 1.0)
+
+
+## both hands out to take hold of something (a door, a driver, a cuffed pair of wrists)
+func _reach(o: Dictionary, at: Vector3, w: float) -> void:
+	var sk: Skeleton3D = o.skel
+	for side in ["Right", "Left"]:
+		var a := _bone(o, side + "Arm")
+		if a < 0:
+			continue
+		var sh := sk.global_transform * sk.get_bone_global_pose(a).origin
+		var d := at - sh
+		_aim(sk, a, _bone(o, side + "ForeArm"), d, w)
+		_aim(sk, _bone(o, side + "ForeArm"), _bone(o, side + "Hand"), d, w * 0.8)
+
+
+static func _smooth(a: float, b: float, x: float) -> float:
+	var k := clampf((x - a) / (b - a), 0.0, 1.0)
+	return k * k * (3.0 - 2.0 * k)
 
 
 ## armed officers shoot at the player's car: the body takes dents, a few shots get through to the driver
@@ -515,6 +1041,9 @@ func shoot_officer(from: Vector3, dir: Vector3, max_t: float) -> Dictionary:
 # ---------------------------------------------------------------- update
 func step(dt: float) -> void:
 	cool_down = maxf(cool_down - dt, 0.0)
+	if main.car == null or (main.car as Car).linear_velocity.length() > 1.5:
+		_still_t = 0.0
+	_tick_arrest(dt)
 	_blink += dt
 	_hurt_t = maxf(_hurt_t - dt, 0.0)
 	_regen_t -= dt
@@ -552,12 +1081,24 @@ func step(dt: float) -> void:
 		if d < 70.0:
 			seen = true
 		if stars > 0:
-			_drive_unit(u, dt)
+			if u.out:
+				# nobody at the wheel: it stays where they left it
+				c.drive(dt, 0.0, 0.0, true)
+			else:
+				_drive_unit(u, dt)
 			if c.linear_velocity.length() < 2.0:
 				u.slow = u.get("slow", 0.0) + dt
 			else:
 				u.slow = 0.0
-			if not u.out and main.car == null and ((d < 22.0 and c.linear_velocity.length() < 3.0) or (d < 50.0 and u.slow > 2.0)):
+			var pc: Car = main.car
+			if pc and pc.linear_velocity.length() < 1.5:
+				_still_t += dt / maxf(units.size(), 1)
+			# (a car held up further off, by a jam or a wreck in the road: they leave it and come on foot)
+			if not u.out and main.car == null and ((d < 22.0 and c.linear_velocity.length() < 3.0) or (d < 50.0 and u.slow > 2.0) \
+					or (d < 110.0 and u.slow > 3.5)):
+				_officer_out(u)
+			elif not u.out and stars <= 2 and pc and _still_t > 1.2 and d < 24.0 and c.linear_velocity.length() < 2.5:
+				# the player's car has stopped with them close by: out they get to pull the driver out
 				_officer_out(u)
 		else:
 			c.drive(dt, 0.0, 0.0, false)
@@ -571,9 +1112,11 @@ func step(dt: float) -> void:
 	for i in range(officers.size() - 1, -1, -1):
 		var o: Dictionary = officers[i]
 		_tick_officer(o, dt)
+		if o.get("parked", false):
+			continue                      # back in the police car
 		var od := (o.node as Node3D).global_position.distance_to(p)
-		if od < 40.0 and not o.dead:
-			seen = true
+		if od < (85.0 if o.get("st", "") in ["door", "walk"] else 40.0) and not o.dead:
+			seen = true                   # an officer coming on foot still has them in sight
 		if od > 160.0 or (o.dead and o.t > 40.0) or (stars == 0 and od > 50.0):
 			o.parked = true
 			_park_cop(o.entry)
@@ -586,6 +1129,17 @@ func step(dt: float) -> void:
 			if _unseen > 8.0 + stars * 4.0:
 				stars -= 1
 				_unseen = 0.0
+
+
+## the police cars out on the streets (chasing, or parked across a road)
+## police cars left standing in the road (officers out on foot): traffic waits behind them instead of pushing them
+## away; moving cars and roadblocks stay as before, so a cruiser never ends up boxed in by cars waiting on it
+func street_cars() -> Array:
+	var out: Array = []
+	for u in units:
+		if u.get("out", false):
+			out.append(u.car)
+	return out
 
 
 ## a car's light bar: alternate red and blue, the light only when it is near enough to matter
@@ -951,6 +1505,7 @@ func _top_y(at: Vector3) -> float:
 
 ## after an arrest or death: everyone stands down
 func reset() -> void:
+	_end_arrest()
 	stars = 0
 	health = 100.0
 	_unseen = 0.0

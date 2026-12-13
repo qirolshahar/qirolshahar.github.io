@@ -31,6 +31,7 @@ var _note := ""
 var cam_yaw := 0.0
 var cam_pitch := -0.18
 var cam_dist := 4.2
+var arrested := false             ## an officer has hold of the player: no driving, walking or keys
 var mouse_sens := 1.0          ## the menu's mouse sensitivity, 1 = standard
 var mouse_invert := false      ## mouse up looks down (off by default, like most games)
 var car_zoom := 1.0            ## the mouse wheel moves the car camera nearer or farther
@@ -273,6 +274,14 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--entertest"):
 		_test_mode = true
 		_enter_test()
+	elif OS.get_cmdline_user_args().has("--arresttest"):
+		_test_mode = true
+		_arrest_only("")
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--arrestshots=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--arrestshots="):
+				_arrest_only(a.substr(14))
 	elif OS.get_cmdline_user_args().has("--hitch"):
 		_hitch()
 	elif OS.get_cmdline_user_args().has("--measure"):
@@ -1332,6 +1341,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				cam_dist = minf(9.0, cam_dist + 0.4)
 		elif menu and not menu.visible:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if arrested and not e.is_action_pressed("menu"):
+		return
 	if e.is_action_pressed("menu"):
 		_show_menu(not menu.visible)
 	elif e.is_action_pressed("enter") and not menu.visible:
@@ -1377,7 +1388,10 @@ func _physics_process(dt: float) -> void:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
 		var st := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
 		car.tune = engine_level
-		car.drive(dt, th, st, Input.is_action_pressed("handbrake"))
+		if arrested:
+			car.drive(dt, 0.0, 0.0, true)
+		else:
+			car.drive(dt, th, st, Input.is_action_pressed("handbrake"))
 		hero.global_position = car.global_position
 		hero.reset_physics_interpolation()
 		# bumping a traffic car turns it into a real one that can be pushed and wrecked
@@ -1390,7 +1404,9 @@ func _physics_process(dt: float) -> void:
 		_prev_speed = 0.0
 	_phase = "physics: traffic"
 	if cam and not _warming:
-		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, cars)
+		# the traffic keeps clear of police cars standing in the road as of any parked car
+		var stand: Array = cars if police.units.is_empty() else cars + police.street_cars()
+		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, stand)
 		if ring_traffic:
 			ring_traffic.step(dt, car.global_position if car else hero.global_position, car)
 		if mtn_traffic:
@@ -1528,7 +1544,10 @@ func _process(dt: float) -> void:
 		hud_ammo.text = arsenal.ammo_text()
 		hud_cross.visible = arsenal.kind != 0 and ak > 0.3
 		var near := _nearest_car(hero.global_position, 4.5)
-		hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
+		if arrested:
+			hud_hint.text = ""
+		else:
+			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
 	if show_fps:
 		hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	_p_speed.visible = car != null
@@ -3011,6 +3030,8 @@ func _enter_test() -> void:
 	await _move_test()
 	await _heist_test()
 	await _chase_test()
+	await _arrest_test(false)
+	await _arrest_test(true)
 	quit_after_enter()
 
 
@@ -3121,6 +3142,125 @@ func _chase_test() -> void:
 		and res.stars >= 4 and res.cleared
 	print("CHASETEST ", res, " ok=", ok)
 
+
+func _arrest_only(shots: String) -> void:
+	for i in 90:
+		await get_tree().physics_frame
+	await _arrest_test(false, shots)
+	await _arrest_test(true, shots)
+	get_tree().quit()
+
+
+## one star, standing still on foot (or sitting in a stopped car): the police car pulls up, the officer gets out
+## behind the open door with the pistol up, walks in (opens the car door and pulls the hero out), cuffs, lays the hero
+## down, and the caption comes; afterwards the hero stands free again
+func _arrest_test(in_car: bool, shots := "") -> void:
+	var tree := get_tree()
+	var snapped_k := {}
+	var res := {}
+	var p0 := TrafficCar.lane_pos(0, 6, 1, City.gl(4) + 40.0)
+	p0.y = City.rise(p0) + 0.3
+	police.reset()
+	if in_car:
+		var oc: Car = cars[0]
+		oc.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), p0 + Vector3(0, 0.3, 0))
+		oc.linear_velocity = Vector3.ZERO
+		oc.angular_velocity = Vector3.ZERO
+		oc.freeze = false
+		oc.reset_physics_interpolation()
+		hero.global_position = oc.door_point()
+		hero.reset_physics_interpolation()
+		for i in 5:
+			await tree.physics_frame
+		_toggle_car()
+	else:
+		hero.global_position = p0
+		hero.reset_physics_interpolation()
+	for i in 30:
+		await tree.physics_frame
+	police.cool_down = 0.0
+	police.crime(1)
+	var phases := []
+	var door_aim := false
+	var gun_seen := false
+	var pulled := false
+	var lay_x := 0.0
+	var caption := ""
+	var t := 0.0
+	var t_caught := 0.0
+	var parked_at := {}
+	var unit_moved := 0.0
+	var dt := 1.0 / Engine.physics_ticks_per_second
+	while t < 60.0:
+		await tree.physics_frame
+		t += dt
+		if shots != "" and not police.officers.is_empty():
+			# pictures along the way: look from the hero towards the officer (from the side once down)
+			var o0: Dictionary = police.arrest.get("o", police.officers[0])
+			var to: Vector3 = (o0.node as Node3D).global_position - hero.global_position
+			var key: String = o0.get("st", "")
+			if not police.arrest.is_empty():
+				key = police.arrest.phase
+				var f0: Vector3 = police.arrest.get("f0", Vector3(0, 0, 1))
+				if key in ["down", "held", "cuff"]:
+					to = f0.cross(Vector3.UP) * (1.0 if key != "cuff" else 0.7) + f0 * (0.3 if key != "cuff" else 1.0)
+			var side_on := 0.55 if key in ["door", "walk", "open", "pull"] else 0.0
+			cam_yaw = lerp_angle(cam_yaw, atan2(-to.x, -to.z) + side_on, 0.2)
+			cam_pitch = 0.25 if key in ["down", "held"] else 0.05
+			var when := {"door": 1.3, "walk": 2.5, "open": 0.9, "pull": 1.2, "turn": 0.8, "cuff": 1.0, "down": 1.75, "held": 0.6}
+			var tk: float = police.arrest.t if not police.arrest.is_empty() else float(o0.get("t", 0.0))
+			if when.has(key) and tk >= float(when[key]) and not snapped_k.has(key):
+				snapped_k[key] = true
+				print("ARRESTSHOT ", key, " cop=", snappedf((o0.node as Node3D).global_position.distance_to(hero.global_position), 0.1),
+					" units=", police.units.map(func(u): return snappedf((u.car as Car).global_position.distance_to(hero.global_position), 0.1)),
+					" cam=", cam.global_position.snappedf(0.1), " hero=", hero.global_position.snappedf(0.1), " cop_at=", (o0.node as Node3D).global_position.snappedf(0.1))
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_jpg("%s/%s_%s.jpg" % [shots, "car" if in_car else "foot", key], 0.88)
+		for u in police.units:
+			# a police car left standing while its officers are out must stay where they left it
+			if u.out and (u.car as Car).linear_velocity.length() < 0.5 and not parked_at.has(u.car):
+				parked_at[u.car] = (u.car as Car).global_position
+			if parked_at.has(u.car):
+				unit_moved = maxf(unit_moved, (u.car as Car).global_position.distance_to(parked_at[u.car]))
+		for o in police.officers:
+			if o.get("st", "") == "door" and o.gun and (o.gun as Node3D).visible:
+				door_aim = true
+			if o.gun and (o.gun as Node3D).visible and (o.gun as Node3D).is_visible_in_tree():
+				gun_seen = true
+		if not police.arrest.is_empty():
+			var ph: String = police.arrest.phase
+			if phases.is_empty() or phases[-1] != ph:
+				phases.append(ph)
+				if phases.size() == 1:
+					t_caught = t
+			if ph == "pull" and car == null:
+				pulled = true
+			if ph == "held":
+				await tree.process_frame
+				lay_x = maxf(lay_x, absf(hero.model.global_transform.basis.y.normalized().dot(Vector3.UP)))
+				caption = hud_big.text
+		if hud_big.text.begins_with("QO'LGA"):
+			caption = hud_big.text
+		if not phases.is_empty() and police.arrest.is_empty() and not hero.hold:
+			break
+	for i in 30:
+		await tree.physics_frame
+	res.in_car = in_car
+	res.phases = phases
+	res.door_aim = door_aim
+	res.gun = gun_seen
+	if in_car:
+		res.pulled = pulled
+	res.lay_up = snappedf(lay_x, 0.01)          # 0 when flat on the ground
+	res.caption = caption
+	res.t = snappedf(t, 0.1)
+	res.t_caught = snappedf(t_caught, 0.1)
+	res.unit_moved = snappedf(unit_moved, 0.1)
+	res.free = not hero.hold and not arrested and car == null and absf(hero.model.rotation.x) < 0.01
+	var ok: bool = door_aim and gun_seen and phases.has("turn") and phases.has("cuff") and phases.has("down") \
+		and phases.has("held") and lay_x < 0.35 and caption.begins_with("QO'LGA") and res.free and (pulled or not in_car) \
+		and unit_moved < 1.5
+	print("ARRESTTEST ", res, " ok=", ok)
 
 ## walk the hero on foot towards a point in a building, for up to max_t seconds
 func _walk_to(root: Node3D, local_goal: Vector3, max_t: float) -> float:
