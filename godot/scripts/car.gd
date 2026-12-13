@@ -22,6 +22,7 @@ var floor_y := 0.0             ## the ground under the tyres, in the car's frame
 var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
 var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
+var _brk_now := 0.0            ## brake pressure as it builds up and lets go
 var handbraking := false
 var _mis: Array = []
 static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glow, headlights are on
@@ -49,6 +50,7 @@ static func create(id: String, paint := -1, color := Color(0, 0, 0, 0), dress :=
 	c._setup(m, paint, color)
 	c.livery = dress
 	Livery.dress(c, m, dress, id)
+	CarDamage.attach(c)
 	return c
 
 
@@ -258,16 +260,22 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		brk = lerpf(max_brake * 0.6, 2.0, clampf((absf(v) - 1.5) / 3.0, 0.0, 1.0))
 	# a battered engine pulls less and less
 	eng *= lerpf(1.0, 0.4, damage * damage)
+	# the brakes bite in over a moment instead of grabbing at once, and let go again quickly
+	_brk_now = move_toward(_brk_now, brk, dt * max_brake * (3.0 if brk > _brk_now else 10.0))
+	brk = _brk_now
 	braking = brk / max_brake if brk > 3.0 else 0.0
 	handbraking = handbrake
 	for wh in _wheels:
 		wh.engine_force = eng / _wheels.size() * 2.0 if wh.use_as_traction else 0.0
-		wh.brake = brk
+		# more of the braking on the front wheels, and a wheel that starts to lock is eased off (ABS)
+		wh.brake = brk * (0.82 if wh.use_as_steering else 0.62)
+		if brk > 20.0 and spd > 4.0 and wh.is_in_contact() and wh.get_skidinfo() < 0.35:
+			wh.brake *= 0.45
 		if handbrake and not wh.use_as_steering:
 			wh.brake = 40.0
-			wh.wheel_friction_slip = 1.1 * grip_k
+			wh.wheel_friction_slip = move_toward(wh.wheel_friction_slip, 1.1 * grip_k, dt * 7.0)
 		elif not wh.use_as_steering:
-			wh.wheel_friction_slip = 2.4 * grip_k
+			wh.wheel_friction_slip = move_toward(wh.wheel_friction_slip, 2.4 * grip_k, dt * 4.0)
 		else:
 			wh.wheel_friction_slip = 2.2 * grip_k
 	# keeps the tyres pressed to the road as speed builds (aerodynamic downforce), so the car does not go light
@@ -356,6 +364,8 @@ func hit(strength: float) -> void:
 
 func repair() -> void:
 	damage = 0.0
+	if has_node("Damage"):
+		(get_node("Damage") as CarDamage).repair()
 	_damage_look()
 
 

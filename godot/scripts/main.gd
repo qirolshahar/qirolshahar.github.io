@@ -301,6 +301,13 @@ func _ready() -> void:
 			if a.begins_with("--bustest="):
 				bd = a.substr(10)
 		_bus_only(bd)
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--damagetest")):
+		_test_mode = true
+		var dd := ""
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--damagetest="):
+				dd = a.substr(13)
+		_damage_only(dd)
 	elif OS.get_cmdline_user_args().has("--chasetest"):
 		_test_mode = true
 		_chase_only()
@@ -4665,4 +4672,152 @@ func _interior_shots(dir: String) -> void:
 		test_cam = false
 		print("INTERIORSHOT ", kind, " half=", hf)
 	print("INTERIORSHOTS done ", seen.keys())
+	tree.quit()
+
+
+## Development check (godot -- --damagetest[=dir]): a car runs into a wall twice. The first knock dents the
+## front, leaves the bumper hanging and puts a headlight out; the second tears the bumper off. Then a fresh
+## car brakes hard from speed and should stop straight and smoothly.
+func _damage_only(dir: String) -> void:
+	var tree := get_tree()
+	for i in 60:
+		await tree.physics_frame
+	var res := {}
+	var d := Vector3(0, 0, -1)
+	var start: Vector3 = City.lift(Vector3(City.gl(6) + 3.0, 0.0, 40.0)) + Vector3(0, 0.7, 0)
+	traffic.set_process(false)
+	for t in traffic.cars.duplicate():
+		if (t as Node3D).global_position.distance_to(start) < 80.0:
+			traffic.cars.erase(t)
+			traffic._park_car(t)
+	var wall := StaticBody3D.new()
+	var ws := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(5.0, 3.0, 1.0)
+	ws.shape = bx
+	wall.add_child(ws)
+	var wm := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = bx.size
+	wm.mesh = bm
+	wall.add_child(wm)
+	add_child(wall)
+	wall.global_position = start + d * 28.0 + Vector3(0, 0.8, 0)
+	hero.global_position = start - d * 6.0 + Vector3(4.0, 0, 0)
+	hero.reset_physics_interpolation()
+	var c := Car.create("audi_q7_2015")
+	add_child(c)
+	var max_ms := 0.0
+	var hits: Array = []
+	for run in [36.0, 42.0]:
+		c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), start)
+		c.linear_velocity = Vector3.ZERO
+		c.angular_velocity = Vector3.ZERO
+		c.reset_physics_interpolation()
+		for i in 30:
+			c.drive(1.0 / 60.0, 0.0, 0.0, false)
+			await tree.physics_frame
+		var peak := 0.0
+		var hit_at := -1
+		for i in 360:
+			var t0 := Time.get_ticks_usec()
+			var kmh := c.speed_kmh()
+			peak = maxf(peak, kmh)
+			c.drive(1.0 / 60.0, 1.0 if kmh < run and hit_at < 0 else 0.0, 0.0, false)
+			await tree.physics_frame
+			if hit_at < 0 and c.global_position.distance_to(wall.global_position) < c.length * 0.5 + 1.2:
+				hit_at = i
+			if hit_at >= 0:
+				max_ms = maxf(max_ms, (Time.get_ticks_usec() - t0) / 1000.0)
+			if hit_at >= 0 and i > hit_at + 150:
+				break
+		hits.append(int(peak))
+	var dm: Node = c.get_node("Damage")
+	var moved := 0
+	var deepest := 0.0
+	for p in dm._parts:
+		for sf in p.surfs:
+			if not sf.has("opos"):
+				continue
+			var cp: PackedVector3Array = sf.cpos
+			var op: PackedVector3Array = sf.opos
+			for i in mini(cp.size(), op.size()):
+				var off := cp[i].distance_to(op[i])
+				if off > 0.02:
+					moved += 1
+				deepest = maxf(deepest, off)
+	res.hit_kmh = hits
+	res.dented = moved
+	res.deepest = snappedf(deepest, 0.01)
+	var ends := {}
+	for k in dm._ends:
+		ends[k] = dm._ends[k].state
+	res.bumpers = ends
+	res.lamps = dm._lamps.duplicate()
+	res.pieces = dm._pieces.size()
+	res.max_frame_ms = snappedf(max_ms, 0.1)
+	if dir != "":
+		test_cam = true
+		var f := c.global_transform.basis.z
+		var sd := c.global_transform.basis.x
+		cam.global_position = c.global_position + f * 3.2 + sd * 3.4 + Vector3(0, 1.4, 0)
+		cam.look_at(c.global_position + f * 1.6 + Vector3(0, 0.5, 0), Vector3.UP)
+		wall.visible = false
+		for i in 20:
+			await tree.process_frame
+		get_viewport().get_texture().get_image().save_jpg(dir + "/mashina_urilgan.jpg", 0.85)
+		cam.global_position = c.global_position + f * 5.5 - sd * 2.5 + Vector3(0, 0.9, 0)
+		cam.look_at(c.global_position + f * 2.4 + Vector3(0, 0.3, 0), Vector3.UP)
+		for i in 10:
+			await tree.process_frame
+		get_viewport().get_texture().get_image().save_jpg(dir + "/bufer_yerda.jpg", 0.85)
+		wall.visible = true
+		test_cam = false
+	# repair puts it all back
+	c.repair()
+	await tree.physics_frame
+	res.repaired = dm._parts.is_empty() and dm._ends.is_empty()
+	c.queue_free()
+	wall.queue_free()
+	await tree.physics_frame
+	# hard stop from about 80 km/h on the level: distance, how straight, and no sudden jolt
+	var b := Car.create("audi_q7_2015")
+	add_child(b)
+	var s2: Vector3 = City.lift(Vector3(City.gl(6) + 3.0, 0.0, 200.0)) + Vector3(0, 0.7, 0)
+	b.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), s2)
+	b.reset_physics_interpolation()
+	for i in 30:
+		b.drive(1.0 / 60.0, 0.0, 0.0, false)
+		await tree.physics_frame
+	for i in 900:
+		b.drive(1.0 / 60.0, 1.0, 0.0, false)
+		await tree.physics_frame
+		if b.speed_kmh() > 80.0:
+			break
+	var v0 := b.speed_kmh()
+	var p0 := b.global_position
+	var yaw0 := b.global_transform.basis.z
+	var max_jerk := 0.0
+	var prev_a := 0.0
+	var prev_v := b.linear_velocity.length()
+	var frames := 0
+	for i in 600:
+		b.drive(1.0 / 60.0, -1.0, 0.0, false)
+		await tree.physics_frame
+		var vv := b.linear_velocity.length()
+		var a := (prev_v - vv) * 60.0
+		if i > 2:
+			max_jerk = maxf(max_jerk, absf(a - prev_a) * 60.0)
+		prev_a = a
+		prev_v = vv
+		frames += 1
+		if b.speed_kmh() < 1.0:
+			break
+	var dist := Vector2(b.global_position.x - p0.x, b.global_position.z - p0.z).length()
+	res.brake = {"from_kmh": int(v0), "dist_m": snappedf(dist, 0.1), "time_s": snappedf(frames / 60.0, 0.01),
+		"yaw_deg": snappedf(rad_to_deg(yaw0.angle_to(b.global_transform.basis.z)), 0.1)}
+	b.queue_free()
+	var ok: bool = res.dented > 20 and res.deepest > 0.05 and ends.has("f") and ends.f == "off" \
+		and res.lamps.values().has("off") and res.repaired and res.brake.dist_m < 45.0 and res.brake.yaw_deg < 4.0
+	print("DAMAGETEST ", res, " ok=", ok)
 	tree.quit()
