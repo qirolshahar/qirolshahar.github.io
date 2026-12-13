@@ -120,7 +120,8 @@ func _draw_map() -> void:
 	for pl in main.interiors.places:
 		var at := _to_screen((pl.root as Node3D).global_position, c)
 		var ic: Array = {"bank": [Color(0.95, 0.78, 0.3), "B"], "cafe": [Color(0.9, 0.5, 0.3), "K"],
-			"restaurant": [Color(0.4, 0.65, 0.95), "R"], "clothes": [Color(0.85, 0.45, 0.85), "Y"]}.get(pl.kind, [Color(0.4, 0.85, 0.55), "D"])
+			"restaurant": [Color(0.4, 0.65, 0.95), "R"], "clothes": [Color(0.85, 0.45, 0.85), "Y"],
+			"home": [Color(0.3, 0.85, 0.95), "U"]}.get(pl.kind, [Color(0.4, 0.85, 0.55), "D"])
 		_icon(at, ic[0], ic[1])
 	# the lookout at the top of the mountain road
 	var rl: Relief = main.city.relief

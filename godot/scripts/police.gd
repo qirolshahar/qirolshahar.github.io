@@ -53,6 +53,12 @@ var _regen_t := 0.0
 var cool_down := 0.0           ## after being busted or wasted: no new police for a moment
 var arrest := {}               ## the officer putting the cuffs on: o, phase, t, f0 (the way the hero is turned), m0
 var _cuff_snd: AudioStreamPlayer3D
+var hero_sit := {}              ## sitting on a seat (set by the interiors): h (the seat's height), instant
+var _sit_w := 0.0
+var _sit_on := false
+var _sit_y0 := 0.0
+var _sit_hip := 0.95
+var _sit_h := 0.45
 var hero_work := {}             ## hands-on work at the bank vault: at (world point), w, turn (dial angle) / wiggle (drill)
 var _work_w := 0.0
 var _work_at := Vector3.ZERO
@@ -821,6 +827,7 @@ func _tick_arrest(dt: float) -> void:
 func _process(_dt: float) -> void:
 	if arrest.is_empty():
 		_work_pose(_dt)
+		_sit_pose(_dt)
 	if arrest.is_empty() or not arrest.has("m0"):
 		return
 	var hero: Hero = main.hero
@@ -880,6 +887,62 @@ func _process(_dt: float) -> void:
 		if cuff_k > 0.0:
 			_aim(sk, sh_b, fa_b, (-bu - bf * 0.45 + out * 0.12).normalized(), cuff_k)
 			_aim(sk, fa_b, h_b, (-out - bf * 0.55 + bu * 0.15).normalized(), cuff_k)
+
+
+## sitting down: the body lowered onto the seat, thighs along it, shins to the floor, hands resting on the knees.
+## Blended in and out over about 0.4 s; the hero itself is held still on the seat by the interiors.
+func _sit_pose(dt: float) -> void:
+	var hero: Hero = main.hero
+	var m: Node3D = hero.model
+	var sk: Skeleton3D = hero.skel
+	if m == null:
+		return
+	if not hero_sit.is_empty() and hero_sit.get("instant", false):
+		hero_sit.erase("instant")
+		_sit_w = 1.0
+	_sit_w = move_toward(_sit_w, 1.0 if not hero_sit.is_empty() else 0.0, dt * 2.6)
+	if _sit_w <= 0.0:
+		if _sit_on:
+			m.position.y = _sit_y0
+			_sit_on = false
+		return
+	if not _sit_on:
+		_sit_on = true
+		_sit_y0 = m.position.y
+		_sit_hip = 0.95
+		var hb := _hbone("Hips")
+		if sk and hb >= 0:
+			_sit_hip = (sk.global_transform * sk.get_bone_global_rest(hb).origin).y - hero.global_position.y
+	if not hero_sit.is_empty():
+		_sit_h = float(hero_sit.h)
+	var w := _smooth(0.0, 1.0, _sit_w)
+	var drop := maxf(_sit_hip - (_sit_h + 0.1), 0.0)
+	m.position.y = _sit_y0 - drop * w
+	if sk == null:
+		return
+	var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+	var r := f.cross(Vector3.UP)
+	for side in ["Left", "Right"]:
+		var sgn := 1.0 if side == "Left" else -1.0
+		_aim(sk, _hbone(side + "UpLeg"), _hbone(side + "Leg"), (f + Vector3.DOWN * 0.06 - r * sgn * 0.05).normalized(), w)
+		_aim(sk, _hbone(side + "Leg"), _hbone(side + "Foot"), (Vector3.DOWN + f * 0.12).normalized(), w)
+		_aim(sk, _hbone(side + "Foot"), _hbone(side + "ToeBase"), (f + Vector3.DOWN * 0.25).normalized(), w)
+	# lean back a touch into the seat
+	_aim(sk, _hbone("Spine"), _hbone("Spine1"), (Vector3.UP - f * 0.12).normalized(), w * 0.8)
+	var hips := sk.global_transform * sk.get_bone_global_pose(maxi(_hbone("Hips"), 0)).origin
+	for side in ["Left", "Right"]:
+		var sgn := 1.0 if side == "Left" else -1.0
+		var a := _hbone(side + "Arm")
+		var fa := _hbone(side + "ForeArm")
+		var hd := _hbone(side + "Hand")
+		if a < 0 or fa < 0 or hd < 0:
+			continue
+		var sh := sk.global_transform * sk.get_bone_global_pose(a).origin
+		var knee := hips + f * 0.36 - r * sgn * 0.14 + Vector3.UP * 0.1
+		var el := sh + Vector3.DOWN * 0.27 + f * 0.04 - r * sgn * 0.05
+		_aim(sk, a, fa, el - sh, w)
+		var el2 := sk.global_transform * sk.get_bone_global_pose(fa).origin
+		_aim(sk, fa, hd, knee - el2, w)
 
 
 ## both hands on the vault's lock: turning the dial (the hands follow it round a little) or holding the drill steady
@@ -1248,6 +1311,11 @@ func try_roadblock(p: Vector3, v: Vector3) -> bool:
 		var sp: AudioStreamPlayer3D = pu.siren
 		sp.play(_rng.randf() * 2.0)
 		bk.units.append({"car": c, "bar": pu.bar, "siren": sp})
+		# a city car standing where the police car goes is sent away (it would end up under it)
+		for t in main.traffic.cars.duplicate():
+			if (t as TrafficCar).where.distance_to(at) < 7.5:
+				main.traffic.cars.erase(t)
+				main.traffic._park_car(t)
 		var cop_at := at + fwd * 3.2
 		cop_at.y = y
 		var o := _spawn_cop(cop_at, true)
@@ -1271,7 +1339,7 @@ func _ground_y(at: Vector3) -> float:
 		if hit.is_empty():
 			return NAN
 		# cars and people standing on the road are not the road
-		if hit.collider is RigidBody3D or hit.collider is CharacterBody3D:
+		if hit.collider is RigidBody3D or hit.collider is CharacterBody3D or hit.collider is TrafficCar:
 			skip.append(hit.rid)
 			continue
 		return (hit.position as Vector3).y

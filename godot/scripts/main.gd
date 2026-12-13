@@ -200,6 +200,8 @@ func _ready() -> void:
 			interiors.add_eatery(sp[0], sp[1], sp[2], sp[3], sp[4], sp[5])
 		elif sp[0] == "clothes":
 			interiors.add_clothes(sp[1], sp[2], sp[3], sp[4], sp[5])
+		elif sp[0] == "home":
+			interiors.add_home(sp[1], sp[2], sp[3], sp[4], sp[5])
 		else:
 			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
 	interiors.robbed.connect(func(kind, amount):
@@ -280,6 +282,12 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--banktest"):
 		_test_mode = true
 		_bank_only()
+	elif OS.get_cmdline_user_args().has("--chasetest"):
+		_test_mode = true
+		_chase_only()
+	elif OS.get_cmdline_user_args().has("--hometest"):
+		_test_mode = true
+		_home_only()
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--arrestshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -319,22 +327,27 @@ func _load_progress() -> void:
 	if cf.load(PROGRESS) == OK:
 		money = maxi(int(cf.get_value("player", "money", money)), 0)
 		engine_level = clampi(int(cf.get_value("player", "engine", 0)), 0, 3)
+		interiors.set_home_owned(cf.get_value("player", "home", false) == true)
 		var om := str(cf.get_value("player", "owned_model", ""))
 		if om != "" and om in dealer_models():
 			owned_model = om
 			var oc = cf.get_value("player", "owned_color", Color.BLACK)
 			owned_color = oc if oc is Color else Color.BLACK
-			_place_owned_car()
+			_place_owned_car(interiors.home_owned)
 		var lk := str(cf.get_value("player", "look", ""))
 		if lk != "" and lk != hero.look and _outfit_ok(lk):
 			set_look(lk)
 		var note := []
+		if interiors.home_owned:
+			_wake_at_home()
+			note.append("Uyingizda uyg'ondingiz")
 		if money != 500:
-			note.append("Saqlangan pulingiz: $%d" % money)
+			note.append("pulingiz: $%d" % money)
 		if owned_model != "":
-			note.append("mashinangiz yoningizda turibdi")
+			note.append("mashinangiz garajda turibdi" if interiors.home_owned else "mashinangiz yoningizda turibdi")
 		if not note.is_empty():
-			show_msg(", ".join(note))
+			var txt := ", ".join(note)
+			show_msg(txt.left(1).to_upper() + txt.substr(1), 5.0)
 	_saved_money = money
 	_saved_engine = engine_level
 	_saved_owned = _owned_key()
@@ -360,6 +373,7 @@ func _save_progress() -> void:
 		cf.set_value("player", "owned_model", owned_model)
 		cf.set_value("player", "owned_color", owned_color)
 	cf.set_value("player", "look", hero.look)
+	cf.set_value("player", "home", interiors.home_owned)
 	if cf.save(PROGRESS) == OK:
 		_saved_money = money
 		_saved_engine = engine_level
@@ -367,7 +381,21 @@ func _save_progress() -> void:
 
 
 func _owned_key() -> String:
-	return owned_model + str(owned_color) + hero.look
+	return owned_model + str(owned_color) + hero.look + ("|uy" if interiors.home_owned else "")
+
+
+## the player bought the flat
+func home_changed() -> void:
+	_save_progress()
+
+
+## E by the bed in the player's own flat: sleep till seven in the morning, health back to full, the game saved
+func sleep_at_home() -> void:
+	police.health = 100.0
+	daynight.hours = 7.0
+	daynight.apply(true)
+	_save_progress()
+	show_msg("Yaxshi uxladingiz! Tong otdi, sog'lig'ingiz to'ldi, o'yin saqlandi", 5.0)
 
 
 ## only the clothes shop's outfits are accepted from the progress file
@@ -403,18 +431,32 @@ func set_owned_car(model: String, color: Color) -> void:
 	_save_progress()
 
 
-## at the start of a game the car the player bought stands in the parking spot nearest to them
-func _place_owned_car() -> void:
-	if parked.is_empty():
+## a game starts in the player's own flat: on the edge of the bed, the camera looking into the room
+func _wake_at_home() -> void:
+	interiors.wake_at_home()
+	if interiors.sitting.is_empty():
 		return
-	var old: Car = parked[0]
-	var xf := old.global_transform
+	# the camera in front, looking back at them on the bed
+	var f: Vector3 = interiors.sitting.f
+	cam_yaw = atan2(f.x, f.z)
+	cam_pitch = 0.12
+	hero.reset_physics_interpolation()
+
+
+## at the start of a game the car the player bought stands in the parking spot nearest to them, or in the garage
+## of their flat once they have one
+func _place_owned_car(in_garage := false) -> void:
+	if parked.is_empty() and not in_garage:
+		return
+	var xf := interiors.garage_xf() if in_garage else (parked[0] as Car).global_transform
 	var c := Car.create(owned_model, -1, owned_color)
 	if c == null:
 		return
-	cars.erase(old)
-	parked.erase(old)
-	old.queue_free()
+	if not in_garage:
+		var old: Car = parked[0]
+		cars.erase(old)
+		parked.erase(old)
+		old.queue_free()
 	c.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(c)
 	c.global_transform = xf
@@ -1364,10 +1406,14 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car and not menu.visible:
 		missions.buy_engine()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_E and car == null and not menu.visible:
-		if not dealer.try_buy() and not interiors.try_vault(hero.global_position) \
+		if not interiors.sitting.is_empty():
+			interiors.try_sit(hero.global_position)
+		elif not dealer.try_buy() and not interiors.try_home(hero.global_position) \
+				and not interiors.try_vault(hero.global_position) \
 				and not interiors.try_lift(hero.global_position) \
-				and not interiors.try_eat(hero.global_position):
-			interiors.try_dress(hero.global_position)
+				and not interiors.try_eat(hero.global_position) \
+				and not interiors.try_dress(hero.global_position):
+			interiors.try_sit(hero.global_position)
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_R and car and not menu.visible:
@@ -1609,6 +1655,38 @@ func _view_place(kind: String, local: Vector3, pitch: float) -> void:
 			hero.reset_physics_interpolation()
 			var f := -root.global_transform.basis.z
 			cam_yaw = atan2(-f.x, -f.z)
+			cam_pitch = pitch
+			return
+
+
+## a picture of the hero sitting on the flat's seat nearest a local point
+func _shot_sit(local: Vector3, cam_dir: Vector3, pitch: float) -> void:
+	interiors.stand_up()
+	interiors.sitting = {}
+	hero.hold = false
+	for pl in interiors.places:
+		if pl.kind == "home":
+			var root: Node3D = pl.root
+			var best := {}
+			var bd := 9.0
+			for st in interiors.seats:
+				if st.root == root and (st.hip as Vector3).distance_to(local) < bd:
+					bd = (st.hip as Vector3).distance_to(local)
+					best = st
+			_view_home(local + Vector3(0, 0.2, 0), cam_dir, pitch)
+			if not best.is_empty():
+				interiors.sit_on(best, true, -1.0)
+
+
+## a picture inside the flat: the hero at a local point, the camera behind them along a local direction
+func _view_home(local: Vector3, cam_dir: Vector3, pitch: float) -> void:
+	for pl in interiors.places:
+		if pl.kind == "home":
+			var root: Node3D = pl.root
+			hero.global_position = root.to_global(local)
+			hero.reset_physics_interpolation()
+			var d := root.global_transform.basis * cam_dir.normalized()
+			cam_yaw = atan2(d.x, d.z)
 			cam_pitch = pitch
 			return
 
@@ -2521,6 +2599,25 @@ func _shots(dir: String) -> void:
 					pl.heist.state = 0
 			_view_place("bank", Vector3(0.6, 0.2, -4.6), -0.02)
 			cam_yaw += PI],
+		["uy_tashqi", func(): _view_place("home", Vector3(0, 0.2, 26.0), -0.45)],
+		["uy_ichi", func(): _view_home(Vector3(-1.6, 0.2, 2.6), Vector3(1.0, 0, 0.35), 0.22)],
+		["uy_oshxona", func(): _view_home(Vector3(4.6, 0.2, 2.4), Vector3(-1.0, 0, 0.9), 0.25)],
+		["uy_yotoq", func(): _view_home(Vector3(-2.8, 0.2, -2.6), Vector3(1.0, 0, 1.0), 0.3)],
+		["uy_divan", func(): _shot_sit(Vector3(-4.05, 0, 3.6), Vector3(-1.0, 0, -0.55), 0.12)],
+		["uy_stul", func(): _shot_sit(Vector3(5.18, 0, 3.4), Vector3(-0.9, 0, 0.7), 0.22)],
+		["uy_uygonish", func():
+			interiors.stand_up()
+			interiors.set_home_owned(true)
+			_wake_at_home()],
+		["uy_garaj", func():
+			interiors.stand_up()
+			interiors.set_home_owned(true)
+			var gc := Car.create("nissan_350z_2003", -1, Color(0.6, 0.06, 0.06))
+			add_child(gc)
+			gc.global_transform = interiors.garage_xf()
+			gc.reset_physics_interpolation()
+			_view_home(Vector3(12.4, 0.2, 9.0), Vector3(-0.35, 0, 1.0), 0.2)],
+		["uy_garaj_ich", func(): _view_home(Vector3(11.0, 0.2, 5.6), Vector3(0.45, 0, 1.0), 0.25)],
 		["heli", func():
 			test_cam = true
 			var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
@@ -3007,6 +3104,8 @@ func _enter_test() -> void:
 	for i in 90:
 		await tree.physics_frame
 	for pl in interiors.places:
+		if pl.kind == "home":
+			continue          # locked till it is bought: HOMETEST walks in
 		var root: Node3D = pl.root
 		var half: Vector3 = pl.half
 		hero.global_position = root.to_global(Vector3(0.0, 0.3, half.z + 5.0))
@@ -3057,6 +3156,7 @@ func _enter_test() -> void:
 	await _chase_test()
 	await _arrest_test(false)
 	await _arrest_test(true)
+	await _home_test()
 	quit_after_enter()
 
 
@@ -3168,11 +3268,26 @@ func _chase_test() -> void:
 	print("CHASETEST ", res, " ok=", ok)
 
 
+func _home_only() -> void:
+	for i in 90:
+		await get_tree().physics_frame
+	await _home_test()
+	get_tree().quit()
+
+
 func _bank_only() -> void:
 	for i in 90:
 		await get_tree().physics_frame
 	await _bank_test()
 	await _heist_test()
+	get_tree().quit()
+
+
+func _chase_only() -> void:
+	for i in 90:
+		await get_tree().physics_frame
+	for k in 3:
+		await _chase_test()
 	get_tree().quit()
 
 
@@ -3313,6 +3428,117 @@ func _walk_to(root: Node3D, local_goal: Vector3, max_t: float) -> float:
 	for i in 10:
 		await tree.physics_frame
 	return t
+
+
+## the flat: buy it at the door, the door opens for its owner, walk to the bedroom, sleep till morning
+func _home_test() -> void:
+	var tree := get_tree()
+	for pl in interiors.places:
+		if pl.kind != "home":
+			continue
+		var root: Node3D = pl.root
+		var res := {}
+		police.reset()
+		var money0 := money
+		var hours0 := daynight.hours
+		interiors.set_home_owned(false)
+		money = 10000
+		hero.global_position = root.to_global(pl.buy_at + Vector3(0, 0.3, 0.4))
+		hero.reset_physics_interpolation()
+		for i in 20:
+			await tree.physics_frame
+		res.locked = interiors.inside(pl, hero.global_position) == false
+		res.prompt_buy = interiors.home_prompt(hero.global_position)
+		interiors.try_home(hero.global_position)
+		res.owned = interiors.home_owned
+		res.paid = 10000 - money
+		res.sale_hidden = not (pl.sale as Node3D).visible
+		res.t_in = snappedf(await _walk_to(root, Vector3(0, 0, 3.0), 8.0), 0.1)
+		res.inside = interiors.inside(pl, hero.global_position)
+		res.door_deg = int(round(absf(rad_to_deg((pl.door as Node3D).rotation.y))))
+		await _walk_to(root, Vector3(-2.4, 0, 1.0), 6.0)
+		await _walk_to(root, Vector3(-2.4, 0, -1.6), 6.0)
+		await _walk_to(root, pl.bed_at, 6.0)
+		var bl := root.to_local(hero.global_position)
+		res.at_bed = bl.snappedf(0.1)
+		res.prompt_bed = interiors.home_prompt(hero.global_position)
+		police.cool_down = 0.0
+		police.crime(2)
+		daynight.hours = 22.0
+		interiors.try_home(hero.global_position)
+		res.no_sleep_wanted = daynight.hours > 21.0
+		police.reset()
+		police.health = 30.0
+		interiors.try_home(hero.global_position)
+		res.hours = snappedf(daynight.hours, 0.1)
+		res.health = police.health
+		# sit on the living-room sofa with E, get up again with E
+		await _walk_to(root, Vector3(-2.4, 0, -1.6), 6.0)
+		await _walk_to(root, Vector3(-2.4, 0, 1.0), 6.0)
+		await _walk_to(root, Vector3(-4.8, 0, 1.7), 6.0)
+		await _walk_to(root, Vector3(-4.8, 0, 3.6), 6.0)
+		res.prompt_sit = interiors.sit_prompt(hero.global_position)
+		var y_stand := hero.model.global_position.y
+		interiors.try_sit(hero.global_position)
+		await tree.create_timer(1.2).timeout
+		res.sat = hero.hold and not interiors.sitting.is_empty()
+		res.sit_drop = snappedf(y_stand - hero.model.global_position.y, 0.01)
+		var sl := root.to_local(hero.global_position)
+		res.sit_at = Vector2(sl.x, sl.z).snappedf(0.1)
+		interiors.try_sit(hero.global_position)
+		await tree.create_timer(1.2).timeout
+		res.stood = not hero.hold and interiors.sitting.is_empty()
+		res.stand_drop = snappedf(y_stand - hero.model.global_position.y, 0.01)
+		# a kitchen chair too
+		await _walk_to(root, Vector3(-4.8, 0, 1.7), 6.0)
+		await _walk_to(root, Vector3(2.0, 0, 1.7), 6.0)
+		await _walk_to(root, Vector3(5.2, 0, 2.75), 6.0)
+		res.chair = interiors.try_sit(hero.global_position)
+		await tree.create_timer(1.0).timeout
+		res.chair_sat = hero.hold
+		interiors.stand_up()
+		await tree.create_timer(1.0).timeout
+		res.chair_up = not hero.hold
+		# waking at home: on the bed's edge, up by themselves after a moment
+		interiors.wake_at_home()
+		await tree.create_timer(0.5).timeout
+		res.woke_in = interiors.inside(pl, hero.global_position) and hero.hold
+		await tree.create_timer(2.6).timeout
+		res.woke_up = not hero.hold and interiors.sitting.is_empty()
+		# the garage: the owner's car fits, settles on the floor, the door opens for the owner
+		await _walk_to(root, Vector3(-2.4, 0, -1.6), 6.0)
+		await _walk_to(root, Vector3(-2.4, 0, 1.0), 6.0)
+		await _walk_to(root, Vector3(0, 0, 3.0), 8.0)
+		await _walk_to(root, Vector3(0, 0, 8.4), 8.0)
+		await _walk_to(root, Vector3(12.4, 0, 8.6), 8.0)
+		await tree.create_timer(3.2).timeout
+		res.g_at = root.to_local(hero.global_position).snappedf(0.1)
+		res.gdoor_deg = int(round(rad_to_deg((pl.gdoor as Node3D).rotation.x)))
+		var gc := Car.create("nissan_350z_2003", -1, Color(0.6, 0.06, 0.06))
+		if gc:
+			add_child(gc)
+			gc.global_transform = interiors.garage_xf()
+			gc.reset_physics_interpolation()
+			await tree.create_timer(2.0).timeout
+			var gl := root.to_local(gc.global_position)
+			res.car_in = gl.snappedf(0.05)
+			res.car_ok = gl.x > 11.3 and gl.x < 13.6 and gl.z > 0.0 and gl.z < 5.5 and gl.y > -0.2 and gl.y < 0.6 \
+				and gc.linear_velocity.length() < 0.5
+			gc.queue_free()
+		else:
+			res.car_ok = false
+		var ok: bool = res.locked and res.prompt_buy != "" and res.owned and res.paid == interiors.HOME_PRICE and res.sale_hidden \
+			and res.inside and res.door_deg > 45 and res.prompt_bed != "" and res.no_sleep_wanted and res.hours < 8.0 \
+			and res.health >= 100.0 and res.prompt_sit != "" and res.sat and res.sit_drop > 0.25 and res.stood \
+			and absf(res.stand_drop) < 0.06 and res.chair and res.chair_sat and res.chair_up and res.woke_in and res.woke_up \
+			and res.gdoor_deg > 70 and res.car_ok
+		print("HOMETEST ", res, " ok=", ok)
+		interiors.set_home_owned(false)
+		money = money0
+		daynight.hours = hours0
+		daynight.apply(true)
+		return
+	print("HOMETEST no home ok=false")
 
 
 ## the bank job: hold-up alarm, drill the vault, walk in through the door, bag the money, lose the police

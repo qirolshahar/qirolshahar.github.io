@@ -623,11 +623,13 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	rates.line_spacing = 6.0
 	_prop(b.root, "wall_clock", Vector3(-iw + 0.06, F + 3.95, -2.6), PI * 0.5, 2.2)
 	_prop(b.root, "sofa_03", Vector3(-iw + 0.55, F, 7.9), PI * 0.5)
+	_sit_prop(b.root, Vector3(-iw + 0.55, F, 7.9), PI * 0.5, 0.44, 0.08, [-0.8, 0.0, 0.8])
 	_coll(b, Vector3(-iw + 0.55, F + 0.45, 7.9), Vector3(0.95, 0.9, 2.8))
 	_prop(b.root, "coffee_table_round_01", Vector3(-10.0, F, 7.9))
 	_coll(b, Vector3(-10.0, F + 0.25, 7.9), Vector3(1.2, 0.5, 1.2))
 	for z in [6.6, 9.2]:
 		_prop(b.root, "modern_arm_chair_01", Vector3(-8.4, F, z), -PI * 0.5)
+		_sit_prop(b.root, Vector3(-8.4, F, z), -PI * 0.5, 0.44, 0.0, [0.0])
 		_coll(b, Vector3(-8.4, F + 0.5, z), Vector3(0.9, 1.0, 0.85))
 	# a round information desk with a teal ring of light
 	var dc := Vector3(-4.5, F, 3.5)
@@ -650,6 +652,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	# a lounge on the right, under the window
 	for x in [5.0, 7.6]:
 		_prop(b.root, "sofa_01", Vector3(x, F, 10.15), PI)
+		_sit_prop(b.root, Vector3(x, F, 10.15), PI, 0.44, 0.05, [-0.38, 0.38])
 		_coll(b, Vector3(x, F + 0.4, 10.15), Vector3(1.6, 0.8, 0.7))
 	_prop(b.root, "modern_coffee_table_01", Vector3(6.3, F, 9.0), PI * 0.5)
 	_coll(b, Vector3(6.3, F + 0.2, 9.0), Vector3(1.2, 0.4, 0.6))
@@ -756,6 +759,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	K.disc(b.st(true, "matte"), Vector3(9.4, L2 + 0.004, 8.7), Vector3.UP, 2.1, 32, K.lin(PAL[3]))
 	for x in [8.0, 10.6]:
 		_prop(b.root, "mid_century_lounge_chair", Vector3(x, L2, 9.6), PI)
+		_sit_prop(b.root, Vector3(x, L2, 9.6), PI, 0.4, 0.0, [0.0])
 		_coll(b, Vector3(x, L2 + 0.5, 9.6), Vector3(1.0, 1.0, 1.1))
 	_prop(b.root, "modern_coffee_table_01", Vector3(9.3, L2, 8.1), PI * 0.5)
 	_coll(b, Vector3(9.3, L2 + 0.2, 8.1), Vector3(1.2, 0.4, 0.6))
@@ -778,6 +782,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	for x in [6.4, 8.4]:
 		_prop(b.root, "mid_century_lounge_chair", Vector3(x, L3, -7.1), PI)
 	_prop(b.root, "sofa_03", Vector3(iw - 0.55, L3, -8.2), -PI * 0.5)
+	_sit_prop(b.root, Vector3(iw - 0.55, L3, -8.2), -PI * 0.5, 0.44, 0.08, [-0.8, 0.0, 0.8])
 	_coll(b, Vector3(iw - 0.55, L3 + 0.45, -8.2), Vector3(0.95, 0.9, 2.8))
 	for k in 3:
 		b.box(true, "glow", Vector3(4.2 + k * 1.6, L3 + 2.5, -idp + 0.06), Vector3(1.2, 1.6, 0.02), K.lin(PAL[[2, 5, 6][k]]))
@@ -805,8 +810,11 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	_prop(b.root, "coffee_table_round_01", Vector3(4.6, L3, 9.4), 0.0, 0.8)
 	_prop(b.root, "greenchair_01", Vector3(3.5, L3, 9.4), PI * 0.5)
 	_prop(b.root, "greenchair_01", Vector3(5.7, L3, 9.4), -PI * 0.5)
+	_sit_prop(b.root, Vector3(3.5, L3, 9.4), PI * 0.5, 0.47, 0.0, [0.0])
+	_sit_prop(b.root, Vector3(5.7, L3, 9.4), -PI * 0.5, 0.47, 0.0, [0.0])
 	_coll(b, Vector3(4.6, L3 + 0.3, 9.4), Vector3(3.0, 0.6, 1.1))
 	_prop(b.root, "sofa_01", Vector3(-7.6, L3, 10.15), PI)
+	_sit_prop(b.root, Vector3(-7.6, L3, 10.15), PI, 0.44, 0.05, [-0.38, 0.38])
 	_coll(b, Vector3(-7.6, L3 + 0.4, 10.15), Vector3(1.6, 0.8, 0.7))
 	for p in [Vector3(-5.0, L3, 10.3), Vector3(2.0, L3, 10.3), Vector3(-6.8, L3, -2.0)]:
 		K.tube(b.st(true, "paint"), p, p + Vector3(0, 0.55, 0), 0.32, 0.4, 16, K.lin(PAL[rng.randi() % PAL.size()]), 0.0)
@@ -1873,6 +1881,7 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 			var back := Vector3(signf(sp.x) * 0.2, 0.75, 0) if cafe else Vector3(0, 0.75, signf(sp.z) * 0.2)
 			var bs := Vector3(0.04, 0.6, 0.42) if cafe else Vector3(0.42, 0.6, 0.04)
 			b.box(true, "wood", ch + back, bs, K.lin("a0683c") if cafe else K.lin("8a5a2b"))
+			_seat(b.root, ch, (-signf(sp.x) * PI * 0.5) if cafe else (0.0 if sp.z < 0.0 else PI), 0.475, -0.6)
 		# cups or plates on the table
 		for k in 2:
 			b.box(true, "paint", t + Vector3(-0.2 + k * 0.4, 0.82, 0), Vector3(0.12, 0.09 if cafe else 0.03, 0.12) if cafe else Vector3(0.3, 0.03, 0.3), K.lin("ffffff"))
@@ -2157,6 +2166,626 @@ func _fruit_mm(root: Node3D, items: Array) -> void:
 
 # ---------------------------------------------------------------- update
 ## true when the point is inside any building with an interior (out of sight of the sky)
+# ---------------------------------------------------------------- the home
+## A five-storey apartment block by the city centre. The flat on the ground floor is for sale: buy it at the front
+## door, and it is yours: the door opens for you, and in the bedroom you can sleep till morning (health comes back,
+## the game is saved). Living room with a sofa and TV, an open kitchen, a bedroom, a study and a bathroom.
+const HOME_PRICE := 8000
+const HOME_W := 20.0
+const HOME_D := 14.0
+const HOME_H := 3.3                 ## the flat's ceiling
+const HOME_STOREY := 3.3
+const HOME_FLOORS := 5
+var home_owned := false
+var _home: Dictionary = {}
+
+
+func add_home(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+	var b := Build.new()
+	b.root = Node3D.new()
+	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 5.0))
+	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	add_child(b.root)
+	b.body = StaticBody3D.new()
+	b.root.add_child(b.body)
+	var W := HOME_W
+	var D := HOME_D
+	var H := HOME_H
+	var F := 0.12
+	var fz := D * 0.5
+	var hw := W * 0.5
+	var top := HOME_STOREY * HOME_FLOORS
+	var wall := K.lin("d8c7a8")       # warm sand render
+	var base := K.lin("6b5a4a")       # a stone plinth
+	var trim := K.lin("f2eee6")
+	var frame := K.lin("3a3f45")
+	var glass := K.lin("9fb8c4")
+	# --- the outside: walls to the roof, the front with the flat's door and windows
+	b.solid(true, "wood", Vector3(0, F * 0.5, 0), Vector3(W, F, D), K.lin("b98a5e"))
+	b.solid(false, "matte", Vector3(0, top * 0.5, -fz), Vector3(W, top, 0.35), wall)
+	b.solid(false, "matte", Vector3(-hw, top * 0.5, 0), Vector3(0.35, top, D), wall)
+	b.solid(false, "matte", Vector3(hw, top * 0.5, 0), Vector3(0.35, top, D), wall)
+	# front: solid wall above the flat, the ground floor has the door (x -0.7..0.7) and two wide windows
+	b.solid(false, "matte", Vector3(0, (top + H) * 0.5, fz), Vector3(W, top - H, 0.35), wall)
+	for sx in [-1.0, 1.0]:
+		var xc: float = sx * 5.5
+		b.solid(false, "matte", Vector3(sx * 0.85, H * 0.5, fz), Vector3(0.3, H, 0.35), wall)
+		b.solid(false, "matte", Vector3(sx * 9.2, H * 0.5, fz), Vector3(1.6, H, 0.35), wall)
+		b.solid(false, "matte", Vector3(sx * 1.8, H * 0.5, fz), Vector3(1.6, H, 0.35), wall)
+		b.solid(false, "matte", Vector3(xc, 0.45, fz), Vector3(5.8, 0.9, 0.35), base)
+		b.solid(false, "matte", Vector3(xc, H - 0.25, fz), Vector3(5.8, 0.5, 0.35), wall)
+		b.solid(false, "glass", Vector3(xc, 1.85, fz), Vector3(5.8, 1.9, 0.04), glass)
+		for k in 4:
+			b.box(false, "paint", Vector3(xc - 2.9 + k * 1.93, 1.85, fz + 0.02), Vector3(0.07, 1.9, 0.07), frame)
+		b.box(false, "paint", Vector3(xc, 0.92, fz + 0.06), Vector3(5.9, 0.06, 0.2), trim)
+	b.solid(false, "matte", Vector3(0, (2.4 + H) * 0.5, fz), Vector3(1.4, H - 2.4, 0.35), wall)
+	# a plinth band and a cornice between the floors, the roof with a parapet
+	for sz in [-1.0, 1.0]:
+		b.box(false, "matte", Vector3(0, 0.3, sz * (fz + 0.02)), Vector3(W + 0.1, 0.6, 0.36), base)
+	for f in range(1, HOME_FLOORS + 1):
+		var y := f * HOME_STOREY
+		b.box(false, "matte", Vector3(0, y, 0), Vector3(W + 0.3, 0.18, D + 0.3), trim)
+	b.solid(false, "matte", Vector3(0, top + 0.1, 0), Vector3(W, 0.2, D), K.lin("8c8a86"))
+	b.box(false, "matte", Vector3(0, top + 0.5, fz), Vector3(W + 0.2, 0.8, 0.25), wall)
+	b.box(false, "matte", Vector3(0, top + 0.5, -fz), Vector3(W + 0.2, 0.8, 0.25), wall)
+	b.box(false, "matte", Vector3(hw, top + 0.5, 0), Vector3(0.25, 0.8, D), wall)
+	b.box(false, "matte", Vector3(-hw, top + 0.5, 0), Vector3(0.25, 0.8, D), wall)
+	# the upper floors: windows on all four sides (some lit, some with curtains), balconies at the front
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1207
+	var curtains := [K.lin("c9b48f"), K.lin("8fa7b8"), K.lin("b5735e"), K.lin("e8e2d6")]
+	for f in range(1, HOME_FLOORS):
+		var y := f * HOME_STOREY + 1.6
+		for i in 5:
+			var x := -8.0 + i * 4.0
+			for sz in [-1.0, 1.0]:
+				var z: float = sz * (fz + 0.19)
+				b.box(false, "paint", Vector3(x, y, z), Vector3(1.7, 1.75, 0.05), frame)
+				b.box(false, "glass", Vector3(x, y, z + sz * 0.02), Vector3(1.55, 1.6, 0.02), glass)
+				if rng.randf() < 0.45:
+					b.box(false, "matte", Vector3(x - 0.45, y, z - sz * 0.04), Vector3(0.6, 1.55, 0.02), curtains[rng.randi() % curtains.size()])
+				b.box(false, "matte", Vector3(x, y - 0.92, z + sz * 0.08), Vector3(1.9, 0.08, 0.2), trim)
+		for i in 3:
+			var z2 := -4.0 + i * 4.0
+			for sx in [-1.0, 1.0]:
+				var x2: float = sx * (hw + 0.19)
+				b.box(false, "paint", Vector3(x2, y, z2), Vector3(0.05, 1.75, 1.7), frame)
+				b.box(false, "glass", Vector3(x2 + sx * 0.02, y, z2), Vector3(0.02, 1.6, 1.55), glass)
+		# two balconies on each floor at the front: a slab, glass and a rail
+		for sx in [-1.0, 1.0]:
+			var bx: float = sx * 6.0
+			var by := f * HOME_STOREY + 0.1
+			b.box(false, "matte", Vector3(bx, by, fz + 0.75), Vector3(3.2, 0.16, 1.4), trim)
+			b.box(false, "glass", Vector3(bx, by + 0.55, fz + 1.42), Vector3(3.2, 0.9, 0.03), K.lin("cfe6ee"))
+			b.box(false, "steel", Vector3(bx, by + 1.02, fz + 1.42), Vector3(3.25, 0.06, 0.08), K.lin("c0c6cc"))
+			for s2 in [-1.0, 1.0]:
+				b.box(false, "glass", Vector3(bx + s2 * 1.6, by + 0.55, fz + 0.75), Vector3(0.03, 0.9, 1.4), K.lin("cfe6ee"))
+	# a canopy over the door, the house number, a lamp, two planters and a step
+	b.box(false, "paint", Vector3(0, H - 0.1, fz + 0.8), Vector3(2.6, 0.12, 1.5), frame)
+	b.box(false, "glow", Vector3(0, H - 0.17, fz + 0.8), Vector3(0.5, 0.02, 0.5), K.lin("ffe2b0"))
+	b.solid(false, "matte", Vector3(0, 0.08, fz + 0.75), Vector3(2.2, 0.16, 1.2), base)
+	_label(b.root, "12", Vector3(1.2, 2.55, fz + 0.2), 90, Color(0.15, 0.13, 0.1))
+	b.box(false, "paint", Vector3(0, top + 0.62, fz + 0.16), Vector3(7.8, 1.15, 0.06), K.lin("23272c"))
+	b.box(false, "steel", Vector3(0, top + 0.07, fz + 0.18), Vector3(7.9, 0.05, 0.05), K.lin("c9a75c"))
+	b.box(false, "steel", Vector3(0, top + 1.18, fz + 0.18), Vector3(7.9, 0.05, 0.05), K.lin("c9a75c"))
+	_label(b.root, "QIROL TURAR-JOY", Vector3(0, top + 0.62, fz + 0.2), 82, Color(0.98, 0.9, 0.7))
+	for sx in [-1.0, 1.0]:
+		b.solid(false, "matte", Vector3(sx * 2.0, 0.35, fz + 0.8), Vector3(0.8, 0.7, 0.8), K.lin("4b4f55"))
+		b.box(false, "matte", Vector3(sx * 2.0, 0.85, fz + 0.8), Vector3(0.7, 0.35, 0.7), K.lin("3f7d3a"))
+	# the sale board on two posts in the front yard: hidden once the flat is the player's
+	var sale := Node3D.new()
+	sale.position = Vector3(-3.9, 0, fz + 2.1)
+	b.root.add_child(sale)
+	var sp := {}
+	var sw := StreetKit._st(sp, "paint")
+	for px in [-0.85, 0.85]:
+		K.box(sw, Vector3(px, 0.85, 0), Vector3(0.08, 1.7, 0.08), K.lin("2b2f33"))
+	K.box(sw, Vector3(0, 1.55, 0), Vector3(2.1, 1.25, 0.05), K.lin("c0262b"))
+	K.box(sw, Vector3(0, 1.55, 0.03), Vector3(1.94, 1.09, 0.02), K.lin("fbf8f2"))
+	K.box(sw, Vector3(0, 1.17, 0.045), Vector3(1.94, 0.3, 0.01), K.lin("c0262b"))
+	sale.add_child(_kit_mesh(sp))
+	_label(sale, "SOTILADI", Vector3(0, 1.75, 0.06), 46, Color(0.75, 0.08, 0.08))
+	_label(sale, "2 xonali kvartira", Vector3(0, 1.45, 0.06), 20, Color(0.2, 0.2, 0.22))
+	_label(sale, "$%d" % HOME_PRICE, Vector3(0, 1.17, 0.06), 26, Color(1, 1, 1))
+	# --- inside: ceiling, wall liners, the walls between the rooms (doorways 1.2 m)
+	var ivory := K.lin("efe5d6")
+	b.box(true, "matte", Vector3(0, H + 0.05, 0), Vector3(W - 0.4, 0.1, D - 0.4), K.lin("fbfaf7"))
+	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), ivory)
+	for sx in [-1.0, 1.0]:
+		b.box(true, "matte", Vector3(sx * (hw - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), ivory)
+	var iw := 0.14
+	var doorways := [[-3.0, -1.8], [1.2, 2.4], [6.5, 7.7]]
+	var xs := [-hw + 0.18]
+	for dw in doorways:
+		xs.append(dw[0])
+		xs.append(dw[1])
+	xs.append(hw - 0.18)
+	for k in range(0, xs.size(), 2):
+		var xa: float = xs[k]
+		var xb: float = xs[k + 1]
+		b.solid(true, "matte", Vector3((xa + xb) * 0.5, H * 0.5, 0), Vector3(xb - xa, H, iw), ivory)
+	for dw in doorways:
+		b.solid(true, "matte", Vector3((dw[0] + dw[1]) * 0.5, H - 0.4, 0), Vector3(1.2, 0.8, iw), ivory)
+		for e in dw:
+			b.box(true, "wood", Vector3(e, 1.25, 0), Vector3(0.08, 2.5, iw + 0.04), K.lin("8a5a36"))
+	for x in [0.0, 5.0]:
+		b.solid(true, "matte", Vector3(x, H * 0.5, -fz * 0.5 - 0.05), Vector3(iw, H, fz - 0.3), ivory)
+	# floors: tiles in the kitchen and the bathroom, rugs in the rooms
+	b.box(true, "marble", Vector3(6.0, F + 0.005, 3.5), Vector3(7.6, 0.01, 6.6), K.lin("e6e2da"))
+	b.box(true, "marble", Vector3(7.5, F + 0.005, -3.5), Vector3(4.6, 0.01, 6.6), K.lin("cfe3ea"))
+	b.box(true, "paint", Vector3(-6.0, F + 0.01, 3.6), Vector3(4.4, 0.02, 3.0), K.lin("8c2f2b"))
+	b.box(true, "paint", Vector3(-6.0, F + 0.015, 3.6), Vector3(3.8, 0.02, 2.4), K.lin("c9a46a"))
+	b.box(true, "paint", Vector3(-5.0, F + 0.01, -3.6), Vector3(3.6, 0.02, 2.4), K.lin("5b6c8c"))
+	# living room: a real sofa facing the TV on the left wall, an armchair and a pouf round a low table, a floor lamp
+	_prop(b.root, "sofa_03", Vector3(-3.95, F, 3.6), -PI * 0.5)
+	_coll(b, Vector3(-3.95, F + 0.4, 3.6), Vector3(0.9, 0.8, 2.6))
+	_seat(b.root, Vector3(-4.05, F, 2.75), -PI * 0.5, 0.44)
+	_seat(b.root, Vector3(-4.05, F, 3.6), -PI * 0.5, 0.44)
+	_seat(b.root, Vector3(-4.05, F, 4.45), -PI * 0.5, 0.44)
+	_prop(b.root, "modern_arm_chair_01", Vector3(-6.3, F, 1.05), 0.25)
+	_coll(b, Vector3(-6.3, F + 0.4, 1.0), Vector3(0.8, 0.8, 0.8))
+	_seat(b.root, Vector3(-6.27, F, 1.15), 0.25, 0.44)
+	_prop(b.root, "ottoman_01", Vector3(-6.4, F, 6.1), 0.3, 0.85)
+	_seat(b.root, Vector3(-6.4, F, 6.1), PI, 0.5)
+	_prop(b.root, "modern_coffee_table_01", Vector3(-5.7, F, 3.6), 0.0, 1.15)
+	_coll(b, Vector3(-5.7, F + 0.22, 3.6), Vector3(0.65, 0.45, 1.35))
+	var lamp := b.st(true, "steel")
+	K.disc(lamp, Vector3(-3.7, F + 0.02, 5.55), Vector3.UP, 0.2, 14, K.lin("2b2b2b"))
+	K.tube(lamp, Vector3(-3.7, F, 5.55), Vector3(-3.7, F + 1.5, 5.55), 0.018, 0.018, 8, K.lin("b08a4a"))
+	K.tube(b.st(true, "matte"), Vector3(-3.7, F + 1.42, 5.55), Vector3(-3.7, F + 1.78, 5.55), 0.26, 0.17, 18, K.lin("f1e4c8"), 0.0, false)
+	K.disc(b.st(true, "glow"), Vector3(-3.7, F + 1.43, 5.55), Vector3.DOWN, 0.24, 18, K.lin("ffe9c4"))
+	# a big plant in the corner by the window, another by the bookcase
+	_prop(b.root, "potted_plant_04", Vector3(-hw + 0.55, F, 6.35), 0.4, 3.4)
+	_prop(b.root, "potted_plant_04", Vector3(-2.2, F, 0.45), 1.3, 3.0)
+	# a wide painting on the wall to the bedrooms, warm light under the ceiling
+	b.box(true, "wood", Vector3(-6.4, 1.85, 0.1), Vector3(2.2, 1.1, 0.04), K.lin("2a1f17"))
+	var art2 := b.st(true, "glow")
+	K.box(art2, Vector3(-6.4, 1.85, 0.125), Vector3(2.05, 0.95, 0.01), K.lin("d9c3a0"))
+	K.box(art2, Vector3(-6.9, 1.7, 0.13), Vector3(0.9, 0.5, 0.01), K.lin("2f6f73"))
+	K.box(art2, Vector3(-5.9, 2.0, 0.13), Vector3(0.7, 0.45, 0.01), K.lin("c75c3a"))
+	K.box(art2, Vector3(-6.3, 1.55, 0.135), Vector3(1.2, 0.08, 0.01), K.lin("e8b56a"))
+	b.solid(true, "wood", Vector3(-hw + 0.45, F + 0.3, 3.6), Vector3(0.5, 0.6, 2.6), K.lin("2f2a26"))
+	b.box(true, "matte", Vector3(-hw + 0.3, F + 1.45, 3.6), Vector3(0.08, 1.05, 1.85), K.lin("101214"))
+	var tv := b.st(true, "glow")
+	K.box(tv, Vector3(-hw + 0.35, F + 1.45, 3.6), Vector3(0.02, 0.95, 1.75), K.lin("1d3c5c"))
+	K.box(tv, Vector3(-hw + 0.345, F + 1.6, 3.3), Vector3(0.02, 0.35, 0.7), K.lin("2f6aa0"))
+	b.solid(true, "wood", Vector3(-hw + 0.35, F + 1.1, 0.9), Vector3(0.6, 2.2, 1.6), K.lin("6b4428"))
+	for lv in 4:
+		for k in 6:
+			b.box(true, "paint", Vector3(-hw + 0.45, F + 0.35 + lv * 0.5, 0.35 + k * 0.22), Vector3(0.35, 0.36, 0.15),
+				[K.lin("b23a3a"), K.lin("2f5d8a"), K.lin("e0c070"), K.lin("3b7a4f"), K.lin("efe6d6"), K.lin("6a3f7a")][(k + lv) % 6])
+	# a deep teal wall behind the TV, curtains at the front windows, a picture over the bed
+	b.box(true, "matte", Vector3(-hw + 0.21, H * 0.5, 3.6), Vector3(0.02, H - 0.1, 6.4), K.lin("2f6f73"))
+	for sx in [-1.0, 1.0]:
+		for e in [-1.0, 1.0]:
+			b.box(true, "matte", Vector3(sx * 5.5 + e * 2.75, 1.75, fz - 0.3), Vector3(0.55, 2.9, 0.05), K.lin("d9c7a6"))
+		b.box(true, "steel", Vector3(sx * 5.5, 3.15, fz - 0.3), Vector3(6.4, 0.04, 0.04), K.lin("8a8f94"))
+	b.box(true, "wood", Vector3(-5.0, 2.15, -fz + 0.23), Vector3(1.6, 0.9, 0.04), K.lin("3a2a1c"))
+	var art := b.st(true, "glow")
+	K.box(art, Vector3(-5.0, 2.15, -fz + 0.26), Vector3(1.45, 0.75, 0.01), K.lin("e8b56a"))
+	K.box(art, Vector3(-5.3, 2.05, -fz + 0.265), Vector3(0.6, 0.45, 0.01), K.lin("c4553a"))
+	K.box(art, Vector3(-4.7, 2.25, -fz + 0.265), Vector3(0.45, 0.3, 0.01), K.lin("2d6e8e"))
+	# kitchen: counters along the right wall with a hob and a sink, wall cupboards, a fridge, a table for four
+	var cab := K.lin("e9e5dc")
+	var top_c := K.lin("2b2d30")
+	b.solid(true, "paint", Vector3(hw - 0.5, F + 0.45, 3.8), Vector3(0.65, 0.9, 5.0), cab)
+	b.box(true, "marble", Vector3(hw - 0.5, F + 0.92, 3.8), Vector3(0.7, 0.04, 5.05), top_c)
+	for k in 6:
+		b.box(true, "steel", Vector3(hw - 0.82, F + 0.72, 1.6 + k * 0.85), Vector3(0.02, 0.03, 0.35), K.lin("b8bcc0"))
+	for k in 4:
+		b.box(true, "glow", Vector3(hw - 0.5 + (k % 2) * 0.25 - 0.12, F + 0.945, 2.3 + (k / 2) * 0.3), Vector3(0.16, 0.005, 0.16), K.lin("e8401c"))
+	b.box(true, "steel", Vector3(hw - 0.5, F + 0.9, 5.0), Vector3(0.5, 0.06, 0.7), K.lin("c9cdd1"))
+	b.box(true, "steel", Vector3(hw - 0.3, F + 1.2, 5.0), Vector3(0.04, 0.5, 0.04), K.lin("c9cdd1"))
+	b.box(true, "paint", Vector3(hw - 0.35, F + 2.2, 3.8), Vector3(0.35, 0.75, 5.0), cab)
+	b.box(true, "marble", Vector3(hw - 0.2, F + 1.25, 3.8), Vector3(0.02, 0.6, 5.0), K.lin("c7d9df"))
+	b.solid(true, "steel", Vector3(hw - 0.5, F + 1.0, 0.65), Vector3(0.75, 2.0, 0.8), K.lin("d6d9dc"))
+	var tc := Vector3(5.6, F, 4.2)
+	b.solid(true, "wood", tc + Vector3(0, 0.75, 0), Vector3(1.7, 0.05, 1.0), K.lin("a8794d"))
+	for lx in [-0.75, 0.75]:
+		for lz in [-0.42, 0.42]:
+			b.box(true, "wood", tc + Vector3(lx, 0.37, lz), Vector3(0.06, 0.74, 0.06), K.lin("4a2f1b"))
+	for cx in [-0.42, 0.42]:
+		for sz in [-1.0, 1.0]:
+			_chair(b, tc + Vector3(cx, 0, sz * 0.78), 0.0 if sz < 0.0 else PI, K.lin("2f3a3a"), K.lin("c9b48f"))
+	b.box(true, "matte", tc + Vector3(0, 0.79, 0), Vector3(0.9, 0.01, 0.35), K.lin("efe6d6"))
+	b.box(true, "paint", tc + Vector3(-0.2, 0.83, 0), Vector3(0.22, 0.07, 0.22), K.lin("e0a040"))
+	b.box(true, "paint", tc + Vector3(0.25, 0.85, 0.05), Vector3(0.12, 0.12, 0.12), K.lin("ffffff"))
+	K.tube(b.st(true, "steel"), tc + Vector3(0, H - 0.75, 0), tc + Vector3(0, H, 0), 0.006, 0.006, 6, K.lin("1d1d1d"))
+	K.tube(b.st(true, "paint"), tc + Vector3(0, H - 1.05, 0), tc + Vector3(0, H - 0.75, 0), 0.3, 0.06, 20, K.lin("1f4a45"), 0.0, false)
+	K.disc(b.st(true, "glow"), tc + Vector3(0, H - 1.04, 0), Vector3.DOWN, 0.27, 20, K.lin("ffe2b0"))
+	_prop(b.root, "wall_clock", Vector3(5.6, 2.3, 0.08), 0.0, 1.2)
+	_prop(b.root, "potted_plant_04", Vector3(hw - 0.5, F + 0.94, 6.15), 0.0, 1.3)
+	# a sage wall over the kitchen and oak fronts on the wall cupboards
+	b.box(true, "matte", Vector3(hw - 0.21, H * 0.5, 3.5), Vector3(0.02, H - 0.1, 6.6), K.lin("a9b79a"))
+	# bedroom: a double bed against the back wall, bedside tables with lamps, a wardrobe
+	var bed := Vector3(-5.0, F, -5.6)
+	b.solid(true, "wood", bed + Vector3(0, 0.22, 0), Vector3(1.9, 0.44, 2.2), K.lin("5c3b22"))
+	b.box(true, "matte", bed + Vector3(0, 0.55, 0.05), Vector3(1.8, 0.22, 2.1), K.lin("f4f1ea"))
+	b.box(true, "matte", bed + Vector3(0, 0.68, 0.45), Vector3(1.85, 0.08, 1.35), K.lin("2f5d8a"))
+	for sx in [-0.45, 0.45]:
+		b.box(true, "matte", bed + Vector3(sx, 0.72, -0.8), Vector3(0.7, 0.14, 0.4), K.lin("ffffff"))
+	b.box(true, "wood", bed + Vector3(0, 0.9, -1.12), Vector3(2.0, 1.0, 0.08), K.lin("6b4428"))
+	for sx in [-1.0, 1.0]:
+		var ns: Vector3 = bed + Vector3(sx * 1.3, 0, -0.85)
+		b.solid(true, "wood", ns + Vector3(0, 0.27, 0), Vector3(0.5, 0.54, 0.45), K.lin("6b4428"))
+		b.box(true, "glow", ns + Vector3(0, 0.75, 0), Vector3(0.24, 0.3, 0.24), K.lin("ffe3b0"))
+	b.solid(true, "wood", Vector3(-hw + 0.45, F + 1.1, -3.2), Vector3(0.65, 2.2, 2.2), K.lin("e2d8c6"))
+	b.box(true, "steel", Vector3(-hw + 0.79, F + 1.1, -3.25), Vector3(0.02, 0.5, 0.03), K.lin("9aa0a6"))
+	b.box(true, "steel", Vector3(-hw + 0.79, F + 1.1, -3.15), Vector3(0.02, 0.5, 0.03), K.lin("9aa0a6"))
+	# a window in the bedroom's back wall
+	b.box(false, "paint", Vector3(-8.3, 1.8, -fz - 0.19), Vector3(1.7, 1.5, 0.05), frame)
+	b.box(true, "glow", Vector3(-8.3, 1.8, -fz + 0.21), Vector3(1.5, 1.3, 0.02), K.lin("cfe4f0"))
+	for e2 in [-1.0, 1.0]:
+		b.box(true, "matte", Vector3(-8.3 + e2 * 0.95, 1.75, -fz + 0.3), Vector3(0.4, 2.6, 0.05), K.lin("e7dcc8"))
+	b.box(true, "matte", Vector3(-5.0, 1.45, -fz + 0.215), Vector3(3.4, 2.7, 0.02), K.lin("31493d"))
+	for k in 6:
+		b.box(true, "matte", Vector3(-6.4 + k * 0.56, 1.05, -fz + 0.24), Vector3(0.5, 1.2, 0.04), K.lin("3b5a4b"))
+	b.solid(true, "wood", Vector3(-0.45, F + 0.42, -4.6), Vector3(0.5, 0.84, 1.5), K.lin("8a5a36"))
+	for k in 3:
+		b.box(true, "steel", Vector3(-0.71, F + 0.2 + k * 0.26, -4.6), Vector3(0.02, 0.02, 0.3), K.lin("d4b46a"))
+	b.box(true, "glass", Vector3(-0.2, F + 1.45, -4.6), Vector3(0.02, 0.9, 0.7), K.lin("e8f0f4"))
+	_prop(b.root, "potted_plant_04", Vector3(-0.45, F + 0.84, -5.15), 0.0, 1.4)
+	_prop(b.root, "potted_plant_04", Vector3(-hw + 0.55, F, -6.3), 2.0, 3.0)
+	# study: a desk with a lit screen, a chair, a shelf
+	_prop(b.root, "metal_office_desk", Vector3(2.5, F, -fz + 0.72))
+	_coll(b, Vector3(2.5, F + 0.4, -fz + 0.72), Vector3(2.0, 0.8, 0.9))
+	_prop(b.root, "classic_laptop", Vector3(2.2, F + 0.79, -fz + 0.7), 0.15, 0.6)
+	b.box(true, "matte", Vector3(3.05, F + 1.12, -fz + 0.45), Vector3(0.75, 0.45, 0.04), K.lin("15171a"))
+	b.box(true, "glow", Vector3(3.05, F + 1.12, -fz + 0.475), Vector3(0.7, 0.4, 0.01), K.lin("3a7bd5"))
+	b.box(true, "matte", Vector3(3.05, F + 0.84, -fz + 0.45), Vector3(0.06, 0.12, 0.06), K.lin("15171a"))
+	_office_chair(b, Vector3(2.5, F, -fz + 1.55), PI)
+	b.solid(true, "wood", Vector3(0.35, F + 0.9, -2.5), Vector3(0.45, 1.8, 1.6), K.lin("6b4428"))
+	# bathroom: a bath, a basin under a mirror, a toilet
+	var white := K.lin("f7f7f5")
+	b.solid(true, "matte", Vector3(8.8, F + 0.3, -5.6), Vector3(1.6, 0.6, 2.4), white)
+	b.box(true, "glass", Vector3(8.8, F + 0.55, -5.6), Vector3(1.3, 0.02, 2.1), K.lin("7fc4d8"))
+	b.solid(true, "matte", Vector3(hw - 0.45, F + 0.45, -1.5), Vector3(0.6, 0.9, 1.0), K.lin("6b4428"))
+	b.box(true, "matte", Vector3(hw - 0.45, F + 0.93, -1.5), Vector3(0.55, 0.08, 0.55), white)
+	b.box(true, "glass", Vector3(hw - 0.2, F + 1.6, -1.5), Vector3(0.02, 0.8, 0.9), K.lin("e8f0f4"))
+	b.solid(true, "matte", Vector3(6.0, F + 0.22, -fz + 0.6), Vector3(0.45, 0.44, 0.65), white)
+	b.box(true, "matte", Vector3(6.0, F + 0.65, -fz + 0.32), Vector3(0.45, 0.5, 0.2), white)
+	# dark oak skirting along the walls of the rooms
+	var skirt := K.lin("4a3222")
+	b.box(true, "wood", Vector3(0, F + 0.05, -fz + 0.22), Vector3(W - 0.5, 0.1, 0.03), skirt)
+	for sx in [-1.0, 1.0]:
+		b.box(true, "wood", Vector3(sx * (hw - 0.22), F + 0.05, 0), Vector3(0.03, 0.1, D - 0.5), skirt)
+	for k in range(0, xs.size(), 2):
+		var xa2: float = xs[k]
+		var xb2: float = xs[k + 1]
+		for sz2 in [-1.0, 1.0]:
+			b.box(true, "wood", Vector3((xa2 + xb2) * 0.5, F + 0.05, sz2 * (iw * 0.5 + 0.015)), Vector3(xb2 - xa2, 0.1, 0.03), skirt)
+	# --- the garage beside the flat: the owner's car waits here, the overhead door opens as they come near
+	var conc := K.lin("8e8c86")
+	var gx := 12.45
+	b.solid(false, "matte", Vector3(gx, 0.03, 3.0), Vector3(4.6, 0.06, 8.3), K.lin("9a9890"))
+	b.box(false, "matte", Vector3(gx, 0.02, 8.6), Vector3(4.4, 0.04, 3.1), K.lin("a3a19a"))
+	b.solid(false, "matte", Vector3(14.8, 1.5, 3.0), Vector3(0.3, 3.0, 8.6), wall)
+	b.solid(false, "matte", Vector3(gx, 1.5, -1.15), Vector3(4.9, 3.0, 0.3), wall)
+	b.solid(false, "matte", Vector3(gx, 3.05, 3.0), Vector3(4.9, 0.2, 8.6), K.lin("8c8a86"))
+	b.solid(false, "matte", Vector3(gx, 2.78, 7.0), Vector3(4.9, 0.44, 0.3), wall)
+	b.solid(false, "matte", Vector3(14.75, 1.28, 7.0), Vector3(0.4, 2.56, 0.3), wall)
+	b.box(false, "matte", Vector3(gx + 0.1, 0.3, 7.02), Vector3(4.9, 0.6, 0.34), base)
+	b.box(false, "paint", Vector3(gx, 2.55, 7.17), Vector3(4.2, 0.06, 0.06), frame)
+	b.box(false, "paint", Vector3(gx, 3.0, 7.2), Vector3(4.9, 0.08, 0.1), trim)
+	b.box(false, "paint", Vector3(gx, 2.84, 7.16), Vector3(1.6, 0.36, 0.03), K.lin("23272c"))
+	_label(b.root, "GARAJ", Vector3(gx, 2.84, 7.19), 26, Color(0.98, 0.9, 0.7))
+	# inside: grey walls, a workbench and a pegboard of tools, a steel shelf, tyres, a barrel, an oil stain, a strip light
+	b.box(true, "matte", Vector3(14.63, 1.5, 3.0), Vector3(0.02, 2.9, 8.0), K.lin("b9bcbd"))
+	b.box(true, "matte", Vector3(gx, 1.5, -0.98), Vector3(4.4, 2.9, 0.02), K.lin("b9bcbd"))
+	b.box(true, "matte", Vector3(10.2, 1.5, 3.0), Vector3(0.02, 2.9, 8.0), K.lin("b9bcbd"))
+	b.box(true, "matte", Vector3(gx, 2.94, 3.0), Vector3(4.4, 0.02, 8.0), K.lin("d6d6d2"))
+	b.box(true, "paint", Vector3(gx, 0.4, -0.97), Vector3(4.4, 0.8, 0.02), K.lin("f0c419"))
+	b.solid(true, "wood", Vector3(11.5, 0.5, -0.65), Vector3(1.9, 0.08, 0.6), K.lin("8a6a48"))
+	for lx in [10.65, 12.35]:
+		b.box(true, "steel", Vector3(lx, 0.25, -0.65), Vector3(0.06, 0.46, 0.55), K.lin("44494f"))
+	b.box(true, "wood", Vector3(11.5, 1.5, -0.95), Vector3(1.9, 1.0, 0.03), K.lin("c9a77a"))
+	var tools := b.st(true, "steel")
+	for k in 7:
+		K.box(tools, Vector3(10.75 + k * 0.25, 1.55 + (k % 2) * 0.12, -0.92), Vector3(0.05, 0.38 - (k % 3) * 0.08, 0.03), [K.lin("c0262b"), K.lin("2f5d8a"), K.lin("9aa0a6")][k % 3])
+	K.box(tools, Vector3(11.5, 0.6, -0.7), Vector3(0.45, 0.18, 0.25), K.lin("c0262b"))
+	b.solid(true, "steel", Vector3(14.38, 1.0, 4.6), Vector3(0.45, 2.0, 1.6), K.lin("5b6066"))
+	for lv in 4:
+		b.box(true, "steel", Vector3(14.33, 0.15 + lv * 0.55, 4.6), Vector3(0.5, 0.03, 1.62), K.lin("8a9096"))
+	_prop(b.root, "cardboard_box_01", Vector3(14.33, 0.72, 4.2), 0.3)
+	_prop(b.root, "cardboard_box_01", Vector3(14.33, 1.27, 4.9), 1.6)
+	_prop(b.root, "wooden_crate_01", Vector3(14.33, 0.17, 4.6), PI * 0.5)
+	_prop(b.root, "barrel_03", Vector3(14.15, 0.06, 0.0), 0.0, 0.95)
+	for k in 2:
+		var ty := _prop(b.root, "old_tyre", Vector3(13.7 + k * 0.05, 0.14 + k * 0.17, -0.55), 0.0)
+		if ty:
+			ty.rotation = Vector3(PI * 0.5, k * 0.6, 0)
+	var oil := b.st(true, "matte")
+	K.disc(oil, Vector3(gx + 0.1, 0.065, 3.6), Vector3.UP, 0.55, 16, K.lin("4a4a46"))
+	K.disc(oil, Vector3(gx - 0.3, 0.066, 2.9), Vector3.UP, 0.3, 12, K.lin("3e3e3b"))
+	for gz in [1.0, 4.6]:
+		b.box(true, "glow", Vector3(gx, 2.92, gz), Vector3(0.18, 0.03, 1.6), K.lin("f4f8ff"))
+	# ceiling lamps in each room
+	for lp in [Vector3(-6.0, 0, 3.5), Vector3(6.0, 0, 2.0), Vector3(-5.0, 0, -3.5), Vector3(2.5, 0, -3.5), Vector3(7.5, 0, -3.5)]:
+		b.box(true, "glow", lp + Vector3(0, H - 0.04, 0), Vector3(0.6, 0.03, 0.6), K.lin("fff6e6"))
+	_finish(b, {"marble": _marble, "wood": _wood})
+	_light(b.root, Vector3(-4.0, H - 0.4, 3.0), 11.0, 0.85)
+	_light(b.root, Vector3(-2.0, H - 0.4, -3.5), 11.0, 0.75)
+	_light(b.root, Vector3(12.45, 2.6, 2.8), 7.5, 0.7)
+	# the front door: wood on a hinge at its left edge, opens inwards for its owner
+	var door := AnimatableBody3D.new()
+	door.sync_to_physics = false
+	door.position = Vector3(-0.7, F, fz)
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(1.4, 2.4, 0.08)
+	cs.shape = sh
+	cs.position = Vector3(0.7, 1.2, 0)
+	door.add_child(cs)
+	var dp := {}
+	var dw := StreetKit._st(dp, "paint")
+	K.box(dw, Vector3(0.7, 1.2, 0), Vector3(1.38, 2.38, 0.07), K.lin("5a3620"))
+	for k in 3:
+		K.box(dw, Vector3(0.7, 0.45 + k * 0.75, 0.04), Vector3(1.0, 0.55, 0.02), K.lin("6e4429"))
+	K.box(StreetKit._st(dp, "steel"), Vector3(1.25, 1.05, 0.08), Vector3(0.14, 0.04, 0.06), K.lin("d4b46a"))
+	K.box(StreetKit._st(dp, "steel"), Vector3(1.25, 1.05, -0.08), Vector3(0.14, 0.04, 0.06), K.lin("d4b46a"))
+	door.add_child(_kit_mesh(dp))
+	b.root.add_child(door)
+	# the garage's overhead door: hinged at the top of the opening, it swings up and in under the ceiling
+	var gdoor := AnimatableBody3D.new()
+	gdoor.sync_to_physics = false
+	gdoor.position = Vector3(12.45, 2.52, 6.95)
+	var gcs := CollisionShape3D.new()
+	var gsh := BoxShape3D.new()
+	gsh.size = Vector3(4.15, 2.45, 0.08)
+	gcs.shape = gsh
+	gcs.position = Vector3(0, -1.24, 0)
+	gdoor.add_child(gcs)
+	var gp := {}
+	var gw := StreetKit._st(gp, "paint")
+	K.box(gw, Vector3(0, -1.24, 0), Vector3(4.12, 2.44, 0.05), K.lin("e9e6df"))
+	for k in 9:
+		K.box(gw, Vector3(0, -0.15 - k * 0.27, 0.03), Vector3(4.12, 0.03, 0.02), K.lin("c7c3ba"))
+	for k in 4:
+		K.box(StreetKit._st(gp, "glass"), Vector3(-1.5 + k * 1.0, -0.42, 0.03), Vector3(0.7, 0.22, 0.02), K.lin("6f8794"))
+	K.box(StreetKit._st(gp, "steel"), Vector3(0, -2.25, 0.05), Vector3(0.5, 0.05, 0.05), K.lin("9aa0a6"))
+	gdoor.add_child(_kit_mesh(gp))
+	b.root.add_child(gdoor)
+	var bed_seat := {"root": b.root, "hip": bed + Vector3(1.25, 0, 0.35), "yaw": PI * 0.5, "h": 0.6}
+	_home = {"kind": "home", "root": b.root, "doors": [], "half": Vector3(hw, H, fz), "staff": [], "people": [],
+		"robbed": 999999.0, "fear": 0.0, "door": door, "door_t": 0.0, "sale": sale, "gdoor": gdoor, "gdoor_t": 0.0,
+		"car_at": Vector3(12.45, 0.06, 2.6), "bed_seat": bed_seat,
+		"buy_at": Vector3(0, F, fz + 1.3), "bed_at": bed + Vector3(1.3, 0, 1.6)}
+	places.append(_home)
+	set_home_owned(home_owned)
+
+
+## where the owner's car stands in the garage, nose to the door
+func garage_xf() -> Transform3D:
+	if _home.is_empty():
+		return Transform3D()
+	var root: Node3D = _home.root
+	return root.global_transform * Transform3D(Basis(), _home.car_at + Vector3(0, 0.12, 0))
+
+
+## the first moment of a game in the player's own flat: sitting on the edge of the bed, getting up by themselves
+func wake_at_home() -> void:
+	if _home.is_empty() or not home_owned:
+		return
+	sit_on(_home.bed_seat, true, 1.8)
+
+
+func set_home_owned(v: bool) -> void:
+	home_owned = v
+	if not _home.is_empty():
+		(_home.sale as Node3D).visible = not v
+
+
+## what E would do at the flat: "" if nothing
+func home_prompt(p: Vector3) -> String:
+	if _home.is_empty() or main.car != null or not sitting.is_empty():
+		return ""
+	var root: Node3D = _home.root
+	if not home_owned and root.to_global(_home.buy_at).distance_to(p) < 2.2:
+		return "E — kvartirani sotib olish: $%d" % HOME_PRICE
+	if home_owned and inside(_home, p) and root.to_global(_home.bed_at).distance_to(p) < 2.0:
+		return "E — uxlash: ertalabgacha, o'yin saqlanadi"
+	return ""
+
+
+## E at the flat's front door (buy it) or by its bed (sleep till morning)
+func try_home(p: Vector3) -> bool:
+	var what := home_prompt(p)
+	if what == "":
+		return false
+	if not home_owned:
+		if main.money < HOME_PRICE:
+			main.show_msg("Kvartira $%d turadi, sizda $%d bor" % [HOME_PRICE, main.money], 3.5)
+			return true
+		main.money -= HOME_PRICE
+		set_home_owned(true)
+		main.home_changed()
+		main.show_msg("Tabriklaymiz! Endi bu kvartira sizniki. Ichkariga kiring, yotoqxonada uxlab o'yinni saqlang", 6.0)
+		_eat_note_t = 7.0
+		return true
+	if main.police.stars > 0:
+		main.show_msg("Politsiya izlayotganda uxlab bo'lmaydi", 3.0)
+		return true
+	main.sleep_at_home()
+	_eat_note_t = 6.0
+	return true
+
+
+func _home_tick(dt: float, hero_pos: Vector3) -> void:
+	if _home.is_empty():
+		return
+	var root: Node3D = _home.root
+	var door: AnimatableBody3D = _home.door
+	var near := home_owned and root.to_global(Vector3(0, 0, _home.half.z)).distance_to(hero_pos) < 3.2
+	_home.door_t = move_toward(float(_home.door_t), 1.0 if near else 0.0, dt * 1.6)
+	door.rotation.y = deg_to_rad(100.0) * ease(float(_home.door_t), -1.8)
+	# the garage door: up for the owner on foot nearby, or for any car of theirs coming in or going out
+	var gmid := root.to_global(Vector3(12.45, 1.0, 5.0))
+	var gnear := home_owned and gmid.distance_to(hero_pos) < (9.0 if main.car != null else 5.0)
+	var gd: AnimatableBody3D = _home.gdoor
+	var was: float = _home.gdoor_t
+	_home.gdoor_t = move_toward(was, 1.0 if gnear else 0.0, dt * 0.7)
+	gd.rotation.x = PI * 0.5 * _smooth01(float(_home.gdoor_t))
+	if (was <= 0.0 and float(_home.gdoor_t) > 0.0) or (was >= 1.0 and float(_home.gdoor_t) < 1.0):
+		main._play("door_open" if gnear else "door_shut", gmid)
+
+
+# ---------------------------------------------------------------- sitting
+## somewhere to sit: the floor point under the hips (local to root), the way the sitter faces (local yaw, the model
+## faces +Z), the height of the seat over that floor
+var seats: Array = []
+var sitting := {}            ## seat, t (time since sitting down), phase "in" / "on" / "out", from, to, auto (stand at)
+const SIT_REACH := 1.15
+
+
+## out: where to stand up to, from the hips along the way the sitter faces (negative: back behind a chair at a table)
+func _seat(root: Node3D, hip: Vector3, yaw: float, h: float, out := 0.65) -> void:
+	seats.append({"root": root, "hip": hip, "yaw": yaw, "h": h, "out": out})
+
+
+## the places to sit on a seat model: a step forward from its middle (fwd), and across its width
+func _sit_prop(root: Node3D, pos: Vector3, yaw: float, h: float, fwd: float, across: Array) -> void:
+	var bs := Basis(Vector3.UP, yaw)
+	for a in across:
+		_seat(root, pos + bs * Vector3(a, 0, fwd), yaw, h)
+
+
+## a dining chair (seat 0.47 m), facing along local yaw, with its seat registered
+func _chair(b: Build, at: Vector3, yaw: float, frame_c: Color, pad: Color) -> void:
+	var bs := Basis(Vector3.UP, yaw)
+	var f := bs * Vector3(0, 0, 1)
+	var r := bs * Vector3(1, 0, 0)
+	var xf := Transform3D(bs, at)
+	var st := b.st(true, "wood")
+	for lx in [-0.19, 0.19]:
+		for lz in [-0.19, 0.19]:
+			K.box(st, Vector3(lx, 0.22, lz), Vector3(0.035, 0.44, 0.035), frame_c, 0.0, xf)
+	K.box(st, Vector3(0, 0.45, 0), Vector3(0.44, 0.03, 0.44), frame_c, 0.0, xf)
+	for lx in [-0.19, 0.19]:
+		K.box(st, Vector3(lx, 0.72, -0.2), Vector3(0.035, 0.55, 0.035), frame_c, 0.0, xf)
+	K.box(st, Vector3(0, 0.86, -0.2), Vector3(0.42, 0.2, 0.03), frame_c, 0.0, xf)
+	K.box(b.st(true, "matte"), Vector3(0, 0.485, 0.01), Vector3(0.4, 0.05, 0.4), pad, 0.0, xf)
+	_seat(b.root, at - f * 0.03 + r * 0.0, yaw, 0.48, -0.6)
+
+
+## an office chair: a star base on wheels, a gas column, a padded seat and back
+func _office_chair(b: Build, at: Vector3, yaw: float) -> void:
+	var bs := Basis(Vector3.UP, yaw)
+	var xf := Transform3D(bs, at)
+	var st := b.st(true, "steel")
+	for k in 5:
+		var a := k * TAU / 5.0
+		var d := Vector3(sin(a), 0, cos(a)) * 0.3
+		K.tube(st, xf * Vector3(0, 0.08, 0), xf * (d + Vector3(0, 0.06, 0)), 0.02, 0.018, 6, K.lin("2b2d30"))
+		K.disc(st, xf * (d + Vector3(0, 0.03, 0)), Vector3.UP, 0.03, 8, K.lin("111111"))
+	K.tube(st, xf * Vector3(0, 0.08, 0), xf * Vector3(0, 0.42, 0), 0.025, 0.025, 8, K.lin("9aa0a6"))
+	var pad := b.st(true, "matte")
+	K.box(pad, Vector3(0, 0.46, 0), Vector3(0.5, 0.08, 0.48), K.lin("26292e"), 0.0, xf)
+	K.box(pad, Vector3(0, 0.82, -0.25), Vector3(0.46, 0.6, 0.07), K.lin("26292e"), 0.0, xf)
+	K.box(st, Vector3(0, 0.55, -0.22), Vector3(0.04, 0.2, 0.04), K.lin("2b2d30"), 0.0, xf)
+	_seat(b.root, at, yaw, 0.5, -0.6)
+
+
+## the seat the player could sit on from here, or {}
+func seat_near(p: Vector3) -> Dictionary:
+	if main.car != null or not sitting.is_empty() or main.police.stars > 0:
+		return {}
+	var best := {}
+	var bd := SIT_REACH
+	for st in seats:
+		var root: Node3D = st.root
+		if not root.is_inside_tree():
+			continue
+		var hip := root.to_global(st.hip)
+		if absf(hip.y - p.y) > 0.9:
+			continue
+		var f := root.global_basis * Vector3(sin(st.yaw), 0, cos(st.yaw))
+		# from the seat itself or from a step in front of it
+		var d := minf(Vector2(hip.x - p.x, hip.z - p.z).length(), Vector2(hip.x + f.x * 0.35 - p.x, hip.z + f.z * 0.35 - p.z).length())
+		if d < bd:
+			bd = d
+			best = st
+	return best
+
+
+func sit_prompt(p: Vector3) -> String:
+	if not sitting.is_empty():
+		return "E — turish"
+	return "E — o'tirish" if not seat_near(p).is_empty() else ""
+
+
+## E: sit down on the nearest seat, or get up again
+func try_sit(p: Vector3) -> bool:
+	if not sitting.is_empty():
+		stand_up()
+		return true
+	var st := seat_near(p)
+	if st.is_empty():
+		return false
+	sit_on(st, false, -1.0)
+	return true
+
+
+func sit_on(st: Dictionary, instant: bool, auto_stand: float) -> void:
+	var hero: Hero = main.hero
+	var root: Node3D = st.root
+	var hip := root.to_global(st.hip)
+	var f := root.global_basis * Vector3(sin(st.yaw), 0, cos(st.yaw))
+	hero.hold = true
+	hero.velocity = Vector3.ZERO
+	hero.yaw = atan2(f.x, f.z)
+	sitting = {"seat": st, "t": 0.0, "phase": "on" if instant else "in", "from": hero.global_position,
+		"to": hip, "auto": auto_stand, "f": f}
+	if instant:
+		hero.global_position = hip
+		hero.reset_physics_interpolation()
+	main.police.hero_sit = {"h": float(st.h), "instant": instant}
+	if not instant:
+		main.show_msg("E — turish", 2.5)
+		_eat_note_t = 3.0
+
+
+func stand_up() -> void:
+	if sitting.is_empty() or sitting.phase == "out":
+		return
+	var f: Vector3 = sitting.f
+	var hip: Vector3 = sitting.to
+	sitting.phase = "out"
+	sitting.t = 0.0
+	sitting.from = main.hero.global_position
+	# a step out in front of the seat, onto the floor the seat stands on
+	sitting.to = hip + f * float((sitting.seat as Dictionary).get("out", 0.65))
+	main.police.hero_sit = {}
+
+
+func _sit_tick(dt: float) -> void:
+	if sitting.is_empty():
+		return
+	var hero: Hero = main.hero
+	sitting.t += dt
+	var t: float = sitting.t
+	match sitting.phase:
+		"in":
+			var k := _smooth01(clampf(t / 0.45, 0.0, 1.0))
+			hero.global_position = (sitting.from as Vector3).lerp(sitting.to, k)
+			if t >= 0.45:
+				sitting.phase = "on"
+				sitting.t = 0.0
+		"on":
+			hero.global_position = sitting.to
+			var auto: float = sitting.auto
+			var move := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
+			if (auto > 0.0 and t > auto) or (t > 0.6 and move.length() > 0.3) or main.police.stars > 0 \
+					or main.car != null or main.arrested:
+				stand_up()
+		"out":
+			var k := _smooth01(clampf((t - 0.25) / 0.45, 0.0, 1.0))
+			hero.global_position = (sitting.from as Vector3).lerp(sitting.to, k)
+			if t >= 0.72:
+				hero.hold = false
+				hero.velocity = Vector3.ZERO
+				sitting = {}
+
+
 func inside_any(p: Vector3) -> bool:
 	for place in places:
 		if inside(place, p):
@@ -2217,7 +2846,16 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 		if vt != "":
 			main.show_msg(vt, 3.0)
 			_eat_note_t = 3.5
+		var hm := home_prompt(hero_pos)
+		if hm != "":
+			main.show_msg(hm, 3.0)
+			_eat_note_t = 3.5
+		elif sitting.is_empty() and lh == "" and vt == "" and not seat_near(hero_pos).is_empty():
+			main.show_msg("E — o'tirish", 2.0)
+			_eat_note_t = 3.0
 	_bag_tick()
+	_home_tick(dt, hero_pos)
+	_sit_tick(dt)
 	for place in places:
 		var root: Node3D = place.root
 		var d := root.global_position.distance_to(hero_pos)

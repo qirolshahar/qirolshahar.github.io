@@ -38,6 +38,7 @@ const SPECIAL_LOTS := {
 	Vector4i(4, 5, 1, 1): "clothes", Vector4i(4, 6, 0, 0): "commercial",
 	Vector4i(3, 8, 0, 0): "gas", Vector4i(8, 3, 1, 1): "gas", Vector4i(8, 8, 1, 0): "gas",
 	Vector4i(6, 5, 0, 1): "dealer", Vector4i(6, 6, 0, 0): "cafe", Vector4i(5, 5, 1, 1): "restaurant",
+	Vector4i(6, 7, 0, 0): "home",
 }
 
 var blocks: Array = []          ## {bx, bz, x0, z0, type}
@@ -495,6 +496,8 @@ func _bush(pos: Vector3, size: Vector3, flowering := false, rng: RandomNumberGen
 	if not _bush_xf.has(key):
 		_bush_xf[key] = []
 	var xf := Transform3D(Basis(Vector3.UP, (rng if rng else _rng).randf() * TAU).scaled(size), pos)
+	if clear_at(pos):
+		return
 	(_bush_xf[key] as Array).append(xf)
 	var cell := Vector2i(int(floor(pos.x / 30.0)), int(floor(pos.z / 30.0)))
 	if not _shell_xf.has(cell):
@@ -935,7 +938,7 @@ func _build_buildings() -> void:
 				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] == "dealer":
 					dealer_lot = [lx0, lz0, lx0 + 30.0, lz0 + 30.0, -1 if lb == 0 else 1]
 					continue
-				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] in ["bank", "shop", "cafe", "restaurant", "clothes"]:
+				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] in ["bank", "shop", "cafe", "restaurant", "clothes", "home"]:
 					special_places.append([SPECIAL_LOTS[key], lx0, lz0, lx0 + 30.0, lz0 + 30.0, -1 if lb == 0 else 1])
 					continue
 				if SPECIAL_LOTS.has(key):
@@ -1115,6 +1118,8 @@ func _prop_kind(file: String) -> Array:
 
 func _prop(file: String, pos: Vector3, yaw: float, solid_r := 0.0) -> void:
 	pos = lift(pos)
+	if clear_at(pos):
+		return
 	var key := file + "|" + str(_chunk(pos))
 	if not _prop_xf.has(key):
 		_prop_xf[key] = []
@@ -1211,7 +1216,46 @@ func _flush_street_kit() -> void:
 	_drains.clear()
 
 
+## kept free of street furniture and parked cars: the way out of the flat's garage to the road
+var clear_rects: Array = []      ## Rect2 in x/z
+
+
+func clear_at(p: Vector3) -> bool:
+	for r in clear_rects:
+		if (r as Rect2).has_point(Vector2(p.x, p.z)):
+			return true
+	return false
+
+
+func _find_clear_rects() -> void:
+	clear_rects.clear()
+	for key in SPECIAL_LOTS:
+		if SPECIAL_LOTS[key] != "home":
+			continue
+		for b in blocks:
+			if b.bx != key.x or b.bz != key.y:
+				continue
+			var lx0: float = b.x0 + 4.0 + key.z * 34.0
+			var lz0: float = b.z0 + 4.0 + key.w * 34.0
+			var front := -1 if key.w == 0 else 1
+			var c := Vector3(lx0 + 15.0, 0, lz0 + 15.0 + front * 5.0)
+			var bs := Basis(Vector3.UP, 0.0 if front > 0 else PI)
+			# the garage stands at local x 10..15 beside the flat; its drive runs out over the pavement to the road
+			var r := Rect2()
+			var first := true
+			for lx in [9.4, 15.6]:
+				for lz in [6.5, 19.5]:
+					var w := c + bs * Vector3(lx, 0, lz)
+					if first:
+						r = Rect2(Vector2(w.x, w.z), Vector2.ZERO)
+						first = false
+					else:
+						r = r.expand(Vector2(w.x, w.z))
+			clear_rects.append(r)
+
+
 func _build_street_dressing() -> void:
+	_find_clear_rects()
 	var w := PITCH - 2.0 * RH
 	var lamps: Array = []
 	var lamp_body := StaticBody3D.new()
@@ -1307,7 +1351,9 @@ func _build_street_dressing() -> void:
 			for t in [8.0, 30.0, 52.0]:
 				if _rng.randf() < 0.45:
 					var pp: Vector3 = o + dir * (t + _rng.randf() * 6.0) + nrm * 2.2
-					parking_spots.append([lift(pp), atan2(dir.x, dir.z) + (PI if _rng.randf() < 0.0 else 0.0)])
+					var pyaw := atan2(dir.x, dir.z) + (PI if _rng.randf() < 0.0 else 0.0)
+					if not clear_at(pp):
+						parking_spots.append([lift(pp), pyaw])
 	# utility cabinets by the signal poles on some corners
 	for i in NB + 1:
 		for j in NB + 1:
