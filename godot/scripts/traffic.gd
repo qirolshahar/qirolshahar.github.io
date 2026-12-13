@@ -393,6 +393,8 @@ func near_car(p: Vector3, max_d: float) -> TrafficCar:
 	var best: TrafficCar = null
 	var bd := max_d
 	for t in cars:
+		if t.has_meta("bus"):
+			continue
 		var d := t.where.distance_to(p) - t.half_width
 		if d < bd:
 			bd = d

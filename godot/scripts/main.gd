@@ -40,6 +40,7 @@ var _sfx := {}
 var _time := 0.0
 var _test_mode := false
 var traffic: Traffic
+var buses: Buses
 var ring_traffic: RingTraffic
 var mtn_traffic: RingTraffic
 var arsenal: Arsenal
@@ -141,6 +142,10 @@ func _ready() -> void:
 	add_child(traffic)
 	traffic.setup(_light())
 	traffic.ped_hit.connect(func(at): sound.body_hit(at))
+	buses = Buses.new()
+	buses.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(buses)
+	buses.setup(traffic, city.bus_stops, _light())
 	if city.relief:
 		ring_traffic = RingTraffic.new()
 		ring_traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -289,6 +294,13 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--interiorshots="):
 				_interior_shots(a.substr(16))
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--bustest")):
+		_test_mode = true
+		var bd := ""
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--bustest="):
+				bd = a.substr(10)
+		_bus_only(bd)
 	elif OS.get_cmdline_user_args().has("--chasetest"):
 		_test_mode = true
 		_chase_only()
@@ -539,6 +551,7 @@ func _prewarm() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var items := traffic.pooled()
+	items.append_array(buses.pooled())
 	var spots: Array = []
 	var xf := cam.global_transform
 	var fwd := -xf.basis.z
@@ -1452,7 +1465,7 @@ func _physics_process(dt: float) -> void:
 		hero.reset_physics_interpolation()
 		# bumping a traffic car turns it into a real one that can be pushed and wrecked
 		for b in car.get_colliding_bodies():
-			if b is TrafficCar:
+			if b is TrafficCar and not b.has_meta("bus"):
 				_to_physical(b)
 		sound.car_physics(car, dt)
 	else:
@@ -1463,6 +1476,7 @@ func _physics_process(dt: float) -> void:
 		# the traffic keeps clear of police cars standing in the road as of any parked car
 		var stand: Array = cars if police.units.is_empty() else cars + police.street_cars()
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, stand)
+		buses.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z)
 		if ring_traffic:
 			ring_traffic.step(dt, car.global_position if car else hero.global_position, car)
 		if mtn_traffic:
@@ -3294,6 +3308,91 @@ func _bank_only() -> void:
 	get_tree().quit()
 
 
+## Development check (godot -- --bustest[=dir]): a bus comes along to a shelter where people wait, pulls in to
+## the kerb, opens its doors, the people get on, and it pulls back out into its lane and drives on
+func _bus_only(dir: String) -> void:
+	var tree := get_tree()
+	for i in 90:
+		await tree.physics_frame
+	var res := {}
+	# the shelter nearest the middle of the city
+	var st: Dictionary = {}
+	var bd := 1e9
+	for s in buses.stops:
+		var d: float = (s.xf as Transform3D).origin.length()
+		if d < bd:
+			bd = d
+			st = s
+	var xf: Transform3D = st.xf
+	# far enough along the pavement that people may appear at the shelter (never within 25 m of the player)
+	hero.global_position = xf.origin + xf.basis.x * 30.0 + Vector3(0, 0.2, 0)
+	hero.reset_physics_interpolation()
+	for i in 150:
+		await tree.physics_frame
+	var b: Buses.Bus = buses.buses[0]
+	buses.spawn_at(b, st, 40.0)
+	buses._scan = 0.0
+	for i in 5:
+		await tree.physics_frame
+	var waiting := 0
+	for r in buses.riders:
+		if (r as Buses.Rider).state == "wait" and (r as Buses.Rider).stop == st:
+			waiting += 1
+	res.waiting = waiting
+	var t := 0.0
+	var max_pull := 0.0
+	var stopped_at := 999.0
+	var dwell_seen := false
+	var shot := false
+	var left_lane := -1.0
+	var max_ms := 0.0
+	while t < 45.0:
+		var t0 := Time.get_ticks_usec()
+		await tree.physics_frame
+		max_ms = maxf(max_ms, (Time.get_ticks_usec() - t0) / 1000.0)
+		t += 1.0 / Engine.physics_ticks_per_second
+		max_pull = maxf(max_pull, b._lat)
+		if not dwell_seen:
+			var wn := 0
+			for r in buses.riders:
+				if (r as Buses.Rider).state == "wait" and (r as Buses.Rider).stop == st:
+					wn += 1
+			res.waiting = maxi(int(res.waiting), wn)
+		if b.dwell > 0.0 and not dwell_seen:
+			dwell_seen = true
+			stopped_at = snappedf(b.s - float(st.s), 0.01)
+			res.kerb_gap = snappedf(b.where.distance_to(Vector3(xf.origin.x, b.where.y, xf.origin.z)) , 0.01)
+		if dir != "" and dwell_seen and not shot and b._door_t > 0.98:
+			shot = true
+			test_cam = true
+			var side := xf.basis.x
+			cam.global_position = b.where + side * 9.0 + xf.basis.z * 6.0 + Vector3(0, 2.6, 0)
+			cam.look_at(b.where + Vector3(0, 1.4, 0), Vector3.UP)
+			for i in 20:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/avtobus_bekat.jpg", 0.85)
+			cam.global_position = xf.origin - xf.basis.z * 1.5 + side * 7.0 + Vector3(0, 1.7, 0)
+			cam.look_at(xf.origin + xf.basis.z * 4.0 - side * 3.0 + Vector3(0, 1.2, 0), Vector3.UP)
+			for i in 10:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/avtobus_odamlar.jpg", 0.85)
+			test_cam = false
+		if dwell_seen and b.dwell <= 0.0 and b._lat < 0.05 and left_lane < 0.0:
+			left_lane = t
+	res.dwell = dwell_seen
+	res.stopped_at = stopped_at
+	res.max_pull = snappedf(max_pull, 0.01)
+	res.opened = buses.opened_n
+	res.boarded = buses.boarded_n
+	res.back_in_lane = left_lane > 0.0
+	res.active = b.active
+	res.max_frame_ms = snappedf(max_ms, 0.1)
+	var ok: bool = res.waiting >= 1 and res.dwell and absf(stopped_at) < 1.5 and res.max_pull > 4.0 and res.opened >= 1 \
+		and res.boarded >= 1 and res.back_in_lane
+	print("BUSTEST ", res, " ok=", ok)
+	tree.quit()
+
+
 func _chase_only() -> void:
 	for i in 90:
 		await get_tree().physics_frame
@@ -4483,6 +4582,8 @@ func _measure_parts() -> void:
 
 ## replace a traffic car by a physical one in the same place, moving at the same speed
 func _to_physical(t: TrafficCar) -> Car:
+	if t.has_meta("bus"):
+		return null
 	var c := Car.create(t.model_id, -1, t.paint, t.livery)
 	var xf := t.global_transform
 	var v := t.forward() * t.speed
