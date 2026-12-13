@@ -18,6 +18,7 @@ var _near := -1              ## index into _display of the car the player stands
 var _glass: StandardMaterial3D
 var _lamp: OmniLight3D       ## one light over the cars at night (no shadows, so it costs little)
 var _night := -1.0
+var showroom: Array = []     ## [cx, cz, y, front]: Interiors builds the showroom there (main calls it after setup)
 
 
 func setup(m: Node) -> void:
@@ -34,7 +35,7 @@ func setup(m: Node) -> void:
 	var bz := z0 if front > 0 else z1       ## the back
 	var cx := (x0 + x1) * 0.5
 	var y: float = City.lift(Vector3(cx, City.SIDEWALK_H, (z0 + z1) * 0.5)).y
-	_build_pavilion(cx, bz + front * 6.5, y, front)
+	showroom = [cx, bz + front * 6.5, y, front]
 	_build_sign(cx, fz - front * 1.2, y, front)
 	_lamp = OmniLight3D.new()
 	_lamp.light_color = Color(1.0, 0.92, 0.8)
@@ -56,7 +57,15 @@ func setup(m: Node) -> void:
 		var pz := fz - front * 9.5
 		# angled a little toward the street, like a showroom row
 		var yaw := (0.0 if front > 0 else PI) + 0.35
-		c.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(px, y + 0.12, pz))
+		var at := Vector3(px, y + 0.12, pz)
+		if i == STOCK.size() - 1:
+			# the dearest one stands inside the showroom on its podium, turned toward the glass
+			var rb := Basis(Vector3.UP, 0.0 if front > 0 else PI)
+			at = Vector3(cx, y, bz + front * 6.5) + rb * Interiors.SHOWROOM_CAR
+			yaw = (0.0 if front > 0 else PI) - 0.55
+			px = at.x
+			pz = at.z
+		c.global_transform = Transform3D(Basis(Vector3.UP, yaw), at)
 		c.reset_physics_interpolation()
 		c.idle()
 		c.freeze = true
@@ -68,7 +77,7 @@ func setup(m: Node) -> void:
 		l.modulate = Color(1.0, 0.9, 0.5)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.pixel_size = 0.0058
-		l.position = Vector3(px, y + 2.6, pz)
+		l.position = Vector3(px, at.y + 2.5, pz)
 		l.visibility_range_end = 60.0
 		add_child(l)
 		_display.append([c, i, l])
@@ -160,7 +169,8 @@ func _process(dt: float) -> void:
 		_night = Car.night_k
 		_lamp.visible = _night > 0.05
 		_lamp.light_energy = _night * 7.0
-		_glass.emission_energy_multiplier = _night * 0.12
+		if _glass:
+			_glass.emission_energy_multiplier = _night * 0.12
 	_near = -1
 	if main.car != null or _display.is_empty():
 		return

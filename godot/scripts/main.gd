@@ -204,6 +204,8 @@ func _ready() -> void:
 			interiors.add_home(sp[1], sp[2], sp[3], sp[4], sp[5])
 		else:
 			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
+	if not dealer.showroom.is_empty():
+		interiors.add_showroom(dealer.showroom[0], dealer.showroom[1], dealer.showroom[2], dealer.showroom[3])
 	interiors.robbed.connect(func(kind, amount):
 		voices.robbed()
 		money += amount
@@ -282,6 +284,11 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--banktest"):
 		_test_mode = true
 		_bank_only()
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--interiorshots=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--interiorshots="):
+				_interior_shots(a.substr(16))
 	elif OS.get_cmdline_user_args().has("--chasetest"):
 		_test_mode = true
 		_chase_only()
@@ -3108,9 +3115,13 @@ func _enter_test() -> void:
 			continue          # locked till it is bought: HOMETEST walks in
 		var root: Node3D = pl.root
 		var half: Vector3 = pl.half
-		hero.global_position = root.to_global(Vector3(0.0, 0.3, half.z + 5.0))
+		# straight in through the middle of the doors (the showroom's are off to one side)
+		var dx := 0.0
+		for leaf in pl.doors:
+			dx += float((leaf[1] as Vector3).x) / pl.doors.size()
+		hero.global_position = root.to_global(Vector3(dx, 0.3, half.z + 5.0))
 		hero.reset_physics_interpolation()
-		var goal := root.to_global(Vector3(0.0, 0.0, half.z - 4.0))
+		var goal := root.to_global(Vector3(dx, 0.0, half.z - 4.0))
 		Input.action_press("move_fwd")
 		var t := 0.0
 		var closest := 1e9
@@ -4523,3 +4534,34 @@ func _tri_budget(at: Vector3) -> void:
 ## true in the exported game; "--as-shipped" lets a test run the editor binary through the start-up checks
 static func _shipped() -> bool:
 	return OS.has_feature("template") or OS.get_cmdline_user_args().has("--as-shipped")
+
+
+## Development check (godot -- --interiorshots=dir): a picture from inside each cafe, restaurant, clothes shop and
+## the car showroom, from the front corner looking across the room, with the player standing at the counter
+func _interior_shots(dir: String) -> void:
+	var tree := get_tree()
+	for i in 60:
+		await tree.physics_frame
+	var seen := {}
+	for pl in interiors.places:
+		var kind: String = pl.kind
+		if not kind in ["cafe", "restaurant", "clothes", "showroom"] or seen.has(kind):
+			continue
+		seen[kind] = true
+		var root: Node3D = pl.root
+		var hf: Vector3 = pl.half
+		hero.global_position = root.to_global(pl.counter + Vector3(0, 0.3, 0.6))
+		hero.reset_physics_interpolation()
+		for i in 40:
+			await tree.physics_frame
+		test_cam = true
+		for side in [1.0, -1.0]:
+			cam.global_position = root.to_global(Vector3(hf.x * 0.8 * side, 2.0, hf.z * 0.8))
+			cam.look_at(root.to_global(Vector3(-hf.x * 0.25 * side, 0.9, -hf.z * 0.45)), Vector3.UP)
+			for i in 20:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/" + kind + ("_1" if side > 0 else "_2") + ".jpg", 0.85)
+		test_cam = false
+		print("INTERIORSHOT ", kind, " half=", hf)
+	print("INTERIORSHOTS done ", seen.keys())
+	tree.quit()

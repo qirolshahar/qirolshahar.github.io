@@ -125,3 +125,9 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   metal_office_desk, mid_century_lounge_chair, modern_arm_chair_01, modern_coffee_table_01, ottoman_01,
   potted_plant_04, security_camera_01, sofa_01, sofa_03, wall_clock (https://polyhaven.com/models), CC0 1.0.
   1K textures, converted from glTF to GLB.
+
+## Cafe, restaurant and showroom furnishing (Godot v56)
+- assets/props: Poly Haven models brass_pot_01, carrot_cake, croissant, gallinera_chair, hanging_industrial_lamp,
+  lantern_chandelier_01, modern_ceiling_lamp_01, modern_coffee_table_02, painted_wooden_chair_01, side_table_01,
+  standing_chalkboard_01, strawberry_chocolate_cake, tea_set_01 (https://polyhaven.com/models), CC0 1.0.
+  1K textures, converted from glTF to GLB.

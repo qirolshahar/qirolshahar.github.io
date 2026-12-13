@@ -1220,6 +1220,9 @@ func step(dt: float) -> void:
 			elif not u.out and stars <= 2 and pc and _still_t > 1.2 and d < 24.0 and c.linear_velocity.length() < 2.5:
 				# the player's car has stopped with them close by: out they get to pull the driver out
 				_officer_out(u)
+			elif not u.out and stars <= 2 and pc and _still_t > 1.2 and d < 110.0 and float(u.get("prog_t", 0.0)) > 8.0:
+				# the player sits in a stopped car the police car can't get nearer to: the officer walks over
+				_officer_out(u)
 		else:
 			c.drive(dt, 0.0, 0.0, false)
 		_lamps(u, d)
@@ -1568,12 +1571,17 @@ func _heli_tick(dt: float, p: Vector3) -> bool:
 	_roof_t -= dt
 	if _roof_t <= 0.0:
 		_roof_t = 0.3
-		var ahead := Vector3(_heli_v.x, 0, _heli_v.z) * 0.8
-		_roof_y = maxf(maxf(_top_y(hp), _top_y(hp + ahead)), _top_y(goal))
+		var ahead := Vector3(_heli_v.x, 0, _heli_v.z)
+		_roof_y = maxf(maxf(_top_y(hp), _top_y(hp + ahead * 0.8)), _top_y(goal))
+		_roof_y = maxf(_roof_y, maxf(_top_y(hp + ahead * 1.6), _top_y(hp + ahead * 2.6)))
 	goal.y = maxf(goal.y, _roof_y + 12.0)
 	var to := goal - hp
 	var desire := to.limit_length(HELI_SPEED) if to.length() > 8.0 else to * (HELI_SPEED / 8.0) * 0.6
+	desire.y = clampf((goal.y - hp.y) * 1.2, -14.0, 16.0)  # height held on its own, so it never dives down to the street
 	_heli_v = _heli_v.move_toward(desire, 9.0 * dt)
+	if hp.y < _roof_y + 9.0:
+		# a roof is coming up under it: climb first, so it never clips into a tower
+		_heli_v.y = maxf(_heli_v.y, 14.0)
 	heli.global_position = hp + _heli_v * dt
 	# lean into the way it flies, nose round to the player
 	var flat := Vector3(_heli_v.x, 0, _heli_v.z)
