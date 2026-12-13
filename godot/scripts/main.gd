@@ -277,6 +277,9 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--arresttest"):
 		_test_mode = true
 		_arrest_only("")
+	elif OS.get_cmdline_user_args().has("--banktest"):
+		_test_mode = true
+		_bank_only()
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--arrestshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -2496,6 +2499,28 @@ func _shots(dir: String) -> void:
 					(pl.heist.door as Node3D).rotation.y = deg_to_rad(100.0)
 			_view_place("bank", Vector3(6.2, 0.2, -3.0), -0.08)],
 		["vaultin", func(): _view_place("bank", Vector3(6.4, 0.2, -7.2), -0.12)],
+		["seyfshifr", func():
+			for pl in interiors.places:
+				if pl.has("heist"):
+					var h: Dictionary = pl.heist
+					h.state = 5
+					h.code = [37, 81, 12]
+					h.idx = 1
+					h.val = 79.0
+					_view_place("bank", Vector3(6.4, 0.2, -6.5), -0.08)
+					interiors._enter_dial(pl)
+					test_cam = true
+					var r: Node3D = pl.root
+					cam.global_position = r.to_global(Vector3(4.6, 1.95, -5.2))
+					cam.look_at(r.to_global(Vector3(6.6, 1.25, -7.4)), Vector3.UP)],
+		["liftdoor", func():
+			test_cam = false
+			for pl in interiors.places:
+				if pl.has("heist"):
+					interiors._leave_dial(pl, true)
+					pl.heist.state = 0
+			_view_place("bank", Vector3(0.6, 0.2, -4.6), -0.02)
+			cam_yaw += PI],
 		["heli", func():
 			test_cam = true
 			var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
@@ -3143,6 +3168,14 @@ func _chase_test() -> void:
 	print("CHASETEST ", res, " ok=", ok)
 
 
+func _bank_only() -> void:
+	for i in 90:
+		await get_tree().physics_frame
+	await _bank_test()
+	await _heist_test()
+	get_tree().quit()
+
+
 func _arrest_only(shots: String) -> void:
 	for i in 90:
 		await get_tree().physics_frame
@@ -3308,14 +3341,51 @@ func _heist_test() -> void:
 		res.prompt = interiors.vault_prompt(hero.global_position)
 		interiors.try_vault(hero.global_position)
 		res.drilling = int(h.state) == 2 and missions.step == 2
+		# the drill jams now and then: E cools it; then the three numbers of the lock, turned with D and picked with E
 		var t := 0.0
-		while int(h.state) == 2 and t < 20.0:
+		var jams := 0
+		while int(h.state) == 2 and t < 40.0:
 			await tree.physics_frame
 			t += 1.0 / Engine.physics_ticks_per_second
+			if h.jam and float(h.work) <= 0.0:
+				jams += 1
+				for i in 20:
+					await tree.physics_frame
+				interiors.try_vault(hero.global_position)
 		res.drill_s = snappedf(t, 0.1)
+		res.jams = jams
+		res.lock = int(h.state) == 5 and missions.objective.contains("shifr")
+		res.lock_prompt = interiors.vault_prompt(hero.global_position)
+		interiors.try_vault(hero.global_position)
+		res.at_dial = h.at_dial and hero.hold
+		var picks := 0
+		var wrong_tried := false
+		t = 0.0
+		while int(h.state) == 5 and t < 60.0:
+			if not wrong_tried and not h.in_zone:
+				interiors.try_vault(hero.global_position)
+				wrong_tried = int(h.idx) == 0
+			Input.action_press("move_right")
+			while not h.in_zone and t < 60.0:
+				await tree.physics_frame
+				t += 1.0 / Engine.physics_ticks_per_second
+			Input.action_release("move_right")
+			for i in 6:
+				await tree.physics_frame
+			if h.in_zone:
+				interiors.try_vault(hero.global_position)
+				picks += 1
+			for i in 10:
+				await tree.physics_frame
+		Input.action_release("move_right")
+		res.picks = picks
 		res.open = int(h.state) == 3
+		for i in 60:
+			await tree.physics_frame
+		var la := root.to_local(hero.global_position)
+		res.aside = Vector2(la.x - 4.5, la.z + 5.9).length() < 0.4 and not hero.hold
 		res.stars_open = police.stars
-		for i in 150:
+		for i in 90:
 			await tree.physics_frame
 		res.door_deg = int(rad_to_deg((h.door as Node3D).rotation.y))
 		var walk1 := await _walk_to(root, Vector3(6.4, f, -9.0), 6.0)
@@ -3338,7 +3408,8 @@ func _heist_test() -> void:
 		res.paid = money - money0
 		res.mission_done = missions.active == ""
 		interiors._heist_reset(pl)
-		var ok: bool = res.locked and res.stars_holdup >= 2 and res.drilling and res.open and res.stars_open >= 4 \
+		var ok: bool = res.locked and res.stars_holdup >= 2 and res.drilling and res.jams >= 1 and res.lock and res.at_dial \
+			and res.picks == 3 and res.aside and res.open and res.stars_open >= 4 \
 			and res.door_deg > 80 and res.in_vault and res.carried >= 18000 and res.paid >= 18000 \
 			and res.not_yet and res.mission_done and res.step_loot == 4
 		print("HEISTTEST ", res, " ok=", ok)
@@ -3360,12 +3431,41 @@ func _bank_test() -> void:
 		for i in 30:
 			await tree.physics_frame
 		var at0 := interiors.lift_at(hero.global_position)
+		var lf: Dictionary = pl.lift
+		# call it, wait for the doors, walk in, ride up a floor, then up again; note the cabin on the way
+		var mids := []
+		var shut_seen := false
+		interiors.try_lift(hero.global_position)
+		for i in 400:
+			await tree.physics_frame
+			if lf.state == "open":
+				break
+		hero.global_position = root.to_global(Vector3(0.0, float(lv[0]) + 0.2, 0.2))
+		hero.reset_physics_interpolation()
 		for k in 2:
-			interiors.try_lift(hero.global_position)
-			for i in 40:
+			for i in 30:
 				await tree.physics_frame
+			interiors.try_lift(hero.global_position)
+			for i in 900:
+				await tree.physics_frame
+				if lf.state == "moving":
+					mids.append(snappedf((lf.cabin as Node3D).position.y, 0.1))
+					if (lf.cdoor as CollisionShape3D).disabled == false:
+						shut_seen = true
+				if lf.state == "open" and int(lf.level) == k + 1:
+					break
 			ys.append(snappedf(root.to_local(hero.global_position).y, 0.01))
-		var lift_ok: bool = absf(float(ys[0]) - float(lv[1])) < 0.2 and absf(float(ys[1]) - float(lv[2])) < 0.2
+		# out of the doors onto the third floor
+		var outd := root.global_transform.basis * Vector3(0, 0, -1)
+		cam_yaw = atan2(-outd.x, -outd.z)
+		Input.action_press("move_fwd")
+		for i in 90:
+			await tree.physics_frame
+		Input.action_release("move_fwd")
+		var out_l := root.to_local(hero.global_position)
+		var walked_out := out_l.z < -1.3 and absf(out_l.y - float(lv[2])) < 0.3
+		var rode := mids.size() > 60 and shut_seen
+		var lift_ok: bool = absf(float(ys[0]) - float(lv[1])) < 0.2 and absf(float(ys[1]) - float(lv[2])) < 0.2 and walked_out and rode
 		var stairs := []
 		for leg in [[Vector3(11.1, float(lv[0]) + 0.3, 7.5), Vector3(11.1, 0, -6.0), float(lv[1])],
 				[Vector3(-11.1, float(lv[1]) + 0.3, -5.0), Vector3(-11.1, 0, 8.0), float(lv[2])]]:
@@ -3389,7 +3489,7 @@ func _bank_test() -> void:
 				await tree.physics_frame
 			var y := root.to_local(hero.global_position).y
 			stairs.append([snappedf(y, 0.01), y > float(leg[2]) - 0.3, snappedf(t, 0.1)])
-		print("BANKTEST lift_prompt=", at0, " lift_y=", ys, " lift_ok=", lift_ok, " stairs=", stairs,
+		print("BANKTEST lift_prompt=", at0, " lift_y=", ys, " rode=", rode, " ride_frames=", mids.size(), " out=", snappedf(out_l.z, 0.1), " lift_ok=", lift_ok, " stairs=", stairs,
 			" ok=", lift_ok and stairs[0][1] and stairs[1][1])
 
 

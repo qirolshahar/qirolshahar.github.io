@@ -122,10 +122,16 @@ func _finish(b: Build, extra: Dictionary) -> void:
 func _label(root: Node3D, text: String, pos: Vector3, size: int, col: Color, yaw := 0.0) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
-	l.font_size = size
-	l.pixel_size = 0.01
+	# drawn at a higher resolution and scaled back down to the same size, so small signs stay sharp up close
+	var k := clampf(192.0 / float(size), 1.0, 4.0)
+	l.font_size = int(round(size * k))
+	l.pixel_size = 0.01 / k
 	l.modulate = col
 	l.outline_size = 0
+	if col.get_luminance() > 0.45:
+		# light lettering gets a thin dark edge, so it reads on a bright wall as well as on a dark plate
+		l.outline_size = int(round(l.font_size * 0.09))
+		l.outline_modulate = Color(0.04, 0.05, 0.07, 0.75)
 	l.position = pos
 	l.rotation.y = yaw
 	l.double_sided = false
@@ -496,7 +502,8 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	_rail(b, Vector3(-12.7, L3, -3.75), Vector3(-9.4, L3, -3.75), K.lin(PAL[2]))
 	_label(b.root, "Zinapoya: 2-qavat", Vector3(11.1, F + 2.9, 7.4), 34, Color(1, 1, 1))
 	_label(b.root, "Zinapoya: 3-qavat", Vector3(-11.1, L2 + 2.9, -4.9), 34, Color(1, 1, 1), PI)
-	# the glass lift in the middle of the atrium, its doors toward the back
+	# the glass lift in the middle of the atrium, its doors toward the back: a real cabin that you walk into; it
+	# rides up and down its glass shaft, and the doors on each floor slide open only where it stands
 	var lift_h := R - F
 	var lm := (F + R) * 0.5
 	for sx in [-1.1, 1.1]:
@@ -505,33 +512,93 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	b.box(true, "glass", Vector3(-1.1, lm, 0.1), Vector3(0.03, lift_h, 2.2), K.lin("d5ecf2"))
 	b.box(true, "glass", Vector3(1.1, lm, 0.1), Vector3(0.03, lift_h, 2.2), K.lin("d5ecf2"))
 	b.box(true, "glass", Vector3(0, lm, 1.2), Vector3(2.2, lift_h, 0.03), K.lin("d5ecf2"))
-	_coll(b, Vector3(0, lm, 0.1), Vector3(2.2, lift_h, 2.2))
+	_coll(b, Vector3(-1.13, lm, 0.1), Vector3(0.06, lift_h, 2.3))
+	_coll(b, Vector3(1.13, lm, 0.1), Vector3(0.06, lift_h, 2.3))
+	_coll(b, Vector3(0, lm, 1.23), Vector3(2.3, lift_h, 0.06))
+	var hall_doors := []
 	for k in 3:
 		var y0: float = BANK_LV[k]
 		var y1: float = (BANK_LV[k + 1] if k < 2 else R) - 0.3
-		b.box(true, "steel", Vector3(-0.5, y0 + 1.2, -1.02), Vector3(0.98, 2.4, 0.04), K.lin("aab2ba"))
-		b.box(true, "steel", Vector3(0.5, y0 + 1.2, -1.02), Vector3(0.98, 2.4, 0.04), K.lin("aab2ba"))
 		b.box(true, "steel", Vector3(0, y0 + 2.45, -1.03), Vector3(2.2, 0.1, 0.06), K.lin("6f7882"))
 		b.box(true, "glass", Vector3(0, (y0 + 2.5 + y1 + 0.3) * 0.5, -1.0), Vector3(2.2, y1 + 0.3 - y0 - 2.5, 0.03), K.lin("d5ecf2"))
-		b.box(true, "glow", Vector3(0, y0 + 2.75, -1.05), Vector3(0.5, 0.36, 0.02), K.lin(PAL[[0, 6, 2][k]]))
-		_label(b.root, str(k + 1), Vector3(0, y0 + 2.75, -1.07), 30, Color(1, 1, 1), PI)
-		_label(b.root, "LIFT", Vector3(0, y0 + 3.15, -1.07), 22, Color(1, 1, 1), PI)
-	var cabin := Node3D.new()
+		# a dark plate over the doors: LIFT and the floor, with the floor's colour in a strip under it
+		b.box(true, "paint", Vector3(0, y0 + 2.86, -1.05), Vector3(1.05, 0.54, 0.02), K.lin("1b2a3a"))
+		b.box(true, "glow", Vector3(0, y0 + 2.57, -1.065), Vector3(1.05, 0.05, 0.01), K.lin(PAL[[0, 6, 2][k]]))
+		var lt := _label(b.root, "LIFT\n%d-QAVAT" % (k + 1), Vector3(0, y0 + 2.87, -1.07), 17, Color(1, 1, 1), PI)
+		lt.line_spacing = -2.0
+		# the call button beside the doors
+		b.box(true, "steel", Vector3(-1.45, y0 + 1.15, -1.04), Vector3(0.16, 0.26, 0.03), K.lin("39414a"))
+		b.box(true, "glow", Vector3(-1.45, y0 + 1.15, -1.06), Vector3(0.07, 0.07, 0.01), K.lin("ffd27a"))
+		# two sliding leaves (meshes) and the body that keeps people out of the shaft while they are shut
+		var leaves := []
+		for side in [-1.0, 1.0]:
+			var lp := {}
+			K.box(StreetKit._st(lp, "steel"), Vector3.ZERO, Vector3(0.56, 2.4, 0.04), K.lin("aab2ba"))
+			K.box(StreetKit._st(lp, "glass"), Vector3(0, 0.35, -0.025), Vector3(0.3, 1.1, 0.01), K.lin("d5ecf2"))
+			var leaf := _kit_mesh(lp)
+			leaf.position = Vector3(side * 0.28, y0 + 1.2, -1.02)
+			b.root.add_child(leaf)
+			leaves.append([leaf, side])
+		var gate := StaticBody3D.new()
+		var gcs := CollisionShape3D.new()
+		var gsh := BoxShape3D.new()
+		gsh.size = Vector3(2.2, 2.4, 0.12)
+		gcs.shape = gsh
+		gcs.position = Vector3(0, y0 + 1.2, -1.04)
+		gate.add_child(gcs)
+		b.root.add_child(gate)
+		hall_doors.append({"leaves": leaves, "shape": gcs})
+	var cabin := AnimatableBody3D.new()
+	cabin.sync_to_physics = false
 	var cparts := {}
 	var cs1 := StreetKit._st(cparts, "steel")
 	K.box(cs1, Vector3(0, 0.05, 0), Vector3(1.9, 0.1, 1.9), K.lin("9aa3ab"))
+	K.box(StreetKit._st(cparts, "wood"), Vector3(0, 0.105, 0), Vector3(1.8, 0.01, 1.8), K.lin("6b4a32"))
 	K.box(cs1, Vector3(0, 2.55, 0), Vector3(1.9, 0.1, 1.9), K.lin("9aa3ab"))
 	K.box(cs1, Vector3(0, 1.0, 0.9), Vector3(1.6, 0.05, 0.05), K.lin("d8dde2"))
 	K.box(StreetKit._st(cparts, "glow"), Vector3(0, 2.49, 0), Vector3(1.5, 0.02, 1.5), K.lin("fff4e0"))
 	K.box(StreetKit._st(cparts, "glow"), Vector3(0, 2.3, 0.93), Vector3(1.7, 0.08, 0.02), K.lin(PAL[3]))
 	K.box(cs1, Vector3(0, 1.2, 0.94), Vector3(1.8, 2.3, 0.02), K.lin("c9d1d8"))
+	for sx in [-0.93, 0.93]:
+		K.box(cs1, Vector3(sx, 1.3, 0.0), Vector3(0.02, 2.4, 1.86), K.lin("c9d1d8"))
+		K.box(cs1, Vector3(sx * 0.985, 1.0, 0.0), Vector3(0.05, 0.05, 1.6), K.lin("d8dde2"))
+	# the button panel inside, by the door
+	K.box(cs1, Vector3(0.8, 1.3, -0.7), Vector3(0.05, 0.5, 0.22), K.lin("39414a"))
+	for k in 3:
+		K.box(StreetKit._st(cparts, "glow"), Vector3(0.77, 1.15 + k * 0.14, -0.7), Vector3(0.01, 0.08, 0.08), K.lin(PAL[[0, 6, 2][k]]))
 	var cmi := MeshInstance3D.new()
 	cmi.mesh = StreetKit.finish(cparts)
 	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cmi.visibility_range_end = 70.0
 	cabin.add_child(cmi)
-	cabin.position = Vector3(0, F, 0.1)
+	var shows := _label(cabin, "1", Vector3(0, 2.25, -0.88), 30, Color(1.0, 0.85, 0.4), PI)
+	var cfl := CollisionShape3D.new()
+	var cfsh := BoxShape3D.new()
+	cfsh.size = Vector3(1.9, 0.1, 1.9)
+	cfl.shape = cfsh
+	cfl.position = Vector3(0, 0.05, 0)
+	cabin.add_child(cfl)
+	var cdoor := CollisionShape3D.new()
+	var cdsh := BoxShape3D.new()
+	cdsh.size = Vector3(1.9, 2.3, 0.08)
+	cdoor.shape = cdsh
+	cdoor.position = Vector3(0, 1.25, -0.93)
+	cabin.add_child(cdoor)
+	var cleaves := []
+	for side in [-1.0, 1.0]:
+		var lp2 := {}
+		K.box(StreetKit._st(lp2, "steel"), Vector3.ZERO, Vector3(0.5, 2.3, 0.03), K.lin("b8c0c8"))
+		var leaf2 := _kit_mesh(lp2)
+		leaf2.position = Vector3(side * 0.25, 1.25, -0.93)
+		cabin.add_child(leaf2)
+		cleaves.append([leaf2, side])
+	cabin.position = Vector3(0, F - 0.1, 0.1)
 	b.root.add_child(cabin)
+	var ding := AudioStreamPlayer3D.new()
+	ding.stream = _ding_wav()
+	ding.unit_size = 6.0
+	ding.max_db = -4.0
+	cabin.add_child(ding)
 	# a hanging piece of coloured light panels, spiralling up round the lift
 	for i in 18:
 		var ang := TAU * i / 7.3
@@ -574,11 +641,12 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	dcs.shape = dcy
 	dcs.position = dc + Vector3(0, 0.55, 0)
 	b.body.add_child(dcs)
-	_label(b.root, "MA'LUMOT", dc + Vector3(0, 1.55, 1.05), 30, Color(1, 1, 1))
+	b.box(true, "paint", dc + Vector3(0, 0.66, 1.13), Vector3(1.25, 0.32, 0.03), K.lin("1b2a3a"))
+	_label(b.root, "MA'LUMOT", dc + Vector3(0, 0.66, 1.15), 26, Color(1, 1, 1))
 	# a ticket machine for the queue
 	b.solid(true, "paint", Vector3(3.0, F + 0.7, 7.0), Vector3(0.55, 1.4, 0.4), K.lin("f2f2f2"))
 	b.box(true, "glow", Vector3(3.0, F + 1.1, 7.21), Vector3(0.4, 0.3, 0.01), K.lin(PAL[1]))
-	_label(b.root, "NAVBAT", Vector3(3.0, F + 1.55, 7.22), 22, Color(0.2, 0.2, 0.25))
+	_label(b.root, "NAVBAT\nchiptasi", Vector3(3.0, F + 1.1, 7.225), 9, Color(1, 1, 1))
 	# a lounge on the right, under the window
 	for x in [5.0, 7.6]:
 		_prop(b.root, "sofa_01", Vector3(x, F, 10.15), PI)
@@ -604,8 +672,8 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 		b.box(true, "glow", Vector3(x + 0.45, F + 1.42, cz - 0.37), Vector3(0.44, 0.28, 0.01), K.lin("3a6ea8"))
 	_label(b.root, "KASSA", Vector3(0, F + 3.45, cz - 0.15), 64, Color(0.1, 0.55, 0.52))
 	# the back wall: the bank's name in light
-	_label(b.root, "QIROL BANK", Vector3(-6.0, F + 3.2, -idp + 0.06), 110, Color(1.0, 0.86, 0.45))
-	b.box(true, "glow", Vector3(-6.0, F + 2.35, -idp + 0.05), Vector3(7.5, 0.06, 0.02), K.lin(PAL[5]))
+	_label(b.root, "QIROL BANK", Vector3(-6.0, F + 4.05, -idp + 0.06), 80, Color(1.0, 0.86, 0.45))
+	b.box(true, "glow", Vector3(-6.0, F + 3.62, -idp + 0.05), Vector3(5.6, 0.05, 0.02), K.lin(PAL[5]))
 	# two desks for the staff, with laptops
 	for x in [-9.0, -4.8]:
 		_prop(b.root, "metal_office_desk", Vector3(x, F, -8.2))
@@ -754,7 +822,8 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	_light(b.root, Vector3(0.0, 14.3, 2.0), 17.0, 0.9)
 	var place := {"kind": "bank", "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 3.4, 3.6),
 		"half": Vector3(hw, R, hd), "levels": BANK_LV, "top": R, "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
-		"lift": {"cabin": cabin, "level": 0}, "heist": heist}
+		"lift": {"cabin": cabin, "level": 0, "target": 0, "state": "closed", "door": 0.0, "t": 0.0, "hall": hall_doors,
+			"cdoor": cdoor, "cleaves": cleaves, "shows": shows, "ding": ding}, "heist": heist}
 	# people: tellers, the desk, the offices, a barista; customers, a guard, visitors upstairs
 	if not _staff.is_empty():
 		var sp := [[Vector3(-5.6, F, -5.5), 0.0], [Vector3(-1.9, F, -5.5), 0.0], [Vector3(1.9, F, -5.5), 0.0],
@@ -786,37 +855,170 @@ func _level_of(y: float) -> int:
 	return k
 
 
-## standing at a lift door: the floor the lift will take you to (0-based), or -1
+## where someone stands at the bank lift: "in" (inside the cabin), "door" (at its doors on some floor) or ""
+func _lift_spot(place: Dictionary, p: Vector3) -> String:
+	var l := (place.root as Node3D).to_local(p)
+	var cy: float = (place.lift.cabin as Node3D).position.y
+	if absf(l.x) < 0.95 and l.z > -0.95 and l.z < 1.1 and l.y > cy - 0.4 and l.y < cy + 1.6:
+		return "in"
+	if absf(l.x) < 1.6 and l.z <= -0.95 and l.z > -3.2 and l.y < BANK_ROOF and l.y > -1.0:
+		return "door"
+	return ""
+
+
+func _lift_place(p: Vector3) -> Dictionary:
+	for place in places:
+		if place.has("lift") and (place.root as Node3D).global_position.distance_to(p) < 40.0:
+			return place
+	return {}
+
+
+## what E does at the lift for someone standing here (shown as a hint), or ""
+func lift_hint(p: Vector3) -> String:
+	var place := _lift_place(p)
+	if place.is_empty():
+		return ""
+	var lf: Dictionary = place.lift
+	match _lift_spot(place, p):
+		"in":
+			if lf.state == "moving" or lf.state == "closing":
+				return ""
+			return "E — %d-qavatga (%s)" % [(int(lf.level) + 1) % 3 + 1, BANK_FLOORS[(int(lf.level) + 1) % 3].split(": ")[1]]
+		"door":
+			var k := _level_of((place.root as Node3D).to_local(p).y)
+			if int(lf.level) == k and (lf.state == "open" or lf.state == "opening"):
+				return "Lift ochiq — ichkariga kiring"
+			return "E — liftni chaqirish"
+	return ""
+
+
+## kept for the tests: the floor the lift would take you to from where you stand, or -1
 func lift_at(p: Vector3) -> int:
-	for place in places:
-		if not place.has("lift"):
-			continue
-		var l := (place.root as Node3D).to_local(p)
-		if absf(l.x) < 1.5 and l.z < -0.9 and l.z > -3.0 and l.y < BANK_ROOF and l.y > -1.0:
-			return (_level_of(l.y) + 1) % BANK_LV.size()
-	return -1
+	var place := _lift_place(p)
+	if place.is_empty() or _lift_spot(place, p) == "":
+		return -1
+	return (int(place.lift.level) + 1) % BANK_LV.size()
 
 
-## E at a lift door: up a floor (from the top, back down to the hall)
+## E at the lift: at its doors, call it to this floor; inside, send it to the next floor up (from the top, down
+## to the hall). The doors close, the cabin rides the shaft with you in it, and opens on the new floor.
 func try_lift(p: Vector3) -> bool:
-	for place in places:
-		if not place.has("lift"):
-			continue
-		var root: Node3D = place.root
-		var l := root.to_local(p)
-		if not (absf(l.x) < 1.5 and l.z < -0.9 and l.z > -3.0 and l.y < BANK_ROOF and l.y > -1.0):
-			continue
-		var cur := _level_of(l.y)
-		var nxt := (cur + 1) % BANK_LV.size()
-		place.lift.level = nxt
-		var hero: CharacterBody3D = main.hero
-		hero.global_position = root.to_global(Vector3(l.x, l.y - float(BANK_LV[cur]) + float(BANK_LV[nxt]) + 0.05, l.z))
-		hero.velocity = Vector3.ZERO
-		hero.reset_physics_interpolation()
-		main.show_msg(BANK_FLOORS[nxt], 3.0)
-		_eat_note_t = 3.5
-		return true
+	var place := _lift_place(p)
+	if place.is_empty():
+		return false
+	var lf: Dictionary = place.lift
+	match _lift_spot(place, p):
+		"in":
+			if lf.state == "moving" or lf.state == "closing":
+				return true
+			lf.target = (int(lf.level) + 1) % BANK_LV.size()
+			lf.state = "closing"
+			main.show_msg("Lift: " + BANK_FLOORS[int(lf.target)], 3.0)
+			_eat_note_t = 3.5
+			return true
+		"door":
+			var k := _level_of((place.root as Node3D).to_local(p).y)
+			if int(lf.level) == k and lf.state != "moving":
+				if lf.state != "open":
+					lf.target = k
+					lf.state = "opening"
+				lf.t = 0.0
+				return true
+			lf.target = k
+			if lf.state == "open" or lf.state == "opening":
+				lf.state = "closing"
+			elif lf.state == "closed":
+				lf.state = "moving"
+			main.show_msg("Lift chaqirildi — kuting", 2.5)
+			_eat_note_t = 3.0
+			return true
 	return false
+
+
+## the lift each frame: doors slide, the cabin travels (carrying whoever stands in it), a chime on arrival
+func _lift_tick(place: Dictionary, dt: float, hero_pos: Vector3) -> void:
+	var lf: Dictionary = place.lift
+	var root: Node3D = place.root
+	var cab: AnimatableBody3D = lf.cabin
+	var spot := _lift_spot(place, hero_pos)
+	var hl := root.to_local(hero_pos)
+	match lf.state:
+		"opening":
+			lf.door = minf(float(lf.door) + dt * 1.5, 1.0)
+			if lf.door >= 1.0:
+				lf.state = "open"
+				lf.t = 0.0
+		"open":
+			lf.t += dt
+			# shut by themselves after a while, unless someone is standing in the doorway
+			var in_door := absf(hl.x) < 1.2 and hl.z > -1.4 and hl.z < -0.6 and absf(hl.y - cab.position.y) < 1.5
+			if float(lf.t) > 4.0 and not in_door and spot != "in":
+				lf.target = lf.level
+				lf.state = "closing"
+		"closing":
+			var in_door2 := absf(hl.x) < 1.0 and hl.z > -1.3 and hl.z < -0.75 and absf(hl.y - cab.position.y) < 1.5
+			if in_door2 and float(lf.door) > 0.15:
+				lf.state = "opening"          # someone in the way: the doors open again, as real ones do
+			else:
+				lf.door = maxf(float(lf.door) - dt * 1.3, 0.0)
+				if lf.door <= 0.0:
+					lf.state = "moving" if int(lf.target) != int(lf.level) else "closed"
+		"moving":
+			var goal: float = float(BANK_LV[int(lf.target)]) - 0.1
+			var dy := goal - cab.position.y
+			var v := clampf(absf(dy) * 1.4, 0.35, 1.7)
+			var ny := move_toward(cab.position.y, goal, v * dt)
+			var rise := ny - cab.position.y
+			cab.position.y = ny
+			if spot == "in" and main.car == null:
+				var hero: CharacterBody3D = main.hero
+				hero.global_position.y = root.to_global(Vector3(0, ny + 0.11, 0)).y
+				hero.velocity.y = 0.0
+			var shown := _level_of(ny + 0.1) + 1
+			(lf.shows as Label3D).text = str(shown)
+			if absf(goal - ny) < 0.001:
+				lf.level = lf.target
+				lf.state = "opening"
+				(lf.ding as AudioStreamPlayer3D).play()
+				if spot == "in":
+					main.show_msg(BANK_FLOORS[int(lf.level)], 3.0)
+					_eat_note_t = 3.5
+	# the doors: the cabin's own, and the hall's on the floor it stands at (the rest stay shut)
+	var dk := _smooth01(float(lf.door))
+	for cl in lf.cleaves:
+		(cl[0] as Node3D).position.x = float(cl[1]) * (0.25 + 0.47 * dk)
+	(lf.cdoor as CollisionShape3D).disabled = dk > 0.35
+	for k in 3:
+		var hd: Dictionary = lf.hall[k]
+		var o := dk if k == int(lf.level) and lf.state != "moving" else 0.0
+		for lv in hd.leaves:
+			(lv[0] as Node3D).position.x = float(lv[1]) * (0.28 + 0.55 * o)
+		(hd.shape as CollisionShape3D).disabled = o > 0.35
+
+
+static func _smooth01(x: float) -> float:
+	return x * x * (3.0 - 2.0 * x)
+
+
+## a lift's chime: two soft bell tones
+func _ding_wav() -> AudioStreamWAV:
+	var rate := 22050
+	var n := int(rate * 1.4)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var t := float(i) / rate
+		var s := 0.0
+		for nt in [[0.0, 880.0], [0.32, 698.5]]:
+			var d: float = t - float(nt[0])
+			if d >= 0.0:
+				s += (sin(d * TAU * float(nt[1])) + 0.35 * sin(d * TAU * float(nt[1]) * 2.0)) * exp(-d * 3.2) * minf(d * 200.0, 1.0)
+		data.encode_s16(i * 2, int(clampf(s * 0.35, -1.0, 1.0) * 30000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.data = data
+	return w
 
 
 # ---------------------------------------------------------------- the bank job
@@ -939,8 +1141,32 @@ func _vault_kit(root: Node3D, hinge: Vector3, F: float, idp: float) -> Dictionar
 	K.box(StreetKit._st(bp, "steel"), Vector3(0, 0, 0.12), Vector3(0.12, 0.02, 0.2), K.lin("dfe2e5"))
 	bit.add_child(_kit_mesh(bp))
 	drill.add_child(bit)
+	# a red glow at the bit when the drill overheats
+	var hp := {}
+	K.box(StreetKit._st(hp, "glow"), Vector3(0, 0, 0.05), Vector3(0.14, 0.14, 0.1), K.lin("ff3a10"))
+	var hot := _kit_mesh(hp)
+	hot.visible = false
+	drill.add_child(hot)
 	drill.visible = false
 	door.add_child(drill)
+	# the combination dial over the wheel's hub (it turns) and a fixed pointer above it
+	var dial := Node3D.new()
+	dial.position = c + Vector3(0, 0, 0.25)
+	var dp2 := {}
+	K.tube(StreetKit._st(dp2, "steel"), Vector3.ZERO, Vector3(0, 0, 0.05), 0.25, 0.25, 32, K.lin("b08a3e"))
+	K.disc(StreetKit._st(dp2, "steel"), Vector3(0, 0, 0.051), Vector3.BACK, 0.235, 32, K.lin("16181b"))
+	for k in 20:
+		var ta := TAU * k / 20.0
+		var tl := 0.06 if k % 5 == 0 else 0.03
+		K.box(StreetKit._st(dp2, "glow"), Vector3(0, 0.215 - tl * 0.5, 0.055), Vector3(0.016, tl, 0.004), K.lin("f2e3b3"), 0.0,
+			Transform3D(Basis(Vector3.BACK, ta - PI * 0.5), Vector3.ZERO))
+	K.tube(StreetKit._st(dp2, "steel"), Vector3(0, 0, 0.05), Vector3(0, 0, 0.12), 0.07, 0.07, 14, K.lin("c9ccd0"))
+	K.box(StreetKit._st(dp2, "steel"), Vector3(0, 0, 0.13), Vector3(0.16, 0.035, 0.03), K.lin("c9ccd0"))
+	dial.add_child(_kit_mesh(dp2))
+	door.add_child(dial)
+	var pp := {}
+	K.box(StreetKit._st(pp, "glow"), c + Vector3(0, 0.29, 0.27), Vector3(0.035, 0.07, 0.01), K.lin("ff4a2a"))
+	door.add_child(_kit_mesh(pp))
 	# the money: a steel trolley stacked with banded notes and gold bars, two full bags on top
 	var loot := Node3D.new()
 	loot.position = LOOT
@@ -1016,7 +1242,9 @@ func _vault_kit(root: Node3D, hinge: Vector3, F: float, idp: float) -> Dictionar
 	dsnd.position = VAULT_FRONT + Vector3(0, 1.3, -0.2)
 	root.add_child(dsnd)
 	return {"state": 0, "t": 0.0, "door": door, "drill": drill, "bit": bit, "loot": loot, "alarm": alarm, "light": light,
-		"bell": bell, "dsnd": dsnd, "alarm_t": 0.0, "blink": 0.0, "note": 0.0, "away": 0.0}
+		"bell": bell, "dsnd": dsnd, "alarm_t": 0.0, "blink": 0.0, "note": 0.0, "away": 0.0, "hot": hot, "dial": dial,
+		"jam": false, "next_jam": 4.0, "work": 0.0, "code": [], "idx": 0, "val": 0.0, "spin": 0.0, "at_dial": false,
+		"in_zone": false, "last_tick": 0, "aside": 0.0}
 
 
 func _heist_of(p: Vector3) -> Dictionary:
@@ -1035,14 +1263,20 @@ func vault_prompt(p: Vector3) -> String:
 		return ""
 	var h: Dictionary = place.heist
 	var l := (place.root as Node3D).to_local(p)
-	if int(h.state) == 1 and Vector2(l.x - VAULT_FRONT.x, l.z - VAULT_FRONT.z).length() < 2.0 and l.z > -7.6:
+	var at_door := Vector2(l.x - VAULT_FRONT.x, l.z - VAULT_FRONT.z).length() < 2.0 and l.z > -7.6
+	if int(h.state) == 1 and at_door:
 		return "E — seyfni burg'ulash"
+	if int(h.state) == 2 and at_door and h.jam:
+		return "E — burg'uni sovutib, qayta yoqish"
+	if int(h.state) == 5 and at_door and not h.at_dial:
+		return "E — qulf shifrini terish"
 	if int(h.state) == 3 and Vector2(l.x - LOOT.x, l.z - LOOT.z).length() < 1.9:
 		return "E — pulni sumkaga solish"
 	return ""
 
 
-## E at the vault: drill it (once the alarm is on), or bag the money once it is open
+## E at the vault: set the drill up (once the alarm is on), cool it when it jams, then dial the lock's three numbers;
+## once the door is open, bag the money
 func try_vault(p: Vector3) -> bool:
 	var place := _heist_of(p)
 	if place.is_empty():
@@ -1058,6 +1292,27 @@ func try_vault(p: Vector3) -> bool:
 		_eat_note_t = 5.0
 		heist.emit("loot")
 		return true
+	if int(h.state) == 5 and h.at_dial:
+		# a number picked: right if the lock clicked there
+		if h.in_zone:
+			h.idx = int(h.idx) + 1
+			main._play("door_shut", (place.root as Node3D).to_global(VAULT_FRONT + Vector3(0, 1.3, -0.3)))
+			if int(h.idx) >= 3:
+				_leave_dial(place, true)
+				h.state = 3
+				h.aside = 0.6
+				main._play("crash", (place.root as Node3D).to_global(VAULT_FRONT))
+				main.show_msg("Seyf ochildi! Ichkariga kiring va pulni oling (E)", 5.0)
+				_eat_note_t = 5.0
+				heist.emit("open")
+			else:
+				h.in_zone = false
+				main.show_msg("To'g'ri! %d-raqam topildi. Endi keyingisini toping" % int(h.idx), 2.5)
+				_eat_note_t = 2.5
+		else:
+			main.show_msg("Bu raqam emas — disk chiqillaganini eshitganda E bosing", 2.5)
+			_eat_note_t = 2.5
+		return true
 	if Vector2(l.x - VAULT_FRONT.x, l.z - VAULT_FRONT.z).length() < 2.0 and l.z > -7.6:
 		match int(h.state):
 			0:
@@ -1066,16 +1321,54 @@ func try_vault(p: Vector3) -> bool:
 				h.state = 2
 				h.t = 0.0
 				h.note = 1.0
+				h.jam = false
+				h.next_jam = randf_range(3.2, 4.4)
+				h.work = 1.3
 				(h.drill as Node3D).visible = true
-				main.show_msg("Burg'u o'rnatildi. Seyf yonida turing (%d soniya)" % int(DRILL_TIME), 4.0)
+				main.show_msg("Burg'uni seyf qulfiga o'rnatdingiz. Yonida turing — qizib ketsa, E bilan sovuting", 4.5)
 				heist.emit("drill")
 			2:
-				main.show_msg("Burg'u ishlayapti: %d%%" % int(float(h.t) / DRILL_TIME * 100.0), 2.0)
+				if h.jam:
+					h.jam = false
+					h.work = 0.9
+					h.next_jam = float(h.t) + randf_range(3.2, 4.4)
+					(h.hot as Node3D).visible = false
+					main.show_msg("Burg'u sovutildi va yana ishlayapti", 2.5)
+				else:
+					main.show_msg("Burg'u ishlayapti: %d%%" % int(float(h.t) / DRILL_TIME * 100.0), 2.0)
+			5:
+				_enter_dial(place)
 			_:
 				return false
 		_eat_note_t = 3.0
 		return true
 	return false
+
+
+## standing at the lock: hands on the dial, the player held in place (A/D turn it, S steps back)
+func _enter_dial(place: Dictionary) -> void:
+	var h: Dictionary = place.heist
+	var root: Node3D = place.root
+	h.at_dial = true
+	var hero: Hero = main.hero
+	hero.hold = true
+	hero.global_position = root.to_global(Vector3(VAULT_FRONT.x - 0.05, float(BANK_LV[0]), -6.95))
+	hero.reset_physics_interpolation()
+	var f := root.global_transform.basis * Vector3(0, 0, -1)
+	hero.yaw = atan2(f.x, f.z)
+	main.show_msg("A/D — diskni aylantiring. Disk chiqillaganda E bosing. S — chetga chiqish", 4.0)
+	_eat_note_t = 1.0
+
+
+func _leave_dial(place: Dictionary, done: bool) -> void:
+	var h: Dictionary = place.heist
+	if not h.at_dial:
+		return
+	h.at_dial = false
+	(main.hero as Hero).hold = false
+	main.police.hero_work = {}
+	if not done:
+		main.show_msg("Qulfdan uzoqlashdingiz. Qaytish uchun E", 2.5)
 
 
 func _heist_tick(place: Dictionary, dt: float, d: float, hero_pos: Vector3) -> void:
@@ -1099,18 +1392,46 @@ func _heist_tick(place: Dictionary, dt: float, d: float, hero_pos: Vector3) -> v
 	elif not on and bell.playing:
 		bell.stop()
 	var door: Node3D = h.door
-	var open_to := deg_to_rad(100.0) if int(h.state) >= 3 else 0.0
+	var open_to := deg_to_rad(100.0) if int(h.state) == 3 or int(h.state) == 4 else 0.0
 	if door.rotation.y != open_to:
 		door.rotation.y = move_toward(door.rotation.y, open_to, dt * 0.8)
+	# the door swings out into the hall: whoever stood at the lock steps back out of its way first
+	if float(h.aside) > 0.0:
+		h.aside = maxf(float(h.aside) - dt, 0.0)
+		var hero: Hero = main.hero
+		var to := root.to_global(Vector3(4.5, float(BANK_LV[0]), -5.9))
+		hero.hold = h.aside > 0.0
+		hero.global_position = hero.global_position.lerp(to, 1.0 - exp(-9.0 * dt))
+		if h.aside <= 0.0:
+			hero.global_position = to
+			hero.reset_physics_interpolation()
 	var dsnd: AudioStreamPlayer3D = h.dsnd
+	var l := root.to_local(hero_pos)
+	var near := Vector2(l.x - VAULT_FRONT.x, l.z - VAULT_FRONT.z).length() < 3.2 and _level_of(l.y) == 0 and main.car == null
+	var lock_at := door.global_transform * ((h.dial as Node3D).position)
+	if int(h.state) == 5:
+		if dsnd.playing:
+			dsnd.stop()
+		_dial_tick(place, dt, lock_at)
+		return
 	if int(h.state) != 2:
 		if dsnd.playing:
 			dsnd.stop()
 		return
-	var l := root.to_local(hero_pos)
-	var near := Vector2(l.x - VAULT_FRONT.x, l.z - VAULT_FRONT.z).length() < 3.2 and _level_of(l.y) == 0 and main.car == null
 	h.note -= dt
-	if near:
+	# setting the drill up or cooling it: a moment with both hands at the lock
+	if float(h.work) > 0.0:
+		h.work = maxf(float(h.work) - dt, 0.0)
+		var hero2: Hero = main.hero
+		hero2.hold = h.work > 0.0
+		if h.work > 0.0:
+			var f := root.global_transform.basis * Vector3(0, 0, -1)
+			hero2.yaw = lerp_angle(hero2.yaw, atan2(f.x, f.z), 1.0 - exp(-10.0 * dt))
+			main.police.hero_work = {"at": lock_at + Vector3(0, 0.05, 0.1), "w": 1.0, "wiggle": 1.0}
+		else:
+			main.police.hero_work = {}
+		return
+	if near and not h.jam:
 		h.t += dt
 		(h.bit as Node3D).rotation.z += dt * 40.0
 		if not dsnd.playing:
@@ -1119,20 +1440,93 @@ func _heist_tick(place: Dictionary, dt: float, d: float, hero_pos: Vector3) -> v
 			main.show_msg("Burg'u: %d%%" % int(float(h.t) / DRILL_TIME * 100.0), 1.5)
 			_eat_note_t = 1.5
 			h.note = 1.0
+		if float(h.t) >= float(h.next_jam) and float(h.t) < DRILL_TIME - 1.0:
+			h.jam = true
+			(h.hot as Node3D).visible = true
+			dsnd.stop()
+			main._play("door_shut", lock_at)
+			main.show_msg("Burg'u qizib ketib to'xtadi! E — sovutib, qayta yoqing", 4.0)
+			_eat_note_t = 4.0
+			h.note = 4.0
 	else:
 		if dsnd.playing:
 			dsnd.stop()
 		if h.note <= 0.0:
-			main.show_msg("Burg'u to'xtadi — seyf yoniga qayting", 2.0)
-			h.note = 2.5
+			main.show_msg("Burg'u qizib ketdi — seyf oldida E bosing" if h.jam else "Burg'u to'xtadi — seyf yoniga qayting", 2.5)
+			_eat_note_t = 2.5
+			h.note = 3.0
 	if float(h.t) >= DRILL_TIME:
-		h.state = 3
+		# the bolts are drilled through: what is left is the combination lock
+		h.state = 5
 		(h.drill as Node3D).visible = false
+		(h.hot as Node3D).visible = false
 		dsnd.stop()
-		main._play("boom", root.to_global(VAULT_FRONT))
-		main.show_msg("Seyf ochildi! Ichkariga kiring va pulni oling (E)", 5.0)
+		h.code = []
+		var pick := randi() % 100
+		for k in 3:
+			pick = (pick + randi_range(22, 60)) % 100
+			h.code.append(pick)
+		h.idx = 0
+		h.val = float(randi() % 100)
+		h.in_zone = false
+		main._play("door_shut", lock_at)
+		main.show_msg("Qulf bo'shadi! Endi shifrni toping: seyf oldida E", 5.0)
 		_eat_note_t = 5.0
-		heist.emit("open")
+		heist.emit("lock")
+
+
+## the combination: A/D turn the dial (faster the longer you hold), a soft tick every number, a clear click on the
+## right one; three numbers open the door
+func _dial_tick(place: Dictionary, dt: float, lock_at: Vector3) -> void:
+	var h: Dictionary = place.heist
+	var dial: Node3D = h.dial
+	dial.rotation.z = lerp_angle(dial.rotation.z, -float(h.val) / 100.0 * TAU, 1.0 - exp(-18.0 * dt))
+	if not h.at_dial:
+		return
+	var hero: Hero = main.hero
+	var dir := Input.get_axis("move_left", "move_right")
+	if Input.is_action_just_pressed("move_back") or main.car != null:
+		_leave_dial(place, false)
+		return
+	if absf(dir) > 0.1:
+		h.spin = minf(float(h.spin) + dt, 3.0)
+		var spd := 6.0 + 14.0 * clampf(float(h.spin) - 0.4, 0.0, 1.0)
+		h.val = fposmod(float(h.val) + dir * spd * dt, 100.0)
+	else:
+		h.spin = 0.0
+	var n := int(round(float(h.val))) % 100
+	if n != int(h.last_tick):
+		h.last_tick = n
+		var tk: AudioStreamPlayer3D = _tick_player(place)
+		tk.pitch_scale = randf_range(1.6, 1.8)
+		tk.volume_db = -14.0
+		tk.play()
+	var goal: int = h.code[int(h.idx)]
+	var off := absf(fposmod(float(h.val) - goal + 50.0, 100.0) - 50.0)
+	var zone := off < 1.6
+	if zone and not h.in_zone:
+		var tk2: AudioStreamPlayer3D = _tick_player(place)
+		tk2.pitch_scale = 0.9
+		tk2.volume_db = -2.0
+		tk2.play()
+	h.in_zone = zone
+	main.show_msg("Seyf shifri %d/3:   %02d   %s" % [int(h.idx) + 1, n, "— chiqilladi! E bosing" if zone else "(A/D — aylantirish)"], 0.4)
+	_eat_note_t = 0.5
+	# both hands on the dial, turning it a little with the numbers
+	main.police.hero_work = {"at": lock_at + Vector3(0, 0.0, 0.08), "w": 1.0, "turn": float(h.val) / 100.0 * TAU}
+	var f := (place.root as Node3D).global_transform.basis * Vector3(0, 0, -1)
+	hero.yaw = atan2(f.x, f.z)
+
+
+var _tick_snd: AudioStreamPlayer3D = null
+func _tick_player(place: Dictionary) -> AudioStreamPlayer3D:
+	if _tick_snd == null:
+		_tick_snd = AudioStreamPlayer3D.new()
+		_tick_snd.stream = main.police._make_cuff()
+		_tick_snd.unit_size = 3.0
+		_tick_snd.position = VAULT_FRONT + Vector3(0, 1.3, -0.4)
+		(place.root as Node3D).add_child(_tick_snd)
+	return _tick_snd
 
 
 ## the bank vault's stage (0 shut, 1 alarm on, 2 drilling, 3 open, 4 looted); -1 without a bank
@@ -1145,6 +1539,14 @@ func _heist_state() -> int:
 
 func _heist_reset(place: Dictionary) -> void:
 	var h: Dictionary = place.heist
+	_leave_dial(place, true)
+	if float(h.work) > 0.0 or float(h.aside) > 0.0:
+		(main.hero as Hero).hold = false
+	h.work = 0.0
+	h.aside = 0.0
+	h.jam = false
+	(h.hot as Node3D).visible = false
+	main.police.hero_work = {}
 	h.state = 0
 	h.t = 0.0
 	h.alarm_t = 0.0
@@ -1242,6 +1644,12 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	for sx in [-1.0, 1.0]:
 		b.box(true, "matte", Vector3(sx * (W * 0.5 - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), K.lin("ecebe6"))
 	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), K.lin("ecebe6"))
+	# a green tiled band low on the walls with a steel rail on it, and the shop's colours in a stripe near the top
+	for sx in [-1.0, 1.0]:
+		b.box(true, "paint", Vector3(sx * (W * 0.5 - 0.21), 0.6, 0), Vector3(0.02, 1.2, D - 0.5), K.lin("2a9d8f"))
+		b.box(true, "steel", Vector3(sx * (W * 0.5 - 0.23), 1.22, 0), Vector3(0.03, 0.05, D - 0.5), K.lin("c9ced3"))
+		b.box(true, "glow", Vector3(sx * (W * 0.5 - 0.21), H - 0.45, 0), Vector3(0.02, 0.12, D - 0.5), K.lin("e63946"))
+	b.box(true, "glow", Vector3(0, H - 0.45, -fz + 0.21), Vector3(W - 0.5, 0.12, 0.02), K.lin("e63946"))
 	# shelves: three gondolas of goods: boxes, packets and cans with printed labels, price tags on the shelf edges
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 41
@@ -1280,8 +1688,9 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 							packs.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(0.15, h, w - 0.012)), at), col, design])
 						z += w + 0.004
 					z += 0.02
-		b.box(true, "glow", gc + Vector3(0, 1.95, 2.85), Vector3(0.7, 0.3, 0.04), K.lin(goods[gi * 3]))
-		_label(b.root, sections[gi], gc + Vector3(0, 1.95, 2.88), 9, Color(1, 1, 1))
+		b.box(true, "glow", gc + Vector3(0, 2.0, 2.85), Vector3(1.05, 0.34, 0.04), K.lin(goods[gi * 3]))
+		b.box(true, "paint", gc + Vector3(0, 2.0, 2.83), Vector3(1.11, 0.4, 0.03), K.lin("1d1f24"))
+		_label(b.root, sections[gi], gc + Vector3(0, 2.0, 2.885), 12, Color(1, 1, 1))
 	# fridges along the back wall: glass doors, lit inside, rows of drinks
 	for fi in 5:
 		var fc := Vector3(-6.0 + fi * 2.0, F, -fz + 0.65)
@@ -1298,7 +1707,8 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 					bottles.append([Transform3D(Basis().scaled(Vector3(0.075, 0.24, 0.075)), bp + Vector3(0, 0.12, 0)), col, design])
 		b.box(true, "glass", fc + Vector3(0, 1.05, 0.46), Vector3(1.8, 1.9, 0.02), K.lin("dfeef5"))
 		b.box(true, "steel", fc + Vector3(0, 1.05, 0.48), Vector3(0.04, 1.9, 0.04), K.lin("9aa1a8"))
-	_label(b.root, "ICHIMLIKLAR", Vector3(0, 2.45, -fz + 0.25), 30, Color(0.12, 0.35, 0.6))
+	b.box(true, "glow", Vector3(0, 2.5, -fz + 0.22), Vector3(3.2, 0.45, 0.03), K.lin("1f5fa8"))
+	_label(b.root, "ICHIMLIKLAR", Vector3(0, 2.5, -fz + 0.25), 30, Color(1, 1, 1))
 	# a fruit stand by the window: pomegranates, apples and melons in wooden crates
 	var fruit: Array = []
 	for ci in 3:
@@ -1547,6 +1957,11 @@ func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> vo
 		b.box(true, "matte", Vector3(sx * (W * 0.5 - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), K.lin("efece6"))
 	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), K.lin("efece6"))
 	b.box(true, "wood", Vector3(0, 3.3, -fz + 0.22), Vector3(W - 0.6, 0.12, 0.04), K.lin("4a2f1d"))
+	# warm oak panels low on the walls and a deep green back wall behind the outfits
+	b.box(true, "paint", Vector3(0, 1.9, -fz + 0.205), Vector3(W - 0.5, 2.6, 0.01), K.lin("1f4a3c"))
+	for sx in [-1.0, 1.0]:
+		b.box(true, "wood", Vector3(sx * (W * 0.5 - 0.21), 0.5, 0), Vector3(0.02, 1.0, D - 0.5), K.lin("8a6240"))
+		b.box(true, "wood", Vector3(sx * (W * 0.5 - 0.22), 1.02, 0), Vector3(0.03, 0.05, D - 0.5), K.lin("4a2f1d"))
 	# the outfits: on round stands along the back wall and the left wall
 	var stands: Array = []
 	for i in 5:
@@ -1562,8 +1977,13 @@ func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> vo
 		b.box(true, "glow", sp + Vector3(0, 0.205, 0), Vector3(0.9, 0.01, 0.9), K.lin("fff1d6"))
 		var tag := "%s\n%s" % [o[1], ("$%d" % o[2]) if int(o[2]) > 0 else "bepul"]
 		var fwd := Vector3(sin(yaw), 0, cos(yaw))
-		var lb := _label(b.root, tag, sp + Vector3(0, 2.35, 0) + fwd * 0.1, 24, Color(0.1, 0.08, 0.06), yaw)
-		lb.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		var ep := sp + fwd * 0.62 + Vector3(cos(yaw), 0, -sin(yaw)) * 0.62
+		var eb := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -0.45)
+		K.tube(b.st(true, "steel"), ep, ep + Vector3(0, 0.78, 0), 0.015, 0.015, 6, K.lin("2a2a2e"), 0.0, false)
+		K.box(b.st(true, "wood"), Vector3.ZERO, Vector3(0.62, 0.36, 0.025), K.lin("3a2a1e"), 0.0, Transform3D(eb, ep + Vector3(0, 0.88, 0)))
+		K.box(b.st(true, "paint"), Vector3.ZERO, Vector3(0.56, 0.3, 0.01), K.lin("f5efe2"), 0.0, Transform3D(eb, ep + Vector3(0, 0.88, 0) + eb * Vector3(0, 0, 0.014)))
+		var lb := _label(b.root, tag, ep + Vector3(0, 0.88, 0) + eb * Vector3(0, 0, 0.022), 12, Color(0.1, 0.08, 0.06), yaw)
+		lb.rotation = eb.get_euler()
 		var sc := load("res://assets/people_sd/%s.glb" % o[0]) as PackedScene
 		if sc:
 			var n := _npc(b.root, sc, sp + Vector3(0, 0.2, 0), yaw)
@@ -1789,10 +2209,10 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 		if not lk.is_empty() and main.hero.look != lk[1]:
 			main.show_msg("E — kiyinish: %s, %s" % [lk[2], ("$%d" % lk[3]) if int(lk[3]) > 0 else "bepul"], 3.5)
 			_eat_note_t = 4.0
-		var lf := lift_at(hero_pos)
-		if lf >= 0:
-			main.show_msg("E — lift: %d-qavatga" % (lf + 1), 3.0)
-			_eat_note_t = 3.5
+		var lh := lift_hint(hero_pos)
+		if lh != "":
+			main.show_msg(lh, 2.0)
+			_eat_note_t = 2.0
 		var vt := vault_prompt(hero_pos)
 		if vt != "":
 			main.show_msg(vt, 3.0)
@@ -1816,8 +2236,7 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 		if d > 60.0:
 			continue
 		if place.has("lift"):
-			var cab: Node3D = place.lift.cabin
-			cab.position.y = move_toward(cab.position.y, float(BANK_LV[place.lift.level]), dt * 3.0)
+			_lift_tick(place, dt, hero_pos)
 		for n in place.staff + place.people:
 			(n as Npc).tick(dt)
 		for lk in place.get("looks", []):

@@ -390,7 +390,9 @@ func on_heist(what: String) -> void:
 	match what:
 		"drill":
 			step = 2
-			objective = "Burg'u ishlayapti — seyf yonida turing"
+			objective = "Burg'u ishlayapti — yonida turing, qizib ketsa E bilan sovuting"
+		"lock":
+			objective = "Seyf shifrini toping: E, keyin A/D bilan diskni aylantiring"
 		"open":
 			step = 3
 			objective = "Seyf ochildi — ichkariga kiring va pulni oling (E)"

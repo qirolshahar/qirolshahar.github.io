@@ -53,6 +53,11 @@ var _regen_t := 0.0
 var cool_down := 0.0           ## after being busted or wasted: no new police for a moment
 var arrest := {}               ## the officer putting the cuffs on: o, phase, t, f0 (the way the hero is turned), m0
 var _cuff_snd: AudioStreamPlayer3D
+var hero_work := {}             ## hands-on work at the bank vault: at (world point), w, turn (dial angle) / wiggle (drill)
+var _work_w := 0.0
+var _work_at := Vector3.ZERO
+var _work_turn := 0.0
+var _work_t := 0.0
 var _still_t := 0.0             ## how long the player's car has stood still (officers walk up to it)
 
 
@@ -814,6 +819,8 @@ func _tick_arrest(dt: float) -> void:
 ## the player's body during an arrest, laid over the motion capture every frame: hands up, then behind the back,
 ## then down on the knees and flat on the front
 func _process(_dt: float) -> void:
+	if arrest.is_empty():
+		_work_pose(_dt)
 	if arrest.is_empty() or not arrest.has("m0"):
 		return
 	var hero: Hero = main.hero
@@ -873,6 +880,46 @@ func _process(_dt: float) -> void:
 		if cuff_k > 0.0:
 			_aim(sk, sh_b, fa_b, (-bu - bf * 0.45 + out * 0.12).normalized(), cuff_k)
 			_aim(sk, fa_b, h_b, (-out - bf * 0.55 + bu * 0.15).normalized(), cuff_k)
+
+
+## both hands on the vault's lock: turning the dial (the hands follow it round a little) or holding the drill steady
+func _work_pose(dt: float) -> void:
+	var goal := 1.0 if not hero_work.is_empty() else 0.0
+	_work_w = move_toward(_work_w, goal, dt * 4.0)
+	if _work_w <= 0.001:
+		return
+	if not hero_work.is_empty():
+		_work_at = hero_work.at
+		_work_turn = float(hero_work.get("turn", 0.0))
+	_work_t += dt
+	var hero: Hero = main.hero
+	var sk: Skeleton3D = hero.skel
+	if sk == null or hero.model == null:
+		return
+	var w := _smooth(0.0, 1.0, _work_w)
+	var right := hero.model.global_transform.basis.x.normalized()
+	var up := Vector3.UP
+	for side in ["Right", "Left"]:
+		var a := _hbone(side + "Arm")
+		var fa := _hbone(side + "ForeArm")
+		var h := _hbone(side + "Hand")
+		if a < 0 or fa < 0 or h < 0:
+			continue
+		var sgn := -1.0 if side == "Right" else 1.0
+		# the two hands either side of the dial, a quarter turn apart, going round with it
+		var ang := _work_turn * 0.35 + (0.0 if side == "Right" else PI)
+		var off := (right * cos(ang) + up * sin(ang)) * 0.085 * sgn
+		if hero_work.get("wiggle", 0.0) > 0.0:
+			off = right * sgn * 0.12 + up * (sin(_work_t * 38.0) * 0.008)
+		var tgt := _work_at + off
+		var sh := sk.global_transform * sk.get_bone_global_pose(a).origin
+		var el := sk.global_transform * sk.get_bone_global_pose(fa).origin
+		var d := tgt - sh
+		# a bent elbow: the upper arm a little down and out, the forearm straight onto the hand's spot
+		var mid := sh + d * 0.5 + Vector3.DOWN * 0.12 + right * sgn * 0.06
+		_aim(sk, a, fa, mid - sh, w)
+		el = sk.global_transform * sk.get_bone_global_pose(fa).origin
+		_aim(sk, fa, h, tgt - el, w)
 
 
 func _end_arrest() -> void:
