@@ -15,6 +15,7 @@ var main: Node
 var stars := 0
 var health := 100.0
 var _unseen := 0.0
+var _found := false             ## the police have had the player in sight since the stars went up
 var _seen_flash := 0.0
 var units: Array = []          ## Dictionary: car, stuck, reverse, officers, bar, siren
 var officers: Array = []       ## Dictionary: node, skel, ped-like animation state, hp, car, fire
@@ -240,6 +241,8 @@ func _arm_cop(sk: Skeleton3D) -> Node3D:
 func crime(level: int) -> void:
 	if cool_down > 0.0:
 		return
+	if stars == 0:
+		_found = false
 	if level > stars:
 		stars = clampi(level, 0, 5)
 	_unseen = 0.0
@@ -1200,12 +1203,19 @@ func step(dt: float) -> void:
 				u.slow = u.get("slow", 0.0) + dt
 			else:
 				u.slow = 0.0
+			# getting no nearer (going round a block, backing off a wall again and again)
+			if d < float(u.get("best", 1e9)) - 5.0:
+				u.best = d
+				u.prog_t = 0.0
+			elif not u.out:
+				u.prog_t = float(u.get("prog_t", 0.0)) + dt
 			var pc: Car = main.car
 			if pc and pc.linear_velocity.length() < 1.5:
 				_still_t += dt / maxf(units.size(), 1)
 			# (a car held up further off, by a jam or a wreck in the road: they leave it and come on foot)
 			if not u.out and main.car == null and ((d < 22.0 and c.linear_velocity.length() < 3.0) or (d < 50.0 and u.slow > 2.0) \
-					or (d < 110.0 and u.slow > 3.5)):
+					or (d < 110.0 and u.slow > 3.5) \
+					or (d < 110.0 and float(u.get("prog_t", 0.0)) > 8.0)):
 				_officer_out(u)
 			elif not u.out and stars <= 2 and pc and _still_t > 1.2 and d < 24.0 and c.linear_velocity.length() < 2.5:
 				# the player's car has stopped with them close by: out they get to pull the driver out
@@ -1216,7 +1226,8 @@ func step(dt: float) -> void:
 		var siren: AudioStreamPlayer3D = u.siren
 		if stars == 0 and siren.playing:
 			siren.stop()
-		if (stars == 0 and d > 120.0) or d > 380.0:
+		# a car held up far off (a dead end, a jam) is sent away, and another comes from somewhere else
+		if (stars == 0 and d > 120.0) or d > 380.0 or (stars > 0 and not u.out and float(u.get("prog_t", 0.0)) > 10.0 and d > 110.0):
 			_park_car(u)
 			units.remove_at(i)
 	for i in range(officers.size() - 1, -1, -1):
@@ -1234,8 +1245,10 @@ func step(dt: float) -> void:
 	if stars > 0:
 		if seen:
 			_unseen = 0.0
+			_found = true
 		else:
-			_unseen += dt
+			# still on their way and not there yet: the search lasts longer than once they have lost the player
+			_unseen += dt * (1.0 if _found else 0.4)
 			if _unseen > 8.0 + stars * 4.0:
 				stars -= 1
 				_unseen = 0.0

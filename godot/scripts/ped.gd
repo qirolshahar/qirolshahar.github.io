@@ -174,8 +174,23 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 			else:
 				var L := side_len()
 				var before: float = floorf(p / L)
-				# ease in from a stop and out before one, instead of starting at full speed
+				# facing well away from the way on (turned back after a stop): turn on the spot first, stepping
+				var ahead := ring_pos(bx, bz, p + dir * 0.3, _lane) - position
+				ahead.y = 0.0
+				var head := atan2(ahead.x, ahead.z)
+				if ahead.length() > 0.05 and absf(wrapf(head - yaw, -PI, PI)) > 2.2:
+					yaw = lerp_angle(yaw, head, 1.0 - exp(-7.0 * dt))
+					vel = ahead.normalized() * 0.3
+					model.rotation.y = yaw
+					if near_cam or _anim_skip <= 0:
+						_animate(dt if near_cam else dt * 3.0, true)
+						_anim_skip = 2
+					else:
+						_anim_skip -= 1
+					return true
+				# ease in from a stop and out before one, instead of starting at full speed or stopping dead
 				var sp := speed * clampf(vel.length() / maxf(speed, 0.1) + dt * 2.5, 0.25, 1.0)
+				sp *= clampf(_pause_in / 0.9, 0.3, 1.0)
 				p += dir * sp * dt
 				var after: float = floorf(p / L)
 				if before != after and randf() < 0.4:

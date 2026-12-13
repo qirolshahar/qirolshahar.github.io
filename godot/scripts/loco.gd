@@ -303,6 +303,14 @@ class Player:
 		land_amt = clampf(hard, 0.25, 1.0)
 		land_w = land_amt
 
+	## pulling up from a run: the knees give a little, as on a landing, without the jump
+	func settle(amt: float) -> void:
+		if jump != 0 or land_w > amt:
+			return
+		land_t = 0.18
+		land_amt = amt
+		land_w = amt
+
 	## speed: metres per second over the ground; up_v: vertical speed in the air
 	func tick(dt: float, speed: float, on_floor: bool, up_v := 0.0) -> void:
 		if not Loco.ready:

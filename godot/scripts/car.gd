@@ -254,7 +254,8 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		elif v > -12.0:
 			eng = max_engine * 0.55 * throttle
 	else:
-		brk = 2.0
+		# rolling to a stop with no pedal pressed it is held there, on a hill too, instead of rolling away
+		brk = 2.0 if absf(v) > 2.5 else max_brake * 0.6
 	# a battered engine pulls less and less
 	eng *= lerpf(1.0, 0.4, damage * damage)
 	braking = brk / max_brake if brk > 3.0 else 0.0

@@ -121,6 +121,8 @@ func _physics_process(dt: float) -> void:
 		velocity = Vector3.ZERO
 		want = Vector3.ZERO
 		model.rotation.y = yaw
+		_pitch = 0.0
+		_stop_armed = false
 		return
 	var input := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
 	var sprint := Input.is_action_pressed("sprint")
@@ -134,6 +136,21 @@ func _physics_process(dt: float) -> void:
 		var d := to.length()
 		want = to / maxf(d, 0.001) * minf(WALK if d < 2.5 else RUN, d * 3.0) if d > 0.12 else Vector3.ZERO
 	var hv := Vector3(velocity.x, 0, velocity.z)
+	var hv0 := hv
+	# a sharp turn back at a run: plant the feet, slow right down and turn, rather than sliding round in a wide arc
+	var err := 0.0
+	if want.length() > 0.3 and not aim_lock and not auto:
+		err = absf(wrapf(atan2(want.x, want.z) - yaw, -PI, PI))
+		if err > 2.0 and hv.length() > 2.6:
+			want *= 0.15
+	# stairs and slopes: a little slower going up a flight, a touch slower going down
+	var up_k := 0.0
+	if is_on_floor():
+		var fn := get_floor_normal()
+		if fn.y < 0.97 and want.length() > 0.3:
+			var downhill := Vector3(fn.x, 0, fn.z).normalized()
+			up_k = -want.normalized().dot(downhill) * clampf((0.97 - fn.y) / 0.12, 0.0, 1.0)
+			want *= 1.0 - 0.22 * maxf(up_k, 0.0) - 0.08 * maxf(-up_k, 0.0)
 	var accel := 9.0 if want.length() > 0.1 else 11.0
 	hv = hv.lerp(want, 1.0 - exp(-accel * dt))
 	velocity.x = hv.x
@@ -173,13 +190,35 @@ func _physics_process(dt: float) -> void:
 	elif want.length() > 0.3:
 		var target := atan2(want.x, want.z)
 		var turn_rate := lerpf(7.0, 4.5, clampf(hv.length() / SPRINT, 0.0, 1.0))
+		# a big change of direction is made quickly, more so from a standstill (no slow moonwalk round)
+		turn_rate += 9.0 * clampf((err - 0.6) / 1.6, 0.0, 1.0) + 5.0 * clampf(1.0 - hv.length() / 1.5, 0.0, 1.0)
 		yaw = lerp_angle(yaw, target, 1.0 - exp(-turn_rate * dt))
 	# lean into a turn the faster it is run, as people do
 	var yr := wrapf(yaw - _prev_yaw, -PI, PI) / maxf(dt, 0.001)
 	_prev_yaw = yaw
 	var lean_to := clampf(-yr * hv.length() * 0.022, -0.17, 0.17) if is_on_floor() else 0.0
 	_lean = lerpf(_lean, lean_to, 1.0 - exp(-6.0 * dt))
-	model.rotation = Vector3(0.0, yaw, _lean)
+	# lean forward when setting off and up a flight, back a little when pulling up; a braking step after a run
+	var face := Vector3(sin(yaw), 0.0, cos(yaw))
+	var a_fwd := (hv - hv0).dot(face) / maxf(dt, 0.001)
+	var pitch_to := clampf(a_fwd * 0.012, -0.12, 0.09) + 0.07 * maxf(up_k, 0.0) if is_on_floor() and not aim_lock else 0.0
+	_pitch = lerpf(_pitch, pitch_to, 1.0 - exp(-7.0 * dt))
+	if absf(_pitch) < 0.003:
+		_pitch = 0.0
+	var spd := hv.length()
+	if spd > 4.2:
+		_stop_armed = true
+	elif spd < 2.0:
+		_stop_armed = false
+	if _stop_armed and want.length() < 0.1 and is_on_floor():
+		_stop_armed = false
+		if loco:
+			loco.settle(0.45 if spd > 5.0 else 0.3)
+	model.rotation = Vector3(_pitch, yaw, _lean)
+
+
+var _pitch := 0.0
+var _stop_armed := false
 
 
 ## walking into a low edge (a kerb, a doorstep, a shop's floor) steps up onto it instead of stopping dead
