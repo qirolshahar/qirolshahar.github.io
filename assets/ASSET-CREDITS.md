@@ -131,3 +131,9 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   lantern_chandelier_01, modern_ceiling_lamp_01, modern_coffee_table_02, painted_wooden_chair_01, side_table_01,
   standing_chalkboard_01, strawberry_chocolate_cake, tea_set_01 (https://polyhaven.com/models), CC0 1.0.
   1K textures, converted from glTF to GLB.
+
+## Fire safety fittings (Godot v60)
+- assets/props/fire_alarm.glb: Poly Haven "Fire Alarm" by Slinc (https://polyhaven.com/a/fire_alarm), CC0 1.0.
+- assets/props/fire_extinguisher.glb: Poly Haven "Korean Fire Extinguisher 01" by UM JOORIN
+  (https://polyhaven.com/a/korean_fire_extinguisher_01), CC0 1.0; the Korean lettering on the stand and the
+  inspection tag was painted out. 1K textures, converted from glTF to GLB.

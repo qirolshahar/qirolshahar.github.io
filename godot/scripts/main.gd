@@ -158,7 +158,7 @@ func _ready() -> void:
 			mtn_traffic.setup_mountain(city.relief, traffic._car_scenes, _light())
 	cam = Camera3D.new()
 	cam.fov = 62.0
-	cam.near = 0.08
+	cam.near = 0.05
 	cam.far = 2200.0
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
@@ -311,6 +311,9 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--chasetest"):
 		_test_mode = true
 		_chase_only()
+	elif OS.get_cmdline_user_args().has("--camtest"):
+		_test_mode = true
+		_cam_only()
 	elif OS.get_cmdline_user_args().has("--hometest"):
 		_test_mode = true
 		_home_only()
@@ -1058,6 +1061,9 @@ func _stand_up() -> void:
 ## E on foot: walk to the driver's door, reach for the handle and open it (hauling the driver out of a car from the
 ## traffic), step round the door, duck in and sit down, swing the legs in, pull the door shut, hands to the wheel
 var _entry := {}
+var _cam_len := 4.2          ## the walking camera's distance from the head, after walls and rooms
+var _cam_yaw_prev := 0.0
+var _cam_soft := 4.2         ## the distance the room allows, eased so a doorway does not jerk the view
 var _cam_k := 1.0          ## camera blend after getting in: eases from the walking view to the chase view
 
 
@@ -1570,6 +1576,8 @@ func _process(dt: float) -> void:
 		if not test_cam:
 			cam.look_at(look, Vector3.UP)
 		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
+		if not hero.model.visible:
+			hero.model.visible = true
 		hud_speed.text = "%d" % int(car.speed_kmh())
 		var hp := int(round((1.0 - car.damage) * 100.0))
 		hud_car_hp.text = "Mashina holati: %d%%" % hp + ("   ·   Motor %d/3" % engine_level if engine_level > 0 else "")
@@ -1599,13 +1607,36 @@ func _process(dt: float) -> void:
 		var pivot := hp0 + Vector3(0, lerpf(1.55, 1.62, ak), 0)
 		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		var want := pivot + dir * lerpf(cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
-		# keep the camera out of walls
-		var q := PhysicsRayQueryParameters3D.create(pivot, want)
-		q.exclude = [hero.get_rid()] if boarding == null or not is_instance_valid(boarding) else [hero.get_rid(), boarding.get_rid()]
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if hit:
-			want = (hit.position as Vector3) + (pivot - want).normalized() * 0.3
-		want = interiors.keep_camera_in(pivot, want)
+		# keep the camera out of walls: a ball swept out from the head finds how far it can go (a thin ray slips past
+		# door frames and corners and flickers on their edges, which shook the view indoors). A wall coming between
+		# pulls it in at once; the room's own size eases it in, so walking through a door no longer jerks it; it eases
+		# back out once there is room again
+		var arm := want - pivot
+		var full_len := arm.length()
+		var n := arm / maxf(full_len, 0.001)
+		var soft := minf(full_len, (interiors.keep_camera_in(pivot, want) - pivot).length())
+		var ex: Array[RID] = [hero.get_rid()]
+		if boarding != null and is_instance_valid(boarding):
+			ex.append(boarding.get_rid())
+		var hard := _cam_clear_len(pivot, n, full_len, ex, 0.12)
+		# a wider ball sees the wall a moment early, so the camera is already easing in when the strict one would snap
+		soft = minf(soft, _cam_clear_len(pivot, n, full_len, ex, 0.4))
+		# and when the view is being turned, it looks a little ahead the way it turns, so swinging round into a wall
+		# eases in too instead of snapping
+		var turn := clampf(wrapf(cam_yaw - _cam_yaw_prev, -PI, PI) / maxf(dt, 0.001) * 0.2, -0.7, 0.7)
+		_cam_yaw_prev = cam_yaw
+		if absf(turn) > 0.05:
+			soft = minf(soft, _cam_clear_len(pivot, n.rotated(Vector3.UP, turn), full_len, ex, 0.3))
+		_cam_soft = lerpf(_cam_soft, soft, 1.0 - exp(-(12.0 if soft < _cam_soft else 3.0) * dt))
+		var len_now := minf(_cam_soft, hard)
+		if len_now < _cam_len:
+			_cam_len = len_now
+		else:
+			_cam_len = lerpf(_cam_len, len_now, 1.0 - exp(-4.0 * dt))
+		want = pivot + n * _cam_len
+		# backed right up against a wall the camera ends up at the head: hide the body then rather than look out
+		# through the inside of it
+		hero.model.visible = _cam_len > 0.45 or test_cam
 		if test_cam:
 			want = cam.global_position
 		if boarding:
@@ -1675,6 +1706,49 @@ func show_msg(t: String, secs := 5.0) -> void:
 
 
 ## tests: stand at a local point of an enterable building, looking into it (along its -Z)
+## a close look at one of the bank's alarm beacons, on or off, from an offset (in the bank's own axes)
+func _view_beacon(i: int, on: bool, off: Vector3) -> void:
+	for pl in interiors.places:
+		if pl.has("heist"):
+			var h: Dictionary = pl.heist
+			h.alarm_t = 100.0 if on else 0.0
+			var root: Node3D = pl.root
+			var b: Node3D = (h.beacons[i] as Dictionary).node
+			_view_place("bank", Vector3(0, 0.2, 2.0), 0.0)
+			test_cam = true
+			var at := b.global_position + Vector3(0, 0.1, 0)
+			cam.global_position = at + root.global_transform.basis * off
+			cam.look_at(at, Vector3.UP)
+			return
+
+
+## a test picture in the bank: at is relative to the first wall beacon, off is where the camera stands from it
+func _view_bank(at_rel: Vector3, off: Vector3) -> void:
+	for pl in interiors.places:
+		if pl.has("heist"):
+			var root: Node3D = pl.root
+			var b: Node3D = (pl.heist.beacons[0] as Dictionary).node
+			_view_place("bank", Vector3(0, 0.2, 2.0), 0.0)
+			test_cam = true
+			var at := root.to_global(root.to_local(b.global_position) + at_rel)
+			cam.global_position = at + root.global_transform.basis * off
+			cam.look_at(at, Vector3.UP)
+			return
+
+
+## a test picture inside a place: at in the place's own frame, off from it in the same frame
+func _view_in(kind: String, at_local: Vector3, off: Vector3) -> void:
+	for pl in interiors.places:
+		if pl.kind == kind:
+			var root: Node3D = pl.root
+			_view_place(kind, Vector3(at_local.x - 2.5, 0.2, at_local.z - 2.0), 0.0)
+			test_cam = true
+			var at := root.to_global(at_local)
+			cam.global_position = root.to_global(at_local + off)
+			cam.look_at(at, Vector3.UP)
+			return
+
+
 func _view_place(kind: String, local: Vector3, pitch: float) -> void:
 	for pl in interiors.places:
 		if pl.kind == kind:
@@ -2605,6 +2679,15 @@ func _shots(dir: String) -> void:
 					(pl.heist.door as Node3D).rotation.y = deg_to_rad(100.0)
 			_view_place("bank", Vector3(6.2, 0.2, -3.0), -0.08)],
 		["vaultin", func(): _view_place("bank", Vector3(6.4, 0.2, -7.2), -0.12)],
+		["sirena", func(): _view_beacon(0, true, Vector3(1.6, -0.5, 0.9))],
+		["sirena_off", func(): _view_beacon(0, false, Vector3(1.6, -0.5, 0.9))],
+		["sirena_zal", func(): _view_beacon(6, true, Vector3(-3.5, -1.0, 6.5))],
+		["bankomat", func(): _view_bank(Vector3(0.45, -2.4, 4.6), Vector3(2.4, 0.5, 1.2))],
+		["bankomat_yaqin", func(): _view_bank(Vector3(0.6, -2.55, 4.2), Vector3(0.9, 0.45, 0.35))],
+		["navbat", func(): _view_bank(Vector3(15.62, -2.55, 9.0), Vector3(0.6, 0.55, 1.4))],
+		["otochirgich", func(): _view_in("shop", Vector3(7.4, 0.7, 4.7), Vector3(-0.8, 0.9, -1.9))],
+		["otochirgich_kafe", func(): _view_in("cafe", Vector3(7.4, 0.7, 3.2), Vector3(-1.8, 0.5, -0.9))],
+		["otochirgich_bank", func(): _view_bank(Vector3(25.0, -3.0, 2.6), Vector3(-2.2, 0.6, 1.2))],
 		["seyfshifr", func():
 			for pl in interiors.places:
 				if pl.has("heist"):
@@ -3076,9 +3159,16 @@ func _shots(dir: String) -> void:
 				if _entry.is_empty() or (_entry.phase == "in" and _entry.t > 0.15):
 					break
 		else:
+			# a view that placed the camera itself keeps it there while the frames settle
+			var keep := cam.global_transform
+			var hold: bool = test_cam and String(v[0]).begins_with("otochirgich")
 			for i in (90 if v[0] == "drive" else 40):
 				await tree.process_frame
+				if hold:
+					cam.global_transform = keep
 		var img := get_viewport().get_texture().get_image()
+		if OS.get_environment("SHOT_DEBUG") != "":
+			print("SHOTCAM ", v[0], " cam=", get_viewport().get_camera_3d().global_position, " ours=", get_viewport().get_camera_3d() == cam, " hero=", hero.global_position)
 		img.save_jpg(dir + "/" + v[0] + ".jpg", 0.85)
 		if v[0] == "street":
 			await _measure_parts()
@@ -4821,3 +4911,172 @@ func _damage_only(dir: String) -> void:
 		and res.lamps.values().has("off") and res.repaired and res.brake.dist_m < 45.0 and res.brake.yaw_deg < 4.0
 	print("DAMAGETEST ", res, " ok=", ok)
 	tree.quit()
+
+
+## the walking camera in and out of every interior: never behind a wall or inside one, and no sudden jumps
+func _cam_only() -> void:
+	var tree := get_tree()
+	for i in 90:
+		await tree.physics_frame
+	interiors.set_home_owned(true)
+	var all_ok := true
+	for pl in interiors.places:
+		var root: Node3D = pl.root
+		var half: Vector3 = pl.half
+		var dx := 0.0
+		if pl.has("doors"):
+			for leaf in pl.doors:
+				dx += float((leaf[1] as Vector3).x) / pl.doors.size()
+		var st := {"frames": 0, "blocked": 0, "inwall": 0, "pops": 0, "max_pop": 0.0, "close": 0}
+		var start_l := Vector3(dx, 0.3, half.z + 5.0)
+		var mid_l := Vector3(dx, 0.0, half.z - 4.0)
+		if pl.kind == "home":
+			start_l = pl.buy_at + Vector3(0, 0.3, 0.4)
+			mid_l = Vector3(0, 0, 3.0)
+		hero.global_position = root.to_global(start_l)
+		hero.reset_physics_interpolation()
+		for i in 20:
+			await tree.process_frame
+		var last := Vector3(cam.global_position.distance_to(hero.get_global_transform_interpolated().origin + Vector3(0, 1.55, 0)), 0, 0)
+		var routes: Array = [mid_l]
+		if pl.kind != "home":
+			# and on to the middle of the room, to look round where there is room to
+			routes.append(Vector3(dx, 0.0, 0.0))
+		if pl.kind == "home":
+			routes = [mid_l, Vector3(-2.4, 0, 1.0), Vector3(-2.4, 0, -1.6), pl.bed_at, Vector3(-2.4, 0, -1.6), Vector3(-2.4, 0, 1.0), mid_l]
+		for goal_l in routes:
+			var goal := root.to_global(goal_l)
+			Input.action_press("move_fwd")
+			var t := 0.0
+			while t < 8.0:
+				var d := goal - hero.global_position
+				d.y = 0.0
+				if d.length() < 0.5:
+					break
+				cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 0.08)
+				await tree.process_frame
+				t += get_process_delta_time()
+				last = _cam_sample(st, last)
+			Input.action_release("move_fwd")
+			if OS.has_environment("CAM_DEBUG"):
+				print("  ", pl.kind, " goal ", goal_l, " reached ", root.to_local(hero.global_position).snappedf(0.01), " half ", half)
+		# stand and look all round, level, from above and from below
+		for pitch in [0.0, -0.45, 0.35]:
+			cam_pitch = pitch
+			var t := 0.0
+			while t < 4.0:
+				cam_yaw += 1.6 * get_process_delta_time()
+				await tree.process_frame
+				t += get_process_delta_time()
+				last = _cam_sample(st, last)
+		cam_pitch = 0.0
+		# and back out through the door
+		var out := root.to_global(start_l)
+		Input.action_press("move_fwd")
+		var t2 := 0.0
+		while t2 < 10.0:
+			var d := out - hero.global_position
+			d.y = 0.0
+			if d.length() < 0.6:
+				break
+			cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 0.08)
+			await tree.process_frame
+			t2 += get_process_delta_time()
+			last = _cam_sample(st, last)
+		Input.action_release("move_fwd")
+		# a quick pull-in when turning straight into a wall or a shelf is fine; jumping in and out is not
+		var ok: bool = st.blocked == 0 and st.inwall == 0 and st.pops <= 3
+		all_ok = all_ok and ok
+		st.max_pop = snappedf(st.max_pop, 0.01)
+		print("CAMTEST ", pl.kind, " ", st, " ok=", ok)
+	# out on the street too: walk along the pavement past the buildings, looking round
+	var sst := {"frames": 0, "blocked": 0, "inwall": 0, "pops": 0, "max_pop": 0.0, "close": 0}
+	hero.global_position = city.spawn_point
+	hero.reset_physics_interpolation()
+	for i in 20:
+		await tree.process_frame
+	var slast := Vector3(cam.global_position.distance_to(hero.get_global_transform_interpolated().origin + Vector3(0, 1.55, 0)), 0, 0)
+	Input.action_press("move_fwd")
+	var ts := 0.0
+	while ts < 12.0:
+		cam_yaw += 0.9 * get_process_delta_time()
+		await tree.process_frame
+		ts += get_process_delta_time()
+		slast = _cam_sample(sst, slast)
+	Input.action_release("move_fwd")
+	var sok: bool = sst.blocked == 0 and sst.inwall == 0 and sst.pops <= 3
+	all_ok = all_ok and sok
+	sst.max_pop = snappedf(sst.max_pop, 0.01)
+	print("CAMTEST street ", sst, " ok=", sok)
+	print("CAMTEST all ok=", all_ok)
+	get_tree().quit()
+
+
+func _cam_sample(st: Dictionary, last: Vector3) -> Vector3:
+	var hp := hero.get_global_transform_interpolated().origin
+	var pivot := hp + Vector3(0, 1.55, 0)
+	var cp := cam.global_position
+	st.frames += 1
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(pivot, cp)
+	q.exclude = [hero.get_rid()]
+	var hit := space.intersect_ray(q)
+	if hit and hit.collider is StaticBody3D:
+		st.blocked += 1
+		if OS.has_environment("CAM_DEBUG") and st.blocked < 4:
+			print("  blocked at ", cp.snappedf(0.01), " hit ", (hit.position as Vector3).snappedf(0.01), " ", (hit.collider as Node).name)
+	var sq := PhysicsShapeQueryParameters3D.new()
+	var sp := SphereShape3D.new()
+	sp.radius = 0.1
+	sq.shape = sp
+	sq.transform = Transform3D(Basis(), cp)
+	sq.exclude = [hero.get_rid()]
+	for h in space.intersect_shape(sq, 4):
+		if h.collider is StaticBody3D:
+			st.inwall += 1
+			if OS.has_environment("CAM_DEBUG") and st.inwall < 4:
+				print("  inwall at ", cp.snappedf(0.01), " d=", snappedf(cp.distance_to(pivot), 0.01), " ", (h.collider as Node).get_path(), " shape ", h.shape)
+			break
+	if cp.distance_to(pivot) < 0.7:
+		st.close += 1
+		if OS.has_environment("CAM_DEBUG") and st.close % 150 == 1:
+			var q2 := PhysicsRayQueryParameters3D.create(pivot, pivot + (cp - pivot).normalized() * 3.0)
+			q2.exclude = [hero.get_rid()]
+			var h2 := space.intersect_ray(q2)
+			print("  close d=", snappedf(cp.distance_to(pivot), 0.01), " pivot=", pivot.snappedf(0.01), " yaw=", snappedf(cam_yaw, 0.01), " soft=", snappedf(_cam_soft, 0.01), " hit=", ((h2.collider as Node).get_path() if h2 else "none"), " at ", ((h2.position as Vector3).snappedf(0.01) if h2 else Vector3.ZERO))
+	# a jump: the camera's distance from the head changing by a lot in one frame (turning round is not a jump)
+	var rel := Vector3(cp.distance_to(pivot), 0, 0)
+	var jump := absf(rel.x - last.x)
+	if jump > 0.35:
+		st.pops += 1
+		if OS.has_environment("CAM_DEBUG") and st.pops < 6:
+			print("  pop ", snappedf(jump, 0.01), " at ", cp.snappedf(0.01))
+	st.max_pop = maxf(st.max_pop, jump)
+	return rel
+
+
+## how far out from the head the walking camera can go along n before it would touch a wall, a floor or a ceiling;
+## people passing by are looked past so the view doesn't jump each time someone walks behind
+func _cam_clear_len(from: Vector3, n: Vector3, max_len: float, ex: Array[RID], radius: float) -> float:
+	var space := get_world_3d().direct_space_state
+	var sp := SphereShape3D.new()
+	sp.radius = radius
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = sp
+	q.exclude = ex
+	for k in 4:
+		q.transform = Transform3D(Basis(), from)
+		q.motion = n * max_len
+		var r := space.cast_motion(q)
+		if r.is_empty() or float(r[1]) >= 1.0:
+			return max_len
+		q.transform = Transform3D(Basis(), from + n * max_len * float(r[1]))
+		q.motion = Vector3.ZERO
+		var info := space.get_rest_info(q)
+		var obj: Object = instance_from_id(int(info.collider_id)) if not info.is_empty() else null
+		if not (obj is CharacterBody3D):
+			return maxf(max_len * float(r[0]) - 0.03, 0.0)
+		var ex2 := q.exclude
+		ex2.append(info.rid)
+		q.exclude = ex2
+	return max_len

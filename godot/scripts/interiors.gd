@@ -9,6 +9,7 @@ signal message(text: String)
 signal heist(step: String)     ## the bank job: "drill", "open", "loot", "safe"
 
 const K := preload("res://scripts/meshkit.gd")
+const Beacon := preload("res://scripts/beacon.gd")
 
 var main: Node
 var places: Array = []        ## Dictionary per building
@@ -612,10 +613,8 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	# ATMs on the teal wall, the exchange rates, a lounge by the window
 	for i in 3:
 		var ap := Vector3(-iw + 0.4, F, 1.4 + i * 1.4)
-		b.solid(true, "paint", ap + Vector3(0, 0.85, 0), Vector3(0.7, 1.7, 0.9), K.lin("eef1f4"))
-		b.box(true, "glow", ap + Vector3(0.36, 1.25, 0), Vector3(0.01, 0.32, 0.42), K.lin("63a7e8"))
-		b.box(true, "steel", ap + Vector3(0.38, 0.95, 0), Vector3(0.06, 0.2, 0.36), K.lin("aeb3b8"))
-		b.box(true, "glow", ap + Vector3(0.36, 1.62, 0), Vector3(0.01, 0.12, 0.84), K.lin(PAL[[3, 6, 2][i]]))
+		_coll(b, ap + Vector3(0.05, 0.85, 0), Vector3(0.8, 1.7, 0.9))
+		_atm(b, ap, K.lin(PAL[[3, 6, 2][i]]))
 	_label(b.root, "BANKOMAT 24/7", Vector3(-iw + 0.07, F + 2.3, 2.8), 40, Color(1, 1, 1), PI * 0.5)
 	b.box(true, "glow", Vector3(-iw + 0.06, F + 2.5, -2.6), Vector3(0.04, 2.0, 3.0), K.lin("0f1a2e"))
 	var rates := _label(b.root, "VALYUTA KURSLARI\nUSD     12 850\nEUR     13 940\nRUB          142\nKZT          25.6",
@@ -646,9 +645,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	b.box(true, "paint", dc + Vector3(0, 0.66, 1.13), Vector3(1.25, 0.32, 0.03), K.lin("1b2a3a"))
 	_label(b.root, "MA'LUMOT", dc + Vector3(0, 0.66, 1.15), 26, Color(1, 1, 1))
 	# a ticket machine for the queue
-	b.solid(true, "paint", Vector3(3.0, F + 0.7, 7.0), Vector3(0.55, 1.4, 0.4), K.lin("f2f2f2"))
-	b.box(true, "glow", Vector3(3.0, F + 1.1, 7.21), Vector3(0.4, 0.3, 0.01), K.lin(PAL[1]))
-	_label(b.root, "NAVBAT\nchiptasi", Vector3(3.0, F + 1.1, 7.225), 9, Color(1, 1, 1))
+	_ticket_kiosk(b, Vector3(3.0, F, 7.0), K.lin(PAL[1]))
 	# a lounge on the right, under the window
 	for x in [5.0, 7.6]:
 		_prop(b.root, "sofa_01", Vector3(x, F, 10.15), PI)
@@ -823,6 +820,8 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	for k in 3:
 		_label(b.root, BANK_FLOORS[k], Vector3(-3.4, float(BANK_LV[k]) + 2.9, -1.05), 26, Color(1, 1, 1), PI)
 
+	for lv in [F, L2, L3]:
+		_fire_kit(b, Vector3(iw, lv, 0.6), -1.0)
 	_finish(b, {"marble": _marble, "wood": _wood, "tglass": _tglass})
 	_light(b.root, Vector3(0.0, 4.2, -2.5), 16.0, 1.0)
 	_light(b.root, Vector3(0.0, 4.2, 8.0), 13.0, 0.8)
@@ -852,6 +851,80 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 			var lp: Array = loops[i]
 			place.people.append(_npc(b.root, _people[(i + 1) % _people.size()], lp[0], 0.0, lp))
 	places.append(place)
+
+
+## a cash machine with its back to a wall, facing +X: a white cabinet under a coloured hood with a lit name strip, a
+## screen set back in a dark bezel and tipped up toward you, a sloping keypad between two privacy wings, a card slot
+## with a green light, a cash shutter and a receipt slot
+func _atm(b: Build, ap: Vector3, brand: Color) -> void:
+	var white := K.lin("eef1f4")
+	var dark := K.lin("1d2126")
+	var steel := K.lin("aeb3b8")
+	K.box(b.st(true, "paint"), ap + Vector3(0, 0.5, 0), Vector3(0.7, 1.0, 0.9), white)
+	K.box(b.st(true, "matte"), ap + Vector3(0.345, 0.06, 0), Vector3(0.02, 0.12, 0.88), dark)
+	K.box(b.st(true, "paint"), ap + Vector3(-0.08, 1.35, 0), Vector3(0.54, 0.7, 0.9), white)
+	# the hood and its lit strip
+	K.box(b.st(true, "paint"), ap + Vector3(0.04, 1.76, 0), Vector3(0.86, 0.12, 0.96), brand)
+	K.box(b.st(true, "glow"), ap + Vector3(0.475, 1.76, 0), Vector3(0.01, 0.07, 0.86), brand.lightened(0.35))
+	K.box(b.st(true, "glow"), ap + Vector3(0.36, 1.695, 0), Vector3(0.12, 0.01, 0.8), K.lin("f4f8ff"))
+	# the screen, tipped back 12 degrees, in its bezel
+	var tilt := Transform3D(Basis(Vector3.BACK, deg_to_rad(12.0)), ap + Vector3(0.2, 1.36, 0))
+	K.box(b.st(true, "matte"), Vector3(0, 0, 0), Vector3(0.05, 0.42, 0.56), dark, 0.0, tilt)
+	K.box(b.st(true, "glow"), Vector3(0.028, 0.01, 0), Vector3(0.006, 0.31, 0.43), K.lin("4f97e0"), 0.0, tilt)
+	K.box(b.st(true, "glow"), Vector3(0.032, 0.1, 0), Vector3(0.004, 0.05, 0.32), K.lin("d8ecff"), 0.0, tilt)
+	for k in 4:
+		var yy := 0.07 - k * 0.06
+		K.box(b.st(true, "steel"), Vector3(0.03, yy, -0.245), Vector3(0.02, 0.035, 0.03), steel, 0.0, tilt)
+		K.box(b.st(true, "steel"), Vector3(0.03, yy, 0.245), Vector3(0.02, 0.035, 0.03), steel, 0.0, tilt)
+	# the privacy wings either side of the keypad
+	for sz in [-1.0, 1.0]:
+		K.box(b.st(true, "paint"), ap + Vector3(0.38, 1.27, sz * 0.43), Vector3(0.24, 0.56, 0.03), brand)
+	# the keypad shelf, sloping toward you, with twelve keys and three coloured ones
+	var kp := Transform3D(Basis(Vector3.BACK, deg_to_rad(-16.0)), ap + Vector3(0.43, 1.03, 0))
+	K.box(b.st(true, "steel"), Vector3.ZERO, Vector3(0.2, 0.05, 0.8), K.lin("5c636b"), 0.0, kp)
+	for r in 4:
+		for c in 3:
+			K.box(b.st(true, "steel"), Vector3(0.055 - r * 0.034, 0.03, -0.09 + c * 0.04), Vector3(0.026, 0.014, 0.03), steel, 0.0, kp)
+	var fk := ["d23a3a", "e8c23a", "3aa65a"]
+	for r in 3:
+		K.box(b.st(true, "paint"), Vector3(0.055 - r * 0.034, 0.03, 0.06), Vector3(0.026, 0.014, 0.06), K.lin(fk[r]), 0.0, kp)
+	# card slot with its green light, receipt slot, cash shutter
+	K.box(b.st(true, "steel"), ap + Vector3(0.27, 1.12, 0.3), Vector3(0.05, 0.06, 0.14), steel)
+	K.box(b.st(true, "matte"), ap + Vector3(0.296, 1.12, 0.3), Vector3(0.004, 0.012, 0.1), dark)
+	K.box(b.st(true, "glow"), ap + Vector3(0.296, 1.145, 0.3), Vector3(0.004, 0.012, 0.11), K.lin("41e07a"))
+	K.box(b.st(true, "matte"), ap + Vector3(0.272, 1.12, -0.3), Vector3(0.004, 0.012, 0.1), dark)
+	K.box(b.st(true, "steel"), ap + Vector3(0.36, 0.86, 0), Vector3(0.03, 0.09, 0.46), steel)
+	K.box(b.st(true, "matte"), ap + Vector3(0.377, 0.86, 0), Vector3(0.004, 0.03, 0.38), dark)
+
+
+## a fire extinguisher on the floor against a wall and a red fire-alarm call point on the wall beside it (both CC0
+## Poly Haven models). wall: the point on the wall's inner face at floor height; side: -1 for a wall on +X, +1 on -X
+func _fire_kit(b: Build, wall: Vector3, side: float) -> void:
+	var yaw := PI * 0.5 * side
+	_prop(b.root, "fire_extinguisher", wall + Vector3(side * 0.2, 0.0, 0.0), yaw)
+	_coll(b, wall + Vector3(side * 0.2, 0.33, 0.0), Vector3(0.36, 0.66, 0.36))
+	_prop(b.root, "fire_alarm", wall + Vector3(side * 0.02, 1.35, -0.55), yaw, 1.4)
+
+
+## a queue-ticket kiosk on the floor: a rounded white column, a lit touch screen tipped up and a ticket mouth
+func _ticket_kiosk(b: Build, c: Vector3, brand: Color) -> void:
+	K.tube(b.st(true, "paint"), c, c + Vector3(0, 1.0, 0), 0.24, 0.2, 20, K.lin("f2f2f2"), 0.25, true)
+	K.tube(b.st(true, "steel"), c, c + Vector3(0, 0.05, 0), 0.3, 0.3, 20, K.lin("5c636b"), 0.25, true)
+	var xf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-28.0)), c + Vector3(0, 1.17, 0.07))
+	K.box(b.st(true, "paint"), Vector3.ZERO, Vector3(0.5, 0.42, 0.08), brand, 0.0, xf)
+	K.box(b.st(true, "matte"), Vector3(0, 0, 0.042), Vector3(0.44, 0.36, 0.006), K.lin("1d2126"), 0.0, xf)
+	K.box(b.st(true, "glow"), Vector3(0, 0.0, 0.046), Vector3(0.4, 0.31, 0.004), K.lin("3f7fd0"), 0.0, xf)
+	var tl := _label(b.root, "NAVBAT\nchiptasi", xf * Vector3(0, 0, 0.052), 9, Color(1, 1, 1))
+	tl.rotation.x = deg_to_rad(-28.0)
+	K.box(b.st(true, "steel"), c + Vector3(0, 0.82, 0.215), Vector3(0.16, 0.03, 0.04), K.lin("aeb3b8"))
+	K.box(b.st(true, "matte"), c + Vector3(0, 0.82, 0.236), Vector3(0.12, 0.008, 0.004), K.lin("1d2126"))
+	var cs := CollisionShape3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = 0.28
+	cy.height = 1.35
+	cs.shape = cy
+	cs.position = c + Vector3(0, 0.675, 0)
+	b.body.add_child(cs)
 
 
 ## the bank's floor for a height (local y)
@@ -1206,21 +1279,24 @@ func _vault_kit(root: Node3D, hinge: Vector3, F: float, idp: float) -> Dictionar
 	lcs.position = LOOT + Vector3(0, 0.48, 0)
 	lc.add_child(lcs)
 	root.add_child(lc)
-	# the alarm: red lights blinking on the walls, over the counter and over the vault, and a bell
+	# the alarm: real beacons (a red glass dome with a mirror spinning round a lamp) on the walls, over the counter
+	# and either side of the vault, dark until the alarm goes, and round red bells that shake while they ring
 	var alarm := Node3D.new()
-	var ap := {}
-	var red := K.lin("ff1a14")
-	var gl := StreetKit._st(ap, "glow")
-	K.box(gl, Vector3(6.4, F + 2.95, -7.4), Vector3(0.8, 0.14, 0.06), red)
-	for x in [-12.62, 12.62]:
-		for z in [-2.0, 6.0]:
-			K.box(gl, Vector3(x, F + 3.8, z), Vector3(0.06, 0.32, 0.32), red)
-	for x in [-7.6, 7.6]:
-		K.box(gl, Vector3(x, F + 2.6, -4.6), Vector3(0.2, 0.2, 0.2), red)
-	K.box(gl, Vector3(0.0, F + 3.9, -idp + 0.04), Vector3(1.4, 0.16, 0.04), red)
-	alarm.add_child(_kit_mesh(ap))
 	alarm.visible = false
 	root.add_child(alarm)
+	var beacons: Array = []
+	for x in [-12.62, 12.62]:
+		for z in [-2.0, 6.0]:
+			beacons.append(Beacon.beacon(root, Vector3(x, F + 3.7, z), Vector3(-signf(x), 0, 0)))
+	for x in [-7.6, 7.6]:
+		beacons.append(Beacon.beacon(root, Vector3(x, F + 2.5, -4.6), Vector3.ZERO))
+	beacons.append(Beacon.beacon(root, Vector3(6.4, F + 2.95, -7.4), Vector3.ZERO))
+	for x in [-1.3, 1.3]:
+		beacons.append(Beacon.beacon(root, Vector3(x, F + 3.75, -idp + 0.04), Vector3(0, 0, 1)))
+	var bells: Array = []
+	bells.append(Beacon.bell(root, Vector3(0.0, F + 3.75, -idp + 0.03), Vector3(0, 0, 1)))
+	for x in [-12.64, 12.64]:
+		bells.append(Beacon.bell(root, Vector3(x, F + 3.1, 2.0), Vector3(-signf(x), 0, 0)))
 	var light := OmniLight3D.new()
 	light.position = Vector3(1.5, F + 3.3, -3.5)
 	light.light_color = Color(1.0, 0.12, 0.08)
@@ -1250,6 +1326,7 @@ func _vault_kit(root: Node3D, hinge: Vector3, F: float, idp: float) -> Dictionar
 	dsnd.position = VAULT_FRONT + Vector3(0, 1.3, -0.2)
 	root.add_child(dsnd)
 	return {"state": 0, "t": 0.0, "door": door, "drill": drill, "bit": bit, "loot": loot, "alarm": alarm, "light": light,
+		"beacons": beacons, "bells": bells,
 		"bell": bell, "dsnd": dsnd, "alarm_t": 0.0, "blink": 0.0, "note": 0.0, "away": 0.0, "hot": hot, "dial": dial,
 		"jam": false, "next_jam": 4.0, "work": 0.0, "code": [], "idx": 0, "val": 0.0, "spin": 0.0, "at_dial": false,
 		"in_zone": false, "last_tick": 0, "aside": 0.0}
@@ -1391,9 +1468,11 @@ func _heist_tick(place: Dictionary, dt: float, d: float, hero_pos: Vector3) -> v
 	h.alarm_t = maxf(float(h.alarm_t) - dt, 0.0)
 	var on: bool = h.alarm_t > 0.0 and d < 120.0
 	h.blink += dt
-	var lit: bool = on and fmod(float(h.blink), 0.7) < 0.35
-	(h.alarm as Node3D).visible = lit
-	(h.light as Node3D).visible = lit
+	Beacon.drive(h.beacons, h.bells, on, float(h.blink), dt)
+	# the red light on the walls sweeps with the beacons: brighter as their mirrors come round
+	(h.light as Node3D).visible = on
+	if on:
+		(h.light as OmniLight3D).light_energy = 0.8 + 2.2 * maxf(sin(float(h.blink) * TAU * 1.6), 0.0)
 	var bell: AudioStreamPlayer3D = h.bell
 	if on and not bell.playing:
 		bell.play()
@@ -1747,6 +1826,7 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	for lv in 5:
 		for k in 8:
 			b.box(true, "paint", Vector3(6.95, F + 0.3 + lv * 0.4, -0.8 + k * 0.33), Vector3(0.12, 0.26, 0.26), K.lin(goods[(lv * 2 + k) % goods.size()]))
+	_fire_kit(b, Vector3(W * 0.5 - 0.2, F, 4.9), -1.0)
 	_finish(b, {"marble": _marble, "wood": _wood})
 	_light(b.root, Vector3(-3.0, 3.6, 0.0), 10.0, 0.9)
 	_light(b.root, Vector3(3.5, 3.6, 0.0), 10.0, 0.9)
@@ -1943,6 +2023,7 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 			b.box(true, "wood", ap, Vector3(0.04, 1.1, 1.5), K.lin("2b1d14"))
 			b.box(true, "paint", ap + Vector3(0.025, 0, 0), Vector3(0.01, 0.95, 1.35), [K.lin("c46a3a"), K.lin("3d6e8a")][k])
 			b.box(true, "paint", ap + Vector3(0.03, -0.1, 0.2), Vector3(0.01, 0.4, 0.6), [K.lin("f1c27d"), K.lin("e9e2d0")][k])
+	_fire_kit(b, Vector3(W * 0.5 - 0.2, F, 3.4), -1.0)
 	_finish(b, {"marble": _marble, "wood": _wood})
 	_light(b.root, Vector3(-3.0, 3.6, 0.0), 10.0, 0.9)
 	_light(b.root, Vector3(3.5, 3.6, 0.0), 10.0, 0.9)
@@ -2079,6 +2160,7 @@ func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> vo
 	_prop(b.root, "side_table_01", cc + Vector3(-2.0, 0, 0.0), PI)
 	for k in 3:
 		b.box(true, "paint", cc + Vector3(-2.0, 0.6 + k * 0.08, 0.0), Vector3(0.36, 0.07, 0.3), cols[(k + 2) % cols.size()])
+	_fire_kit(b, Vector3(W * 0.5 - 0.2, F, 4.9), -1.0)
 	_finish(b, {"marble": _marble, "wood": _wood})
 	_light(b.root, Vector3(-3.0, 3.6, -1.0), 10.0, 0.9)
 	_light(b.root, Vector3(3.5, 3.6, 1.0), 10.0, 0.9)
