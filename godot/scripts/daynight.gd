@@ -98,6 +98,7 @@ func apply(force: bool) -> void:
 		sun.light_energy *= wx.sun_k()
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
 	env.ambient_light_energy = lerpf(0.45, 0.66, day)
+	CarGloss.set_light(day)
 	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
 	# so grass and trees go dark instead of glowing green under a black sky
 	# daylight shade a little blue, as under a clear sky, against the warm sun

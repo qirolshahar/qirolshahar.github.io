@@ -146,3 +146,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 ## Street crates and planters (Godot v65)
 - assets/props: Poly Haven models plastic_crate_01, plastic_crate_02, wooden_crate_02, planter_box_02
   (https://polyhaven.com/models), CC0 1.0. 1K textures, converted from glTF to GLB.
+
+## Car paint reflections (Godot v66)
+- godot/textures/env/city_refl.jpg: a panorama rendered from the game's own city (tools/make_city_pano.py),
+  no third-party content.

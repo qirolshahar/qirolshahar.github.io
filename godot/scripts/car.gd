@@ -202,11 +202,13 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.clearcoat_enabled = true
 				sm.clearcoat = 0.8
 				sm.clearcoat_roughness = 0.1
+				sm.next_pass = CarGloss.mat()
 			elif nm.contains("Glass") and not nm.contains("Mirror"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.42)
 				sm.metallic = 0.2
 				sm.roughness = 0.06
+				sm.next_pass = CarGloss.glass()
 			elif nm == "Lamp_White":
 				# headlights: one shared copy of each model's lamp material, lit by DayNight
 				if not _head_cache.has(mat.get_instance_id()):

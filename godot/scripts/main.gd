@@ -320,6 +320,16 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--hometest"):
 		_test_mode = true
 		_home_only()
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--bakepano=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--bakepano="):
+				_bake_pano(a.substr(11))
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--carshots=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--carshots="):
+				_car_shots(a.substr(11))
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--kitshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -3830,6 +3840,96 @@ func _kit_shots(dir: String) -> void:
 		n += 1
 		if n >= 3:
 			break
+	tree.quit()
+
+
+## Development tool (godot -- --bakepano=dir): six 90-degree views of the city from a street crossing, from which
+## tools/make_city_pano.py builds the panorama the sky shows in reflections (car paint, glass)
+func _bake_pano(dir: String) -> void:
+	var tree := get_tree()
+	for i in 90:
+		await tree.physics_frame
+	var vp := SubViewport.new()
+	vp.size = Vector2i(768, 768)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.msaa_3d = Viewport.MSAA_4X
+	add_child(vp)
+	var c := Camera3D.new()
+	c.fov = 90.0
+	c.far = 1500.0
+	vp.add_child(c)
+	var at := Vector3(City.gl(5), 1.6, City.gl(5) + 18.0)
+	var q := PhysicsRayQueryParameters3D.create(Vector3(at.x, 400, at.z), Vector3(at.x, -200, at.z))
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit:
+		at.y = (hit.position as Vector3).y + 1.6
+	c.position = at
+	hero.global_position = at + Vector3(0, 0, 40)
+	var faces := {"px": Vector3(1, 0, 0), "nx": Vector3(-1, 0, 0), "pz": Vector3(0, 0, 1), "nz": Vector3(0, 0, -1),
+		"py": Vector3(0, 1, 0), "ny": Vector3(0, -1, 0)}
+	for k in faces:
+		var d: Vector3 = faces[k]
+		var up := Vector3(0, 0, -1) if k == "py" else (Vector3(0, 0, 1) if k == "ny" else Vector3.UP)
+		c.look_at(at + d, up)
+		c.current = true
+		for i in 30:
+			await tree.process_frame
+		vp.get_texture().get_image().save_png(dir + "/face_%s.png" % k)
+	print("BAKEPANO done at ", at)
+	tree.quit()
+
+
+## Development check (godot -- --carshots=dir[,id,id...]): close pictures of city car models parked by the hero
+func _car_shots(arg: String) -> void:
+	var parts := arg.split(",")
+	var dir := parts[0]
+	var ids: Array = []
+	var dists := [4.0]
+	for i in range(1, parts.size()):
+		if parts[i].begins_with("q"):
+			quality = int(parts[i].substr(1))
+			_apply_quality()
+		elif parts[i].begins_with("d"):
+			dists = Array(parts[i].substr(1).split(":")).map(func(x): return float(x))
+		else:
+			ids.append(parts[i])
+	if ids.is_empty():
+		ids = ["generic_sedan_1998", "toyota_corolla_2014", "chevrolet_cobalt_2014", "hyundai_tucson_2015", "generic_hatchback_2011", "dacia_duster_2010"]
+	var tree := get_tree()
+	for i in 60:
+		await tree.physics_frame
+	var base := hero.global_position
+	var fwd := -hero.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var side := fwd.cross(Vector3.UP)
+	var n := 0
+	for id in ids:
+		var t := TrafficCar.create(id, Color(0.55, 0.06, 0.08) if n % 2 == 0 else Color(0.85, 0.86, 0.88))
+		if t == null:
+			print("CARSHOTS missing ", id)
+			continue
+		add_child(t)
+		var cp := base + fwd * 9.0
+		t.global_transform = Transform3D(Basis.looking_at(side, Vector3.UP), cp)
+		hero.global_position = cp - fwd * 25.0
+		hero.reset_physics_interpolation()
+		var sc := Camera3D.new()
+		add_child(sc)
+		sc.fov = 50.0
+		for dd in dists:
+			var k: float = dd / 4.0
+			sc.global_position = cp - fwd * 4.2 * k - side * 3.4 * minf(k, 1.6) + Vector3(0, 1.35, 0)
+			sc.look_at(cp + Vector3(0, 0.6, 0), Vector3.UP)
+			sc.fov = 50.0 / maxf(k, 1.0)
+			sc.current = true
+			for i in 45:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/mashina_%d_%s_%d.jpg" % [n, id, int(dd)], 0.85)
+		t.queue_free()
+		sc.queue_free()
+		n += 1
+	print("CARSHOTS done ", n)
 	tree.quit()
 
 
