@@ -1707,6 +1707,27 @@ func show_msg(t: String, secs := 5.0) -> void:
 
 ## tests: stand at a local point of an enterable building, looking into it (along its -Z)
 ## a close look at one of the bank's alarm beacons, on or off, from an offset (in the bank's own axes)
+
+## v61: stand on the ring road `back` points before billboard j and look up at it
+func _view_billboard(j: int, back: int, pitch: float) -> void:
+	var bb: Array = city.relief.billboards[j]
+	var rg: PackedVector3Array = city.relief.ring
+	var i0: int = (int(bb[1]) - back + rg.size()) % rg.size()
+	var p: Vector3 = rg[i0] + Vector3(0, 0.2, 0)
+	var to: Vector3 = (bb[0] as Vector3) - p
+	_view_at(p, atan2(-to.x, -to.z), pitch)
+
+
+## v61: stand on the pavement by the bus stop nearest the start and look along the shopfronts behind it
+func _view_shopfront(side: float, out: float, ahead: float) -> void:
+	var best: Transform3D = city.bus_stops[0]
+	for b in city.bus_stops:
+		if (b as Transform3D).origin.length() < best.origin.length():
+			best = b
+	var p: Vector3 = best.origin + best.basis.x * side + best.basis.z * out
+	var to: Vector3 = best.origin + best.basis.x * ahead - best.basis.z * 5.0 - p
+	_view_at(p, atan2(-to.x, -to.z), 0.08)
+
 func _view_beacon(i: int, on: bool, off: Vector3) -> void:
 	for pl in interiors.places:
 		if pl.has("heist"):
@@ -2603,6 +2624,12 @@ func _shots(dir: String) -> void:
 			hero.reset_physics_interpolation()
 			var to := best.origin - hero.global_position
 			cam_yaw = atan2(-to.x, -to.z); cam_pitch = -0.05],
+		["vitrina", func(): _view_shopfront(5.5, 1.2, 9.0)],
+		["vitrina_yon", func(): _view_shopfront(2.0, 0.8, 12.0)],
+		["svetofor", func():
+			hero.global_position = City.lift(Vector3(12.0, 0.18, 16.0))
+			hero.reset_physics_interpolation()
+			cam_yaw = 0.15; cam_pitch = 0.22],
 		["sky", func():
 			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0))
 			hero.reset_physics_interpolation()
@@ -2623,6 +2650,9 @@ func _shots(dir: String) -> void:
 			var p: Vector3 = rg[i0] + Vector3(0, 0.2, 0)
 			var to: Vector3 = (bb[0] as Vector3) - p
 			_view_at(p, atan2(-to.x, -to.z), -0.12)],
+		["reklama", func(): _view_billboard(0, 6, 0.1)],
+		["reklama_motors", func(): _view_billboard(3, 5, 0.12)],
+		["reklama_osh", func(): _view_billboard(4, 9, 0.04)],
 		["tower", func():
 			var e: Vector3 = city.relief.mtn[city.relief.mtn.size() - 1]
 			var p := e + Vector3(10.0, 0.2, 14.0)

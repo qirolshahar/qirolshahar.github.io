@@ -37,10 +37,19 @@ void fragment() {
 		rough = 0.9;
 	} else if (code > 0.6) {
 		// shop photo: a 36 m strip of 14 shops, each module shows one of them
-		vec2 uv = vec2(cust.x + (opos.x / 3.4 + 0.5) / 14.0, 1.0 - clamp((opos.y - 0.1) / 3.3, 0.0, 1.0));
-		col = texture(shop_c, uv).rgb;
-		rough = 0.35;
-		emis = texture(shop_e, uv).rgb * (0.2 + night * 1.8);
+		// v61: the photo sits 0.45 m behind the glass (parallax), the glass itself mirrors a little sky
+		vec3 dir = normalize(opos - ocam);
+		vec3 q = opos + dir * (0.35 / max(-dir.z, 0.35));
+		float rx = q.x / 3.4 + 0.5;
+		float sx = clamp(rx, 0.015, 0.985);
+		vec2 uv = vec2(cust.x + sx / 14.0, 1.0 - clamp((q.y - 0.1) / 3.3, 0.0, 1.0));
+		// past the photo's edge the view meets the shop's dark side wall, not a smeared copy of its last column
+		float inside = 1.0 - smoothstep(0.0, 0.03, max(-rx, rx - 1.0));
+		vec3 shop = texture(shop_c, uv).rgb * mix(0.18, 1.0, inside);
+		float fres = 0.08 + 0.4 * pow(1.0 - clamp(-dir.z, 0.0, 1.0), 3.0);
+		col = mix(shop, sky(reflect(dir, vec3(0.0, 0.0, 1.0))), fres * (1.0 - night * 0.7));
+		rough = 0.12;
+		emis = texture(shop_e, uv).rgb * (0.2 + night * 1.8) * (1.0 - fres) * inside;
 	} else if (code > 0.4) {
 		// interior mapping: trace the view ray into a box room behind the glass
 		vec3 dir = normalize(opos - ocam);

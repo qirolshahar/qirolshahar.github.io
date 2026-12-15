@@ -1225,10 +1225,6 @@ const BILLBOARDS := [
 
 func _build_billboards() -> void:
 	var n := ring.size()
-	var post_mat := StandardMaterial3D.new()
-	post_mat.albedo_color = Color(0.3, 0.31, 0.33)
-	post_mat.metallic = 0.7
-	post_mat.roughness = 0.45
 	_mats["billboards"] = []
 	var body := StaticBody3D.new()
 	add_child(body)
@@ -1258,59 +1254,35 @@ func _build_billboards() -> void:
 		root.transform = Transform3D(Basis(x, Vector3.UP, f), Vector3(base.x, top, base.z))
 		add_child(root)
 		billboards.append([root.position, i])
+		# v61: a printed poster face on a real steel billboard (column, truss, catwalk, floodlights)
+		var tex := load("res://assets/decals/bb_%d.webp" % j) as Texture2D
 		var bm := StandardMaterial3D.new()
-		bm.albedo_color = BILLBOARDS[j][1]
-		bm.roughness = 0.6
+		bm.albedo_texture = tex
+		bm.roughness = 0.55
 		bm.emission_enabled = true
-		bm.emission = (BILLBOARDS[j][1] as Color)
+		bm.emission_texture = tex
+		bm.emission = Color(1, 1, 1)
 		bm.emission_energy_multiplier = 0.0
 		(_mats["billboards"] as Array).append(bm)
-		var pane := MeshInstance3D.new()
-		var pm := BoxMesh.new()
-		pm.size = Vector3(16.0, 6.0, 0.4)
-		pm.material = bm
-		pane.mesh = pm
-		root.add_child(pane)
-		var frame := MeshInstance3D.new()
-		var fm := BoxMesh.new()
-		fm.size = Vector3(16.6, 6.6, 0.3)
-		fm.material = post_mat
-		frame.mesh = fm
-		frame.position = Vector3(0, 0, -0.12)
-		root.add_child(frame)
-		for sx in [-5.0, 5.0]:
-			var h := top - g + 0.5
-			var post := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.28
-			cm.bottom_radius = 0.34
-			cm.height = h
-			cm.radial_segments = 8
-			cm.material = post_mat
-			post.mesh = cm
-			post.position = Vector3(sx, -h / 2.0, -0.4)
-			root.add_child(post)
-			var cs := CollisionShape3D.new()
-			var box := BoxShape3D.new()
-			box.size = Vector3(0.7, h, 0.7)
-			cs.shape = box
-			cs.transform = root.transform * Transform3D(Basis.IDENTITY, Vector3(sx, -h / 2.0, -0.4))
-			body.add_child(cs)
-		var lbl := Label3D.new()
-		lbl.text = BILLBOARDS[j][0]
-		lbl.font_size = 150
-		lbl.outline_size = 18
-		lbl.outline_modulate = Color(0, 0, 0, 0.85)
-		lbl.pixel_size = 0.0098
-		lbl.line_spacing = -6.0
-		lbl.modulate = Color(1, 1, 0.97)
-		lbl.position = Vector3(0, 0, 0.22)
-		lbl.double_sided = false
-		lbl.visibility_range_end = 380.0
-		root.add_child(lbl)
-		for node in root.get_children():
-			if node is MeshInstance3D:
-				(node as MeshInstance3D).visibility_range_end = 700.0
+		if not _mats.has("bb_lamp"):
+			var lm := StandardMaterial3D.new()
+			lm.albedo_color = Color(0.85, 0.86, 0.82)
+			lm.emission_enabled = true
+			lm.emission = Color(1.0, 0.95, 0.82)
+			lm.emission_energy_multiplier = 0.0
+			lm.roughness = 0.2
+			_mats["bb_lamp"] = lm
+		var drop := top - g + 0.3
+		var mi := MeshInstance3D.new()
+		mi.mesh = StreetKit.billboard_mesh(bm, _mats["bb_lamp"], drop)
+		mi.visibility_range_end = 700.0
+		root.add_child(mi)
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(1.3, drop, 1.3)
+		cs.shape = box
+		cs.transform = root.transform * Transform3D(Basis.IDENTITY, Vector3(0, -drop / 2.0, -1.1))
+		body.add_child(cs)
 		placed += 1
 
 
@@ -1407,7 +1379,9 @@ func set_night(k: float) -> void:
 		(_mats["susp_beacon"] as StandardMaterial3D).emission_energy_multiplier = 0.4 + k * 3.0
 	if _mats.has("billboards"):
 		for m: StandardMaterial3D in _mats["billboards"]:
-			m.emission_energy_multiplier = k * 0.9
+			m.emission_energy_multiplier = k * 0.32
+	if _mats.has("bb_lamp"):
+		(_mats["bb_lamp"] as StandardMaterial3D).emission_energy_multiplier = k * 2.5
 	# pale concrete catches the moon too strongly: dim it a little at night so the lamps lead
 	(_mats["barrier"] as StandardMaterial3D).albedo_color = Color(0.88, 0.87, 0.84).lerp(Color(0.5, 0.52, 0.56), k)
 	(_mats["concrete"] as StandardMaterial3D).albedo_color = Color(0.8, 0.78, 0.74).lerp(Color(0.46, 0.48, 0.52), k)

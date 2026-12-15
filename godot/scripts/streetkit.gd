@@ -114,6 +114,18 @@ static func signal_mesh() -> ArrayMesh:
 	# push button box for walkers
 	K.box(paint, Vector3(-0.12, 1.1, 0.15), Vector3(0.1, 0.18, 0.12), K.lin("d6b21f"))
 	K.box(steel, Vector3(-0.17, 1.12, 0.15), Vector3(0.02, 0.06, 0.06), K.lin("c8ccd0"))
+	# v61: a countdown box under the walk signal, its amber digits lit
+	K.box(paint, Vector3(-0.2, PED_Y - 0.52, 0), Vector3(0.16, 0.34, 0.36), black)
+	K.box(glow, Vector3(-0.285, PED_Y - 0.52, -0.06), Vector3(0.01, 0.2, 0.07), K.lin("ff9a1a"))
+	K.box(glow, Vector3(-0.285, PED_Y - 0.52, 0.06), Vector3(0.01, 0.2, 0.07), K.lin("ff9a1a"))
+	# a pole-mounted signal controller box on the side away from the road, with vents and a lock
+	var cab := Vector3(0.27, 1.55, 0)
+	K.box(steel, Vector3(0.16, 1.55, 0), Vector3(0.08, 0.5, 0.12), K.lin("4b524e"))
+	K.box(paint, cab, Vector3(0.24, 0.78, 0.4), K.lin("7f8a84"))
+	K.box(paint, cab + Vector3(0, 0.42, 0), Vector3(0.28, 0.05, 0.44), K.lin("6d7772"))
+	for i in 4:
+		K.box(steel, cab + Vector3(0.125, 0.26 - i * 0.06, 0), Vector3(0.012, 0.022, 0.26), K.lin("4b524e"))
+	K.box(steel, cab + Vector3(0.13, -0.1, 0.12), Vector3(0.02, 0.08, 0.03), K.lin("c8ccd0"))
 	return finish(parts)
 
 
@@ -168,17 +180,25 @@ static func street_light_mesh(lamp_mat: Material) -> ArrayMesh:
 	# a square base cabinet, then a slim conical pole
 	K.box(paint, Vector3(0, 0.5, 0), Vector3(0.26, 0.8, 0.26), col)
 	K.box(paint, Vector3(0, 0.92, 0), Vector3(0.3, 0.04, 0.3), col)
+	K.box(paint, Vector3(0, 0.52, 0.132), Vector3(0.16, 0.46, 0.01), K.lin("3a4047"))
+	K.box(paint, Vector3(0.05, 0.52, 0.14), Vector3(0.02, 0.05, 0.015), K.lin("8d9399"))
 	K.tube(paint, Vector3(0, 0.9, 0), Vector3(0, 8.2, 0), 0.1, 0.06, 8, col, 0.0)
 	# the arm curves up and out
 	var pts := [Vector3(0, 8.0, 0), Vector3(0, 8.45, 0.35), Vector3(0, 8.65, 1.0), Vector3(0, 8.7, 2.1)]
 	for i in pts.size() - 1:
 		K.tube(paint, pts[i], pts[i + 1], 0.06 - i * 0.008, 0.052 - i * 0.008, 6, col, 0.0, i == pts.size() - 2)
-	# flat LED luminaire: a thin wedge body, the glowing panel on its underside
+	# LED luminaire: a tapered cast body with cooling fins on top, a clamp on the arm, a photocell and the
+	# glowing panel set into its underside
 	var h := Vector3(0, 8.68, 2.55)
-	K.box(paint, h, Vector3(0.36, 0.09, 1.0), col)
-	K.box(paint, h + Vector3(0, 0.05, -0.05), Vector3(0.3, 0.03, 0.8), K.lin("3a4047"))
-	K.quad(lamp, h + Vector3(-0.14, -0.047, -0.42), h + Vector3(0.14, -0.047, -0.42), h + Vector3(0.14, -0.047, 0.44),
-			h + Vector3(-0.14, -0.047, 0.44), Vector3.DOWN, Color.WHITE)
+	K.box(paint, h + Vector3(0, 0, -0.46), Vector3(0.22, 0.12, 0.2), col)
+	K.box(paint, h, Vector3(0.4, 0.1, 0.8), col)
+	K.box(paint, h + Vector3(0, -0.01, 0.48), Vector3(0.34, 0.08, 0.18), col)
+	K.box(paint, h + Vector3(0, -0.02, 0.6), Vector3(0.24, 0.06, 0.08), col)
+	for i in 5:
+		K.box(paint, h + Vector3(-0.14 + i * 0.07, 0.08, 0.02), Vector3(0.025, 0.06, 0.66), K.lin("3a4047"))
+	K.tube(paint, h + Vector3(0, 0.05, -0.2), h + Vector3(0, 0.12, -0.2), 0.045, 0.045, 8, K.lin("1d2024"), 0.0)
+	K.quad(lamp, h + Vector3(-0.15, -0.052, -0.34), h + Vector3(0.15, -0.052, -0.34), h + Vector3(0.15, -0.052, 0.44),
+			h + Vector3(-0.15, -0.052, 0.44), Vector3.DOWN, Color.WHITE)
 	# a small banner bracket half way up gives the pole some life
 	K.box(paint, Vector3(0, 5.2, 0.16), Vector3(0.04, 0.04, 0.3), col)
 	return finish(parts, {"lamp": lamp_mat})
@@ -282,3 +302,107 @@ static func drain_mesh() -> ArrayMesh:
 	for i in 7:
 		K.box(paint, Vector3(-0.36 + i * 0.12, 0.004, 0.2), Vector3(0.05, 0.012, 0.34), iron)
 	return finish(parts)
+
+
+# ---------------------------------------------------------------- roadside billboard
+## A highway billboard on one steel column (Godot v61). Local frame: the centre of the 16 x 6 m printed face at the
+## origin, the face looking along +Z; the column stands drop metres below the face's centre, behind it.
+## Steel back panel and truss, a catwalk with a railing along the bottom, four floodlights on arms over it,
+## and a ladder up the column. Surfaces: the face (its own material), the lamp glass (lamp), paint, steel, matte.
+const BB_W := 16.0
+const BB_H := 6.0
+
+
+static func billboard_mesh(face: Material, lamp: Material, drop: float) -> ArrayMesh:
+	var parts := {}
+	var paint := _st(parts, "paint")
+	var steel := _st(parts, "steel")
+	var matte := _st(parts, "matte")
+	var glow := _st(parts, "lamp")
+	var hw := BB_W / 2.0
+	var hh := BB_H / 2.0
+	var grey := K.lin("4a4f55")
+	var dark := K.lin("2a2d31")
+	var white := K.lin("e8e8e4")
+	# the printed vinyl face, with real UVs
+	var fs := K.begin()
+	var p := [Vector3(-hw, -hh, 0.06), Vector3(hw, -hh, 0.06), Vector3(hw, hh, 0.06), Vector3(-hw, hh, 0.06)]
+	var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+	for idx in [0, 2, 1, 0, 3, 2]:
+		fs.set_color(Color.WHITE)
+		fs.set_normal(Vector3.BACK)
+		fs.set_uv(uv[idx])
+		fs.add_vertex(p[idx])
+	# a raised white trim frame around the face
+	var t := 0.22
+	K.box(paint, Vector3(0, hh + t / 2, 0.08), Vector3(BB_W + 2 * t, t, 0.26), white)
+	K.box(paint, Vector3(0, -hh - t / 2, 0.08), Vector3(BB_W + 2 * t, t, 0.26), white)
+	K.box(paint, Vector3(-hw - t / 2, 0, 0.08), Vector3(t, BB_H, 0.26), white)
+	K.box(paint, Vector3(hw + t / 2, 0, 0.08), Vector3(t, BB_H, 0.26), white)
+	# the steel back panel and the truss behind it
+	K.box(paint, Vector3(0, 0, -0.06), Vector3(BB_W + 0.3, BB_H + 0.3, 0.14), grey)
+	for y in [-2.2, 0.0, 2.2]:
+		K.box(steel, Vector3(0, y, -0.45), Vector3(BB_W - 0.4, 0.16, 0.16), dark)
+	var ux := [-7.6, -4.6, -1.5, 1.5, 4.6, 7.6]
+	for x in ux:
+		K.box(steel, Vector3(x, 0, -0.3), Vector3(0.14, BB_H, 0.14), dark)
+		K.box(steel, Vector3(x, 0, -0.62), Vector3(0.12, BB_H - 0.6, 0.12), dark)
+	for i in ux.size() - 1:
+		var x0: float = ux[i]
+		var x1: float = ux[i + 1]
+		K.tube(steel, Vector3(x0, -2.2, -0.62), Vector3(x1, 2.2, -0.62), 0.04, 0.04, 5, dark, 0.25, false)
+	# the column's head: a saddle beam and two raking struts carry the truss
+	var cz := -1.1
+	K.box(paint, Vector3(0, -1.0, cz), Vector3(9.0, 0.5, 0.5), grey)
+	for sx in [-1.0, 1.0]:
+		K.tube(paint, Vector3(sx * 0.4, -2.6, cz), Vector3(sx * 4.2, -1.2, cz), 0.12, 0.1, 6, grey, 0.0)
+		K.box(steel, Vector3(sx * 3.0, -1.0, -0.75), Vector3(0.2, 0.3, 0.6), dark)
+	# the column: a tapered steel tube on a flanged base, stopping just under the saddle
+	var foot := -drop
+	K.box(matte, Vector3(0, foot + 0.15, cz), Vector3(1.6, 0.3, 1.6), K.lin("8a8a86"))
+	K.box(paint, Vector3(0, foot + 0.34, cz), Vector3(1.2, 0.08, 1.2), grey)
+	for sx in [-0.45, 0.45]:
+		for sz in [-0.45, 0.45]:
+			K.tube(steel, Vector3(sx, foot + 0.38, cz + sz), Vector3(sx, foot + 0.5, cz + sz), 0.05, 0.05, 6, dark)
+	K.tube(paint, Vector3(0, foot + 0.38, cz), Vector3(0, -1.2, cz), 0.6, 0.42, 14, grey, 0.0)
+	# a ladder up the back of the column to the catwalk
+	var lz := cz - 0.62
+	K.tube(steel, Vector3(-0.22, foot + 2.6, lz), Vector3(-0.22, -hh - 0.3, lz), 0.025, 0.025, 5, dark, 0.25, false)
+	K.tube(steel, Vector3(0.22, foot + 2.6, lz), Vector3(0.22, -hh - 0.3, lz), 0.025, 0.025, 5, dark, 0.25, false)
+	var rungs := int(((-hh - 0.3) - (foot + 2.6)) / 0.34)
+	for r in rungs:
+		K.box(steel, Vector3(0, foot + 2.75 + r * 0.34, lz), Vector3(0.44, 0.03, 0.03), dark)
+	# the catwalk along the bottom of the face: grating on brackets, a toe board and a railing
+	var cy := -hh - 0.42
+	K.box(matte, Vector3(0, cy, 0.55), Vector3(BB_W + 0.6, 0.06, 1.0), K.lin("3a3d40"))
+	K.box(paint, Vector3(0, cy + 0.08, 1.04), Vector3(BB_W + 0.6, 0.12, 0.03), grey)
+	for x in ux:
+		K.tube(steel, Vector3(x, cy - 0.02, 0.05), Vector3(x, cy - 0.02, 1.0), 0.04, 0.04, 5, dark, 0.25, false)
+		K.tube(steel, Vector3(x, cy - 0.04, 0.05), Vector3(x, cy - 0.7, -0.25), 0.035, 0.035, 5, dark, 0.25, false)
+	var rx := -hw - 0.2
+	while rx <= hw + 0.21:
+		K.tube(paint, Vector3(rx, cy, 1.02), Vector3(rx, cy + 1.05, 1.02), 0.025, 0.025, 5, K.lin("d2b21c"), 0.0, false)
+		rx += 2.0
+	K.tube(paint, Vector3(-hw - 0.3, cy + 1.05, 1.02), Vector3(hw + 0.3, cy + 1.05, 1.02), 0.03, 0.03, 6, K.lin("d2b21c"), 0.0)
+	K.tube(paint, Vector3(-hw - 0.3, cy + 0.55, 1.02), Vector3(hw + 0.3, cy + 0.55, 1.02), 0.022, 0.022, 5, K.lin("d2b21c"), 0.0)
+	# four floodlights on goose-neck arms from the catwalk, tilted up at the face
+	for x in [-6.0, -2.0, 2.0, 6.0]:
+		var a := Vector3(x, cy, 0.95)
+		var b := Vector3(x, cy + 0.9, 2.0)
+		K.tube(paint, a, a + Vector3(0, 0.5, 0.25), 0.04, 0.04, 6, dark, 0.0, false)
+		K.tube(paint, a + Vector3(0, 0.5, 0.25), b, 0.04, 0.035, 6, dark, 0.0, false)
+		# the lamp housing faces back towards the board and up
+		var aim := Vector3(0, 0.55, -1.0).normalized()
+		var xb := Basis(Vector3.RIGHT, aim.cross(Vector3.RIGHT).normalized(), aim)
+		var xf := Transform3D(xb, b + Vector3(0, 0.05, 0))
+		K.box(paint, Vector3(0, 0, -0.06), Vector3(0.7, 0.28, 0.2), dark, 0.0, xf)
+		K.box(paint, Vector3(0, 0, -0.2), Vector3(0.6, 0.2, 0.1), dark, 0.0, xf)
+		var g0: Vector3 = xf * Vector3(-0.3, -0.11, 0.05)
+		var g1: Vector3 = xf * Vector3(0.3, -0.11, 0.05)
+		var g2: Vector3 = xf * Vector3(0.3, 0.11, 0.05)
+		var g3: Vector3 = xf * Vector3(-0.3, 0.11, 0.05)
+		K.quad(glow, g0, g1, g2, g3, aim, Color.WHITE)
+	var am := finish(parts, {"lamp": lamp})
+	fs.commit(am)
+	am.surface_set_material(am.get_surface_count() - 1, face)
+	return am

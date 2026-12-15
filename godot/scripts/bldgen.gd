@@ -434,6 +434,33 @@ static func _quad(st: SurfaceTool, c: Vector3, w: float, h: float, col: Color, c
 		st.add_vertex(p[idx])
 
 
+
+## a triangle facing n, both windings tried so it faces n
+static func _tri2(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, n: Vector3, col: Color, code: float) -> void:
+	if (b - a).cross(c - a).dot(n) > 0.0:
+		var t := b
+		b = c
+		c = t
+	for v in [a, b, c]:
+		st.set_color(col)
+		st.set_normal(n)
+		st.set_uv(Vector2(code, 0))
+		st.add_vertex(v)
+
+
+## a slim square bar from a to b (metal)
+static func _bar(st: SurfaceTool, a: Vector3, b: Vector3, r: float, col: Color) -> void:
+	var ax := (b - a).normalized()
+	var u := ax.cross(Vector3.UP if absf(ax.y) < 0.9 else Vector3.RIGHT).normalized() * r
+	var v := ax.cross(u).normalized() * r
+	var ring := [u + v, u - v, -u - v, -u + v]
+	for i in 4:
+		var p0: Vector3 = ring[i]
+		var p1: Vector3 = ring[(i + 1) % 4]
+		var n := (p0 + p1).normalized()
+		_tri2(st, a + p0, a + p1, b + p1, n, col, 0.25)
+		_tri2(st, a + p0, b + p1, b + p0, n, col, 0.25)
+
 ## module meshes, in the bay's frame: x along the wall, y up from the floor, +z out of the wall (wall face at z = 0)
 func _module(sname: String, module: String) -> Mesh:
 	var key := sname + "|" + module
@@ -497,14 +524,20 @@ func _module(sname: String, module: String) -> Mesh:
 			var gh: float = s.ground
 			var bw: float = s.bay - 0.25
 			var sh := gh - 1.4
-			# shop photo (the storefront) set back in a dark frame, a sign band and an awning
+			# v61: the shop photo is drawn as if it stood half a metre behind the glass (see bld_module.gdshader),
+			# inside deep dark pilasters, on a granite stall riser, split by slim mullions and a transom
 			_quad(st, Vector3(0, sh / 2 + 0.1, 0.03), bw, sh, Color(1, 1, 1), 0.75)
 			var dark := _lin("1e2124")
-			_box(st, Vector3(0, sh + 0.15, 0.08), Vector3(bw + 0.1, 0.1, 0.16), dark, 0.25, false, false)
-			_box(st, Vector3(-bw / 2, sh / 2 + 0.1, 0.08), Vector3(0.1, sh, 0.16), dark, 0.25, false, false)
-			_box(st, Vector3(bw / 2, sh / 2 + 0.1, 0.08), Vector3(0.1, sh, 0.16), dark, 0.25, false, false)
-			_box(st, Vector3(0, 0.05, 0.1), Vector3(bw + 0.1, 0.1, 0.2), _lin("8a8a86"), 0.0, false, false)
-			# awning: sloped, its colour comes from the instance (code 0.9)
+			_box(st, Vector3(0, sh + 0.17, 0.15), Vector3(bw + 0.36, 0.14, 0.3), dark, 0.25, false, false)
+			for sx in [-1.0, 1.0]:
+				_box(st, Vector3(sx * (bw / 2 + 0.04), sh / 2 + 0.1, 0.15), Vector3(0.18, sh + 0.02, 0.3), dark, 0.25, false, false)
+				_box(st, Vector3(sx * bw / 6.0, sh / 2 + 0.33, 0.07), Vector3(0.05, sh - 0.46, 0.06), dark, 0.25, false, false)
+			_box(st, Vector3(0, sh - 0.42, 0.07), Vector3(bw, 0.05, 0.06), dark, 0.25, false, false)
+			_box(st, Vector3(0, 0.33, 0.09), Vector3(bw, 0.46, 0.14), _lin("3a3b3d"), 0.0, false, false)
+			_box(st, Vector3(0, 0.58, 0.11), Vector3(bw + 0.02, 0.04, 0.18), _lin("8d9399"), 0.25, false, false)
+			_box(st, Vector3(0, 0.05, 0.12), Vector3(bw + 0.36, 0.1, 0.24), _lin("8a8a86"), 0.0, false, false)
+			# awning: sloped canvas, its colour from the instance (code 0.9), with side cheeks, a scalloped
+			# valance and two steel arms holding it out from the wall
 			var a0 := Vector3(0, sh + 0.55, 0.0)
 			var a1 := Vector3(0, sh + 0.05, 1.3)
 			var hw := bw / 2.0
@@ -517,7 +550,39 @@ func _module(sname: String, module: String) -> Mesh:
 				st.set_normal(nrm)
 				st.set_uv(Vector2(0.9, 0))
 				st.add_vertex(pts[idx])
-			_box(st, Vector3(0, sh + 0.0, 1.3), Vector3(bw, 0.22, 0.03), Color.WHITE, 0.9, false, false)
+			# the underside, so it is not see-through from the pavement
+			for idx in [0, 2, 1, 0, 3, 2]:
+				st.set_color(Color(0.55, 0.55, 0.55))
+				st.set_normal(-nrm)
+				st.set_uv(Vector2(0.9, 0))
+				st.add_vertex(pts[idx])
+			for sx in [-1.0, 1.0]:
+				var c0 := Vector3(sx * hw, sh + 0.55, 0.0)
+				var c1 := Vector3(sx * hw, sh + 0.05, 1.3)
+				var c2 := Vector3(sx * hw, sh - 0.2, 1.3)
+				var c3 := Vector3(sx * hw, sh - 0.05, 0.0)
+				_tri2(st, c0, c1, c2, Vector3(sx, 0, 0), Color.WHITE, 0.9)
+				_tri2(st, c0, c2, c3, Vector3(sx, 0, 0), Color.WHITE, 0.9)
+				# arm from the wall up to the awning's front bar
+				_bar(st, Vector3(sx * (hw - 0.15), sh - 0.55, 0.02), Vector3(sx * (hw - 0.15), sh + 0.02, 1.26), 0.025, _lin("2a2d31"))
+			_box(st, Vector3(0, sh + 0.03, 1.3), Vector3(bw, 0.05, 0.05), _lin("2a2d31"), 0.25, false, false)
+			var nsc := maxi(4, int(bw / 0.42))
+			var step := bw / nsc
+			for i in nsc:
+				var x0 := -hw + i * step
+				var q0 := Vector3(x0, sh + 0.05, 1.31)
+				var q1 := Vector3(x0 + step, sh + 0.05, 1.31)
+				var q2 := Vector3(x0 + step, sh - 0.12, 1.31)
+				var q3 := Vector3(x0 + step * 0.5, sh - 0.24, 1.31)
+				var q4 := Vector3(x0, sh - 0.12, 1.31)
+				for tri in [[q0, q1, q2], [q0, q2, q3], [q0, q3, q4]]:
+					_tri2(st, tri[0], tri[1], tri[2], Vector3(0, 0, 1), Color.WHITE, 0.9)
+			# a double-sided blade sign at one end, standing out from the wall above the awning
+			var bx := hw - 0.35
+			_box(st, Vector3(bx, sh + 1.0, 0.06), Vector3(0.14, 0.1, 0.12), _lin("2a2d31"), 0.25, false, false)
+			_box(st, Vector3(bx, sh + 1.32, 0.42), Vector3(0.05, 0.05, 0.84), _lin("2a2d31"), 0.25, false, false)
+			_box(st, Vector3(bx, sh + 0.98, 0.5), Vector3(0.1, 0.56, 0.62), Color.WHITE, 0.9, true, true)
+			_box(st, Vector3(bx, sh + 0.98, 0.5), Vector3(0.12, 0.42, 0.48), Color(1, 1, 1), 0.0, true, true)
 	var mesh := st.commit()
 	_mesh[key] = mesh
 	return mesh

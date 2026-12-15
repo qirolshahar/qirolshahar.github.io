@@ -137,3 +137,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - assets/props/fire_extinguisher.glb: Poly Haven "Korean Fire Extinguisher 01" by UM JOORIN
   (https://polyhaven.com/a/korean_fire_extinguisher_01), CC0 1.0; the Korean lettering on the stand and the
   inspection tag was painted out. 1K textures, converted from glTF to GLB.
+
+## Ring-road billboard posters (Godot v61)
+- assets/decals/bb_0.webp … bb_6.webp: original artwork drawn for this game by tools/make_billboards.py (made-up local firms).
+  Lettering set in Inter by Rasmus Andersson, SIL Open Font License 1.1 (https://rsms.me/inter/).
