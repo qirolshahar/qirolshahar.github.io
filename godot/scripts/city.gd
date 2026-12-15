@@ -38,7 +38,7 @@ const SPECIAL_LOTS := {
 	Vector4i(4, 5, 1, 1): "clothes", Vector4i(4, 6, 0, 0): "commercial",
 	Vector4i(3, 8, 0, 0): "gas", Vector4i(8, 3, 1, 1): "gas", Vector4i(8, 8, 1, 0): "gas",
 	Vector4i(6, 5, 0, 1): "dealer", Vector4i(6, 6, 0, 0): "cafe", Vector4i(5, 5, 1, 1): "restaurant",
-	Vector4i(6, 7, 0, 0): "home",
+	Vector4i(6, 7, 0, 0): "home", Vector4i(6, 7, 1, 0): "podyezd",
 }
 
 var blocks: Array = []          ## {bx, bz, x0, z0, type}
@@ -938,7 +938,7 @@ func _build_buildings() -> void:
 				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] == "dealer":
 					dealer_lot = [lx0, lz0, lx0 + 30.0, lz0 + 30.0, -1 if lb == 0 else 1]
 					continue
-				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] in ["bank", "shop", "cafe", "restaurant", "clothes", "home"]:
+				if SPECIAL_LOTS.has(key) and SPECIAL_LOTS[key] in ["bank", "shop", "cafe", "restaurant", "clothes", "home", "podyezd"]:
 					special_places.append([SPECIAL_LOTS[key], lx0, lz0, lx0 + 30.0, lz0 + 30.0, -1 if lb == 0 else 1])
 					continue
 				if SPECIAL_LOTS.has(key):

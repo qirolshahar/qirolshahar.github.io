@@ -10,6 +10,7 @@ signal heist(step: String)     ## the bank job: "drill", "open", "loot", "safe"
 
 const K := preload("res://scripts/meshkit.gd")
 const Beacon := preload("res://scripts/beacon.gd")
+const Podyezd := preload("res://scripts/podyezd.gd")
 
 var main: Node
 var places: Array = []        ## Dictionary per building
@@ -932,6 +933,15 @@ func _level_of(y: float) -> int:
 	var k := 0
 	for i in BANK_LV.size():
 		if y > float(BANK_LV[i]) - 0.6:
+			k = i
+	return k
+
+
+## the floor of a building for a height (local y), from its own floor levels
+func _level_in(lv: Array, y: float) -> int:
+	var k := 0
+	for i in lv.size():
+		if y > float(lv[i]) - 0.6:
 			k = i
 	return k
 
@@ -2412,6 +2422,12 @@ var home_owned := false
 var _home: Dictionary = {}
 
 
+## a block of flats next door to the player's own, with a stair hall you can walk in and climb to the roof
+func add_podyezd(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+	var b := Build.new()
+	places.append(Podyezd.build(self, b, x0, z0, x1, z1, front_z))
+
+
 func add_home(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
@@ -3058,7 +3074,7 @@ func keep_camera_in(pivot: Vector3, want: Vector3) -> Vector3:
 			# a building of several floors: the camera stays on the floor the player is on
 			var pl := root.to_local(pivot)
 			var lv: Array = place.levels
-			var k := _level_of(pl.y)
+			var k := _level_in(lv, pl.y)
 			lo = float(lv[k]) + 0.6
 			hi = (float(lv[k + 1]) if k + 1 < lv.size() else float(place.top)) - 0.75
 		l.y = clampf(l.y, lo, hi)
@@ -3112,6 +3128,8 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 			body.position = body.position.move_toward(target, dt * 2.2)
 		if place.has("heist"):
 			_heist_tick(place, dt, d, hero_pos)
+		if place.kind == "podyezd":
+			Podyezd.tick(self, place, dt, hero_pos, d)
 		if d > 60.0:
 			continue
 		if place.has("lift"):

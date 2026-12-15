@@ -208,6 +208,8 @@ func _ready() -> void:
 			interiors.add_clothes(sp[1], sp[2], sp[3], sp[4], sp[5])
 		elif sp[0] == "home":
 			interiors.add_home(sp[1], sp[2], sp[3], sp[4], sp[5])
+		elif sp[0] == "podyezd":
+			interiors.add_podyezd(sp[1], sp[2], sp[3], sp[4], sp[5])
 		else:
 			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
 	if not dealer.showroom.is_empty():
@@ -318,6 +320,13 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--hometest"):
 		_test_mode = true
 		_home_only()
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--podtest")):
+		_test_mode = true
+		var pd := ""
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--podtest="):
+				pd = a.substr(10)
+		_pod_only(pd)
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--arrestshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -3313,6 +3322,7 @@ func _enter_test() -> void:
 	await _arrest_test(false)
 	await _arrest_test(true)
 	await _home_test()
+	await _pod_test("")
 	quit_after_enter()
 
 
@@ -3792,6 +3802,82 @@ func _arrest_test(in_car: bool, shots := "") -> void:
 		and phases.has("held") and lay_x < 0.35 and caption.begins_with("QO'LGA") and res.free and (pulled or not in_car) \
 		and unit_moved < 1.5
 	print("ARRESTTEST ", res, " ok=", ok)
+
+func _pod_only(dir: String) -> void:
+	for i in 90:
+		await get_tree().physics_frame
+	await _pod_test(dir)
+	get_tree().quit()
+
+
+## the block of flats next door: in through the front door, up the stairs into the neighbours' open flat on the 2nd
+## floor, then on up every floor to the roof and out through the stair-house door. dir: save pictures on the way.
+func _pod_test(dir: String) -> void:
+	var tree := get_tree()
+	for pl in interiors.places:
+		if pl.kind != "podyezd":
+			continue
+		var root: Node3D = pl.root
+		var P := Interiors.Podyezd
+		var res := {}
+		police.reset()
+		if car:
+			_leave_car(0.0)
+		hero.global_position = root.to_global(Vector3(0, 0.3, P.D * 0.5 + 4.0))
+		hero.reset_physics_interpolation()
+		for i in 30:
+			await tree.physics_frame
+		var snap := func(n: String) -> void:
+			if dir == "":
+				return
+			for i in 20:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/" + n + ".jpg", 0.85)
+		if dir != "":
+			cam_yaw = root.global_rotation.y
+			cam_pitch = -0.12
+			await snap.call("podyezd_tashqi")
+		var stuck := 0
+		var r: Array = P.flat_route(1, 1)
+		for i in r.size():
+			var t := await _walk_to(root, r[i], 9.0)
+			if t >= 9.0:
+				stuck += 1
+				print("  podyezd stuck at ", i, " goal ", r[i], " at ", root.to_local(hero.global_position).snappedf(0.01))
+			if i == 1 and dir != "":
+				await snap.call("podyezd_zina")
+		var lf := root.to_local(hero.global_position)
+		res.flat_y = snappedf(lf.y, 0.01)
+		res.in_flat = absf(lf.y - P.lv(1)) < 0.4 and lf.x > 3.3
+		if dir != "":
+			cam_pitch = 0.1
+			await snap.call("podyezd_qoshni_uyi")
+		r = P.roof_route(1, 1)
+		for i in r.size():
+			var t := await _walk_to(root, r[i], 9.0)
+			if t >= 9.0:
+				stuck += 1
+				print("  podyezd stuck at roof ", i, " goal ", r[i], " at ", root.to_local(hero.global_position).snappedf(0.01))
+		var lr := root.to_local(hero.global_position)
+		res.roof_y = snappedf(lr.y, 0.01)
+		res.on_roof = lr.y > P.ROOF - 0.3 and lr.z > P.HOUSE_Z + 0.5
+		res.stuck = stuck
+		res.opened = 0
+		for dr in pl.swing:
+			if float(dr.peak) > 0.9:
+				res.opened += 1
+		if dir != "":
+			await _walk_to(root, Vector3(-4.5, P.ROOF, 5.2), 6.0)
+			cam_yaw = root.global_rotation.y + 0.75
+			cam_pitch = -0.32
+			await snap.call("podyezd_tom")
+		var ok: bool = res.in_flat and res.on_roof and stuck == 0 and res.opened >= 2
+		print("PODTEST ", res, " ok=", ok)
+		hero.global_position = root.to_global(Vector3(0, 0.3, P.D * 0.5 + 4.0))
+		hero.reset_physics_interpolation()
+		return
+	print("PODTEST no podyezd ok=false")
+
 
 ## walk the hero on foot towards a point in a building, for up to max_t seconds
 func _walk_to(root: Node3D, local_goal: Vector3, max_t: float) -> float:
@@ -5155,6 +5241,9 @@ func _cam_only() -> void:
 			routes.append(Vector3(dx, 0.0, 0.0))
 		if pl.kind == "home":
 			routes = [mid_l, Vector3(-2.4, 0, 1.0), Vector3(-2.4, 0, -1.6), pl.bed_at, Vector3(-2.4, 0, -1.6), Vector3(-2.4, 0, 1.0), mid_l]
+		if pl.kind == "podyezd":
+			# in, past the post boxes and up two floors of the stair hall to the 3rd floor landing
+			routes = Interiors.Podyezd.in_route() + Interiors.Podyezd.climb(0) + Interiors.Podyezd.climb(1)
 		for goal_l in routes:
 			var goal := root.to_global(goal_l)
 			Input.action_press("move_fwd")
@@ -5181,6 +5270,24 @@ func _cam_only() -> void:
 				t += get_process_delta_time()
 				last = _cam_sample(st, last)
 		cam_pitch = 0.0
+		if pl.kind == "podyezd":
+			# back down the way we came
+			var back: Array = routes.duplicate()
+			back.reverse()
+			for goal_l in back:
+				var goal := root.to_global(goal_l)
+				Input.action_press("move_fwd")
+				var t := 0.0
+				while t < 8.0:
+					var d := goal - hero.global_position
+					d.y = 0.0
+					if d.length() < 0.5:
+						break
+					cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 0.08)
+					await tree.process_frame
+					t += get_process_delta_time()
+					last = _cam_sample(st, last)
+				Input.action_release("move_fwd")
 		# and back out through the door
 		var out := root.to_global(start_l)
 		Input.action_press("move_fwd")
