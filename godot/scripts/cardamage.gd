@@ -5,9 +5,11 @@ extends Node
 ## hard falls out onto the road. Works on the car's own copy of its meshes; the work is spread over several
 ## frames so a crash never stalls the game, and nothing is done until the car is first hit.
 
+const K := preload("res://scripts/meshkit.gd")
+
 const CELL := 0.4
 const BUDGET := 5000            ## vertices looked at per frame
-const MAX_DENT := 0.3           ## no vertex is pushed further than this from where it was
+const MAX_DENT := 0.42          ## no vertex is pushed further than this from where it was
 
 var car: Car
 var _prev_v := Vector3.ZERO
@@ -48,6 +50,12 @@ func repair() -> void:
 		var e: Dictionary = _ends[k]
 		if e.has("node") and is_instance_valid(e.node):
 			(e.node as Node).queue_free()
+		if e.has("under") and is_instance_valid(e.under):
+			(e.under as Node).queue_free()
+	for k in _lamps:
+		var hn := get_node_or_null("../LampHole%d" % int(k))
+		if hn:
+			hn.queue_free()
 	for pc in _pieces:
 		if is_instance_valid(pc):
 			(pc as Node).queue_free()
@@ -234,8 +242,8 @@ func _process(dt: float) -> void:
 
 
 func _start_dent(p: Vector3, s: float) -> void:
-	var depth := clampf((s - 2.5) * 0.024, 0.02, 0.24)
-	var radius := clampf(0.42 + s * 0.035, 0.45, 1.05)
+	var depth := clampf((s - 2.5) * 0.032, 0.025, 0.34)
+	var radius := clampf(0.45 + s * 0.042, 0.5, 1.25)
 	# pushed in towards the middle of the car (along its length for a hit on an end)
 	var mid := Vector3(0, p.y, clampf(p.z, _box.position.z + 1.0, _box.end.z - 1.0))
 	var dir := mid - p
@@ -403,6 +411,8 @@ func _bumper_loose(end: String, side: float, at_once: bool) -> void:
 		var vv: Vector3 = v
 		return vv.y > y0 and vv.y < y1 and (vv.z > zf if end == "f" else vv.z < zr))
 	var e: Dictionary = _ends[end]
+	if mesh != null:
+		e.under = _under(end, mesh.get_aabb())
 	if mesh == null:
 		e.state = "off"
 		return
@@ -439,6 +449,20 @@ func _lamp_off(side: float) -> void:
 		return vv.z > zf and vv.x * side > _box.size.x * 0.12 and vv.y < car.floor_y + 1.05)
 	if mesh == null:
 		return
+	# the empty socket where the lamp was: a dark housing with its reflector bowl and a loose wire
+	var hp := {}
+	var la := mesh.get_aabb()
+	var hx := la.get_center().x
+	var hy := la.get_center().y
+	var hz := la.position.z + la.size.z * 0.3
+	var hsz := Vector3(la.size.x * 0.8, la.size.y * 0.75, maxf(la.size.z * 0.5, 0.06))
+	K.box(StreetKit._st(hp, "matte"), Vector3(hx, hy, hz), hsz, K.lin("2a2c2f"))
+	K.disc(StreetKit._st(hp, "steel"), Vector3(hx, hy, hz + hsz.z * 0.5 + 0.004), Vector3(0, 0, 1), minf(hsz.x, hsz.y) * 0.35, 14, K.lin("b9bec3"))
+	K.tube(StreetKit._st(hp, "matte"), Vector3(hx, hy - hsz.y * 0.3, hz + hsz.z * 0.5), Vector3(hx - side * 0.05, hy - hsz.y * 0.3 - 0.15, hz + hsz.z * 0.5 + 0.05), 0.008, 0.008, 5, K.lin("b8312b"))
+	var hmi := MeshInstance3D.new()
+	hmi.name = "LampHole%d" % int(side)
+	hmi.mesh = StreetKit.finish(hp)
+	car.add_child(hmi)
 	var holder := Node3D.new()
 	car.add_child(holder)
 	var mi := MeshInstance3D.new()
@@ -453,6 +477,59 @@ func _lamp_off(side: float) -> void:
 			mesh.surface_set_material(si, dm)
 	holder.add_child(mi)
 	_drop(holder, 0.0)
+
+
+## what is under a bumper, shown when it comes loose: a dark panel closing the body where the bumper sat, the steel
+## crash beam on its two crash boxes just behind the skin, at the front the radiator and the cooler under it, at the
+## back the silencer and its pipe, and the tow eye. bb: the bumper's own box in the car's frame.
+func _under(end: String, bb: AABB) -> Node3D:
+	var fr := end == "f"
+	var sg := 1.0 if fr else -1.0
+	var outer := bb.end.z if fr else bb.position.z      # where the bumper's face was
+	var depth := bb.size.z
+	var inner := outer - sg * depth                     # where it met the body
+	var w := bb.size.x * 0.9
+	var y0 := bb.position.y
+	var y1 := bb.end.y
+	var yc := (y0 + y1) * 0.5
+	var hgt := y1 - y0
+	var pp := {}
+	var mt := StreetKit._st(pp, "matte")
+	var stl := StreetKit._st(pp, "steel")
+	var z := func(d: float) -> float: return inner + sg * d    # d forward of the body line
+	# the panel the bumper covered, set a little into the body, and a floor under it
+	K.box(mt, Vector3(0, yc, z.call(0.02)), Vector3(w * 0.96, hgt * 0.92, 0.04), K.lin("2b2d30"))
+	K.box(mt, Vector3(0, y0 + 0.03, z.call(depth * 0.4)), Vector3(w * 0.9, 0.025, depth * 0.8), K.lin("232426"))
+	if fr:
+		# the radiator: a frame, a core of fins, the top tank; the cooler under it; a hose
+		var rw := w * 0.62
+		var rh := hgt * 0.62
+		var ry := yc + hgt * 0.08
+		K.box(mt, Vector3(0, ry, z.call(0.05)), Vector3(rw + 0.05, rh + 0.05, 0.04), K.lin("303235"))
+		var fins := StreetKit._st(pp, "steel")
+		var n := int(rw / 0.03)
+		for i in n:
+			K.box(fins, Vector3(-rw * 0.5 + (i + 0.5) * rw / n, ry, z.call(0.075)), Vector3(0.01, rh, 0.008), K.lin("74797e"))
+		K.box(mt, Vector3(0, ry + rh * 0.5 + 0.02, z.call(0.06)), Vector3(rw + 0.08, 0.05, 0.06), K.lin("1f2123"))
+		K.box(stl, Vector3(0, y0 + hgt * 0.15, z.call(0.06)), Vector3(w * 0.7, hgt * 0.18, 0.04), K.lin("5b6166"))
+		K.tube(mt, Vector3(rw * 0.42, ry + rh * 0.45, z.call(0.05)), Vector3(rw * 0.58, ry - rh * 0.3, z.call(0.04)), 0.022, 0.022, 8, K.lin("101010"))
+	else:
+		K.tube(stl, Vector3(-w * 0.35, y0 + hgt * 0.2, z.call(0.08)), Vector3(w * 0.1, y0 + hgt * 0.2, z.call(0.08)), minf(0.1, hgt * 0.2), minf(0.1, hgt * 0.2), 14, K.lin("6a6660"))
+		K.tube(stl, Vector3(-w * 0.3, y0 + hgt * 0.15, z.call(0.08)), Vector3(-w * 0.3, y0 + hgt * 0.13, z.call(depth * 0.85)), 0.032, 0.032, 10, K.lin("9a958f"))
+	# the crash beam on its two boxes, just behind where the bumper's face was, and the tow eye
+	var bz: float = z.call(maxf(depth - 0.1, 0.1))
+	K.box(stl, Vector3(0, yc, bz), Vector3(w * 0.98, minf(0.12, hgt * 0.3), 0.08), K.lin("9a9fa4"))
+	K.box(stl, Vector3(0, yc + minf(0.06, hgt * 0.15), bz + sg * 0.035), Vector3(w * 0.96, 0.012, 0.015), K.lin("71767b"))
+	for sx in [-1.0, 1.0]:
+		var cz: float = (float(z.call(0.02)) + bz) * 0.5
+		K.box(stl, Vector3(sx * w * 0.36, yc, cz), Vector3(0.09, 0.09, absf(bz - float(z.call(0.02)))), K.lin("80858c"))
+	K.tube(stl, Vector3(w * 0.22, yc - 0.06, bz), Vector3(w * 0.22, yc - 0.06, bz + sg * 0.06), 0.016, 0.016, 8, K.lin("c0c4c8"))
+	var mi := MeshInstance3D.new()
+	mi.name = "Under_" + end
+	mi.mesh = StreetKit.finish(pp)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	car.add_child(mi)
+	return mi
 
 
 ## a loose piece leaves the car and tumbles onto the road

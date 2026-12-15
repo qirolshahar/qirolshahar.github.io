@@ -141,3 +141,4 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 ## Ring-road billboard posters (Godot v61)
 - assets/decals/bb_0.webp … bb_6.webp: original artwork drawn for this game by tools/make_billboards.py (made-up local firms).
   Lettering set in Inter by Rasmus Andersson, SIL Open Font License 1.1 (https://rsms.me/inter/).
+- assets/decals/bus_win_l, bus_win_r, bus_door, bus_doorway, bus_stripe_l, bus_stripe_r, bus_rear (.webp): window glass, sliding door and city-bus stripe drawn for this game by a script (v63); projected onto the OpenX Mercedes Sprinter model to make the route minibus.

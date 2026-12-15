@@ -5,7 +5,7 @@ extends Node3D
 ## back out. People stand waiting at the shelters near the player. Built from simple shapes (no model file), with
 ## no lights of their own (glowing materials only), so the built-in graphics cost stays where it was.
 
-const PULL := 4.6          ## how far the bus moves out of its lane to stand at the kerb
+const PULL := 4.85         ## how far the bus moves out of its lane to stand at the kerb
 const SCENES := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_m10", "rb_f02"]
 
 var traffic: Traffic
@@ -260,113 +260,108 @@ class Bus extends TrafficCar:
 	var _door_t := 0.0
 	var _opened := false
 	var _leaves: Array = []     ## [node, closed z, open direction]
-	const L := 11.6
-	const W := 2.5
-	const H := 3.05
+	var L := 6.08
+	var W := 1.92
+	const H := 2.6
+	const MODEL := "mercedes_sprinter_2006"
+	var _door: MeshInstance3D = null      ## the sliding door picture on the kerb side
+	var _door_base := Vector3.ZERO
+	var _door_off := Vector3.ZERO           ## its full slide, in its own parent's frame
+	var _door_out := Vector3.ZERO
+	var _doorway: MeshInstance3D = null
 
+	## a real van body (the OpenX Sprinter), fitted out as a city route minibus: glass all round,
+	## a sliding kerb-side door, the green city stripe, a lit route board behind the windscreen
 	func build(route: Array) -> void:
-		sync_to_physics = true
-		model_id = "city_bus"
 		set_meta("bus", true)
-		length = L
-		half_width = W * 0.5
+		model_id = MODEL
+		paint = Color(0.93, 0.94, 0.93)
+		var sc := load("res://assets/vehicles/" + MODEL + ".glb") as PackedScene
+		var m := sc.instantiate() as Node3D
+		_setup(m)
 		cruise = randf_range(8.5, 10.0)
-		var white := _mat(Color(0.93, 0.94, 0.93), 0.35, 0.25)
-		var green := _mat(Color(0.07, 0.5, 0.29), 0.3, 0.2)
-		var glass := _mat(Color(0.05, 0.07, 0.09), 0.05, 0.6)
-		var dark := _mat(Color(0.09, 0.09, 0.1), 0.6, 0.0)
-		var tyre := _mat(Color(0.05, 0.05, 0.05), 0.9, 0.0)
-		var rim := _mat(Color(0.72, 0.73, 0.75), 0.3, 0.8)
-		var head := _mat(Color(1.0, 0.97, 0.88), 0.2, 0.0)
-		head.emission_enabled = true
-		head.emission = Color(1.0, 0.95, 0.82)
-		head.emission_energy_multiplier = 1.5
-		var tail := _mat(Color(0.55, 0.02, 0.02), 0.3, 0.0)
-		tail.emission_enabled = true
-		tail.emission = Color(1.0, 0.05, 0.03)
-		tail.emission_energy_multiplier = 0.4
-		set_meta("brake_mat", tail)
-		var led := _mat(Color(0.02, 0.02, 0.02), 0.5, 0.0)
-		var hl := L * 0.5
-		# body: white lower half and roof, a dark glass band all round, a green stripe under the windows
-		_box(Vector3(W, 2.73, L), Vector3(0, 0.32 + 1.365, 0), white)
-		_box(Vector3(W - 0.2, 0.16, L - 0.6), Vector3(0, 3.13, 0), white)
-		_box(Vector3(1.6, 0.3, 2.4), Vector3(0, 3.33, -1.8), _mat(Color(0.82, 0.83, 0.84), 0.5, 0.2))
-		_box(Vector3(W + 0.02, 0.2, L - 0.3), Vector3(0, 1.12, 0), green)
-		_box(Vector3(W + 0.02, 0.32, L + 0.02), Vector3(0, 0.48, 0), _mat(Color(0.25, 0.27, 0.28), 0.7, 0.1))
-		for sx in [-1.0, 1.0]:
-			_box(Vector3(0.03, 1.32, L - 1.4), Vector3(sx * (W * 0.5 + 0.005), 1.92, -0.25), glass)
-			for z in range(-4, 5):
-				_box(Vector3(0.04, 1.32, 0.07), Vector3(sx * (W * 0.5 + 0.012), 1.92, z * 1.22 - 0.25), dark)
-		# front: a big windscreen, the route sign above it, lamps, the bumper
-		_box(Vector3(W - 0.14, 1.75, 0.03), Vector3(0, 1.95, hl + 0.005), glass)
-		_box(Vector3(W - 0.3, 0.3, 0.04), Vector3(0, 2.92, hl + 0.01), led)
-		_box(Vector3(W + 0.06, 0.3, 0.12), Vector3(0, 0.42, hl + 0.04), dark)
-		_box(Vector3(W - 0.2, 0.12, 0.03), Vector3(0, 1.0, hl + 0.01), green)
-		for sx in [-1.0, 1.0]:
-			_box(Vector3(0.34, 0.16, 0.04), Vector3(sx * 0.92, 0.78, hl + 0.01), head)
-			_box(Vector3(0.06, 0.06, 0.5), Vector3(sx * (W * 0.5 + 0.22), 2.45, hl - 0.15), dark)
-			_box(Vector3(0.05, 0.42, 0.24), Vector3(sx * (W * 0.5 + 0.45), 2.2, hl + 0.06), dark)
-		# back: a small window, the route number, tail lights
-		_box(Vector3(W - 0.5, 0.8, 0.03), Vector3(0, 2.15, -hl - 0.005), glass)
-		_box(Vector3(W + 0.06, 0.3, 0.12), Vector3(0, 0.42, -hl - 0.04), dark)
-		for sx in [-1.0, 1.0]:
-			_box(Vector3(0.18, 0.55, 0.04), Vector3(sx * 1.08, 1.1, -hl - 0.01), tail)
-		var sign_f := _text("%s  %s" % [route[0], route[1]], Vector3(0, 2.92, hl + 0.04), 0.0, 40, Color(1.0, 0.62, 0.12))
+		L = length
+		W = 1.92
+		var body := m.find_child("Body", true, false) as MeshInstance3D
+		var key := MODEL + "|bus"
+		var dy := m.position.y
+		# side windows (left flank: picture runs front to back; right flank: back to front)
+		for sd in [1.0, -1.0]:
+			var n := Vector3(-sd, 0, 0)
+			var u := n.cross(Vector3.UP).normalized()
+			var nm := "bus_win_l" if sd > 0.0 else "bus_win_r"
+			Livery.project(self, m, key + nm, nm, Vector3(sd * 0.97, 1.69 + dy, -1.11), u, Vector3.UP, n,
+				Vector3(3.34, 0.78, 0.6), _paint)
+			_glassy(body, nm)
+			var st := "bus_stripe_l" if sd > 0.0 else "bus_stripe_r"
+			Livery.project(self, m, key + st, st, Vector3(sd * 0.97, 0.9 + dy, -0.685), u, Vector3.UP, n,
+				Vector3(4.27, 0.6, 0.6), _paint)
+		# the back doors' windows
+		Livery.project(self, m, key + "bus_rear", "bus_rear", Vector3(0, 1.68 + dy, -2.9), Vector3(-1, 0, 0), Vector3.UP,
+			Vector3(0, 0, 1), Vector3(1.72, 0.76, 0.5), _paint)
+		_glassy(body, "bus_rear")
+		# the sliding door and the dark doorway behind it
+		var dn := Vector3(1, 0, 0)
+		var du := dn.cross(Vector3.UP).normalized()
+		var dc := Vector3(-0.97, 1.215 + dy, -0.04)
+		Livery.project(self, m, key + "bus_doorway", "bus_doorway", dc, du, Vector3.UP, dn, Vector3(1.2, 1.77, 0.6), _paint)
+		Livery.project(self, m, key + "bus_door", "bus_door", dc, du, Vector3.UP, dn, Vector3(1.2, 1.77, 0.6), _paint)
+		_doorway = _decal(body, "bus_doorway")
+		_door = _decal(body, "bus_door")
+		if _door:
+			var dm := (Livery.mat("bus_door").duplicate() as StandardMaterial3D)
+			dm.metallic = 0.45
+			dm.roughness = 0.24
+			dm.clearcoat_enabled = true
+			dm.clearcoat = 0.8
+			_door.material_override = dm
+			var rel := Car._rel_xform(body, self).basis.inverse()
+			_door_base = _door.position
+			_door_off = rel * Vector3(0, 0, -1.06)
+			_door_out = rel * Vector3(-0.075, 0, 0)
+			_door.position = _door_base + rel * Vector3(-0.003, 0, 0)
+		if _doorway:
+			_doorway.visible = false
+		Livery.plates(self, m, MODEL)
+		# a lit route board behind the top of the windscreen, the number on the back doors and on both flanks
+		var board := _mat(Color(0.03, 0.03, 0.03), 0.6, 0.0)
+		_box(Vector3(1.3, 0.2, 0.03), Vector3(0, 1.92 + dy, 1.44), board)
+		var sign_f := _text("%s  %s" % [route[0], route[1]], Vector3(0, 1.92 + dy, 1.46), 0.0, 30, Color(1.0, 0.62, 0.12))
 		sign_f.modulate = Color(1.0, 0.62, 0.12)
-		_text(route[0], Vector3(0, 2.75, -hl - 0.03), PI, 64, Color(1.0, 0.62, 0.12))
-		for sx in [-1.0, 1.0]:
-			_text("QIROL SHAHAR  ·  AVTOBUS", Vector3(sx * (W * 0.5 + 0.03), 0.8, -0.6), sx * PI / 2.0, 46, Color(0.07, 0.42, 0.25))
-			_text(route[0], Vector3(sx * (W * 0.5 + 0.04), 2.75, hl - 1.2), sx * PI / 2.0, 72, Color(1.0, 0.62, 0.12))
-		# doors on the kerb side (the right, -x): one in front of the front wheels, one in the middle
-		for dz in [hl - 1.05, -0.9]:
-			_box(Vector3(0.05, 2.25, 1.32), Vector3(-W * 0.5 - 0.01, 1.47, dz), dark)
-			for side in [-1.0, 1.0]:
-				var leaf := Node3D.new()
-				add_child(leaf)
-				leaf.position = Vector3(-W * 0.5 - 0.035, 1.47, dz + side * 0.31)
-				_box(Vector3(0.04, 2.18, 0.6), Vector3.ZERO, white, leaf)
-				_box(Vector3(0.045, 1.7, 0.42), Vector3(0, 0.12, 0), glass, leaf)
-				_leaves.append([leaf, leaf.position.z, side])
-		# wheels: two axles, each wheel turning about its own axle
-		for wz in [hl - 2.65, -hl + 3.0]:
-			for sx in [-1.0, 1.0]:
-				_box(Vector3(0.06, 0.62, 1.22), Vector3(sx * (W * 0.5 + 0.005), 0.55, wz), dark)
-				var wn := Node3D.new()
-				wn.name = "W_%d" % _wheels.size()
-				add_child(wn)
-				wn.position = Vector3(sx * (W * 0.5 - 0.18), 0.5, wz)
-				wn.rotation.y = -PI / 2.0
-				var t := MeshInstance3D.new()
-				var cy := CylinderMesh.new()
-				cy.top_radius = 0.5
-				cy.bottom_radius = 0.5
-				cy.height = 0.3
-				cy.radial_segments = 16
-				t.mesh = cy
-				t.material_override = tyre
-				t.rotation.x = PI / 2.0
-				wn.add_child(t)
-				var hub := MeshInstance3D.new()
-				var hm := CylinderMesh.new()
-				hm.top_radius = 0.3
-				hm.bottom_radius = 0.3
-				hm.height = 0.32
-				hm.radial_segments = 8
-				hub.mesh = hm
-				hub.material_override = rim
-				hub.rotation.x = PI / 2.0
-				wn.add_child(hub)
-				_wheels.append(wn)
-				_range(t)
-				_range(hub)
-		_wheel_r = 0.5
-		var cs := CollisionShape3D.new()
-		var sh := BoxShape3D.new()
-		sh.size = Vector3(W * 0.98, H * 0.85, L * 0.98)
-		cs.shape = sh
-		cs.position = Vector3(0, H * 0.5 + 0.1, 0)
-		add_child(cs)
+		var card := _mat(Color(0.97, 0.97, 0.95), 0.6, 0.0)
+		_box(Vector3(0.42, 0.3, 0.01), Vector3(0.42, 1.72 + dy, -2.875), card)
+		var bn := _text(route[0], Vector3(0.42, 1.72 + dy, -2.882), PI, 60, Color(0.05, 0.05, 0.05))
+		bn.modulate = Color(0.05, 0.05, 0.05)
+		for sd in [1.0, -1.0]:
+			var z := -2.35
+			_box(Vector3(0.01, 0.3, 0.42), Vector3(sd * 0.978, 1.72 + dy, z), card)
+			var sn := _text(route[0], Vector3(sd * 0.985, 1.72 + dy, z), sd * PI / 2.0, 60, Color(0.05, 0.05, 0.05))
+			sn.modulate = Color(0.05, 0.05, 0.05)
+
+	func _paint(mat_name: String) -> bool:
+		return mat_name == "Body" or mat_name == "Body_Alt"
+
+	## the picture just projected onto this mesh under that name
+	func _decal(body: MeshInstance3D, nm: String) -> MeshInstance3D:
+		if body == null:
+			return null
+		var want := Livery.mat(nm)
+		for ch in body.get_children():
+			if ch is MeshInstance3D and (ch as MeshInstance3D).material_override == want:
+				return ch
+		return null
+
+	## window pictures get a glass finish: sharp sky reflections, no metal
+	func _glassy(body: MeshInstance3D, nm: String) -> void:
+		var gm: StandardMaterial3D = Livery.mat(nm).duplicate() as StandardMaterial3D
+		gm.roughness = 0.04
+		gm.metallic = 0.0
+		gm.metallic_specular = 0.9
+		if body == null:
+			return
+		for ch in body.get_children():
+			if ch is MeshInstance3D and (ch as MeshInstance3D).material_override == Livery.mat(nm):
+				(ch as MeshInstance3D).material_override = gm
 
 	func _mat(c: Color, rough: float, metal: float) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new()
@@ -440,10 +435,13 @@ class Bus extends TrafficCar:
 		var e := _pull * _pull * (3.0 - 2.0 * _pull)
 		_lat_v = lerpf(_lat_v, (e * PULL - _lat) / maxf(dt, 0.001), 1.0 - exp(-8.0 * dt))
 		_lat = e * PULL
-		for lf in _leaves:
-			var n: Node3D = lf[0]
-			n.position.z = float(lf[1]) + float(lf[2]) * 0.5 * _door_t
-			n.position.x = -W * 0.5 - 0.035 - 0.1 * clampf(_door_t * 3.0, 0.0, 1.0)
+		if _door:
+			# out first, then back along the flank
+			var o := clampf(_door_t * 3.0, 0.0, 1.0)
+			var sl := clampf((_door_t - 0.25) / 0.75, 0.0, 1.0)
+			_door.position = _door_base + _door_out * o + _door_off * sl + _door_out * 0.04 * (1.0 - o)
+		if _doorway:
+			_doorway.visible = _door_t > 0.02
 		return super.tick(dt, light)
 
 	func _apply(pos: Vector3, fwd: Vector3) -> void:
@@ -455,7 +453,7 @@ class Bus extends TrafficCar:
 
 	## where a person steps in or out: just outside a door on the kerb side
 	func door_pos(front: bool) -> Vector3:
-		return global_transform * Vector3(-W * 0.5 - 0.55, 0.0, (L * 0.5 - 1.05) if front else -0.9)
+		return global_transform * Vector3(-W * 0.5 - 0.55, 0.0, 0.15 if front else -0.25)
 
 
 # ================================================================ a person at a shelter
