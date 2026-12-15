@@ -1,6 +1,7 @@
 extends Node3D
 ## Qirol Shahar (desktop, Godot 4) - stage 1: the city, walking and driving.
 
+const Chase := preload("res://scripts/chase.gd")
 const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_corolla_2014", "generic_sedan_2003",
 	"generic_sedan_1999", "tesla_model3_2017", "hyundai_tucson_2015", "audi_q7_2015", "bmw_x4_2014",
 	"dacia_duster_2010", "generic_hatchback_2011", "mini_countryman_2017", "volvo_ex30_2024", "hyundai_ioniq_5_2022",
@@ -2789,6 +2790,8 @@ func _shots(dir: String) -> void:
 			cam.global_position = bp + Vector3(-13.0, 6.5, 3.0)
 			cam.look_at(bp + Vector3(0, 0.6, 0), Vector3.UP)
 			print("SHOT roadblock at ", bp, " blocks=", police.blocks.size(), " cam=", cam.global_position)],
+		["tikan", func(): _view_spikes(26.0, 3.2, 0.0)],
+		["tikan_yaqin", func(): _view_spikes(5.5, 1.5, 2.8)],
 		["bank2", func(): _view_place("bank", Vector3(6.5, 5.2, 9.5), -0.05)],
 		["bank3", func(): _view_place("bank", Vector3(-3.0, 10.2, 9.5), -0.05)],
 		["banktower", func(): _view_place("bank", Vector3(0, 0.2, 34.0), -0.55)],
@@ -3306,6 +3309,7 @@ func _enter_test() -> void:
 	await _move_test()
 	await _heist_test()
 	await _chase_test()
+	await _spike_pit_test()
 	await _arrest_test(false)
 	await _arrest_test(true)
 	await _home_test()
@@ -3420,6 +3424,146 @@ func _chase_test() -> void:
 	print("CHASETEST ", res, " ok=", ok)
 
 
+## a roadblock at four stars seen as the driver comes up to it: the spike strip across the road, the barriers, the cars
+func _view_spikes(back: float, up: float, off: float) -> void:
+	test_cam = true
+	var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
+	p0.y = City.rise(p0) + 0.2
+	hero.global_position = p0
+	hero.reset_physics_interpolation()
+	police.reset()
+	police.cool_down = 0.0
+	police.crime(4)
+	police._block_t = 999.0
+	police.try_roadblock(p0, Vector3(15, 0, 0))
+	if police.blocks.is_empty() or not police.blocks[0].has("strip"):
+		print("SHOT tikan: no strip")
+		return
+	var st: Dictionary = police.blocks[0].strip
+	var sp: Vector3 = st.pos
+	var fwd: Vector3 = st.fwd
+	var side: Vector3 = st.side
+	cam.global_position = sp - fwd * back + side * off + Vector3(0, up, 0)
+	cam.look_at(sp + fwd * (back * 0.35) + Vector3(0, 0.3, 0), Vector3.UP)
+	print("SHOT tikan at ", sp)
+
+
+## Development check (part of --chasetest and --entertest): a car driven over a roadblock's spike strip gets flat
+## tyres (lower top speed, wheels down on the rims) that the workshop replaces; a cruiser alongside a fleeing car's
+## rear wheel PITs it round
+func _spike_pit_test() -> void:
+	var tree := get_tree()
+	var res := {}
+	if car != null:
+		_leave_car(0.0)
+		car = null
+	police.reset()
+	police.cool_down = 0.0
+	var start := TrafficCar.lane_pos(0, 3, 1, City.ORG + 60.0)
+	hero.global_position = Vector3(start.x, City.rise(start) + 0.3, start.z)
+	hero.reset_physics_interpolation()
+	for i in 15:
+		await tree.physics_frame
+	police.crime(4)
+	var c: Car = null
+	var best := 1e9
+	for pc in cars:
+		if pc.driver == null and pc.linear_velocity.length() < 0.5:
+			var dd := pc.global_position.distance_to(hero.global_position)
+			if dd < best:
+				best = dd
+				c = pc
+	if c == null:
+		print("SPIKETEST no car ok=false")
+		return
+	res.block = police.try_roadblock(hero.global_position, Vector3(15, 0, 0))
+	var bk: Dictionary = police.blocks[0] if res.block else {}
+	res.strip = bk.has("strip")
+	res.props = (bk.get("props", []) as Array).size()
+	var top0 := c.top_speed
+	var r0: float = (c._wheels[0] as VehicleWheel3D).wheel_radius
+	if res.strip:
+		var st: Dictionary = bk.strip
+		var fwd: Vector3 = st.fwd
+		var at: Vector3 = (st.pos as Vector3) - fwd * 14.0 + (st.side as Vector3) * 1.5
+		_seat_in(c)
+		c.global_transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), Vector3(at.x, (st.pos as Vector3).y + 0.45, at.z))
+		c.linear_velocity = fwd * 14.0
+		c.angular_velocity = Vector3.ZERO
+		c.reset_physics_interpolation()
+		var t := 0.0
+		while t < 2.5 and not Chase.is_spiked(c):
+			c.drive(1.0 / Engine.physics_ticks_per_second, 0.6, 0.0, false)
+			await tree.physics_frame
+			t += 1.0 / Engine.physics_ticks_per_second
+		res.spiked = Chase.is_spiked(c)
+		res.spike_t = snappedf(t, 0.01)
+		res.top_ratio = snappedf(c.top_speed / top0, 0.01)
+		res.rim_drop = snappedf(r0 - (c._wheels[0] as VehicleWheel3D).wheel_radius, 0.01)
+		Chase.unspike(c)
+		res.fixed = not Chase.is_spiked(c) and is_equal_approx(c.top_speed, top0) \
+			and is_equal_approx((c._wheels[0] as VehicleWheel3D).wheel_radius, r0)
+	police.reset()
+	for i in 5:
+		await tree.physics_frame
+	res.props_gone = bk.get("props", []).is_empty()
+	# PIT: the player's car runs straight down a long road at speed, a cruiser comes up from behind
+	police.cool_down = 0.0
+	police.crime(4)
+	police._spawn_t = 999.0
+	police._block_t = 999.0
+	var fx := Vector3(1, 0, 0)
+	var p0 := TrafficCar.lane_pos(0, 3, 1, City.ORG + 40.0)
+	if car == null:
+		_seat_in(c)
+	var gy0 := police._ground_y(p0)
+	c.global_transform = Transform3D(Basis(Vector3.UP, atan2(fx.x, fx.z)), Vector3(p0.x, gy0 + 0.45, p0.z))
+	c.linear_velocity = fx * 16.0
+	c.angular_velocity = Vector3.ZERO
+	c.reset_physics_interpolation()
+	police.pit_count = 0
+	for tcar in traffic.cars.duplicate():
+		if (tcar as TrafficCar).where.distance_to(p0) < 300.0:
+			traffic.cars.erase(tcar)
+			traffic._park_car(tcar)
+	var cp := p0 - fx * 14.0
+	police.spawn_unit_at(Vector3(cp.x, police._ground_y(cp) + 0.45, cp.z), fx, 18.0)
+	var yaw0 := c.global_rotation.y
+	var t2 := 0.0
+	var spun := 0.0
+	var vmax := 0.0
+	while t2 < 10.0 and police.pit_count == 0:
+		police._spawn_t = 999.0
+		police._block_t = 999.0
+		# the fleeing driver holds about 16 m/s and keeps straight
+		var v := c.linear_velocity.length()
+		if v < 16.0:
+			Input.action_press("move_fwd")
+		else:
+			Input.action_release("move_fwd")
+		await tree.physics_frame
+		t2 += 1.0 / Engine.physics_ticks_per_second
+	Input.action_release("move_fwd")
+	res.pit = police.pit_count
+	res.pit_t = snappedf(t2, 0.1)
+	for i in 45:
+		await tree.physics_frame
+		spun = maxf(spun, absf(wrapf(c.global_rotation.y - yaw0, -PI, PI)))
+		vmax = maxf(vmax, absf(c.angular_velocity.y))
+	res.spun_deg = snappedf(rad_to_deg(spun), 1.0)
+	res.yaw_rate = snappedf(vmax, 0.01)
+	police.reset()
+	police._spawn_t = 0.0
+	police._block_t = 0.0
+	_leave_car(0.0)
+	car = null
+	for i in 10:
+		await tree.physics_frame
+	var ok: bool = res.block and res.strip and res.props == 4 and res.get("spiked", false) and res.top_ratio < 0.6 \
+		and res.rim_drop > 0.03 and res.fixed and res.props_gone and res.pit >= 1 and res.spun_deg > 25.0
+	print("SPIKETEST ", res, " ok=", ok)
+
+
 func _home_only() -> void:
 	for i in 90:
 		await get_tree().physics_frame
@@ -3523,8 +3667,10 @@ func _bus_only(dir: String) -> void:
 func _chase_only() -> void:
 	for i in 90:
 		await get_tree().physics_frame
-	for k in 3:
-		await _chase_test()
+	if OS.get_environment("CHASE_ONLY_SPIKE") == "":
+		for k in 3:
+			await _chase_test()
+	await _spike_pit_test()
 	get_tree().quit()
 
 

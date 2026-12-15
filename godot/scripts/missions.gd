@@ -9,6 +9,8 @@ extends Node3D
 ##   race     - checkpoints along the street grid against the clock
 ##   escape   - three police stars at once; lose them before the clock runs out
 
+const Chase := preload("res://scripts/chase.gd")
+
 signal finished(title: String, reward: int)
 
 var main: Node
@@ -229,7 +231,8 @@ func _tick_repair(dt: float, pp: Vector3) -> void:
 		if _flat_d(pp, rp) > 3.0 or c.linear_velocity.length() > 5.0:
 			continue
 		var wanted: bool = main.police.stars > 0
-		if c.damage < 0.02 and not wanted:
+		var flat := Chase.is_spiked(c)
+		if c.damage < 0.02 and not wanted and not flat:
 			_at_shop = 0.5
 			if main.engine_level < ENGINE_PRICE.size() and _shop_note_t <= 0.0:
 				_shop_note_t = 4.0
@@ -239,16 +242,17 @@ func _tick_repair(dt: float, pp: Vector3) -> void:
 		if wanted and main.police._unseen < 2.0:
 			main.show_msg("Politsiya sizni ko'rib turibdi: avval ulardan qoching", 3.0)
 			return
-		var cost := 50 + int(c.damage * 300.0) + (100 if wanted else 0)
+		var cost := 50 + int(c.damage * 300.0) + (100 if wanted else 0) + (80 if flat else 0)
 		if main.money < cost:
 			main.show_msg("Ta'mirlash $%d turadi, pulingiz yetmaydi" % cost, 3.0)
 			return
 		main.money -= cost
 		c.repair()
+		Chase.unspike(c)
 		c.repaint(Car.PAINTS[_rng.randi() % Car.PAINTS.size()])
 		if wanted:
 			main.police.reset()
-		main.show_msg("Mashina ta'mirlandi va bo'yaldi: -$%d" % cost + ("  ·  politsiya izingizni yo'qotdi" if wanted else ""), 4.0)
+		main.show_msg("Mashina ta'mirlandi" + (", yangi shinalar qo'yildi" if flat else "") + " va bo'yaldi: -$%d" % cost + ("  ·  politsiya izingizni yo'qotdi" if wanted else ""), 4.0)
 		return
 
 

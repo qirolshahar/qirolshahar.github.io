@@ -29,6 +29,7 @@ var _blue: StandardMaterial3D
 var _officer_scenes: Array = []
 var _car_pool: Array = []      ## ready police cars (dressed, siren attached), parked out of the world
 var _cop_pool: Array = []      ## ready officers: [holder node, model, skeleton]
+const Chase := preload("res://scripts/chase.gd")
 const POOL_CARS := 7            ## up to five chasing, two more for a roadblock
 const POOL_COPS := 8
 const HELI_SPEED := 34.0        ## m/s: a fast car on a straight road can get away from it
@@ -66,6 +67,9 @@ var _work_w := 0.0
 var _work_at := Vector3.ZERO
 var _work_turn := 0.0
 var _work_t := 0.0
+var pit_count := 0               ## PIT manoeuvres the police have put on the player's car (for the chase test)
+var _pit_msg := 0.0
+var _pop_snd: AudioStreamPlayer3D
 var _still_t := 0.0             ## how long the player's car has stood still (officers walk up to it)
 
 
@@ -305,6 +309,26 @@ func _spawn_unit() -> void:
 		return
 
 
+## a chasing car put at a given place and speed (the chase test)
+func spawn_unit_at(pos: Vector3, fwd: Vector3, speed: float) -> bool:
+	if _car_pool.is_empty():
+		return false
+	var pu: Dictionary = _car_pool.pop_back()
+	var c: Car = pu.car
+	c.global_transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), pos)
+	c.process_mode = Node.PROCESS_MODE_PAUSABLE
+	c.visible = true
+	c.freeze = false
+	c.sleeping = false
+	c.linear_velocity = fwd * speed
+	c.angular_velocity = Vector3.ZERO
+	c.reset_physics_interpolation()
+	var sp: AudioStreamPlayer3D = pu.siren
+	sp.play()
+	units.append({"car": c, "stuck": 0.0, "reverse": 0.0, "bar": pu.bar, "siren": sp, "out": false})
+	return true
+
+
 ## a light bar on the roof (the door and bonnet pictures are projected onto the body by Livery)
 func _dress(c: Car) -> Array:
 	var box := AABB()
@@ -352,9 +376,19 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 	var target := _player_pos()
 	var pos := c.global_position
 	var dist := pos.distance_to(target)
+	var pc: Car = main.car
+	# a car on the run is headed off: aim where it will be, not where it is
+	if pc and dist > 12.0:
+		var pv := pc.linear_velocity
+		pv.y = 0.0
+		target += pv * clampf(dist / 30.0, 0.0, 1.5)
 	var wp := target
 	if dist > 28.0:
 		wp = _waypoint(pos, target, c.global_transform.basis.z)
+	u.pit_t = maxf(float(u.get("pit_t", 0.0)) - dt, 0.0)
+	if stars >= 3 and pc and dist < 26.0 and u.reverse <= 0.0 and pc.linear_velocity.length() > 12.0:
+		if _pit(u, c, pc, dt):
+			return
 	var local := c.global_transform.affine_inverse() * wp
 	var ang := atan2(local.x, local.z)
 	var steer := clampf(ang * 1.8, -1.0, 1.0)
@@ -384,6 +418,35 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 	else:
 		u.stuck = maxf(u.stuck - dt, 0.0)
 	c.drive(dt, th, steer, false)
+
+
+## the PIT manoeuvre: come up beside the fleeing car's rear wheel, match its speed, then turn into it so it spins.
+## Returns true when the cruiser is lined up for it this frame (it has been driven).
+func _pit(u: Dictionary, c: Car, pc: Car, dt: float) -> bool:
+	var a := Chase.pit_aim(c, pc, Chase.pit_side(pc))
+	if a.along > 2.0 or a.along < -16.0 or absf(a.across) > 7.0:
+		return false
+	# held up against something: the usual driving backs it off
+	if c.linear_velocity.length() < 2.0 and (c.global_position.distance_to(pc.global_position) > 6.0 or u.stuck > 0.8):
+		u.stuck += dt
+		return false
+	var local := c.global_transform.affine_inverse() * (a.aim as Vector3)
+	var ang := atan2(local.x, local.z)
+	var steer := clampf(ang * 2.2, -1.0, 1.0)
+	var speed := c.linear_velocity.length()
+	var want := pc.linear_velocity.length() + (4.0 if a.along < -3.0 else 1.5)
+	var th := clampf((want - speed) * 0.35, -1.0, 1.0)
+	c.drive(dt, th, steer, false)
+	# alongside the rear wheel, close enough to touch: the nudge
+	if u.pit_t <= 0.0 and a.along > -3.4 and a.along < 0.6 and absf(a.across) < 2.7 and a.across * a.side > 0.8:
+		Chase.pit_push(c, pc, a.side, a.fwd, a.left)
+		u.pit_t = Chase.PIT_COOL
+		pit_count += 1
+		main._play("crash", pc.global_position)
+		if _pit_msg <= 0.0 and main.has_method("show_msg"):
+			main.show_msg("Politsiya mashinangizni urib aylantirdi!", 2.5)
+			_pit_msg = 12.0
+	return true
 
 
 ## the next point on the road grid that leads towards the target
@@ -1164,6 +1227,8 @@ func step(dt: float) -> void:
 	if _regen_t <= 0.0 and health < 100.0:
 		health = minf(health + dt * 4.0, 100.0)
 	var p := _player_pos()
+	_pit_msg = maxf(_pit_msg - dt, 0.0)
+	_tick_spikes(dt)
 	# how many cars come for each level
 	var want: int = [0, 1, 2, 3, 4, 5][stars]
 	_spawn_t -= dt
@@ -1338,10 +1403,95 @@ func try_roadblock(p: Vector3, v: Vector3) -> bool:
 		var o := _spawn_cop(cop_at, true)
 		if not o.is_empty():
 			bk.cops.append(o)
+	_dress_block(bk, center, gy, fwd, side, stars >= 3)
 	blocks.append(bk)
 	if main.has_method("show_msg"):
-		main.show_msg("Oldinda politsiya yo'l to'sig'i!", 3.0)
+		main.show_msg("Oldinda politsiya yo'l to'sig'i!" + ("  Ehtiyot bo'ling: tikanli lenta!" if bk.has("strip") else ""), 3.0)
 	return true
+
+
+## striped barriers in the gaps beside the two cars, and at three stars and up a spike strip laid across the road
+## on the near side of the block
+func _dress_block(bk: Dictionary, center: Vector3, gy: float, fwd: Vector3, side: Vector3, spikes: bool) -> void:
+	var b := Basis(side, Vector3.UP, side.cross(Vector3.UP))
+	bk.props = []
+	for s: float in [-1.0, 1.0]:
+		var at := center + side * s * 7.0
+		var y := _ground_y(at)
+		if is_nan(y):
+			y = gy
+		var rb := RigidBody3D.new()
+		rb.mass = 20.0
+		rb.collision_layer = 1
+		rb.collision_mask = 1
+		var mi := MeshInstance3D.new()
+		mi.mesh = Chase.barrier_mesh()
+		rb.add_child(mi)
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(2.0, 1.2, 0.7)
+		cs.shape = bs
+		cs.position = Vector3(0, 0.6, 0)
+		rb.add_child(cs)
+		add_child(rb)
+		rb.global_transform = Transform3D(b, Vector3(at.x, y + 0.02, at.z))
+		rb.sleeping = true
+		rb.reset_physics_interpolation()
+		bk.props.append(rb)
+	if not spikes:
+		return
+	var sp := center - fwd * 16.0
+	# nothing of the traffic left standing on it
+	for t in main.traffic.cars.duplicate():
+		if (t as TrafficCar).where.distance_to(sp) < 9.0:
+			main.traffic.cars.erase(t)
+			main.traffic._park_car(t)
+	var sy := _ground_y(sp)
+	var est := gy + City.rise(sp) - City.rise(center)
+	if is_nan(sy) or absf(sy - est) > 0.8:
+		sy = est
+	for s: float in [-1.0, 1.0]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = Chase.strip_mesh()
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		var at2 := sp + side * s * (Chase.STRIP_LEN / 2.0 + 0.15)
+		mi.global_transform = Transform3D(b if s > 0.0 else b.rotated(Vector3.UP, PI), Vector3(at2.x, sy + 0.01, at2.z))
+		bk.props.append(mi)
+	bk.strip = {"pos": Vector3(sp.x, sy, sp.z), "fwd": fwd, "side": side}
+
+
+## a car driven over a block's spike strip gets flat tyres; a car on flat tyres shimmies and slides at speed
+func _tick_spikes(_dt: float) -> void:
+	var c: Car = main.car
+	if c == null:
+		return
+	if Chase.is_spiked(c):
+		Chase.wobble(c, _blink)
+		return
+	for bk in blocks:
+		if not bk.has("strip"):
+			continue
+		var st: Dictionary = bk.strip
+		var rel: Vector3 = c.global_position - (st.pos as Vector3)
+		if absf(rel.dot(st.fwd)) < 1.9 and absf(rel.dot(st.side)) < Chase.STRIP_LEN + 0.4 and absf(rel.y) < 2.5:
+			spike_car(c)
+			return
+
+
+func spike_car(c: Car) -> void:
+	Chase.spike(c)
+	c.hit(6.0)
+	if _pop_snd == null:
+		_pop_snd = AudioStreamPlayer3D.new()
+		_pop_snd.stream = Chase.pop_sound()
+		_pop_snd.unit_size = 14.0
+		_pop_snd.volume_db = 4.0
+		add_child(_pop_snd)
+	_pop_snd.global_position = c.global_position
+	_pop_snd.play()
+	if main.has_method("show_msg"):
+		main.show_msg("Shinalar teshildi! Ustaxonada yangi shina qo'yiladi", 4.0)
 
 
 ## the height of whatever is under a point (street, bridge deck or hill); NAN if nothing is there
@@ -1379,6 +1529,11 @@ func _clear_block(bk: Dictionary) -> void:
 				break
 	bk.units.clear()
 	bk.cops.clear()
+	for n in bk.get("props", []):
+		if is_instance_valid(n):
+			(n as Node).queue_free()
+	bk.props = []
+	bk.erase("strip")
 
 
 # ---------------------------------------------------------------- helicopter
