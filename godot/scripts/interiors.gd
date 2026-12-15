@@ -2690,13 +2690,22 @@ func add_home(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	var conc := K.lin("8e8c86")
 	var gx := 12.45
 	b.solid(false, "matte", Vector3(gx, 0.03, 3.0), Vector3(4.6, 0.06, 8.3), K.lin("9a9890"))
-	b.box(false, "matte", Vector3(gx, 0.02, 8.6), Vector3(4.4, 0.04, 3.1), K.lin("a3a19a"))
+	# the drive: from the garage floor down (or up) to the pavement in front, wherever the street lies on its hill
+	var pave: Vector3 = b.root.transform * Vector3(gx, 0, 10.6)
+	var pave_y := City.rise(pave) + City.SIDEWALK_H - b.root.position.y
+	var ra := Vector3(gx, 0.06, 7.1)
+	var rc := Vector3(gx, pave_y + 0.02, 10.6)
+	var rbs := Basis.looking_at(-(rc - ra).normalized(), Vector3.UP)
+	var rmid := (ra + rc) * 0.5 - rbs.y * 0.15
+	K.box(b.st(false, "matte"), Vector3.ZERO, Vector3(4.4, 0.3, ra.distance_to(rc)), K.lin("a3a19a"), 0.0, Transform3D(rbs, rmid))
+	_coll(b, rmid, Vector3(4.4, 0.3, ra.distance_to(rc)), rbs)
 	b.solid(false, "matte", Vector3(14.8, 1.5, 3.0), Vector3(0.3, 3.0, 8.6), wall)
 	b.solid(false, "matte", Vector3(gx, 1.5, -1.15), Vector3(4.9, 3.0, 0.3), wall)
 	b.solid(false, "matte", Vector3(gx, 3.05, 3.0), Vector3(4.9, 0.2, 8.6), K.lin("8c8a86"))
 	b.solid(false, "matte", Vector3(gx, 2.78, 7.0), Vector3(4.9, 0.44, 0.3), wall)
 	b.solid(false, "matte", Vector3(14.75, 1.28, 7.0), Vector3(0.4, 2.56, 0.3), wall)
-	b.box(false, "matte", Vector3(gx + 0.1, 0.3, 7.02), Vector3(4.9, 0.6, 0.34), base)
+	# the plinth only on the pier beside the opening: the drive in stays clear
+	b.box(false, "matte", Vector3(14.75, 0.3, 7.02), Vector3(0.44, 0.6, 0.34), base)
 	b.box(false, "paint", Vector3(gx, 2.55, 7.17), Vector3(4.2, 0.06, 0.06), frame)
 	b.box(false, "paint", Vector3(gx, 3.0, 7.2), Vector3(4.9, 0.08, 0.1), trim)
 	b.box(false, "paint", Vector3(gx, 2.84, 7.16), Vector3(1.6, 0.36, 0.03), K.lin("23272c"))
@@ -2852,10 +2861,10 @@ func _home_tick(dt: float, hero_pos: Vector3) -> void:
 	door.rotation.y = deg_to_rad(100.0) * ease(float(_home.door_t), -1.8)
 	# the garage door: up for the owner on foot nearby, or for any car of theirs coming in or going out
 	var gmid := root.to_global(Vector3(12.45, 1.0, 5.0))
-	var gnear := home_owned and gmid.distance_to(hero_pos) < (9.0 if main.car != null else 5.0)
+	var gnear := home_owned and gmid.distance_to(hero_pos) < (18.0 if main.car != null else 5.0)
 	var gd: AnimatableBody3D = _home.gdoor
 	var was: float = _home.gdoor_t
-	_home.gdoor_t = move_toward(was, 1.0 if gnear else 0.0, dt * 0.7)
+	_home.gdoor_t = move_toward(was, 1.0 if gnear else 0.0, dt * (1.0 if main.car != null else 0.7))
 	gd.rotation.x = PI * 0.5 * _smooth01(float(_home.gdoor_t))
 	if (was <= 0.0 and float(_home.gdoor_t) > 0.0) or (was >= 1.0 and float(_home.gdoor_t) < 1.0):
 		main._play("door_open" if gnear else "door_shut", gmid)

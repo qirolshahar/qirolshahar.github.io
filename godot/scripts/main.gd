@@ -3910,11 +3910,46 @@ func _home_test() -> void:
 			gc.queue_free()
 		else:
 			res.car_ok = false
+		# driving in: the owner's car comes off the road, over the pavement and in through the door as it rises
+		var dc := Car.create("nissan_350z_2003", -1, Color(0.6, 0.06, 0.06))
+		res.drove_in = false
+		if dc:
+			add_child(dc)
+			var din := root.global_transform.basis * Vector3(0, 0, -1)
+			var s0 := root.to_global(Vector3(12.45, 0, 18.0))
+			dc.global_transform = Transform3D(Basis(Vector3.UP, atan2(din.x, din.z)), Vector3(s0.x, police._ground_y(s0) + 0.5, s0.z))
+			dc.reset_physics_interpolation()
+			_seat_in(dc)
+			for i in 30:
+				await tree.physics_frame
+			Input.action_press("move_fwd")
+			var t := 0.0
+			while t < 12.0:
+				await tree.physics_frame
+				t += 1.0 / Engine.physics_ticks_per_second
+				if root.to_local(dc.global_position).z < 3.6:
+					break
+			Input.action_release("move_fwd")
+			res.drive_t = snappedf(t, 0.1)
+			res.drive_door_deg = int(round(rad_to_deg((pl.gdoor as Node3D).rotation.x)))
+			Input.action_press("handbrake")
+			for i in 90:
+				await tree.physics_frame
+			Input.action_release("handbrake")
+			var dl := root.to_local(dc.global_position)
+			res.drive_in = dl.snappedf(0.05)
+			res.drive_dmg = snappedf(dc.damage if "damage" in dc else 0.0, 0.1)
+			res.drove_in = dl.z < 5.6 and dl.z > -0.6 and absf(dl.x - 12.45) < 1.3 and dl.y > -0.3 and dl.y < 0.8
+			_leave_car(0.0)
+			car = null
+			for i in 10:
+				await tree.physics_frame
+			dc.queue_free()
 		var ok: bool = res.locked and res.prompt_buy != "" and res.owned and res.paid == interiors.HOME_PRICE and res.sale_hidden \
 			and res.inside and res.door_deg > 45 and res.prompt_bed != "" and res.no_sleep_wanted and res.hours < 8.0 \
 			and res.health >= 100.0 and res.prompt_sit != "" and res.sat and res.sit_drop > 0.25 and res.stood \
 			and absf(res.stand_drop) < 0.06 and res.chair and res.chair_sat and res.chair_up and res.woke_in and res.woke_up \
-			and res.gdoor_deg > 70 and res.car_ok
+			and res.gdoor_deg > 70 and res.car_ok and res.drove_in
 		print("HOMETEST ", res, " ok=", ok)
 		interiors.set_home_owned(false)
 		money = money0
