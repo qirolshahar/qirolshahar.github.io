@@ -43,6 +43,7 @@ const SPECIAL_LOTS := {
 
 var blocks: Array = []          ## {bx, bz, x0, z0, type}
 var parking_spots: Array = []   ## [Vector3 position, float yaw]
+var deliveries: Array = []      ## [Vector3 position, Vector3 along the kerb] of the crates waiting outside shops
 var spawn_point := Vector3.ZERO
 var lamp_heads := PackedVector3Array()   ## where each street lamp's light is, for the night lights near the player
 var relief: Relief
@@ -55,6 +56,7 @@ var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
 var _rng := RandomNumberGenerator.new()
 var _deco_rng := RandomNumberGenerator.new()   ## its own dice for grass clumps and cafes, so the city's layout stays as it was
+var _kit_rng := RandomNumberGenerator.new()    ## and its own for the crates outside shops (v65), for the same reason
 var _mats := {}
 
 
@@ -170,6 +172,7 @@ func build() -> void:
 		PROP_RANGE = 60.0
 	_rng.seed = 4242
 	_deco_rng.seed = 777
+	_kit_rng.seed = 6565
 	_make_materials()
 	for bx in NB:
 		for bz in NB:
@@ -1358,8 +1361,22 @@ func _build_street_dressing() -> void:
 						cafes.append([lift(cp), dir, nrm])
 				for e in [-1.7, 4.3]:
 					var pp: Vector3 = o + dir * (ct + e) - nrm * 3.4 + Vector3(0, SIDEWALK_H, 0)
-					_prop("planter_box_01.glb", pp, atan2(dir.x, dir.z) + PI * 0.5, 0.45)
+					_prop("planter_box_02.glb" if e > 0.0 and b.type == "mid" else "planter_box_01.glb", pp, atan2(dir.x, dir.z) + PI * 0.5, 0.45)
 					_bush(pp + Vector3(0, 0.36, 0), Vector3(0.78, 0.5, 0.34), _deco_rng.randf() < 0.6, _deco_rng)
+			# a shop's delivery waiting by its door in town: stacked plastic crates (drinks, fruit), a wooden crate or two
+			if (b.type == "down" or b.type == "mid") and _kit_rng.randf() < 0.4:
+				var dt0: float = 35.0 + _kit_rng.randf() * 7.0
+				var dp: Vector3 = o + dir * dt0 - nrm * 3.7 + Vector3(0, SIDEWALK_H, 0)
+				var dyaw := atan2(dir.x, dir.z)
+				deliveries.append([lift(dp), dir])
+				for col in _kit_rng.randi_range(1, 3):
+					var cp: Vector3 = dp + dir * (col * 0.56)
+					var tall := _kit_rng.randi_range(1, 4)
+					var kind := "plastic_crate_02.glb" if _kit_rng.randf() < 0.6 else "plastic_crate_01.glb"
+					for lv in tall:
+						_prop(kind, cp + Vector3(0, lv * 0.25, 0), dyaw + (_kit_rng.randf() - 0.5) * 0.12, 0.3 if lv == 0 else 0.0)
+				if _kit_rng.randf() < 0.5:
+					_prop("wooden_crate_02.glb", dp - dir * 0.9, dyaw + PI * 0.5 + (_kit_rng.randf() - 0.5) * 0.2, 0.4)
 			# parking spots along the kerb on the road side
 			for t in [8.0, 30.0, 52.0]:
 				if _rng.randf() < 0.45:

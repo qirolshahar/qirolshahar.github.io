@@ -320,6 +320,11 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--hometest"):
 		_test_mode = true
 		_home_only()
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--kitshots=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--kitshots="):
+				_kit_shots(a.substr(11))
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--podtest")):
 		_test_mode = true
 		var pd := ""
@@ -3803,6 +3808,31 @@ func _arrest_test(in_car: bool, shots := "") -> void:
 		and unit_moved < 1.5
 	print("ARRESTTEST ", res, " ok=", ok)
 
+## Development check (godot -- --kitshots=dir): pictures of the street things added in v65, crates outside shops
+func _kit_shots(dir: String) -> void:
+	var tree := get_tree()
+	for i in 60:
+		await tree.physics_frame
+	print("KITSHOTS deliveries=", city.deliveries.size())
+	var n := 0
+	for dv in city.deliveries:
+		var p: Vector3 = dv[0]
+		var along: Vector3 = dv[1]
+		var side := along.cross(Vector3.UP)
+		hero.global_position = p + along * 3.5 + side * 0.4 + Vector3(0, 0.3, 0)
+		hero.reset_physics_interpolation()
+		var to := p - hero.global_position
+		cam_yaw = atan2(-to.x, -to.z) + 0.35
+		cam_pitch = -0.18
+		for i in 50:
+			await tree.process_frame
+		get_viewport().get_texture().get_image().save_jpg(dir + "/yashiklar_%d.jpg" % n, 0.85)
+		n += 1
+		if n >= 3:
+			break
+	tree.quit()
+
+
 func _pod_only(dir: String) -> void:
 	for i in 90:
 		await get_tree().physics_frame
@@ -4003,6 +4033,11 @@ func _home_test() -> void:
 			add_child(dc)
 			var din := root.global_transform.basis * Vector3(0, 0, -1)
 			var s0 := root.to_global(Vector3(12.45, 0, 18.0))
+			# a passing car on the road in front would knock the test car off its line: park the ones close by
+			for tc in traffic.cars.duplicate():
+				if (tc as Node3D).global_position.distance_to(s0) < 40.0:
+					traffic.cars.erase(tc)
+					traffic._park_car(tc)
 			dc.global_transform = Transform3D(Basis(Vector3.UP, atan2(din.x, din.z)), Vector3(s0.x, police._ground_y(s0) + 0.5, s0.z))
 			dc.reset_physics_interpolation()
 			_seat_in(dc)
@@ -5303,7 +5338,8 @@ func _cam_only() -> void:
 			last = _cam_sample(st, last)
 		Input.action_release("move_fwd")
 		# a quick pull-in when turning straight into a wall or a shelf is fine; jumping in and out is not
-		var ok: bool = st.blocked == 0 and st.inwall == 0 and st.pops <= 3
+		# small pull-ins allowed per stretch walked: the stair hall's walk up two floors and back down is twice as long
+		var ok: bool = st.blocked == 0 and st.inwall == 0 and st.pops <= 3 + int(st.frames / 2500) and st.max_pop < 2.5
 		all_ok = all_ok and ok
 		st.max_pop = snappedf(st.max_pop, 0.01)
 		print("CAMTEST ", pl.kind, " ", st, " ok=", ok)
