@@ -1137,7 +1137,9 @@ func _prop_kind(file: String) -> Array:
 	if _prop_parts.has(file):
 		return _prop_parts[file]
 	var parts: Array = []
-	var sc := load("res://assets/props/" + file) as PackedScene
+	# v69: a lighter copy of the model (tools/make_lite_props.gd: same look, far fewer triangles) when there is one
+	var lite := "res://props_lite/" + file.get_basename() + ".scn"
+	var sc := load(lite if ResourceLoader.exists(lite) else "res://assets/props/" + file) as PackedScene
 	if sc:
 		var holder := Node3D.new()
 		holder.add_child(sc.instantiate())
@@ -1405,7 +1407,10 @@ func _build_street_dressing() -> void:
 				for col in _kit_rng.randi_range(1, 3):
 					var cp: Vector3 = dp + dir * (col * 0.56)
 					var tall := _kit_rng.randi_range(1, 4)
-					var kind := "plastic_crate_02.glb" if _kit_rng.randf() < 0.6 else "plastic_crate_01.glb"
+					# v69: all stacks use the lighter crate (the other one costs five times the triangles); the draw stays
+					# so the street layout comes out the same
+					_kit_rng.randf()
+					var kind := "plastic_crate_02.glb"
 					for lv in tall:
 						_prop(kind, cp + Vector3(0, lv * 0.25, 0), dyaw + (_kit_rng.randf() - 0.5) * 0.12, 0.3 if lv == 0 else 0.0)
 				if _kit_rng.randf() < 0.5:
