@@ -13,6 +13,8 @@ var model: Node3D
 var skel: Skeleton3D
 var mm: Mocap.Player
 var loco: Loco.Player
+var feet: FootLock
+var _mm_on := 0.0
 var _jump_wait := -1.0     ## a standing jump: the crouch before the push off
 var _air_t := 0.0
 var _lean := 0.0
@@ -67,7 +69,10 @@ func swap_model(name: String) -> Node3D:
 	skel = _find_skel(model)
 	_fit_model()
 	model.rotation.y = yaw
-	mm = Mocap.Player.new(skel) if skel and Mocap.ready and not Loco.ready else null
+	# v76: on the ground the body moves by motion matching on real capture (walks, starts, stops, turns, runs);
+	# the clip player keeps the jumps, landings and the stepping while aiming. Planted feet are pinned.
+	mm = Mocap.Player.new(skel) if skel and Mocap.ready and OS.get_environment("MOVE_OLD") != "1" else null
+	feet = FootLock.new(skel) if mm else null
 	loco = Loco.Player.new(skel, true) if skel and Loco.ready else null
 	look = name
 	return old
@@ -201,7 +206,7 @@ func _physics_process(dt: float) -> void:
 	# lean forward when setting off and up a flight, back a little when pulling up; a braking step after a run
 	var face := Vector3(sin(yaw), 0.0, cos(yaw))
 	var a_fwd := (hv - hv0).dot(face) / maxf(dt, 0.001)
-	var pitch_to := clampf(a_fwd * 0.012, -0.12, 0.09) + 0.07 * maxf(up_k, 0.0) if is_on_floor() and not aim_lock else 0.0
+	var pitch_to := clampf(a_fwd * 0.012 * (1.0 - 0.7 * _mm_on), -0.12, 0.09) + 0.07 * maxf(up_k, 0.0) if is_on_floor() and not aim_lock else 0.0
 	_pitch = lerpf(_pitch, pitch_to, 1.0 - exp(-7.0 * dt))
 	if absf(_pitch) < 0.003:
 		_pitch = 0.0
@@ -256,6 +261,15 @@ func _process(dt: float) -> void:
 			side = Vector2(-l.x, maxf(-l.z, 0.0))
 		loco.side = loco.side.lerp(side, 1.0 - exp(-8.0 * dt))
 		loco.tick(dt, hv.length(), is_on_floor(), velocity.y)
+		if mm:
+			var ground := is_on_floor() and not hold and not aim_lock and loco.air_w < 0.05 and loco.land_w < 0.05 \
+				and loco.jump == 0
+			mm.interval = 0.1
+			mm.tick(dt, yaw, hv, want, hv.length(), ground)
+			_mm_on = mm.w
+			if feet:
+				feet.weight = mm.w if ground else 0.0
+				feet.tick(dt, global_position.y)
 	elif mm:
 		mm.interval = 0.1
 		mm.tick(dt, yaw, hv, want, hv.length(), true)

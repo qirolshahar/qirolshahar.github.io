@@ -163,3 +163,12 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 
 ## Thunderstorm (Godot v75)
 - godot/wx/thunder_0..2.wav: thunder made by the game's own generator (godot/tools/make_thunder.py), no third-party sound.
+
+## Real movement (Godot v76)
+- godot/mo/mm2.* and godot/mo/act.*: motion capture retargeted onto the Rocketbox people (full notes in godot/mo/LICENSE.txt).
+- Walking and standing: 100STYLE dataset, "Neutral" style, by Ian Mason, Sebastian Starke and Taku Komura
+  (https://ianxmason.github.io/100style/), CC BY 4.0.
+- Runs, starts, stops, turns (subjects 104, 9, 16), punching (143_23) and sitting down and getting up (113_15):
+  CMU Graphics Lab Motion Capture Database, BVH conversion by Bruce Hahne. "The data used in this project was
+  obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
+- Changes: retargeted, resampled to 30 fps, mirrored, loops and clips cut, search features added.

@@ -45,6 +45,7 @@ var buses: Buses
 var ring_traffic: RingTraffic
 var mtn_traffic: RingTraffic
 var arsenal: Arsenal
+var fists: Fists                  ## bare-handed punches (real capture), when no gun is in hand
 var seat: Seat
 var posture: Posture
 var police: Police
@@ -170,6 +171,10 @@ func _ready() -> void:
 	arsenal.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(arsenal)
 	arsenal.setup(self, hero, cam)
+	fists = Fists.new()
+	fists.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(fists)
+	fists.setup(self, hero)
 	seat = Seat.new()
 	seat.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(seat)
@@ -338,6 +343,9 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--moveshots"):
 		_test_mode = true
 		_move_shots()
+	elif OS.get_cmdline_user_args().has("--actshots"):
+		_test_mode = true
+		_act_shots()
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--treeshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -478,6 +486,8 @@ func set_look(m: String) -> void:
 	var old := hero.swap_model(m)
 	if old:
 		arsenal.rebind(hero.skel)
+		if fists:
+			fists.rebind(hero.skel)
 		seat.rebind()
 		old.queue_free()
 	_save_progress()
@@ -556,6 +566,8 @@ func _save_test() -> void:
 	var old_model := hero.swap_model("rb_m07")
 	if old_model:
 		arsenal.rebind(hero.skel)
+		if fists:
+			fists.rebind(hero.skel)
 		seat.rebind()
 		old_model.queue_free()
 	_load_progress()
@@ -4231,17 +4243,22 @@ func _home_test() -> void:
 		await _walk_to(root, Vector3(-4.8, 0, 1.7), 6.0)
 		await _walk_to(root, Vector3(-4.8, 0, 3.6), 6.0)
 		res.prompt_sit = interiors.sit_prompt(hero.global_position)
-		var y_stand := hero.model.global_position.y
+		# the hips' height tells whether the body sat (the captured sit lowers the skeleton, not the model)
+		var y_stand := _hips_y()
+		var y_body := hero.global_position.y
 		interiors.try_sit(hero.global_position)
-		await tree.create_timer(1.2).timeout
+		await tree.create_timer(1.6).timeout
 		res.sat = hero.hold and not interiors.sitting.is_empty()
-		res.sit_drop = snappedf(y_stand - hero.model.global_position.y, 0.01)
+		res.sit_drop = snappedf(y_stand - _hips_y(), 0.01)
 		var sl := root.to_local(hero.global_position)
 		res.sit_at = Vector2(sl.x, sl.z).snappedf(0.1)
 		interiors.try_sit(hero.global_position)
-		await tree.create_timer(1.2).timeout
+		# a real get-up takes a little over a second
+		await tree.create_timer(2.0).timeout
 		res.stood = not hero.hold and interiors.sitting.is_empty()
-		res.stand_drop = snappedf(y_stand - hero.model.global_position.y, 0.01)
+		await tree.create_timer(0.5).timeout
+		# standing again at floor height (the hips themselves sway a little in a live idle)
+		res.stand_drop = snappedf(y_body - hero.global_position.y, 0.01)
 		# a kitchen chair too
 		await _walk_to(root, Vector3(-4.8, 0, 1.7), 6.0)
 		await _walk_to(root, Vector3(2.0, 0, 1.7), 6.0)
@@ -4250,13 +4267,13 @@ func _home_test() -> void:
 		await tree.create_timer(1.0).timeout
 		res.chair_sat = hero.hold
 		interiors.stand_up()
-		await tree.create_timer(1.0).timeout
+		await tree.create_timer(2.0).timeout
 		res.chair_up = not hero.hold
 		# waking at home: on the bed's edge, up by themselves after a moment
 		interiors.wake_at_home()
 		await tree.create_timer(0.5).timeout
 		res.woke_in = interiors.inside(pl, hero.global_position) and hero.hold
-		await tree.create_timer(2.6).timeout
+		await tree.create_timer(3.8).timeout
 		res.woke_up = not hero.hold and interiors.sitting.is_empty()
 		# the garage: the owner's car fits, settles on the floor, the door opens for the owner
 		await _walk_to(root, Vector3(-2.4, 0, -1.6), 6.0)
@@ -5775,6 +5792,124 @@ func _cam_clear_len(from: Vector3, n: Vector3, max_len: float, ex: Array[RID], r
 		ex2.append(info.rid)
 		q.exclude = ex2
 	return max_len
+
+
+## Development check (godot --write-movie out.avi --fixed-fps 30 -- --actshots): bare-handed punches into the air and
+## then at a person on the pavement, and sitting down on a chair at home and getting up again, filmed from the side.
+## tests: the height of the hero's hips (the skeleton's root bone) in the world
+func _hips_y() -> float:
+	var sk: Skeleton3D = hero.skel
+	if sk == null:
+		return hero.model.global_position.y
+	var b := sk.find_bone("Hips")
+	if b < 0:
+		b = 0
+	return (sk.global_transform * sk.get_bone_global_pose(b)).origin.y
+
+
+## Prints "ACTSHOTS thrown=.. landed=.. sat=.. stood=..".
+func _act_shots() -> void:
+	var tree := get_tree()
+	for i in 60:
+		await tree.physics_frame
+	daynight.mode = 1
+	daynight.apply(true)
+	weather.set_mode(1)
+	weather._snap()
+	for ch in get_children():
+		if ch is CanvasLayer and (ch as CanvasLayer).layer >= 0:
+			(ch as CanvasLayer).visible = false
+	var mc := Camera3D.new()
+	mc.fov = 50.0
+	add_child(mc)
+	mc.make_current()
+	arsenal.select(0)
+	# 1) four punches into the air, on the pavement by the crossing
+	var p0 := City.lift(Vector3(8.5, City.SIDEWALK_H, 24.0))
+	hero.global_position = p0 + Vector3(0, 0.3, 0)
+	hero.yaw = PI * 0.5
+	hero.cam_yaw = hero.yaw + PI
+	hero.reset_physics_interpolation()
+	var t := 0.0
+	while t < 5.0:
+		await tree.process_frame
+		var dt := get_process_delta_time()
+		t += dt
+		cam_yaw = hero.yaw + PI
+		hero.cam_yaw = cam_yaw
+		fists.force_punch = t > 0.8 and t < 3.8 and fmod(t, 0.5) < 0.25
+		var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+		var side := f.cross(Vector3.UP)
+		mc.global_position = hero.global_position + side * 3.2 + f * 1.2 + Vector3(0, 1.3, 0)
+		mc.look_at(hero.global_position + f * 0.4 + Vector3(0, 1.1, 0), Vector3.UP)
+	fists.force_punch = false
+	# 2) a person on the pavement: step up to them and punch
+	var best: Node3D = null
+	var bd := 1e9
+	for pp in shootable_peds():
+		if pp.visible and pp.state == "walk" and pp.global_position.distance_to(hero.global_position) < bd:
+			bd = pp.global_position.distance_to(hero.global_position)
+			best = pp
+	if best:
+		t = 0.0
+		while t < 3.0:
+			await tree.process_frame
+			var dt := get_process_delta_time()
+			t += dt
+			if t < 0.8:
+				# stand in the person's way, facing them, as a player walking up to someone would
+				var wv: Vector3 = best.vel if "vel" in best else Vector3.ZERO
+				wv.y = 0.0
+				var d := -wv.normalized() if wv.length() > 0.2 else best.global_position - hero.global_position
+				d.y = 0.0
+				d = d.normalized()
+				hero.global_position = best.global_position - d * 1.1 + Vector3(0, 0.05, 0)
+				hero.yaw = atan2(d.x, d.z)
+				hero.reset_physics_interpolation()
+			# the camera stays behind the hero (the game copies its own camera angle onto the hero each frame)
+			cam_yaw = hero.yaw + PI
+			hero.cam_yaw = cam_yaw
+			fists.force_punch = t > 0.8 and t < 1.0
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var side := f.cross(Vector3.UP)
+			mc.global_position = hero.global_position + side * 3.4 + f * 0.8 + Vector3(0, 1.4, 0)
+			mc.look_at(hero.global_position + f * 0.6 + Vector3(0, 1.0, 0), Vector3.UP)
+	fists.force_punch = false
+	# 3) at home: sit down on a chair, stay a moment, get up
+	var seat := {}
+	for pl in interiors.places:
+		if pl.kind == "home":
+			for st in interiors.seats:
+				if st.root == pl.root and float(st.h) < 0.55 and float(st.h) > 0.38:
+					seat = st
+					break
+	var sat := false
+	var stood := false
+	if not seat.is_empty():
+		var root: Node3D = seat.root
+		var hip: Vector3 = root.to_global(seat.hip)
+		var f: Vector3 = root.global_basis * Vector3(sin(seat.yaw), 0, cos(seat.yaw))
+		f.y = 0.0
+		f = f.normalized()
+		hero.global_position = hip + f * 0.7 + Vector3(0, 0.05, 0)
+		hero.yaw = atan2(-f.x, -f.z)
+		hero.reset_physics_interpolation()
+		var side := f.cross(Vector3.UP)
+		for i in 20:
+			await tree.process_frame
+		interiors.sit_on(seat, false, 3.2)
+		t = 0.0
+		while t < 8.0:
+			await tree.process_frame
+			t += get_process_delta_time()
+			if interiors.sitting.get("phase", "") == "on":
+				sat = true
+			if sat and interiors.sitting.is_empty():
+				stood = true
+			mc.global_position = hip + side * 2.3 + f * 1.3 + Vector3(0, 1.2, 0)
+			mc.look_at(hip + f * 0.3 + Vector3(0, 0.7, 0), Vector3.UP)
+	print("ACTSHOTS thrown=%d landed=%d sat=%s stood=%s cap=%s" % [fists.thrown, fists.landed, sat, stood, Acts.sit_ready()])
+	tree.quit()
 
 
 ## Development check (godot --write-movie out.avi --fixed-fps 30 -- --moveshots): the player standing, walking,

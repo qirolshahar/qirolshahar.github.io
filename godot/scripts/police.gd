@@ -62,6 +62,12 @@ var _sit_on := false
 var _sit_y0 := 0.0
 var _sit_hip := 0.95
 var _sit_h := 0.45
+var _sit_layer: Acts.Layer = null   ## the captured sit-down / get-up (CMU 113_15), when its data is there
+var _sit_f := 0.0                   ## frame into that clip
+var _sit_idle := 0.0
+var _sit_m0 := Vector3.ZERO
+var _sit_fade := 0.0
+var _sit_last := 0.0
 var hero_work := {}             ## hands-on work at the bank vault: at (world point), w, turn (dial angle) / wiggle (drill)
 var _work_w := 0.0
 var _work_at := Vector3.ZERO
@@ -964,6 +970,9 @@ func _sit_pose(dt: float) -> void:
 	var sk: Skeleton3D = hero.skel
 	if m == null:
 		return
+	if Acts.sit_ready() and sk and OS.get_environment("MOVE_OLD") != "1":
+		_sit_capture(dt, hero, m, sk)
+		return
 	if not hero_sit.is_empty() and hero_sit.get("instant", false):
 		hero_sit.erase("instant")
 		_sit_w = 1.0
@@ -1010,6 +1019,68 @@ func _sit_pose(dt: float) -> void:
 		_aim(sk, a, fa, el - sh, w)
 		var el2 := sk.global_transform * sk.get_bone_global_pose(fa).origin
 		_aim(sk, fa, hd, knee - el2, w)
+
+
+## sitting down and getting up as captured from a real person (CMU 113_15): the whole body follows the clip, the
+## hips' travel over the floor moves the model, and the seated hips are lifted or lowered onto this seat's height.
+## The interiors hold the hero on the seat's floor spot meanwhile, and let go when the get-up has played.
+const SIT_RATE := 1.2
+
+func _sit_capture(dt: float, hero: Hero, m: Node3D, sk: Skeleton3D) -> void:
+	var c: Dictionary = Acts.clips.sit
+	var st: Dictionary = main.interiors.sitting
+	if _sit_layer == null or _sit_layer.skel != sk:
+		_sit_layer = Acts.Layer.new(sk)
+	var sf := float(c.seat_from)
+	var so := float(c.seat_to)
+	var last := float(int(c.b) - int(c.a)) - 1.001
+	if st.is_empty() or (st.get("phase", "") == "out" and not st.has("cap")):
+		if _sit_on:
+			# up again: the interiors moved the hero to where the clip's feet stand; the model goes back on him
+			_sit_on = false
+			m.position = _sit_m0
+			_sit_fade = 1.0
+		if _sit_fade > 0.0:
+			_sit_fade = maxf(_sit_fade - dt * 5.0, 0.0)
+			var k := _sit_fade * _sit_fade
+			_sit_layer.apply(float(c.a) + _sit_last, k)
+		_sit_w = 0.0
+		return
+	if not _sit_on:
+		_sit_on = true
+		_sit_fade = 0.0
+		_sit_m0 = m.position
+		_sit_f = 0.0
+		_sit_idle = 0.0
+		_sit_w = 0.0
+		if st.get("phase", "") == "on":
+			_sit_f = sf + 4.0
+			_sit_w = 1.0
+	if not hero_sit.is_empty():
+		_sit_h = float(hero_sit.h)
+	if st.get("phase", "") == "out":
+		if _sit_f < so:
+			_sit_f = so - 3.0
+		_sit_f = minf(_sit_f + dt * 30.0 * SIT_RATE, last)
+	elif _sit_f < sf + 4.0:
+		_sit_f = minf(_sit_f + dt * 30.0 * SIT_RATE, sf + 4.0)
+	else:
+		# seated: the captured sitting frames to and fro, slowly (small shifts of weight, never a frozen pose)
+		_sit_idle += dt * 30.0 * 0.45
+		var span := maxf(so - 3.0 - (sf + 4.0), 1.0)
+		var ph := fmod(_sit_idle, span * 2.0)
+		_sit_f = sf + 4.0 + (ph if ph < span else span * 2.0 - ph)
+	_sit_last = _sit_f
+	_sit_w = move_toward(_sit_w, 1.0, dt * 3.0)
+	var w := _smooth(0.0, 1.0, _sit_w)
+	var f := float(c.a) + _sit_f
+	_sit_layer.apply(f, w)
+	_sit_layer.apply_hips(f, w)
+	var i := clampi(int(_sit_f), 0, (c.k as Array).size() - 1)
+	var o: Array = c.off[i]
+	var down := float(c.k[i])
+	var lift := (_sit_h + 0.1 - float(c.low)) * down
+	m.position = _sit_m0 + (Basis(Vector3.UP, hero.yaw) * Vector3(float(o[0]), 0.0, float(o[1]))) * w + Vector3(0, lift * w, 0)
 
 
 ## both hands on the vault's lock: turning the dial (the hands follow it round a little) or holding the drill steady

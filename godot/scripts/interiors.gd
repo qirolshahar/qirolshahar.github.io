@@ -2567,9 +2567,9 @@ func add_home(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	# living room: a real sofa facing the TV on the left wall, an armchair and a pouf round a low table, a floor lamp
 	_prop(b.root, "sofa_03", Vector3(-3.95, F, 3.6), -PI * 0.5)
 	_coll(b, Vector3(-3.95, F + 0.4, 3.6), Vector3(0.9, 0.8, 2.6))
-	_seat(b.root, Vector3(-4.05, F, 2.75), -PI * 0.5, 0.44)
+	_seat(b.root, Vector3(-4.05, F, 2.95), -PI * 0.5, 0.44)
 	_seat(b.root, Vector3(-4.05, F, 3.6), -PI * 0.5, 0.44)
-	_seat(b.root, Vector3(-4.05, F, 4.45), -PI * 0.5, 0.44)
+	_seat(b.root, Vector3(-4.05, F, 4.25), -PI * 0.5, 0.44)
 	_prop(b.root, "modern_arm_chair_01", Vector3(-6.3, F, 1.05), 0.25)
 	_coll(b, Vector3(-6.3, F + 0.4, 1.0), Vector3(0.8, 0.8, 0.8))
 	_seat(b.root, Vector3(-6.27, F, 1.15), 0.25, 0.44)
@@ -3011,6 +3011,9 @@ func stand_up() -> void:
 	sitting.from = main.hero.global_position
 	# a step out in front of the seat, onto the floor the seat stands on
 	sitting.to = hip + f * float((sitting.seat as Dictionary).get("out", 0.65))
+	if Acts.sit_ready() and OS.get_environment("MOVE_OLD") != "1":
+		sitting.from = hip
+		sitting.cap = Acts.sit_out_time(Police.SIT_RATE)
 	main.police.hero_sit = {}
 
 
@@ -3035,6 +3038,25 @@ func _sit_tick(dt: float) -> void:
 					or main.car != null or main.arrested:
 				stand_up()
 		"out":
+			if sitting.has("cap"):
+				# the captured get-up plays on the seat's spot; then the hero stands where its feet are
+				hero.global_position = sitting.from
+				if t >= float(sitting.cap):
+					var stood := (sitting.from as Vector3) + Basis(Vector3.UP, hero.yaw) * Acts.sit_end_off()
+					hero.global_position = stood
+					hero.reset_physics_interpolation()
+					# a seat at a table: one more short step back from it before walking off
+					var clear := (sitting.to as Vector3) - stood
+					clear.y = 0.0
+					if clear.dot(sitting.f) > 0.1:
+						sitting.erase("cap")
+						sitting.from = stood
+						sitting.t = 0.25
+						return
+					hero.hold = false
+					hero.velocity = Vector3.ZERO
+					sitting = {}
+				return
 			var k := _smooth01(clampf((t - 0.25) / 0.45, 0.0, 1.0))
 			hero.global_position = (sitting.from as Vector3).lerp(sitting.to, k)
 			if t >= 0.72:

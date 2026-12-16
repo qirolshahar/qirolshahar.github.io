@@ -1,0 +1,16 @@
+mm2.f32.dat / mm2.meta.dat (walking, running, starts, stops and turns for motion matching) and act.f32.dat /
+act.meta.dat (punches, boxing guard, sitting down on a chair and getting up)
+
+1) Frames 0-9179 of mm2 and the standing idle: the 100STYLE dataset ("Neutral" style) - Ian Mason, Sebastian
+Starke, Taku Komura, "Real-Time Style Modelling of Human Locomotion via Feature-Wise Transformations and Local Motion
+Phases" (2022), https://ianxmason.github.io/100style/ - Creative Commons Attribution 4.0 International (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/
+
+2) Everything else: the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu), in the BVH conversion by
+Bruce Hahne (cgspeed.com). Subjects 104, 9 and 16 (walks, jogs, runs, starts, stops, turns), 143 trial 23
+(punching) and 113 trial 15 (sit in chair and get up). The database may be used freely, including commercially.
+"The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from
+NSF EIA-0196217."
+
+Changes for this game: retargeted onto the Microsoft Rocketbox skeleton, resampled to 30 fps, mirrored left/right,
+running cycles looped, punch and sitting clips cut out of the takes, feature vectors added for the search.

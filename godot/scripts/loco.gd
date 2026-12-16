@@ -64,6 +64,7 @@ static func load_data() -> bool:
 		if not ap.has_animation(name):
 			continue
 		clips[name] = _bake(ap.get_animation(name), sk, xf, up_s, metres)
+	_real_loops(sk, xf, up_s, metres)
 	inst.free()
 	# the run's average pose, for the sprint
 	var rc: Dictionary = clips["Run"]
@@ -79,6 +80,58 @@ static func load_data() -> bool:
 		run_mean.append(Quaternion(acc.x, acc.y, acc.z, acc.w))
 	ready = clips.has("Idle") and clips.has("Walk")
 	return ready
+
+
+## v76: the walk, the run and the standing idle come from real capture loops (CMU subject 104, 100STYLE idle),
+## the same people's movement the player's motion matching uses; bones the capture lacks keep the old clip
+static func _real_loops(sk: Skeleton3D, xf: Transform3D, up_s: Vector3, metres: float) -> void:
+	if OS.get_environment("MOVE_OLD") == "1" or not Mocap.load_data():
+		return
+	var meta = JSON.parse_string(FileAccess.get_file_as_string("res://mo/mm2.meta.dat"))
+	if meta == null or not (meta as Dictionary).has("loops"):
+		return
+	var shift := Vector3.ZERO      ## the capture keeps the feet under the body's centre; move the other clips to match
+	var first := true
+	for name in meta.loops:
+		if not clips.has(name):
+			continue
+		var r: Array = meta.loops[name]
+		var a := int(r[0])
+		var n := int(r[1]) - a
+		var old: Dictionary = clips[name]
+		var rotd := PackedFloat32Array()
+		rotd.resize(n * nb * 4)
+		var hp := PackedVector3Array()
+		hp.resize(n)
+		var map := PackedInt32Array()
+		for b in nb:
+			map.append(Mocap.bones.find(bones[b]))
+		for f in n:
+			var of := int(float(f) / float(n) * float(old.n)) % int(old.n)
+			for b in nb:
+				var q: Quaternion = Mocap.pose(a + f, 0.0, map[b]) if map[b] >= 0 else rot(old, of, b)
+				var o := (f * nb + b) * 4
+				rotd[o] = q.x
+				rotd[o + 1] = q.y
+				rotd[o + 2] = q.z
+				rotd[o + 3] = q.w
+			var i3 := (a + f) * 3
+			hp[f] = Vector3(Mocap.HP[i3], Mocap.HP[i3 + 1], Mocap.HP[i3 + 2])
+		var mean := Vector3.ZERO
+		for f in n:
+			mean += hp[f]
+		mean /= float(n)
+		if first:
+			first = false
+			shift = mean - up_s * mean.dot(up_s)
+			for k in clips:
+				var ch: PackedVector3Array = clips[k].hp
+				for f in ch.size():
+					ch[f] += shift
+				clips[k].hp = ch
+		var c := {"n": n, "len": float(n) / FPS, "rot": rotd, "hp": hp, "speed": 0.0, "ph0": 0.0}
+		_measure(c, sk, xf, metres)
+		clips[name] = c
 
 
 static func _find_ap(n: Node) -> AnimationPlayer:
