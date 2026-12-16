@@ -330,6 +330,11 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--carshots="):
 				_car_shots(a.substr(11))
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--treeshots=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--treeshots="):
+				_tree_shots(a.substr(12))
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--kitshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -3828,6 +3833,47 @@ func _arrest_test(in_car: bool, shots := "") -> void:
 	print("ARRESTTEST ", res, " ok=", ok)
 
 ## Development check (godot -- --kitshots=dir): pictures of the street things added in v65, crates outside shops
+## Development check (godot -- --treeshots=dir; TREES_OLD=1 for the trees as before v71): the same four daytime
+## views of the city's trees (the boulevard, a street corner, a park, and over the roofs), each with the triangles
+## and draws the camera asked for
+func _tree_shots(dir: String) -> void:
+	var tree := get_tree()
+	for i in 60:
+		await tree.physics_frame
+	daynight.mode = 1
+	daynight.apply(true)
+	var park := Vector3.ZERO
+	for b in city.blocks:
+		if b.type == "park":
+			park = Vector3(b.x0 + 35.0, 0.18, b.z0 + 35.0)
+			break
+	var spots := [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12],
+		["park", City.lift(park + Vector3(-42.0, 0.0, -42.0)), atan2(42.0, 42.0), -0.04]]
+	var vp := get_viewport()
+	for s in spots:
+		hero.global_position = s[1] + Vector3(0, 0.3, 0)
+		hero.reset_physics_interpolation()
+		cam_yaw = s[2]
+		cam_pitch = s[3]
+		for i in 90:
+			await tree.process_frame
+		vp.get_texture().get_image().save_jpg(dir + "/" + s[0] + ".jpg", 0.85)
+		print("TREESHOT %s tris=%d draws=%d" % [s[0], vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+			vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)])
+	# over the roofs, looking across the park toward the city
+	test_cam = true
+	cam.global_position = City.lift(park + Vector3(-150.0, 0.0, -150.0)) + Vector3(0, 45.0, 0)
+	cam.look_at(City.lift(park) + Vector3(0, 0.0, 0), Vector3.UP)
+	for i in 60:
+		await tree.process_frame
+	vp.get_texture().get_image().save_jpg(dir + "/tepadan.jpg", 0.85)
+	print("TREESHOT tepadan tris=%d draws=%d" % [vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+		vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)])
+	test_cam = false
+	print("TREESHOTS done")
+	tree.quit()
+
+
 func _kit_shots(dir: String) -> void:
 	var tree := get_tree()
 	for i in 60:

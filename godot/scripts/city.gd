@@ -967,6 +967,8 @@ func _build_buildings() -> void:
 # ---------------------------------------------------------------- parks, trees, props
 ## Trees are drawn as MultiMeshes, one set per 3x3 blocks so the far ones can be culled.
 var _tree_parts := {}      ## kind -> Array of [Mesh, Transform3D, Material]
+var _tree_imp := {}        ## kind -> the tree's picture on crossed cards (v71), drawn past TREE_NEAR
+var TREE_NEAR := 135.0     ## blocks of trees whose middle is nearer than this are drawn in full 3D
 var _tree_xf := {}         ## "kind|chunk" -> Array of Transform3D
 var _tree_body: StaticBody3D
 var _tree_shape: CylinderShape3D
@@ -993,13 +995,22 @@ func _tree_kind(kind: String) -> Array:
 		leaf.roughness = 0.8
 		leaf.backlight_enabled = true
 		leaf.backlight = Color(0.24, 0.28, 0.13)
-		var holder := Node3D.new()
-		var root := sc.instantiate() as Node3D
-		holder.add_child(root)
-		for mi in Car._meshes(root):
-			var nm := (String(mi.name) + String(mi.get_parent().name)).to_lower()
-			parts.append([(mi as MeshInstance3D).mesh, Car._rel_xform(mi, holder), leaf if nm.contains("leaf") else bark])
-		holder.free()
+		# v71: lighter copies (tools/make_lite_trees.gd): a simpler trunk, half the leaf cards made bigger, and a
+		# picture of the tree on two crossed cards for the trees further away
+		var lite := "res://props_lite/tree_" + kind + "_"
+		if OS.get_environment("TREES_OLD") != "1" and ResourceLoader.exists(lite + "bark.res") \
+				and ResourceLoader.exists(lite + "leaf.res") and ResourceLoader.exists(lite + "imp.res"):
+			parts.append([load(lite + "bark.res"), Transform3D(), bark])
+			parts.append([load(lite + "leaf.res"), Transform3D(), leaf])
+			_tree_imp[kind] = load(lite + "imp.res")
+		else:
+			var holder := Node3D.new()
+			var root := sc.instantiate() as Node3D
+			holder.add_child(root)
+			for mi in Car._meshes(root):
+				var nm := (String(mi.name) + String(mi.get_parent().name)).to_lower()
+				parts.append([(mi as MeshInstance3D).mesh, Car._rel_xform(mi, holder), leaf if nm.contains("leaf") else bark])
+			holder.free()
 	_tree_parts[kind] = parts
 	return parts
 
@@ -1050,6 +1061,24 @@ func _flush_trees() -> void:
 	for key in _tree_xf:
 		var kind: String = String(key).get_slice("|", 0)
 		var xfs: Array = _tree_xf[key]
+		var near := minf(TREE_NEAR, TREE_RANGE * 0.7)
+		var imp: Mesh = _tree_imp.get(kind) if _tree_kind(kind).size() > 0 else null
+		if imp != null:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = imp
+			mm.instance_count = xfs.size()
+			for i in xfs.size():
+				mm.set_instance_transform(i, xfs[i])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.visibility_range_begin = near
+			mmi.visibility_range_begin_margin = 20.0
+			mmi.visibility_range_end = TREE_RANGE
+			mmi.visibility_range_end_margin = 30.0
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			add_child(mmi)
 		for part in _tree_kind(kind):
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -1060,8 +1089,8 @@ func _flush_trees() -> void:
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.material_override = part[2]
-			mmi.visibility_range_end = TREE_RANGE
-			mmi.visibility_range_end_margin = 30.0
+			mmi.visibility_range_end = near if imp != null else TREE_RANGE
+			mmi.visibility_range_end_margin = 20.0 if imp != null else 30.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			add_child(mmi)
 	_tree_xf.clear()

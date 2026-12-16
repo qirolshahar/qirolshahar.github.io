@@ -84,6 +84,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 ## Trees and park grass (assets/trees)
 - `linden.glb`: "Linden" by asiam on Sketchfab (https://sketchfab.com/3d-models/linden-5d2541d5e24f424ca87f610955eebc9d), CC-BY-4.0.
 - `poplar.glb`: "POPLAR TREE - HIGHT TEXTURE LOW-POLY MODEL" by evseevdaniil0011 on Sketchfab (https://sketchfab.com/3d-models/poplar-tree-hight-texture-low-poly-model-ec7c1d301bbc43dca5fe5f0650148d13), CC-BY-4.0.
+- godot/props_lite/tree_*.res (Godot v71): lighter copies of the same two trees (fewer trunk triangles, fewer and larger leaf cards) and pictures of them on crossed cards for far trees, made from the models above by tools/make_lite_trees.gd; same authors and CC-BY-4.0 licences.
 - Both modified here: flattened into bark + leaf parts, scaled to metres, textures resized to 512 px (WebP / JPEG); drawn with a small wind sway.
 - `grass_tuft.webp`: grass clumps cut from Poly Haven "Grass Medium 01" (https://polyhaven.com/a/grass_medium_01), CC0.
 - Sound effects (assets/sfx/fx: pistol, rifle, shotgun, boom, crash, punch, door_open, door_shut, horn): generated for this game with ElevenLabs Sound Effects, trimmed and level-matched.
