@@ -1,0 +1,201 @@
+class_name NightGlow
+extends Node3D
+## The city's night light that does not cost real lights: a warm circle on the ground under every street lamp and
+## a soft glow round its head, and for the cars near you their headlights' glow, the white patch the beams throw on
+## the road and red tail lights. Two shaders and a handful of draws for the whole city, so built-in graphics get the
+## full night street too; DayNight keeps its few real lights for the lamps and cars right next to the player.
+
+const LAMP_COL := Color(1.0, 0.72, 0.42)
+const HEAD_COL := Color(1.0, 0.95, 0.85)
+const SHOP_COL := Color(1.0, 0.9, 0.75)
+const TAIL_COL := Color(1.0, 0.08, 0.04)
+const MAX_CARS := 28
+const CAR_RANGE := 140.0
+
+var main: Node
+var night := 0.0
+var _pool_mat: ShaderMaterial
+var _halo_mat: ShaderMaterial
+var _lamp_pools: MultiMeshInstance3D
+var _lamp_halos: MultiMeshInstance3D
+var _car_pools: MultiMeshInstance3D
+var _car_halos: MultiMeshInstance3D
+var _built := false
+var lamp_count := 0           ## tests read these
+var shop_count := 0
+var car_lit := 0
+var force_off := false        ## pictures: the same view with and without the glow
+
+
+func setup(m: Node) -> void:
+	main = m
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_pool_mat = ShaderMaterial.new()
+	_pool_mat.shader = load("res://shaders/night_pool.gdshader")
+	_halo_mat = ShaderMaterial.new()
+	_halo_mat.shader = load("res://shaders/night_halo.gdshader")
+	_car_pools = _mmi(_plane(), _pool_mat, MAX_CARS)
+	_car_halos = _mmi(_quad(), _halo_mat, MAX_CARS * 4)
+
+
+func _plane() -> Mesh:
+	var p := PlaneMesh.new()
+	p.size = Vector2(1, 1)
+	return p
+
+
+func _quad() -> Mesh:
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	return q
+
+
+func _mmi(mesh: Mesh, mat: Material, n: int) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = n
+	mm.visible_instance_count = 0
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-2000, -200, -2000), Vector3(4000, 800, 4000))
+	mi.visible = false
+	add_child(mi)
+	return mi
+
+
+## the lamps are placed once, the first time night comes: the ground under each head is found by a ray down
+func _build_lamps() -> void:
+	_built = true
+	var heads: PackedVector3Array = main.city.lamp_heads
+	var space := get_world_3d().direct_space_state
+	var shops: Array = main.city._gen.shop_fronts if main.city._gen else []
+	var n := heads.size()
+	var ns := shops.size()
+	var pools := MultiMesh.new()
+	pools.transform_format = MultiMesh.TRANSFORM_3D
+	pools.use_colors = true
+	pools.use_custom_data = true
+	pools.mesh = _plane()
+	pools.instance_count = n + ns
+	var halos := MultiMesh.new()
+	halos.transform_format = MultiMesh.TRANSFORM_3D
+	halos.use_colors = true
+	halos.use_custom_data = true
+	halos.mesh = _quad()
+	halos.instance_count = n
+	for i in n:
+		var h := heads[i]
+		var gy := h.y - 8.45
+		var q := PhysicsRayQueryParameters3D.create(h - Vector3(0, 0.6, 0), h - Vector3(0, 11.0, 0))
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var y: float = (hit.position as Vector3).y
+			# something high under the lamp (a car, a shelter roof) is not the road: keep the pole's foot
+			if y < h.y - 7.0:
+				gy = y
+		pools.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
+		pools.set_instance_color(i, LAMP_COL * 0.55)
+		pools.set_instance_custom_data(i, Color(0, 0, 0, 0))
+		halos.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(2.6, 2.6, 2.6)), h - Vector3(0, 0.15, 0)))
+		halos.set_instance_color(i, LAMP_COL * 0.75)
+		halos.set_instance_custom_data(i, Color(0, 0, 0, 0))
+	# the light of every lit shop window spilling onto the pavement in front of it
+	for j in ns:
+		var sx: Transform3D = shops[j]
+		var out := sx.basis.z.normalized()
+		var right := sx.basis.x.normalized()
+		var c := sx.origin + out * 0.8
+		pools.set_instance_transform(n + j, Transform3D(Basis(right * 5.5, Vector3.UP, out * 5.5), Vector3(c.x, sx.origin.y + 0.05, c.z)))
+		pools.set_instance_color(n + j, SHOP_COL * 0.13)
+		pools.set_instance_custom_data(n + j, Color(0, 0, 0, 0))
+	shop_count = ns
+	_lamp_pools = _mmi(_plane(), _pool_mat, 1)
+	_lamp_pools.multimesh = pools
+	_lamp_halos = _mmi(_quad(), _halo_mat, 1)
+	_lamp_halos.multimesh = halos
+	lamp_count = n
+	if main._test_mode:
+		print("NIGHTGLOW lamps=%d shops=%d" % [n, ns])
+
+
+func set_night(k: float) -> void:
+	night = k
+	_pool_mat.set_shader_parameter("night", k)
+	_halo_mat.set_shader_parameter("night", k)
+	var on := k > 0.03 and OS.get_environment("NIGHTGLOW") != "0" and not force_off
+	if on and not _built:
+		_build_lamps()
+	for mi in [_lamp_pools, _lamp_halos, _car_pools, _car_halos]:
+		if mi:
+			(mi as MultiMeshInstance3D).visible = on
+
+
+## every frame at night: the lights of the cars nearest the camera
+func step() -> void:
+	if night <= 0.03 or not _built or not _car_pools.visible:
+		car_lit = 0
+		return
+	var focus: Vector3 = main.cam.global_position if main.cam else Vector3.ZERO
+	var cand: Array = []
+	var r2 := CAR_RANGE * CAR_RANGE
+	if main.car and is_instance_valid(main.car):
+		cand.append([-1.0, main.car])
+	for t in main.traffic.cars:
+		if is_instance_valid(t) and t.visible:
+			var d: float = (t as Node3D).global_position.distance_squared_to(focus)
+			if d < r2:
+				cand.append([d, t])
+	if main.ring_traffic:
+		for it in main.ring_traffic.items:
+			var c = it.get("car") if it is Dictionary else null
+			if c is Node3D and is_instance_valid(c) and (c as Node3D).is_visible_in_tree():
+				var d: float = (c as Node3D).global_position.distance_squared_to(focus)
+				if d < r2:
+					cand.append([d, c])
+	for u in main.police.units:
+		var c = u.car
+		if is_instance_valid(c):
+			cand.append([(c as Node3D).global_position.distance_squared_to(focus), c])
+	cand.sort_custom(func(a, b): return a[0] < b[0])
+	var pools := _car_pools.multimesh
+	var halos := _car_halos.multimesh
+	var np := 0
+	var nh := 0
+	for e in cand:
+		if np >= MAX_CARS:
+			break
+		var c: Node3D = e[1]
+		if c.is_queued_for_deletion():
+			continue
+		# where the car is drawn this frame (physics moves it between frames)
+		var xf := c.get_global_transform_interpolated()
+		var b := xf.basis.orthonormalized()
+		var fwd := b.z
+		var clen: float = c.get("length") if c.get("length") != null else 4.5
+		var hw: float = c.get("half_width") if c.get("half_width") != null else 0.9
+		# the beams' patch on the road ahead
+		var pb := Basis(b.x * hw * 2.6, b.y, fwd * 15.0)
+		pools.set_instance_transform(np, Transform3D(pb, xf * Vector3(0, 0.06, clen * 0.5 + 7.6)))
+		pools.set_instance_color(np, HEAD_COL * 0.4)
+		pools.set_instance_custom_data(np, Color(1, 0, 0, 0))
+		np += 1
+		# two headlights and two tail lights
+		for s in [-1.0, 1.0]:
+			if nh + 2 > halos.instance_count:
+				break
+			halos.set_instance_transform(nh, Transform3D(Basis().scaled(Vector3.ONE * 1.5), xf * Vector3(s * hw * 0.68, 0.72, clen * 0.5 - 0.05)))
+			halos.set_instance_color(nh, HEAD_COL * 0.8)
+			halos.set_instance_custom_data(nh, Color(fwd.x, fwd.y, fwd.z, 1.0))
+			nh += 1
+			halos.set_instance_transform(nh, Transform3D(Basis().scaled(Vector3.ONE * 0.9), xf * Vector3(s * hw * 0.74, 0.85, -clen * 0.5 + 0.05)))
+			halos.set_instance_color(nh, TAIL_COL * 0.7)
+			halos.set_instance_custom_data(nh, Color(-fwd.x, -fwd.y, -fwd.z, 1.0))
+			nh += 1
+	pools.visible_instance_count = np
+	halos.visible_instance_count = nh
+	car_lit = np

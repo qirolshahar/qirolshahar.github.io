@@ -63,6 +63,7 @@ var _wall_mat := {}   ## style -> ShaderMaterial
 var _mod_mat: ShaderMaterial
 var _unit_box: ArrayMesh
 var bodies: StaticBody3D
+var shop_fronts: Array[Transform3D] = []   ## every shop window (basis: right, up, out): NightGlow lights the pavement in front
 
 
 func _init(c: Node3D, is_light: bool) -> void:
@@ -300,6 +301,8 @@ func _mod(sname: String, module: String, chunk: Vector2i, xf: Transform3D, custo
 	if not _mods.has(key):
 		_mods[key] = []
 	(_mods[key] as Array).append([xf, custom])
+	if module == "shop":
+		shop_fronts.append(xf)
 
 
 # ---------------------------------------------------------------- drawing

@@ -18,6 +18,7 @@ var _sky_hours := -100.0
 var _lamps: Array[OmniLight3D] = []
 var _heads: Array[SpotLight3D] = []
 var _day_sky := {}
+var glow: NightGlow
 static var sky_updates := 0
 
 
@@ -26,6 +27,9 @@ func setup(m: Node) -> void:
 	var sm := main.env.sky.sky_material as ShaderMaterial
 	_day_sky = {"top": sm.get_shader_parameter("sky_top_color"), "hor": sm.get_shader_parameter("sky_horizon_color"),
 		"gh": sm.get_shader_parameter("ground_horizon_color"), "gb": sm.get_shader_parameter("ground_bottom_color")}
+	glow = NightGlow.new()
+	main.add_child(glow)
+	glow.setup(main)
 	if not main._light():
 		# the sky's lighting is rebuilt over a few frames instead of in one go when its colours change
 		main.env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -58,6 +62,8 @@ func step(dt: float) -> void:
 	if _light_t <= 0.0:
 		_light_t = 0.25
 		apply(false)
+	# the cars' glows ride with the cars every frame (the real lights above move only four times a second)
+	glow.step()
 
 
 ## sun height in degrees: up at 6:00, highest at 12:30, down at 19:00; below the horizon at night
@@ -151,6 +157,7 @@ func apply(force: bool) -> void:
 	Car.night_k = night
 	for hm in Car.head_mats:
 		(hm as StandardMaterial3D).emission_energy_multiplier = night * 5.0
+	glow.set_night(night)
 	_place_lights()
 
 

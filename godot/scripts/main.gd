@@ -3227,6 +3227,15 @@ func _shots(dir: String) -> void:
 		if OS.get_environment("SHOT_DEBUG") != "":
 			print("SHOTCAM ", v[0], " cam=", get_viewport().get_camera_3d().global_position, " ours=", get_viewport().get_camera_3d() == cam, " hero=", hero.global_position)
 		img.save_jpg(dir + "/" + v[0] + ".jpg", 0.85)
+		if OS.get_environment("GLOW_AB") != "" and daynight and daynight.glow:
+			# the same view without the night glow, for before/after pictures
+			daynight.glow.force_off = true
+			daynight.glow.set_night(daynight.glow.night)
+			for i in 3:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/" + v[0] + "_off.jpg", 0.85)
+			daynight.glow.force_off = false
+			daynight.glow.set_night(daynight.glow.night)
 		if v[0] == "street":
 			await _measure_parts()
 		if v[0] in ["gunside", "pistolside"]:
