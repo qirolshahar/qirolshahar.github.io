@@ -362,6 +362,8 @@ func _wall_material(sname: String) -> ShaderMaterial:
 	m.set_shader_parameter("sill", st.sill)
 	m.set_shader_parameter("frame_col", (st.frame as Color).srgb_to_linear())
 	m.set_shader_parameter("detail_range", DETAIL_RANGE)
+	# v74: more rooms lit at night; NIGHT_OLD=1 keeps the old lights (for before pictures)
+	m.set_shader_parameter("more_lit", OS.get_environment("NIGHT_OLD") != "1")
 	_wall_mat[sname] = m
 	return m
 
@@ -376,6 +378,8 @@ func _module_material() -> ShaderMaterial:
 			_mod_mat.set_shader_parameter("shop_c", shop)
 		if shop_e:
 			_mod_mat.set_shader_parameter("shop_e", shop_e)
+		if OS.get_environment("NIGHT_OLD") == "1":
+			_mod_mat.set_shader_parameter("lit_cut", 0.5)
 	return _mod_mat
 
 

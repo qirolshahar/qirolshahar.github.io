@@ -3885,9 +3885,14 @@ func _wet_shots(dir: String) -> void:
 	var tree := get_tree()
 	for i in 60:
 		await tree.physics_frame
-	weather.set_mode(3)
+	# WETSHOT_DRY=1: a clear night looking up at the blocks (v74 lit windows), else rain
+	var dry := OS.get_environment("WETSHOT_DRY") == "1"
+	weather.set_mode(1 if dry else 3)
 	weather._snap()
 	var spots := [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12]]
+	if dry:
+		spots = [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, 0.3], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.35],
+			["minora", City.lift(Vector3(11.0, 0.18, 30.0)), 0.9, 0.3]]
 	var vp := get_viewport()
 	for t in [["kun", 1], ["tun", 2]]:
 		if OS.get_environment("WETSHOT_T") != "" and OS.get_environment("WETSHOT_T") != t[0]:

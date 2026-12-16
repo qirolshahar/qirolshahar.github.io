@@ -7,6 +7,7 @@ render_mode cull_back;
 uniform sampler2D shop_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D shop_e : source_color, filter_linear_mipmap, repeat_enable;
 uniform float night = 0.0;
+uniform float lit_cut = 0.38;   // v74: rooms with cust.y above this have a lamp on at night (was 0.5)
 
 varying vec3 opos;      // position in the module's frame
 varying vec3 ocam;      // camera in the module's frame
@@ -76,7 +77,7 @@ void fragment() {
 		}
 		// darker deeper in, a lamp in some rooms at night
 		room *= mix(1.0, 0.45, clamp(-hit.z / room_d, 0.0, 1.0));
-		float lit = step(0.5, cust.y);
+		float lit = step(lit_cut, cust.y);
 		// blinds pulled down part of the way in some windows
 		float blind = step(0.7, pick) * step(opos.y, 2.6) * step(2.6 - (0.4 + pick * 1.2), opos.y);
 		room = mix(room, vec3(0.82, 0.8, 0.74), blind);

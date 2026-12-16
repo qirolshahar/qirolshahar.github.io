@@ -20,6 +20,7 @@ uniform sampler2D facade_normal : hint_normal, filter_linear_mipmap_anisotropic,
 uniform sampler2D facade_emission : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 tile = vec2(13.2, 6.6);  // metres one photo tile covers
 uniform float gloss = 0.0;            // share of the photo that is mirror glass
+uniform bool more_lit = true;         // v74: rooms lit at random per window at night (false: the photo's own lights only)
 
 varying vec2 m;       // metres along the face from its corner, metres up
 varying float face_w;
@@ -27,6 +28,7 @@ varying float top;
 varying float is_roof;
 varying vec4 cust;
 varying vec3 wpos;
+varying flat float bid;     // one whole number per building block, so neighbours light different rooms
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -50,6 +52,8 @@ void vertex() {
 	top = sc.y;
 	cust = INSTANCE_CUSTOM;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 org = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	bid = floor(fract(sin(dot(floor(org.xz * 0.5), vec2(12.9898, 78.233))) * 43758.5453) * 97.0);
 }
 
 
@@ -100,7 +104,31 @@ void fragment() {
 				vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 				float fres = 0.15 + 0.85 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 				emis += sky_refl(reflect(-wv, wn)) * fres * glass * 0.45 * (1.0 - night * 0.8);
-				emis += texture(facade_emission, uv).rgb * (0.03 + night * 0.9);
+				vec3 fe = texture(facade_emission, uv).rgb;
+				if (more_lit && night > 0.01) {
+					// v74: the photo repeats, so the same windows would be lit in every tile. Cut it into rooms
+					// (about a window bay by a storey) and decide per room, per building: a few of the photo's lit
+					// rooms go dark, and about half of the dark glass gets its own lamp - warm, office-white or
+					// the blue of a TV - so a night block reads as lived in, not as one pattern stamped over.
+					vec2 cells = max(floor(tile / vec2(3.3, 3.2) + 0.5), vec2(1.0));
+					vec2 cq = vec2(uv.x, (m.y - ground_h) / tile.y) * cells;
+					vec2 cid = floor(cq) + vec2(bid, floor(bid * 1.37));
+					vec2 cf = fract(cq);
+					float on = step(0.2, hash(cid + 5.1)) * (0.75 + 0.5 * hash(cid + 2.3));
+					emis += fe * (0.03 + night * 0.9 * on);
+					float hc = hash(cid);
+					// decide from the photo blurred to room size (a low mip), so a lamp fills its pane evenly
+					// instead of following every speck of the photo
+					float fl = dot(textureLod(facade_emission, uv, 4.0).rgb, vec3(0.333));
+					float lumb = dot(textureLod(facade_albedo, uv, 4.0).rgb, vec3(0.3, 0.59, 0.11));
+					float glass_b = clamp(gloss + (1.0 - smoothstep(0.08, 0.3, lumb)) * 0.5, 0.0, 1.0);
+					float room = step(0.48, hc) * (1.0 - smoothstep(0.04, 0.18, fl));
+					vec3 tint = hc > 0.93 ? vec3(0.5, 0.66, 1.0) : (hc > 0.8 ? vec3(0.95, 0.94, 0.88) : vec3(1.0, 0.74, 0.45));
+					float edge = smoothstep(0.02, 0.1, cf.x) * smoothstep(0.98, 0.9, cf.x) * smoothstep(0.04, 0.14, cf.y) * smoothstep(0.96, 0.86, cf.y);
+					emis += tint * room * edge * smoothstep(0.15, 0.45, glass_b) * night * (0.45 + 0.4 * hash(cid + 7.7));
+				} else {
+					emis += fe * (0.03 + night * 0.9);
+				}
 			} else {
 				col = vec3(0.16, 0.16, 0.17);
 			}
@@ -135,7 +163,7 @@ void fragment() {
 						// some rooms with the blinds down
 						room = mix(room, vec3(0.3, 0.29, 0.26), step(0.82, h) * step(win.y * (0.3 + h * 0.5), q.y));
 						emis = mix(room, sky_refl(reflect(-wv, wn)) * (0.75 - night * 0.55), fres);
-						emis += vec3(1.0, 0.78, 0.5) * night * step(0.55, h) * 0.9;
+						emis += vec3(1.0, 0.78, 0.5) * night * step(more_lit ? 0.42 : 0.55, h) * 0.9;
 						col = vec3(0.02, 0.025, 0.03);
 						rough = 0.05;
 						metal = 0.2;
