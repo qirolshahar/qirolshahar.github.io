@@ -57,6 +57,8 @@ var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
 var _rng := RandomNumberGenerator.new()
 var _deco_rng := RandomNumberGenerator.new()   ## its own dice for grass clumps and cafes, so the city's layout stays as it was
 var _kit_rng := RandomNumberGenerator.new()    ## and its own for the crates outside shops (v65), for the same reason
+var _v68_rng := RandomNumberGenerator.new()    ## and for the street things of v68 (coffee carts, chairs, picnic tables)
+var street_spots: Array = []    ## [position, along the kerb, kind] of the v68 street things, for tests and pictures
 var _mats := {}
 
 
@@ -173,6 +175,7 @@ func build() -> void:
 	_rng.seed = 4242
 	_deco_rng.seed = 777
 	_kit_rng.seed = 6565
+	_v68_rng.seed = 6868
 	_make_materials()
 	for bx in NB:
 		for bz in NB:
@@ -1096,6 +1099,18 @@ func _build_parks() -> void:
 			if clear > 0.0:
 				landmarks.append(centre)
 				landmark_fronts.append(Basis(Vector3.UP, face) * Vector3(0, 0, 1))
+			# v68: picnic tables on the lawn (CC0 Poly Haven), near the corners clear of the madrasa or mosque
+			var picnics: Array = []
+			for c in [Vector2(14.0, 14.0), Vector2(w - 14.0, w - 14.0), Vector2(14.0, w - 14.0)]:
+				if _v68_rng.randf() < 0.75:
+					var pp := Vector3(b.x0 + c.x, SIDEWALK_H, b.z0 + c.y)
+					if clear > 0.0 and absf(pp.x - centre.x) < clear + 2.0 and absf(pp.z - centre.z) < clear + 2.0:
+						continue
+					var pyaw := _v68_rng.randf() * PI
+					_prop("wooden_picnic_table.glb", pp, pyaw, 0.0)
+					_solid_box(pp, pyaw, Vector3(2.1, 0.8, 2.9))
+					picnics.append(pp)
+					street_spots.append([lift(pp), Vector3(cos(pyaw), 0, -sin(pyaw)), "picnic", Vector3(sin(pyaw), 0, cos(pyaw))])
 			var placed := 0
 			var tries := 0
 			while placed < (12 if clear == 0.0 else 9) and tries < 60:
@@ -1103,6 +1118,11 @@ func _build_parks() -> void:
 				var tp := Vector3(b.x0 + 8.0 + _rng.randf() * 56.0, SIDEWALK_H, b.z0 + 8.0 + _rng.randf() * 56.0)
 				if clear > 0.0 and absf(tp.x - centre.x) < clear and absf(tp.z - centre.z) < clear:
 					continue
+				for q in picnics:
+					var away := Vector2(tp.x - q.x, tp.z - q.z)
+					if away.length() < 3.5:
+						away = away.normalized() * 3.6 if away.length() > 0.01 else Vector2(3.6, 0)
+						tp = Vector3(q.x + away.x, tp.y, q.z + away.y)
 				_tree(tp, 0.9 + _rng.randf() * 0.5, "linden")
 				placed += 1
 
@@ -1147,6 +1167,19 @@ func _prop(file: String, pos: Vector3, yaw: float, solid_r := 0.0) -> void:
 		cs.shape = sh
 		cs.position = pos + Vector3(0, 0.6, 0)
 		_prop_body.add_child(cs)
+
+
+## a box that you and the cars bump into, for a street thing too long for one round post (a coffee cart)
+func _solid_box(pos: Vector3, yaw: float, size: Vector3) -> void:
+	if _prop_body == null:
+		_prop_body = StaticBody3D.new()
+		add_child(_prop_body)
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	cs.transform = Transform3D(Basis(Vector3.UP, yaw), lift(pos) + Vector3(0, size.y * 0.5, 0))
+	_prop_body.add_child(cs)
 
 
 func _flush_props() -> void:
@@ -1377,6 +1410,29 @@ func _build_street_dressing() -> void:
 						_prop(kind, cp + Vector3(0, lv * 0.25, 0), dyaw + (_kit_rng.randf() - 0.5) * 0.12, 0.3 if lv == 0 else 0.0)
 				if _kit_rng.randf() < 0.5:
 					_prop("wooden_crate_02.glb", dp - dir * 0.9, dyaw + PI * 0.5 + (_kit_rng.randf() - 0.5) * 0.2, 0.4)
+			# v68: more real street things (CC0 Poly Haven models): a coffee cart on some busy pavements, a shopkeeper's
+			# plastic chairs by the door, and a hand truck left by a shop's delivery
+			var syaw := atan2(dir.x, dir.z)
+			# (the cart stands in the gap between the two verge trees, where no delivery is waiting)
+			var kp: Vector3 = o + dir * 36.0 - nrm * 3.5 + Vector3(0, SIDEWALK_H, 0)
+			var deliv_here: bool = not deliveries.is_empty() and (deliveries[deliveries.size() - 1][0] as Vector3).distance_to(lift(kp)) < 9.0
+			if (b.type == "down" or b.type == "mid") and _v68_rng.randf() < 0.22:
+				if not clear_at(kp) and not deliv_here:
+					_prop("CoffeeCart_01.glb", kp, syaw + PI * 0.5, 0.0)
+					_solid_box(kp, syaw, Vector3(0.9, 1.6, 2.1))
+					street_spots.append([lift(kp), dir, "kiosk", nrm])
+			if b.type != "down" and _v68_rng.randf() < 0.15:
+				var cp0: Vector3 = o + dir * 16.2 - nrm * 3.7 + Vector3(0, SIDEWALK_H, 0)
+				if not clear_at(cp0):
+					for k in 2:
+						_prop("plastic_monobloc_chair_01.glb", cp0 + dir * (k * 0.85), syaw + PI + (_v68_rng.randf() - 0.5) * 0.7, 0.25)
+					street_spots.append([lift(cp0), dir, "chairs", nrm])
+			if not deliveries.is_empty() and _v68_rng.randf() < 0.5:
+				var dv: Array = deliveries[deliveries.size() - 1]
+				if (dv[0] as Vector3).distance_to(lift(o + dir * 38.0 - nrm * 3.7 + Vector3(0, SIDEWALK_H, 0))) < 6.0:
+					var hp: Vector3 = (dv[0] as Vector3) + dir * 2.6
+					_prop("hand_truck.glb", hp, syaw + PI * 0.5 + (_v68_rng.randf() - 0.5) * 0.4, 0.3)
+					street_spots.append([hp, dir, "handtruck", nrm])
 			# parking spots along the kerb on the road side
 			for t in [8.0, 30.0, 52.0]:
 				if _rng.randf() < 0.45:

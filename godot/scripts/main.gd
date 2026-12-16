@@ -3834,20 +3834,35 @@ func _kit_shots(dir: String) -> void:
 		await tree.physics_frame
 	print("KITSHOTS deliveries=", city.deliveries.size())
 	var n := 0
-	for dv in city.deliveries:
+	var spots: Array = city.deliveries
+	if OS.get_environment("KIT") == "v68":
+		# v68's street things: the first two of each kind
+		var seen := {}
+		spots = []
+		for sp in city.street_spots:
+			seen[sp[2]] = int(seen.get(sp[2], 0)) + 1
+			if seen[sp[2]] <= 2:
+				spots.append(sp)
+		print("KITSHOTS v68 ", seen)
+		daynight.mode = 1
+		daynight.apply(true)
+	for dv in spots:
 		var p: Vector3 = dv[0]
 		var along: Vector3 = dv[1]
 		var side := along.cross(Vector3.UP)
 		hero.global_position = p + along * 3.5 + side * 0.4 + Vector3(0, 0.3, 0)
+		if dv.size() > 3:
+			# v68 things: seen from the kerb side, a little along
+			hero.global_position = City.lift(p + (dv[3] as Vector3) * 3.0 + along * 4.2) + Vector3(0, 0.3, 0)
 		hero.reset_physics_interpolation()
 		var to := p - hero.global_position
-		cam_yaw = atan2(-to.x, -to.z) + 0.35
-		cam_pitch = -0.18
+		cam_yaw = atan2(-to.x, -to.z) + (0.6 if dv.size() > 3 else 0.35)
+		cam_pitch = -0.24 if dv.size() > 3 else -0.18
 		for i in 50:
 			await tree.process_frame
-		get_viewport().get_texture().get_image().save_jpg(dir + "/yashiklar_%d.jpg" % n, 0.85)
+		get_viewport().get_texture().get_image().save_jpg(dir + "/%s_%d.jpg" % [dv[2] if dv.size() > 2 else "yashiklar", n], 0.85)
 		n += 1
-		if n >= 3:
+		if n >= (8 if spots != city.deliveries else 3):
 			break
 	tree.quit()
 

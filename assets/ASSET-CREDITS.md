@@ -150,3 +150,12 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 ## Car paint reflections (Godot v66)
 - godot/textures/env/city_refl.jpg: a panorama rendered from the game's own city (tools/make_city_pano.py),
   no third-party content.
+
+## Street things (Godot v68)
+- assets/props/CoffeeCart_01.glb: Poly Haven "Coffee Cart 01" by Joe Seabuhr (https://polyhaven.com/a/CoffeeCart_01), CC0 1.0.
+- assets/props/plastic_monobloc_chair_01.glb: Poly Haven "Plastic Monobloc Chair 01" by Kuutti Siitonen
+  (https://polyhaven.com/a/plastic_monobloc_chair_01), CC0 1.0.
+- assets/props/wooden_picnic_table.glb: Poly Haven "Wooden Picnic Table" by Ulan Cabanilla
+  (https://polyhaven.com/a/wooden_picnic_table), CC0 1.0.
+- assets/props/hand_truck.glb: Poly Haven "Hand Truck" by Mutanzom3D (https://polyhaven.com/a/hand_truck), CC0 1.0.
+  1K textures, converted from glTF to GLB.
