@@ -20,6 +20,9 @@ var _lamp_pools: MultiMeshInstance3D
 var _lamp_halos: MultiMeshInstance3D
 var _car_pools: MultiMeshInstance3D
 var _car_halos: MultiMeshInstance3D
+var _streak_mat: ShaderMaterial
+var _lamp_streaks: MultiMeshInstance3D   ## the lamps mirrored in the wet road
+var wet := 0.0
 var _built := false
 var lamp_count := 0           ## tests read these
 var shop_count := 0
@@ -34,6 +37,9 @@ func setup(m: Node) -> void:
 	_pool_mat.shader = load("res://shaders/night_pool.gdshader")
 	_halo_mat = ShaderMaterial.new()
 	_halo_mat.shader = load("res://shaders/night_halo.gdshader")
+	_streak_mat = ShaderMaterial.new()
+	_streak_mat.shader = load("res://shaders/night_streak.gdshader")
+	_streak_mat.render_priority = 1
 	_car_pools = _mmi(_plane(), _pool_mat, MAX_CARS)
 	_car_halos = _mmi(_quad(), _halo_mat, MAX_CARS * 4)
 
@@ -82,6 +88,11 @@ func _build_lamps() -> void:
 	pools.use_custom_data = true
 	pools.mesh = _plane()
 	pools.instance_count = n + ns
+	var streaks := MultiMesh.new()
+	streaks.transform_format = MultiMesh.TRANSFORM_3D
+	streaks.use_colors = true
+	streaks.mesh = _plane()
+	streaks.instance_count = n
 	var halos := MultiMesh.new()
 	halos.transform_format = MultiMesh.TRANSFORM_3D
 	halos.use_colors = true
@@ -100,6 +111,8 @@ func _build_lamps() -> void:
 				gy = y
 		pools.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
 		pools.set_instance_color(i, LAMP_COL * 0.55)
+		streaks.set_instance_transform(i, Transform3D(Basis(), Vector3(h.x, gy + 0.1, h.z)))
+		streaks.set_instance_color(i, LAMP_COL * 0.95)
 		pools.set_instance_custom_data(i, Color(0, 0, 0, 0))
 		halos.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(2.6, 2.6, 2.6)), h - Vector3(0, 0.15, 0)))
 		halos.set_instance_color(i, LAMP_COL * 0.75)
@@ -118,6 +131,8 @@ func _build_lamps() -> void:
 	_lamp_pools.multimesh = pools
 	_lamp_halos = _mmi(_quad(), _halo_mat, 1)
 	_lamp_halos.multimesh = halos
+	_lamp_streaks = _mmi(_plane(), _streak_mat, 1)
+	_lamp_streaks.multimesh = streaks
 	lamp_count = n
 	if main._test_mode:
 		print("NIGHTGLOW lamps=%d shops=%d" % [n, ns])
@@ -133,6 +148,23 @@ func set_night(k: float) -> void:
 	for mi in [_lamp_pools, _lamp_halos, _car_pools, _car_halos]:
 		if mi:
 			(mi as MultiMeshInstance3D).visible = on
+	_update_streaks()
+
+
+## the road is wet (0..1): the lamps show in it after dark
+func set_wet(w: float) -> void:
+	if absf(w - wet) < 0.01 and not (w == 0.0 and wet != 0.0):
+		return
+	wet = w
+	_update_streaks()
+
+
+func _update_streaks() -> void:
+	var k := night * wet
+	_streak_mat.set_shader_parameter("k", k)
+	if _lamp_streaks:
+		_lamp_streaks.visible = k > 0.03 and night > 0.03 and not force_off and OS.get_environment("NIGHTGLOW") != "0" \
+			and OS.get_environment("WET_OLD") != "1"
 
 
 ## every frame at night: the lights of the cars nearest the camera

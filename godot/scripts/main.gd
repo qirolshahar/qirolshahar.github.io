@@ -330,6 +330,11 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--carshots="):
 				_car_shots(a.substr(11))
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--wetshots=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--wetshots="):
+				_wet_shots(a.substr(11))
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--treeshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -3871,6 +3876,39 @@ func _tree_shots(dir: String) -> void:
 		vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)])
 	test_cam = false
 	print("TREESHOTS done")
+	tree.quit()
+
+
+## Development check (godot -- --wetshots=dir; WET_OLD=1 for the wet roads as before v73): the avenue and the
+## crossing in the rain, by day and by night
+func _wet_shots(dir: String) -> void:
+	var tree := get_tree()
+	for i in 60:
+		await tree.physics_frame
+	weather.set_mode(3)
+	weather._snap()
+	var spots := [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12]]
+	var vp := get_viewport()
+	for t in [["kun", 1], ["tun", 2]]:
+		if OS.get_environment("WETSHOT_T") != "" and OS.get_environment("WETSHOT_T") != t[0]:
+			continue
+		daynight.mode = t[1]
+		daynight.apply(true)
+		for s in spots:
+			hero.global_position = s[1] + Vector3(0, 0.3, 0)
+			hero.reset_physics_interpolation()
+			cam_yaw = s[2]
+			cam_pitch = s[3]
+			for i in 90:
+				await tree.process_frame
+			weather._apply(true)
+			for i in 5:
+				await tree.process_frame
+			vp.get_texture().get_image().save_jpg(dir + "/" + s[0] + "_" + t[0] + ".jpg", 0.85)
+			print("WETSHOT %s_%s wet=%.2f rain=%.2f night=%.2f tris=%d draws=%d" % [s[0], t[0], weather.wet, weather.rain, daynight.night,
+				vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+				vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)])
+	print("WETSHOTS done")
 	tree.quit()
 
 

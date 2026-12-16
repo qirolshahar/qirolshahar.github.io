@@ -27,6 +27,7 @@ var _curtains: Array[MeshInstance3D] = []
 var _rain_mat: ShaderMaterial
 var _base := {}
 var _apply_t := 0.0
+var _puddle_mat: ShaderMaterial
 
 const RAIN_SHADER := """
 shader_type spatial;
@@ -180,10 +181,31 @@ func _apply(force: bool) -> void:
 	asphalt.roughness = lerpf(_base.asph_r, 0.2, wet)
 	pave.albedo_color = (_base.pave_col as Color) * lerpf(1.0, 0.7, wet)
 	pave.roughness = lerpf(_base.pave_r, 0.45, wet)
+	# standing water: a puddle pass over the asphalt while the roads are wet
+	var puddles: Material = null
+	if wet > 0.05 and OS.get_environment("WET_OLD") != "1":
+		if _puddle_mat == null:
+			_puddle_mat = ShaderMaterial.new()
+			_puddle_mat.shader = load("res://shaders/wet_puddles.gdshader")
+		_puddle_mat.set_shader_parameter("wet", wet)
+		_puddle_mat.set_shader_parameter("rain", rain)
+		_puddle_mat.set_shader_parameter("overcast", cloud)
+		# the puddles mirror the sky as it is now (grey in rain, dark at night)
+		var sm: ShaderMaterial = (main.env.sky.sky_material as ShaderMaterial) if main.env and main.env.sky else null
+		if sm:
+			_puddle_mat.set_shader_parameter("sky_top", sm.get_shader_parameter("sky_top_color"))
+			_puddle_mat.set_shader_parameter("sky_hor", sm.get_shader_parameter("sky_horizon_color"))
+		puddles = _puddle_mat
+	if asphalt.next_pass != puddles:
+		asphalt.next_pass = puddles
 	for k in ["ring", "ramp"]:
 		var rm = main.city.relief._mats.get(k) if main.city.relief else null
 		if rm is ShaderMaterial:
 			(rm as ShaderMaterial).set_shader_parameter("wet", wet)
+			if (rm as Material).next_pass != puddles:
+				(rm as Material).next_pass = puddles
+	if main.daynight and main.daynight.glow:
+		main.daynight.glow.set_wet(wet)
 	Car.grip_k = lerpf(1.0, 0.82, wet)
 	var q := snappedf(cloud, 0.25)
 	if q != cloud_q or force:
