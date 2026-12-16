@@ -14,18 +14,20 @@ static func mat() -> ShaderMaterial:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://shaders/car_gloss.gdshader")
 		_mat.set_shader_parameter("city_refl", load("res://textures/env/city_refl.jpg"))
+		# v70: toned well down from v66 (the city showed too brightly in the paint)
+		_mat.set_shader_parameter("strength", 0.55)
 		_mat.render_priority = 1
 	return _mat
 
 
-## the same mirror on the windows, a little stronger (glass has no colour of its own to cover it)
+## the same mirror on the windows, about as faint as on the paint
 static func glass() -> ShaderMaterial:
 	var m := mat()
 	if m == null:
 		return null
 	if _glass == null:
 		_glass = m.duplicate() as ShaderMaterial
-		_glass.set_shader_parameter("strength", 1.35)
+		_glass.set_shader_parameter("strength", 0.65)
 		_glass.render_priority = 2
 	return _glass
 
@@ -35,3 +37,12 @@ static func set_light(day: float) -> void:
 	for m in [_mat, _glass]:
 		if m:
 			(m as ShaderMaterial).set_shader_parameter("light_k", lerpf(0.12, 1.0, day))
+
+
+## where the player stands (their faint reflection up close; none while driving) and whether they are indoors,
+## where the cars mirror a plain room, not the city
+static func set_viewer(feet: Vector3, outdoor: bool) -> void:
+	for m in [_mat, _glass]:
+		if m:
+			(m as ShaderMaterial).set_shader_parameter("viewer", feet)
+			(m as ShaderMaterial).set_shader_parameter("outdoor", 1.0 if outdoor else 0.0)

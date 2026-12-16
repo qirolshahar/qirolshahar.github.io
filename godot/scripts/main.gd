@@ -3941,6 +3941,21 @@ func _car_shots(arg: String) -> void:
 		var sc := Camera3D.new()
 		add_child(sc)
 		sc.fov = 50.0
+		if OS.get_environment("CARSHOT_HERO") == "1":
+			# v70: the player standing beside the car's side, seen from behind by the game's own camera, to show
+			# their faint reflection in the doors
+			hero.global_position = cp - fwd * 1.6 + side * 0.6 + Vector3(0, 0.2, 0)
+			hero.reset_physics_interpolation()
+			var to := cp - hero.global_position
+			cam_yaw = atan2(-to.x, -to.z) - 0.75
+			cam_pitch = -0.12
+			for i in 60:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/yonida_%d_%s.jpg" % [n, id], 0.85)
+			t.queue_free()
+			sc.queue_free()
+			n += 1
+			continue
 		for dd in dists:
 			var k: float = dd / 4.0
 			sc.global_position = cp - fwd * 4.2 * k - side * 3.4 * minf(k, 1.6) + Vector3(0, 1.35, 0)
@@ -5199,7 +5214,8 @@ func _interior_shots(dir: String) -> void:
 	var seen := {}
 	for pl in interiors.places:
 		var kind: String = pl.kind
-		if not kind in ["cafe", "restaurant", "clothes", "showroom"] or seen.has(kind):
+		var want := OS.get_environment("INTERIOR_KINDS").split(",", false)
+		if not kind in (want if not want.is_empty() else PackedStringArray(["cafe", "restaurant", "clothes", "showroom"])) or seen.has(kind):
 			continue
 		seen[kind] = true
 		var root: Node3D = pl.root
@@ -5216,6 +5232,22 @@ func _interior_shots(dir: String) -> void:
 				await tree.process_frame
 			get_viewport().get_texture().get_image().save_jpg(dir + "/" + kind + ("_1" if side > 0 else "_2") + ".jpg", 0.85)
 		test_cam = false
+		if kind == "showroom" and not dealer._display.is_empty():
+			# v70: the player beside the podium car, seen by the game camera, to check the paint shows no city
+			var dc: Node3D = dealer._display[dealer._display.size() - 1][0]
+			var cp := dc.global_position
+			var fwd := -dc.global_transform.basis.z
+			var sd := dc.global_transform.basis.x
+			var spots := [[sd * 2.0 - fwd * 0.4, -0.6], [sd * 2.0 - fwd * 0.4, 0.6], [-sd * 2.0 + fwd * 0.4, -0.6]]
+			for k in spots.size():
+				hero.global_position = cp + spots[k][0] + Vector3(0, 0.4, 0)
+				hero.reset_physics_interpolation()
+				var to: Vector3 = cp - hero.global_position
+				cam_yaw = atan2(-to.x, -to.z) + spots[k][1]
+				cam_pitch = -0.12
+				for i in 60:
+					await tree.process_frame
+				get_viewport().get_texture().get_image().save_jpg(dir + "/showroom_yaqin_%d.jpg" % k, 0.85)
 		print("INTERIORSHOT ", kind, " half=", hf)
 	print("INTERIORSHOTS done ", seen.keys())
 	tree.quit()
