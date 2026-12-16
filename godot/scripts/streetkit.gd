@@ -204,6 +204,23 @@ static func street_light_mesh(lamp_mat: Material) -> ArrayMesh:
 	return finish(parts, {"lamp": lamp_mat})
 
 
+## The same street light as seen from far off: a 4-sided pole, a straight arm, a plain head and the glowing panel,
+## about 40 triangles instead of 272.
+static func street_light_far_mesh(lamp_mat: Material) -> ArrayMesh:
+	var parts := {}
+	var paint := _st(parts, "paint")
+	var lamp := _st(parts, "lamp")
+	var col := K.lin("2c3136")
+	K.box(paint, Vector3(0, 0.5, 0), Vector3(0.26, 0.8, 0.26), col, 0.0, Transform3D(), true)
+	K.tube(paint, Vector3(0, 0.9, 0), Vector3(0, 8.55, 0), 0.1, 0.06, 4, col, 0.0, false)
+	K.box(paint, Vector3(0, 8.62, 1.05), Vector3(0.09, 0.09, 2.1), col, 0.0, Transform3D(), true)
+	var h := Vector3(0, 8.68, 2.55)
+	K.box(paint, h + Vector3(0, 0, 0.02), Vector3(0.4, 0.12, 1.0), col, 0.0, Transform3D(), true)
+	K.quad(lamp, h + Vector3(-0.15, -0.062, -0.34), h + Vector3(0.15, -0.062, -0.34), h + Vector3(0.15, -0.062, 0.44),
+			h + Vector3(-0.15, -0.062, 0.44), Vector3.DOWN, Color.WHITE)
+	return finish(parts, {"lamp": lamp_mat})
+
+
 # ---------------------------------------------------------------- bus shelter
 ## Local frame: centre of the shelter footprint at the origin, +Z faces the road, 4.4 m long along X.
 static func shelter_mesh(ad: Material) -> ArrayMesh:

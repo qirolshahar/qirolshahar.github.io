@@ -4807,7 +4807,26 @@ func _measure() -> void:
 		await tree.process_frame
 	var vp := get_viewport()
 	_tri_budget(Vector3(11.0, 0.18, 24.0))
+	var hide_tris := OS.get_environment("MEASURE_HIDE").to_int()
+	if hide_tris > 0:
+		var hstack: Array = [city]
+		while not hstack.is_empty():
+			var hn: Node = hstack.pop_back()
+			hstack.append_array(hn.get_children())
+			if hn is MultiMeshInstance3D and (hn as MultiMeshInstance3D).multimesh != null and (hn as MultiMeshInstance3D).multimesh.mesh != null:
+				var hm := (hn as MultiMeshInstance3D).multimesh.mesh
+				var ht := 0
+				for si in hm.get_surface_count():
+					var ha := hm.surface_get_arrays(si)
+					var hidx = ha[Mesh.ARRAY_INDEX]
+					ht += (hidx.size() if hidx != null and hidx.size() > 0 else (ha[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+				if ht == hide_tris:
+					(hn as Node3D).visible = false
+					print("HIDDEN ", hm.resource_name, " ", hm.get_aabb().size)
 	var spots := [["corner", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12], ["avenue", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05]]
+	if OS.get_environment("MEASURE_SPLIT") != "":
+		await _measure_split(spots)
+		return
 	var only := OS.get_environment("MEASURE_Q").split(",", false)
 	for s in spots:
 		hero.global_position = s[1]
@@ -5160,6 +5179,57 @@ func _tris() -> String:
 	return "%d tris %d draws" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)]
 
 
+## which groups of objects really cost triangles on screen (LODs and culling included): hide each, see what drops
+func _measure_split(spots: Array) -> void:
+	var groups := {}
+	var stack: Array = [city, traffic]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MultiMeshInstance3D:
+			var mm := (n as MultiMeshInstance3D).multimesh
+			if mm != null and mm.mesh != null:
+				var key := "%s %s %s" % [mm.mesh.resource_name, str(mm.mesh.get_aabb().size), mm.mesh.resource_path]
+				if not groups.has(key):
+					groups[key] = []
+				groups[key].append(n)
+			continue
+		if n is MeshInstance3D and n.get_parent() == city:
+			var mim := (n as MeshInstance3D).mesh
+			var mk := "MI %s %s surf=%d" % [mim.resource_name if mim else "-", str(mim.get_aabb().size) if mim else "-", mim.get_surface_count() if mim else 0]
+			if not groups.has(mk):
+				groups[mk] = []
+			groups[mk].append(n)
+			continue
+		stack.append_array(n.get_children())
+	groups["CARS"] = cars.duplicate()
+	groups["HERO"] = [hero]
+	for s in spots:
+		hero.global_position = s[1]
+		hero.reset_physics_interpolation()
+		cam_yaw = s[2]
+		cam_pitch = s[3]
+		quality = 1
+		shadows = OS.get_environment("MEASURE_SPLIT") == "2"
+		_apply_quality()
+		for i in 10:
+			await get_tree().process_frame
+		var base := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		var rows := []
+		for k in groups:
+			for nd in groups[k]:
+				nd.visible = false
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var t := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+			for nd in groups[k]:
+				nd.visible = true
+			rows.append([base - t, k, (groups[k] as Array).size()])
+		rows.sort_custom(func(a, b): return a[0] > b[0])
+		print("SPLIT %s base=%d (camera+shadow)" % [s[0], base])
+		for r in rows.slice(0, 30):
+			print("SPLIT %s %d  %s  x%d" % [s[0], r[0], r[1], r[2]])
+
+
 func _measure_parts() -> void:
 	print("PART all ", await _tris())
 	var th := get_viewport().mesh_lod_threshold
@@ -5238,7 +5308,7 @@ func _tri_budget(at: Vector3) -> void:
 			if (mmi.global_transform * mm.get_instance_transform(i)).origin.distance_to(at) < rng:
 				cnt += 1
 		var lods := (RenderingServer.mesh_get_surface(mm.mesh.get_rid(), 0).get("lods", []) as Array).size()
-		var key := "%s (%d tris, %d surf, %d lods, shadow=%d)" % [mm.mesh.resource_name if mm.mesh.resource_name != "" else str(mm.mesh.get_rid().get_id()), tris, mm.mesh.get_surface_count(), lods, mmi.cast_shadow]
+		var key := "%s (%d tris, %d surf, %d lods, shadow=%d) %s %s" % [mm.mesh.resource_name if mm.mesh.resource_name != "" else str(mm.mesh.get_rid().get_id()), tris, mm.mesh.get_surface_count(), lods, mmi.cast_shadow, mm.mesh.resource_path, "%s|%s|%s" % [mmi.get_parent().name, str(mm.mesh.get_aabb().size), (mm.mesh.surface_get_material(0).resource_path + ":" + mm.mesh.surface_get_material(0).resource_name) if mm.mesh.surface_get_material(0) != null else "-"]]
 		rows[key] = int(rows.get(key, 0)) + tris * cnt
 	var keys := rows.keys()
 	keys.sort_custom(func(a, b): return rows[a] > rows[b])

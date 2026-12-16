@@ -465,8 +465,12 @@ func _build_medians() -> void:
 static var _bush_mesh_cache: Mesh
 
 ## a lumpy shrub: a few squashed spheres, their surfaces pushed in and out a little, baked into one mesh of unit size
-static func _bush_mesh() -> Mesh:
-	if _bush_mesh_cache:
+static var _bush_lo_cache: Mesh
+
+static func _bush_mesh(lo := false) -> Mesh:
+	if lo and _bush_lo_cache:
+		return _bush_lo_cache
+	if not lo and _bush_mesh_cache:
 		return _bush_mesh_cache
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -478,8 +482,8 @@ static func _bush_mesh() -> Mesh:
 		var sm := SphereMesh.new()
 		sm.radius = l[1]
 		sm.height = l[1] * 1.6
-		sm.radial_segments = 12
-		sm.rings = 6
+		sm.radial_segments = 6 if lo else 12
+		sm.rings = 3 if lo else 6
 		var arr := sm.get_mesh_arrays()
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
@@ -491,6 +495,9 @@ static func _bush_mesh() -> Mesh:
 		for k in idx:
 			st.set_normal(n[k])
 			st.add_vertex(v[k])
+	if lo:
+		_bush_lo_cache = st.commit()
+		return _bush_lo_cache
 	_bush_mesh_cache = st.commit()
 	return _bush_mesh_cache
 
@@ -514,6 +521,8 @@ func _bush(pos: Vector3, size: Vector3, flowering := false, rng: RandomNumberGen
 ## Near the camera each shrub also gets a shell of leafy twig cards (the poplar's photographed leaf spray), so it
 ## reads as foliage rather than a smooth mound; further away the mound alone is drawn.
 var SHRUB_RANGE := 50.0
+const LAMP_NEAR := 110.0   ## street lights past this are drawn as a plain ~40-triangle copy
+const BUSH_NEAR := 45.0    ## shrubs past this are drawn as a coarser mound (about a quarter of the triangles)
 var _shell_xf := {}        ## 30 m cell -> Array of Transform3D (the shrub's own transform)
 var _tufts: Array = []     ## grass tuft transforms (custom data picks the clump)
 static var _shell_mesh_cache: Mesh
@@ -647,6 +656,7 @@ func _flush_bushes() -> void:
 		_scatter_tufts(v, 2.2)
 	_flush_tufts()
 	var mesh := _bush_mesh()
+	var lo_mesh: Mesh = null if OS.get_environment("LOD_OLD") in ["1", "bush"] else _bush_mesh(true)
 	for key in _bush_xf:
 		var xfs: Array = _bush_xf[key]
 		var mm := MultiMesh.new()
@@ -664,6 +674,26 @@ func _flush_bushes() -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not light and not String(key).ends_with("|ns") \
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+		if lo_mesh != null:
+			# beyond BUSH_NEAR the same shrubs as a coarser mound, no shadow (too small to see one)
+			mmi.visibility_range_end = BUSH_NEAR
+			mmi.visibility_range_end_margin = 8.0
+			var lmm := MultiMesh.new()
+			lmm.transform_format = MultiMesh.TRANSFORM_3D
+			lmm.mesh = lo_mesh
+			lmm.instance_count = xfs.size()
+			for i in xfs.size():
+				lmm.set_instance_transform(i, xfs[i])
+			var lmmi := MultiMeshInstance3D.new()
+			lmmi.multimesh = lmm
+			lmmi.material_override = mmi.material_override
+			lmmi.visibility_range_begin = BUSH_NEAR
+			lmmi.visibility_range_begin_margin = 8.0
+			lmmi.visibility_range_end = TREE_RANGE * 0.7
+			lmmi.visibility_range_end_margin = 20.0
+			lmmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			lmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(lmmi)
 	_bush_xf.clear()
 	if not _verges.is_empty():
 		_quad_mm(_mats["grass"], _verges, Vector2(1, 1))
@@ -1483,6 +1513,7 @@ func _build_street_dressing() -> void:
 	_flush_street_kit()
 	# one MultiMesh per block so only the nearby lamps are drawn
 	var lamp_mesh := _lamp_mesh()
+	var lamp_far_mesh: Mesh = null if OS.get_environment("LOD_OLD") in ["1", "lamp"] else StreetKit.street_light_far_mesh(_mats["lamp"])
 	var by_chunk := {}
 	for xf in lamps:
 		var k := _chunk((xf as Transform3D).origin)
@@ -1499,10 +1530,29 @@ func _build_street_dressing() -> void:
 			mm.set_instance_transform(i, list[i])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.visibility_range_end = 220.0 if light else 400.0
+		var lamp_end := 220.0 if light else 400.0
+		mmi.visibility_range_end = lamp_end
 		mmi.visibility_range_end_margin = 20.0
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+		if lamp_far_mesh != null:
+			# past LAMP_NEAR the same lamps are drawn as a plain pole, arm and head (the head still lights up at night)
+			mmi.visibility_range_end = LAMP_NEAR
+			mmi.visibility_range_end_margin = 10.0
+			var fmm := MultiMesh.new()
+			fmm.transform_format = MultiMesh.TRANSFORM_3D
+			fmm.mesh = lamp_far_mesh
+			fmm.instance_count = list.size()
+			for i in list.size():
+				fmm.set_instance_transform(i, list[i])
+			var fmmi := MultiMeshInstance3D.new()
+			fmmi.multimesh = fmm
+			fmmi.visibility_range_begin = LAMP_NEAR
+			fmmi.visibility_range_begin_margin = 10.0
+			fmmi.visibility_range_end = lamp_end
+			fmmi.visibility_range_end_margin = 20.0
+			fmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(fmmi)
 
 
 ## night factor 0..1 lights the lamp heads
