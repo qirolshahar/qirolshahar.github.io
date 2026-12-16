@@ -335,6 +335,9 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--wetshots="):
 				_wet_shots(a.substr(11))
+	elif OS.get_cmdline_user_args().has("--moveshots"):
+		_test_mode = true
+		_move_shots()
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--treeshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -3887,9 +3890,23 @@ func _wet_shots(dir: String) -> void:
 		await tree.physics_frame
 	# WETSHOT_DRY=1: a clear night looking up at the blocks (v74 lit windows), else rain
 	var dry := OS.get_environment("WETSHOT_DRY") == "1"
+	# WETSHOT_STORM=1 (v75): a thunderstorm, with a bolt held lit in each picture
+	var storm := OS.get_environment("WETSHOT_STORM") == "1"
 	weather.set_mode(1 if dry else 3)
+	if storm:
+		weather._set_state("storm")
 	weather._snap()
 	var spots := [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12]]
+	if storm:
+		# on the road itself next to the crossing, so the player stands in the water and shows in it
+		var rp := Vector3(11.0, 0.0, 24.0)
+		var k := 0
+		while City.on_pavement(rp.x, rp.z) and k < 40:
+			rp.x -= 0.5
+			k += 1
+		rp.x -= 2.0
+		spots = [["yol", City.lift(Vector3(rp.x, City.ROAD_Y, rp.z + 6.0)), 0.0, -0.12], ["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, 0.02],
+			["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12]]
 	if dry:
 		spots = [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, 0.3], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.35],
 			["minora", City.lift(Vector3(11.0, 0.18, 30.0)), 0.9, 0.3]]
@@ -3907,12 +3924,21 @@ func _wet_shots(dir: String) -> void:
 			for i in 90:
 				await tree.process_frame
 			weather._apply(true)
+			if storm and "fx" in weather and weather.fx and OS.get_environment("RAIN_OLD") != "1":
+				var f := -cam.global_transform.basis.z
+				f.y = 0.0
+				weather.fx.strike(f.normalized().rotated(Vector3.UP, 0.35) * 330.0)
+				weather.fx.hold = true
 			for i in 5:
 				await tree.process_frame
 			vp.get_texture().get_image().save_jpg(dir + "/" + s[0] + "_" + t[0] + ".jpg", 0.85)
-			print("WETSHOT %s_%s wet=%.2f rain=%.2f night=%.2f tris=%d draws=%d" % [s[0], t[0], weather.wet, weather.rain, daynight.night,
+			if storm and "fx" in weather and weather.fx:
+				weather.fx.hold = false
+			print("WETSHOT %s_%s wet=%.2f rain=%.2f night=%.2f tris=%d draws=%d all_draws=%d all_tris=%d" % [s[0], t[0], weather.wet, weather.rain, daynight.night,
 				vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
-				vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)])
+				vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	print("WETSHOTS done")
 	tree.quit()
 
@@ -5749,3 +5775,71 @@ func _cam_clear_len(from: Vector3, n: Vector3, max_len: float, ex: Array[RID], r
 		ex2.append(info.rid)
 		q.exclude = ex2
 	return max_len
+
+
+## Development check (godot --write-movie out.avi --fixed-fps 30 -- --moveshots): the player standing, walking,
+## running, turning sharply, sprinting and stopping on a quiet road, filmed from the side and from behind, so the
+## movement can be judged frame by frame (MOVE_CAM=back for the view from behind)
+func _move_shots() -> void:
+	var tree := get_tree()
+	for i in 60:
+		await tree.physics_frame
+	daynight.mode = 1
+	daynight.apply(true)
+	weather.set_mode(1)
+	weather._snap()
+	if traffic and OS.get_environment("MOVE_TRAFFIC") == "0":
+		traffic.process_mode = Node.PROCESS_MODE_DISABLED
+		traffic.visible = false
+	# on the road next to the crossing (no cars), the road running along z
+	var rp := Vector3(11.0, 0.0, 24.0)
+	var k := 0
+	while City.on_pavement(rp.x, rp.z) and k < 40:
+		rp.x -= 0.5
+		k += 1
+	rp.x -= 2.5
+	hero.global_position = City.lift(Vector3(rp.x, City.ROAD_Y, rp.z + 14.0)) + Vector3(0, 0.3, 0)
+	hero.yaw = PI
+	hero.reset_physics_interpolation()
+	cam_yaw = 0.0
+	var mc := Camera3D.new()
+	mc.fov = 50.0
+	add_child(mc)
+	mc.make_current()
+	var back := OS.get_environment("MOVE_CAM") == "back"
+	for ch in get_children():
+		if ch is CanvasLayer and (ch as CanvasLayer).layer >= 0:
+			(ch as CanvasLayer).visible = false
+	var follow := hero.global_position
+	# the script: [seconds, input x, input y (-1 forward), sprint, walk, cam_yaw]
+	var plan := [[1.5, 0, 0, false, false, 0.0], [3.5, 0, -1, false, true, 0.0], [3.0, 0, -1, false, false, 0.0],
+		[1.6, -1, 0, false, false, 0.0], [1.2, 0, -1, false, false, 0.0], [2.2, 0, -1, true, false, 0.0], [1.6, 0, 0, false, false, 0.0],
+		[2.6, 0, 1, false, false, 0.0], [1.4, 0, 0, false, false, 0.0], [2.4, 0, 1, false, true, 0.0], [1.5, 0, 0, false, false, 0.0]]
+	var t_all := 0.0
+	for st in plan:
+		var t := 0.0
+		hero.walk_mode = st[4]
+		cam_yaw = st[5]
+		for a in ["move_left", "move_right", "move_fwd", "move_back", "sprint"]:
+			Input.action_release(a)
+		if st[1] < 0: Input.action_press("move_left")
+		if st[1] > 0: Input.action_press("move_right")
+		if st[2] < 0: Input.action_press("move_fwd")
+		if st[2] > 0: Input.action_press("move_back")
+		if st[3]: Input.action_press("sprint")
+		while t < float(st[0]):
+			await tree.process_frame
+			var dt := get_process_delta_time()
+			t += dt
+			t_all += dt
+			follow = follow.lerp(hero.global_position, 1.0 - exp(-3.0 * dt))
+			var off := Vector3(0, 1.5, 5.2) if back else Vector3(6.0, 1.3, 0.0)
+			if back:
+				var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+				off = -f * 4.6 + Vector3(0, 1.6, 0)
+			mc.global_position = follow + off
+			mc.look_at(follow + Vector3(0, 0.95, 0), Vector3.UP)
+	for a in ["move_left", "move_right", "move_fwd", "move_back", "sprint"]:
+		Input.action_release(a)
+	print("MOVESHOTS done t=%.1f anim=%s" % [t_all, "loco" if hero.loco else ("mm" if hero.mm else "none")])
+	tree.quit()

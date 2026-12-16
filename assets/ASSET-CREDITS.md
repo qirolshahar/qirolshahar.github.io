@@ -160,3 +160,6 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   (https://polyhaven.com/a/wooden_picnic_table), CC0 1.0.
 - assets/props/hand_truck.glb: Poly Haven "Hand Truck" by Mutanzom3D (https://polyhaven.com/a/hand_truck), CC0 1.0.
   1K textures, converted from glTF to GLB.
+
+## Thunderstorm (Godot v75)
+- godot/wx/thunder_0..2.wav: thunder made by the game's own generator (godot/tools/make_thunder.py), no third-party sound.

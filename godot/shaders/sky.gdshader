@@ -14,6 +14,7 @@ uniform vec3 cloud_color : source_color = vec3(1.0, 1.0, 1.0);
 uniform vec3 cloud_shade : source_color = vec3(0.72, 0.78, 0.88);
 uniform float cloud_cover = 0.55;
 uniform float night = 0.0;
+uniform float storm = 0.0;   // v75: 0..1 heavy rain clouds: a low, dark, ragged deck instead of fair-weather clouds
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -62,11 +63,29 @@ void sky() {
 			cc += LIGHT0_COLOR * 0.15 * pow(max(dot(d, LIGHT0_DIRECTION), 0.0), 6.0);
 		}
 		cc = mix(cc, col * 0.6, night * 0.85);
+		if (storm > 0.0) {
+			// rain clouds: one heavy deck with darker bellies and lighter, torn edges, seen low over the roofs
+			vec2 su = d.xz / (d.y + 0.03) * 0.55;
+			float b = fbm(su * 2.1 + vec2(1.3, 5.1));
+			float det = fbm(su * 6.5 + vec2(4.2, 0.7) + b * 1.5);
+			vec3 belly = vec3(0.13, 0.14, 0.165);
+			vec3 edge = vec3(0.44, 0.46, 0.5);
+			vec3 sc = mix(belly, edge, smoothstep(0.32, 0.78, b * 0.65 + det * 0.45));
+			// low torn scud passing under the deck
+			float scud = smoothstep(0.55, 0.75, fbm(su * 4.0 + vec2(9.1, 3.3)));
+			sc = mix(sc, belly * 0.8, scud * 0.6);
+			sc = mix(sc, sc * 0.18 + col * 0.25, night * 0.85);
+			cc = mix(cc, sc, storm);
+			cov = mix(cov, 1.0, storm * 0.92);
+		}
 		float fade = smoothstep(0.02, 0.25, d.y);
 		col = mix(col, cc, cov * fade * 0.92);
+		// the horizon under a storm: grey murk where the rain hides the distance
+		col = mix(col, mix(vec3(0.3, 0.32, 0.35), col, smoothstep(0.0, 0.3, d.y)) * mix(1.0, 0.25, night), storm * 0.7 * (1.0 - smoothstep(0.0, 0.3, d.y)));
 	} else if (d.y > 0.02) {
 		// the lighting pass gets the clouds' average, so the ambient doesn't flicker
 		col = mix(col, mix(cloud_shade, col * 0.6, night), cloud_cover * 0.35 * smoothstep(0.02, 0.25, d.y));
+		col = mix(col, mix(vec3(0.22, 0.23, 0.26), col * 0.4, night), storm * 0.6 * smoothstep(0.02, 0.25, d.y));
 	}
 	// far mountains on the horizon: the high snowy range to the north and north-east, lower blue ridges elsewhere
 	if (d.y < 0.16 && d.y > -0.05) {

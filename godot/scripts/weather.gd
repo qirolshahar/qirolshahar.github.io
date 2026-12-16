@@ -5,7 +5,7 @@ extends Node
 ## the wet roads are the same asphalt with less roughness (so it mirrors the sky), the sky's colours change only
 ## in a few steps (every sky change re-lights the sky, which costs a frame), fog is the plain depth fog.
 
-const NAMES := ["Avto", "Ochiq", "Bulutli", "Yomg'ir", "Tuman"]
+const NAMES := ["Avto", "Ochiq", "Bulutli", "Yomg'ir", "Tuman", "Chaqmoq"]
 const STATES := ["clear", "cloudy", "rain", "storm", "fog"]
 
 var main: Node
@@ -16,6 +16,7 @@ var fog := 0.0                 ## 0..1 extra fog
 var cloud := 0.0               ## 0..1 overcast
 var wet := 0.0                 ## 0..1 the roads (dry slowly after the rain stops)
 var cloud_q := 0.0             ## cloud in quarter steps: what the sky colours follow
+var storm_q := 0.0             ## v75: rain in quarter steps: how heavy and dark the rain clouds are
 var _t_rain := 0.0
 var _t_fog := 0.0
 var _t_cloud := 0.0
@@ -28,6 +29,9 @@ var _rain_mat: ShaderMaterial
 var _base := {}
 var _apply_t := 0.0
 var _puddle_mat: ShaderMaterial
+var fx: RainFx                 ## v75: the falling drops, lightning and thunder
+var mirror: RoadMirror         ## v75: what the wet road reflects
+var _inside := false
 
 const RAIN_SHADER := """
 shader_type spatial;
@@ -78,6 +82,12 @@ func setup(m: Node) -> void:
 		mi.extra_cull_margin = 20.0
 		main.cam.add_child(mi)
 		_curtains.append(mi)
+	fx = RainFx.new()
+	main.add_child(fx)
+	fx.setup(main, self)
+	mirror = RoadMirror.new()
+	main.add_child(mirror)
+	mirror.setup(main)
 	var asphalt: StandardMaterial3D = main.city._mats["asphalt"]
 	var pave: StandardMaterial3D = main.city._mats["pave"]
 	_base = {"asph_col": asphalt.albedo_color, "asph_r": asphalt.roughness,
@@ -97,7 +107,7 @@ func set_mode(m: int) -> void:
 	if mode == 0:
 		_next = 20.0
 	else:
-		_set_state(["clear", "cloudy", "rain", "fog"][mode - 1])
+		_set_state(["clear", "cloudy", "rain", "fog", "storm"][mode - 1])
 
 
 ## jump straight to the targets (tests and screenshots)
@@ -147,16 +157,16 @@ func step(dt: float) -> void:
 	rain = move_toward(rain, _t_rain if rain_ok else 0.0, dt / 10.0)
 	fog = move_toward(fog, _t_fog, dt / 25.0)
 	wet = move_toward(wet, 1.0, dt / 40.0) if rain > 0.2 else move_toward(wet, 0.0, dt / 180.0)
-	# lightning in a storm: a white flash of the fill light, the thunder is in the storm recording
+	# lightning in a storm: a bolt in the sky (RainFx) whose strokes flash the street's fill light, and its thunder
 	if state == "storm" and rain > 0.6:
 		_flash_in -= dt
 		if _flash_in <= 0.0:
-			_flash = 0.35
-			main.daynight.apply(false)
-			_flash_in = 12.0 + _rng.randf() * 25.0
+			fx.strike()
+			_flash_in = 8.0 + _rng.randf() * 22.0
 	var was := flash()
+	fx.step(dt, _inside)
 	_flash = maxf(_flash - dt, 0.0)
-	if flash() != was or (_flash > 0.0 and was == 0.0):
+	if flash() != was:
 		main.daynight.apply(false)
 	_apply_t -= dt
 	if _apply_t <= 0.0:
@@ -171,9 +181,12 @@ func _apply(force: bool) -> void:
 			if main.interiors.inside(pl, main.hero.global_position):
 				inside = true
 				break
+	_inside = inside
+	# the old see-through rain cylinders only for the before pictures (RAIN_OLD=1); the drops are in RainFx
+	var old_rain := OS.get_environment("RAIN_OLD") == "1"
 	for i in _curtains.size():
 		var mi := _curtains[i]
-		mi.visible = rain > 0.02 and not inside and (i == 0 or main.quality >= 2)
+		mi.visible = old_rain and rain > 0.02 and not inside and (i == 0 or main.quality >= 2)
 		(mi.material_override as ShaderMaterial).set_shader_parameter("amount", rain * (1.0 if i == 0 else 0.8))
 	var asphalt: StandardMaterial3D = main.city._mats["asphalt"]
 	var pave: StandardMaterial3D = main.city._mats["pave"]
@@ -196,8 +209,17 @@ func _apply(force: bool) -> void:
 			_puddle_mat.set_shader_parameter("sky_top", sm.get_shader_parameter("sky_top_color"))
 			_puddle_mat.set_shader_parameter("sky_hor", sm.get_shader_parameter("sky_horizon_color"))
 		puddles = _puddle_mat
+		if mirror.mat != _puddle_mat:
+			mirror.mat = _puddle_mat
+			_puddle_mat.set_shader_parameter("mirror_tex", mirror.texture())
+	# the reflection camera: only while there is water to show it and we are out in the street
+	mirror.set_on(puddles != null and wet > 0.08 and not inside and OS.get_environment("MIRROR") != "0")
 	if asphalt.next_pass != puddles:
 		asphalt.next_pass = puddles
+	# v75: the pavements carry the same water film and puddles
+	var pp: Material = null if OS.get_environment("RAIN_OLD") == "1" else puddles
+	if pave.next_pass != pp:
+		pave.next_pass = pp
 	for k in ["ring", "ramp"]:
 		var rm = main.city.relief._mats.get(k) if main.city.relief else null
 		if rm is ShaderMaterial:
@@ -205,21 +227,27 @@ func _apply(force: bool) -> void:
 			if (rm as Material).next_pass != puddles:
 				(rm as Material).next_pass = puddles
 	if main.daynight and main.daynight.glow:
-		main.daynight.glow.set_wet(wet)
+		# the lamps' painted streaks only help where there is no real reflection
+		if main.daynight.glow._lamp_streaks:
+			main.daynight.glow._lamp_streaks.layers = RoadMirror.LAYER_NO_MIRROR
+		main.daynight.glow.set_wet(wet * (0.3 if mirror.on else 1.0))
 	Car.grip_k = lerpf(1.0, 0.82, wet)
 	var q := snappedf(cloud, 0.25)
-	if q != cloud_q or force:
+	var sq := 0.0 if OS.get_environment("RAIN_OLD") == "1" else snappedf(rain, 0.25)
+	if q != cloud_q or sq != storm_q or force:
 		cloud_q = q
+		storm_q = sq
 		main.daynight.apply(true)
 
 
 ## how much of the sun gets through, and the lightning flash (read by DayNight)
 func sun_k() -> float:
-	return lerpf(1.0, 0.3, cloud)
+	# under rain clouds the sun is gone: no sharp shadows in a storm
+	return lerpf(1.0, 0.3, cloud) * lerpf(1.0, 0.2, storm_q)
 
 
 func flash() -> float:
-	return 1.0 if _flash > 0.2 else 0.0
+	return 1.0 if (fx and fx.lit > 0.35) else 0.0
 
 
 func fog_k() -> float:

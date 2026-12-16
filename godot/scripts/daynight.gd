@@ -113,6 +113,9 @@ func apply(force: bool) -> void:
 	var cq: float = wx.cloud_q if wx else 0.0
 	if wx:
 		sun.light_energy *= wx.sun_k()
+	# v75: under storm clouds there is no direct sun, so no sharp shadows. They are faded out rather than switched
+	# off: switching shadows makes the OpenGL renderer recompile every material on screen (a freeze of seconds)
+	sun.shadow_opacity = 1.0 - clampf((wx.storm_q - 0.25) / 0.5, 0.0, 1.0) * 0.92 if wx else 1.0
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
 	env.ambient_light_energy = lerpf(0.45, 0.66, day)
 	CarGloss.set_light(day)
@@ -130,8 +133,10 @@ func apply(force: bool) -> void:
 	env.fog_light_color = fog_day.lerp(Color(0.05, 0.065, 0.1), night)
 	if wx:
 		env.fog_density = main.fog_base * wx.fog_k()
+		env.ambient_light_energy *= lerpf(1.0, 0.72, wx.storm_q)
 		if wx.flash() > 0.0:
-			env.ambient_light_energy = 2.4
+			# a strike lights a dark street white; by day it only lifts the shade a little
+			env.ambient_light_energy = lerpf(env.ambient_light_energy * 1.35, 2.4, night)
 			env.ambient_light_color = Color(0.85, 0.88, 1.0)
 	# the sky: only when its colours really change. Every change re-lights the whole sky (its light and reflections),
 	# which the light renderer does in one frame: done every few seconds, that was a regular hitch. In full daylight
@@ -151,8 +156,11 @@ func apply(force: bool) -> void:
 		var cur_top: Color = sm.get_shader_parameter("sky_top_color")
 		var cur_hor: Color = sm.get_shader_parameter("sky_horizon_color")
 		var cur_gh: Color = sm.get_shader_parameter("ground_horizon_color")
+		var sq: float = wx.storm_q if wx else 0.0
 		if force or _col_d(top, cur_top) + _col_d(hor, cur_hor) + _col_d(gh, cur_gh) > 0.004 or \
-				absf(float(sm.get_shader_parameter("cloud_cover")) - lerpf(0.55, 0.97, cq)) > 0.01:
+				absf(float(sm.get_shader_parameter("cloud_cover")) - lerpf(0.55, 0.97, cq)) > 0.01 or \
+				absf(float(sm.get_shader_parameter("storm")) - sq) > 0.01:
+			sm.set_shader_parameter("storm", sq)
 			sky_updates += 1
 			sm.set_shader_parameter("sky_top_color", top)
 			sm.set_shader_parameter("sky_horizon_color", hor)
