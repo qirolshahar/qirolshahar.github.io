@@ -7,7 +7,7 @@ const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_coro
 	"dacia_duster_2010", "generic_hatchback_2011", "mini_countryman_2017", "volvo_ex30_2024", "hyundai_ioniq_5_2022",
 	"mercedes_g_class_2008", "nissan_350z_2003", "audi_tt_2014_roadster", "mercedes_sprinter_2006",
 	"volvo_v60_polestar_2013", "generic_sedan_1995", "honda_prelude_1983", "nissan_skyline_gtr_1989",
-	"daewoo_nexia_2", "chevrolet_malibu_2022", "chevrolet_damas", "chevrolet_tahoe_2007", "chevrolet_gentra"]
+	"daewoo_nexia_2", "chevrolet_malibu_2022", "chevrolet_tahoe_2007", "chevrolet_gentra"]
 const QUALITY_NAMES := ["Past", "O'rta", "Yuqori", "Ultra", "Ultra 4K"]
 
 var city: City
