@@ -7,8 +7,9 @@ const CYCLE := 32.0
 const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_corolla_2014", "generic_sedan_2003",
 	"generic_sedan_1999", "tesla_model3_2017", "hyundai_tucson_2015", "dacia_duster_2010", "generic_hatchback_2011",
 	"generic_sedan_1995", "hyundai_ioniq_5_2022", "volvo_ex30_2024", "mercedes_sprinter_2006", "generic_compact_2007",
-	"bmw_x4_2014", "audi_q7_2015", "fiat_ducato_2014", "generic_sedan_1998"]
-const TAXI_IDS := ["chevrolet_cobalt_2014", "toyota_corolla_2014", "generic_sedan_2003", "generic_sedan_1999"]
+	"bmw_x4_2014", "audi_q7_2015", "fiat_ducato_2014", "generic_sedan_1998",
+	"daewoo_nexia_2", "daewoo_nexia_2", "chevrolet_malibu_2022", "chevrolet_damas", "chevrolet_tahoe_2007"]
+const TAXI_IDS := ["chevrolet_cobalt_2014", "daewoo_nexia_2", "toyota_corolla_2014", "generic_sedan_2003", "generic_sedan_1999"]
 const VAN_IDS := ["mercedes_sprinter_2006", "fiat_ducato_2014"]
 const PEOPLE := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_s1", "rb_f02", "rb_m10", "rb_p02", "rb_m02", "rb_f09",
 	"rb_m17", "rb_f11", "rb_m05", "rb_f07", "rb_m14", "rb_p03", "rb_s2", "rb_g1"]
