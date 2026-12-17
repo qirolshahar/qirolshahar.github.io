@@ -244,7 +244,8 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	# less steering lock at speed, like a real car (and like GTA's)
 	var lock := max_steer * lerpf(1.0, 0.35, clampf(spd / 35.0, 0.0, 1.0))
 	_steer = move_toward(_steer, steer_in * lock, dt * (2.2 if absf(steer_in) > 0.01 else 3.0))
-	steering = _steer
+	# a bent wheel pulls the car to one side as it rolls
+	steering = _steer + steer_pull * clampf(spd / 8.0, 0.0, 1.0)
 	var eng := 0.0
 	var brk := 0.0
 	if throttle > 0.01:
@@ -261,7 +262,10 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		# rolling to a stop with no pedal pressed it is held there, on a hill too, instead of rolling away
 		brk = lerpf(max_brake * 0.6, 2.0, clampf((absf(v) - 1.5) / 3.0, 0.0, 1.0))
 	# a battered engine pulls less and less
-	eng *= lerpf(1.0, 0.4, damage * damage)
+	var ew := maxf(engine_wear, damage * 0.6)
+	eng *= lerpf(1.0, 0.4, ew * ew) * (1.0 - wheel_drag)
+	if engine_dead:
+		eng = 0.0
 	# the brakes bite in over a moment instead of grabbing at once, and let go again quickly
 	_brk_now = move_toward(_brk_now, brk, dt * max_brake * (3.0 if brk > _brk_now else 10.0))
 	brk = _brk_now
@@ -357,15 +361,48 @@ var _smoke: CPUParticles3D = null
 var _dmg_level := 0
 var _own_mats := {}          ## the body materials this car had before it got its own scratched copies
 
+## per part (set by the car's Damage node): the engine's own wear from blows to its end, a dead engine (burnt
+## out), a bent wheel's pull and drag, and a door sprung open by a side hit
+var engine_wear := 0.0
+var engine_dead := false
+var steer_pull := 0.0
+var wheel_drag := 0.0
+var door_sprung := false
+var _hit_ms := 0
+var _hit_peak := 0.0
+
+## how much a knock of this strength (sudden change of speed, m/s) wears the car: a parking knock does
+## nothing, a 30 km/h crash about a tenth, a 70 km/h one more than half
+static func wear_of(strength: float) -> float:
+	return 0.011 * pow(maxf(0.0, strength - 3.5), 1.4)
+
+
 func hit(strength: float) -> void:
-	if strength < 3.0:
+	if strength < 3.5:
 		return
-	damage = minf(1.0, damage + (strength - 3.0) * 0.035)
+	# one crash is reported over several physics steps (and scraping along a wall every step): within a
+	# quarter of a second only the part of a knock that is harder than the last one counts
+	var now := Time.get_ticks_msec()
+	var add := wear_of(strength)
+	if now - _hit_ms < 250:
+		if strength <= _hit_peak:
+			return
+		add -= wear_of(_hit_peak)
+	else:
+		_hit_ms = now
+		_hit_peak = 0.0
+	_hit_peak = maxf(strength, _hit_peak)
+	damage = minf(1.0, damage + add)
 	_damage_look()
 
 
 func repair() -> void:
 	damage = 0.0
+	engine_wear = 0.0
+	engine_dead = false
+	steer_pull = 0.0
+	wheel_drag = 0.0
+	door_sprung = false
 	if has_node("Damage"):
 		(get_node("Damage") as CarDamage).repair()
 	_damage_look()
@@ -388,21 +425,24 @@ func repaint(c: Color) -> void:
 
 func _damage_look() -> void:
 	# smoke from the bonnet from about half way
-	if damage >= 0.45:
+	var ew := maxf(engine_wear, damage * 0.6)
+	if ew >= 0.45:
 		if _smoke == null:
 			_smoke = _make_smoke()
 		_smoke.emitting = true
-		var k := clampf((damage - 0.45) / 0.55, 0.0, 1.0)
-		_smoke.amount = 14 if damage < 0.75 else 24
+		var k := clampf((ew - 0.45) / 0.55, 0.0, 1.0)
+		var na := 14 if ew < 0.75 else 24
+		if _smoke.amount != na:
+			_smoke.amount = na
 		(_smoke.color_ramp as Gradient).set_color(0, Color(0.55, 0.55, 0.55, 0.5).lerp(Color(0.08, 0.08, 0.08, 0.8), k))
 		(_smoke.color_ramp as Gradient).set_color(1, Color(0.6, 0.6, 0.6, 0.0).lerp(Color(0.1, 0.1, 0.1, 0.0), k))
 	elif _smoke:
 		_smoke.emitting = false
 	# a door that no longer shuts properly
-	if damage >= 0.75 and door_want < 0.05 and driver == null:
+	if (damage >= 0.75 or door_sprung) and door_want < 0.05 and driver == null:
 		door_want = 0.14
 		set_process(_door != null)
-	elif damage < 0.75 and door_want > 0.05 and door_want < 0.2:
+	elif damage < 0.75 and not door_sprung and door_want > 0.05 and door_want < 0.2:
 		door_want = 0.0
 		set_process(_door != null)
 	# dull, scratched paint (the car gets its own copy of its body material the first time)

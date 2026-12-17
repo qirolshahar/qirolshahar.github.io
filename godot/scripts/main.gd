@@ -5456,8 +5456,10 @@ func _interior_shots(dir: String) -> void:
 	tree.quit()
 
 
-## Development check (godot -- --damagetest[=dir]): a car runs into a wall twice. The first knock dents the
-## front, leaves the bumper hanging and puts a headlight out; the second tears the bumper off. Then a fresh
+## Development check (godot -- --damagetest[=dir]): a car runs into a wall three times. A parking knock (15 km/h)
+## leaves no mark; 45 km/h crumples the front, buckles the bonnet, leaves the bumper hanging, puts a headlight
+## out, cracks the windscreen and splits the radiator; 62 km/h tears the bumper off. A side knock at a front wheel
+## bends it (the car pulls) and bursts the side window; a ruined engine then catches fire and burns the car out. Then a fresh
 ## car brakes hard from speed and should stop straight and smoothly.
 func _damage_only(dir: String) -> void:
 	var tree := get_tree()
@@ -5486,11 +5488,13 @@ func _damage_only(dir: String) -> void:
 	wall.global_position = start + d * 28.0 + Vector3(0, 0.8, 0)
 	hero.global_position = start - d * 6.0 + Vector3(4.0, 0, 0)
 	hero.reset_physics_interpolation()
-	var c := Car.create("audi_q7_2015")
+	var c := Car.create("audi_q7_2015", -1, Color(0.5, 0.06, 0.06))
 	add_child(c)
 	var max_ms := 0.0
 	var hits: Array = []
-	for run in [36.0, 42.0]:
+	var dm: Node = c.get_node("Damage")
+	var after_bump := {}
+	for run in [15.0, 45.0, 62.0]:
 		c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), start)
 		c.linear_velocity = Vector3.ZERO
 		c.angular_velocity = Vector3.ZERO
@@ -5500,11 +5504,11 @@ func _damage_only(dir: String) -> void:
 			await tree.physics_frame
 		var peak := 0.0
 		var hit_at := -1
-		for i in 360:
+		for i in 480:
 			var t0 := Time.get_ticks_usec()
 			var kmh := c.speed_kmh()
 			peak = maxf(peak, kmh)
-			c.drive(1.0 / 60.0, 1.0 if kmh < run and hit_at < 0 else 0.0, 0.0, false)
+			c.drive(1.0 / 60.0, (1.0 if kmh < run else 0.0) if hit_at < 0 else -0.3, 0.0, false)
 			await tree.physics_frame
 			if hit_at < 0 and c.global_position.distance_to(wall.global_position) < c.length * 0.5 + 1.2:
 				hit_at = i
@@ -5513,7 +5517,9 @@ func _damage_only(dir: String) -> void:
 			if hit_at >= 0 and i > hit_at + 150:
 				break
 		hits.append(int(peak))
-	var dm: Node = c.get_node("Damage")
+		if run == 15.0:
+			after_bump = {"damage": snappedf(c.damage, 0.001), "bumper": dm._ends.get("f", {"state": "ok"}).state,
+				"lamps": dm._lamps.size()}
 	var moved := 0
 	var deepest := 0.0
 	for p in dm._parts:
@@ -5528,6 +5534,7 @@ func _damage_only(dir: String) -> void:
 					moved += 1
 				deepest = maxf(deepest, off)
 	res.hit_kmh = hits
+	res.parking_knock = after_bump
 	res.dented = moved
 	res.deepest = snappedf(deepest, 0.01)
 	var ends := {}
@@ -5537,12 +5544,32 @@ func _damage_only(dir: String) -> void:
 	res.lamps = dm._lamps.duplicate()
 	res.pieces = dm._pieces.size()
 	res.max_frame_ms = snappedf(max_ms, 0.1)
+	var gl := {}
+	for g in dm._glass:
+		gl[g.kind + "_" + g.state] = int(gl.get(g.kind + "_" + g.state, 0)) + 1
+	res.glass_front = gl
+	res.steam = dm._steam != null and dm._steam.emitting
+	res.engine_wear = snappedf(c.engine_wear, 0.01)
+	res.car_damage = snappedf(c.damage, 0.01)
+	# for the pictures the wrecked car is set down on the open road short of the wall, held still
+	c.freeze = true
+	var at := start + d * 12.0
+	var rq := PhysicsRayQueryParameters3D.create(at + Vector3(0, 3, 0), at - Vector3(0, 6, 0))
+	rq.exclude = [c.get_rid()]
+	var gh := get_world_3d().direct_space_state.intersect_ray(rq)
+	if gh:
+		at.y = gh.position.y
+	else:
+		at.y -= 0.7
+	c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), at + Vector3(0, -c.floor_y + 0.02, 0))
+	c.reset_physics_interpolation()
+	wall.visible = false
 	if dir != "":
 		test_cam = true
 		var f := c.global_transform.basis.z
 		var sd := c.global_transform.basis.x
-		cam.global_position = c.global_position + f * 3.2 + sd * 3.4 + Vector3(0, 1.4, 0)
-		cam.look_at(c.global_position + f * 1.6 + Vector3(0, 0.5, 0), Vector3.UP)
+		cam.global_position = c.global_position + f * 3.6 + sd * 3.0 + Vector3(0, 1.5, 0)
+		cam.look_at(c.global_position + f * 1.4 + Vector3(0, 0.6, 0), Vector3.UP)
 		wall.visible = false
 		for i in 20:
 			await tree.process_frame
@@ -5554,10 +5581,72 @@ func _damage_only(dir: String) -> void:
 		get_viewport().get_texture().get_image().save_jpg(dir + "/bufer_yerda.jpg", 0.85)
 		wall.visible = true
 		test_cam = false
+	# a hard knock on the left side at the front wheel: the wheel bends (pull), the side window bursts
+	var fw: VehicleWheel3D = null
+	for w in c._wheels:
+		if w.use_as_steering and w.position.x > 0.0:
+			fw = w
+	dm._hits.append([Vector3(c.half_width, c.floor_y + 0.5, fw.position.z - 0.35), 14.0])
+	for i in 40:
+		await tree.process_frame
+	res.bent = dm._bent.size()
+	res.pull = snappedf(c.steer_pull, 0.001)
+	var gl2 := {}
+	for g in dm._glass:
+		gl2[g.kind + "_" + g.state] = int(gl2.get(g.kind + "_" + g.state, 0)) + 1
+	res.glass_side = gl2
+	if dir != "":
+		test_cam = true
+		var f := c.global_transform.basis.z
+		var sd := c.global_transform.basis.x
+		cam.global_position = c.global_position + sd * 3.9 + f * 2.4 + Vector3(0, 1.9, 0)
+		cam.look_at(c.global_position + f * 0.7 + Vector3(0, 0.3, 0), Vector3.UP)
+		wall.visible = false
+		for i in 20:
+			await tree.process_frame
+		get_viewport().get_texture().get_image().save_jpg(dir + "/yon_urilgan.jpg", 0.85)
+		test_cam = false
+	# an engine beaten past saving catches fire, burns, and leaves the car charred and dead
+	c.engine_wear = 1.0
+	dm._fire_wait = 0.05
+	for i in 30:
+		await tree.process_frame
+	res.fire = not dm._fire.is_empty()
+	if dir != "" and res.fire:
+		dm._fire.t = 3.0
+		test_cam = true
+		var f := c.global_transform.basis.z
+		var sd := c.global_transform.basis.x
+		cam.global_position = c.global_position + f * 5.0 - sd * 3.5 + Vector3(0, 1.8, 0)
+		cam.look_at(c.global_position + f * 0.8 + Vector3(0, 0.9, 0), Vector3.UP)
+		wall.visible = false
+		for i in 30:
+			await tree.process_frame
+		get_viewport().get_texture().get_image().save_jpg(dir + "/yonayotgan.jpg", 0.85)
+		test_cam = false
+	if res.fire:
+		dm._fire.t = 8.8
+	for i in 30:
+		await tree.process_frame
+	res.burnt = dm._burnt
+	res.engine_dead = c.engine_dead
+	if dir != "" and res.fire:
+		test_cam = true
+		var f := c.global_transform.basis.z
+		var sd := c.global_transform.basis.x
+		cam.global_position = c.global_position + f * 5.0 - sd * 3.5 + Vector3(0, 1.8, 0)
+		cam.look_at(c.global_position + f * 0.8 + Vector3(0, 0.9, 0), Vector3.UP)
+		dm._fire.t = 40.0
+		for i in 30:
+			await tree.process_frame
+		get_viewport().get_texture().get_image().save_jpg(dir + "/kuygan.jpg", 0.85)
+		wall.visible = true
+		test_cam = false
 	# repair puts it all back
 	c.repair()
 	await tree.physics_frame
-	res.repaired = dm._parts.is_empty() and dm._ends.is_empty()
+	res.repaired = dm._parts.is_empty() and dm._ends.is_empty() and dm._bent.is_empty() and dm._fire.is_empty() \
+		and not c.engine_dead and c.steer_pull == 0.0
 	c.queue_free()
 	wall.queue_free()
 	await tree.physics_frame
@@ -5598,8 +5687,11 @@ func _damage_only(dir: String) -> void:
 	res.brake = {"from_kmh": int(v0), "dist_m": snappedf(dist, 0.1), "time_s": snappedf(frames / 60.0, 0.01),
 		"yaw_deg": snappedf(rad_to_deg(yaw0.angle_to(b.global_transform.basis.z)), 0.1)}
 	b.queue_free()
-	var ok: bool = res.dented > 20 and res.deepest > 0.05 and ends.has("f") and ends.f == "off" \
-		and res.lamps.values().has("off") and res.repaired and res.brake.dist_m < 45.0 and res.brake.yaw_deg < 4.0
+	var ok: bool = res.dented > 20 and res.deepest > 0.1 and ends.has("f") and ends.f == "off" \
+		and res.parking_knock.bumper == "ok" and res.parking_knock.damage < 0.03 and res.parking_knock.lamps == 0 \
+		and res.lamps.values().has("off") and res.glass_front.has("front_cracked") and res.steam \
+		and res.bent >= 1 and res.pull > 0.0 and res.glass_side.has("side_gone") and res.fire and res.burnt \
+		and res.engine_dead and res.repaired and res.brake.dist_m < 45.0 and res.brake.yaw_deg < 4.0
 	print("DAMAGETEST ", res, " ok=", ok)
 	tree.quit()
 

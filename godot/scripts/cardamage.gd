@@ -1,15 +1,21 @@
 class_name CarDamage
 extends Node
-## Crash damage you can see on a car: the body dents in where it was hit (deeper the harder the hit), a front or
-## rear bumper torn loose at one end hangs and swings, and comes off on the next hard knock, and a headlight hit
-## hard falls out onto the road. Works on the car's own copy of its meshes; the work is spread over several
+## Crash damage you can see on a car, part by part. The body dents in where it was hit (deeper the harder the hit);
+## a hard knock on an end crumples that end back and buckles the bonnet up; a front or rear bumper survives a
+## parking knock, is torn loose at one end by a real crash, hangs and swings, and comes off on the next hard knock;
+## a headlight hit hard falls out onto the road; the windscreen cracks (it is laminated and holds) while a side or
+## rear window hit hard bursts into crumbs; a wheel struck from the side is bent, wobbles as it turns and pulls
+## the car to that side; a side hit on the driver's door springs it so it no longer shuts; a blow to the front
+## splits the radiator (steam) and wears the engine (smoke, less power), and an engine beaten past saving
+## catches fire, burns out and leaves a dead, charred car. Works on the car's own copy of its meshes; the work is spread over several
 ## frames so a crash never stalls the game, and nothing is done until the car is first hit.
 
 const K := preload("res://scripts/meshkit.gd")
 
 const CELL := 0.4
 const BUDGET := 5000            ## vertices looked at per frame
-const MAX_DENT := 0.42          ## no vertex is pushed further than this from where it was
+const MAX_DENT := 0.42          ## no vertex is pushed further than this from where it was (by local dents)
+const MAX_CRUMPLE := 0.7        ## ...or by an end crumpling back
 
 var car: Car
 var _prev_v := Vector3.ZERO
@@ -27,6 +33,19 @@ var _lamps := {}                ## 1 / -1 -> "ok" / "off"
 var _pieces: Array = []         ## pieces lying on the road
 var _cool := 0.0
 var _first := true
+var _glass: Array = []          ## window panes: {pi, si, verts: PackedInt32Array, c: centre, n: facing, kind: "front"/"rear"/"side", state}
+var _glass_done := false
+var _bent := {}                 ## wheel index -> camber (rad)
+var _steam: CPUParticles3D = null
+var _steam_t := 0.0
+var _fire := {}                 ## {node, flames, light, snd, t}
+var _fire_wait := -1.0          ## seconds of black smoke left before a ruined engine catches fire
+var _burnt := false
+var _warned := false
+var _charred: Array = []        ## [mesh instance, surface, material it had] before the fire
+static var _crack_tex: Texture2D = null
+static var _flame_tex: Texture2D = null
+static var _fire_snd: AudioStreamWAV = null
 
 
 static func attach(c: Car) -> void:
@@ -45,7 +64,15 @@ func _ready() -> void:
 
 func repair() -> void:
 	for p in _parts:
-		(p.mi as MeshInstance3D).mesh = p.orig_mesh
+		var pm: MeshInstance3D = p.mi
+		pm.mesh = p.orig_mesh
+		for si in (p.surfs as Array).size():
+			if p.surfs[si].has("bmat") and si < pm.mesh.get_surface_count():
+				pm.set_surface_override_material(si, p.surfs[si].ovr)
+	for ch in _charred:
+		if is_instance_valid(ch[0]):
+			(ch[0] as MeshInstance3D).set_surface_override_material(ch[1], ch[2])
+	_charred.clear()
 	for k in _ends:
 		var e: Dictionary = _ends[k]
 		if e.has("node") and is_instance_valid(e.node):
@@ -60,6 +87,23 @@ func repair() -> void:
 		if is_instance_valid(pc):
 			(pc as Node).queue_free()
 	_pieces.clear()
+	for wi in _bent:
+		var wn := _wheel_mesh(int(wi))
+		if wn:
+			wn.rotation = Vector3(0, -PI / 2.0, 0)
+	_bent.clear()
+	if _steam and is_instance_valid(_steam):
+		_steam.queue_free()
+	_steam = null
+	_steam_t = 0.0
+	if _fire.has("node") and is_instance_valid(_fire.node):
+		(_fire.node as Node).queue_free()
+	_fire.clear()
+	_fire_wait = -1.0
+	_burnt = false
+	_warned = false
+	_glass.clear()
+	_glass_done = false
 	_parts.clear()
 	_ends.clear()
 	_lamps.clear()
@@ -150,7 +194,7 @@ func _begin_prep() -> void:
 			else:
 				ix = arr[Mesh.ARRAY_INDEX]
 			part.surfs.append({"arrays": arr, "pos": pos, "cpos": PackedVector3Array(), "idx": ix,
-				"cells": {}, "name": nm, "mat": mat, "omat": om})
+				"cells": {}, "name": nm, "mat": mat, "omat": om, "ovr": m.get_surface_override_material(si)})
 		_parts.append(part)
 	_box = AABB()
 	var first := true
@@ -216,6 +260,7 @@ func _prep_step() -> void:
 
 # ---------------------------------------------------------------- every frame
 func _process(dt: float) -> void:
+	_tick_engine(dt)
 	if _state == 1:
 		_prep_step()
 		return
@@ -224,11 +269,13 @@ func _process(dt: float) -> void:
 		return
 	if _work.is_empty() and not _hits.is_empty():
 		var h: Array = _hits.pop_front()
-		_start_dent(h[0], h[1])
+		if float(h[1]) >= 4.5:              # a parking knock leaves no mark
+			_start_dent(h[0], h[1])
 		_tear(h[0], h[1])
+		_parts_hit(h[0], h[1])
 	var budget := BUDGET
 	while budget > 0 and not _work.is_empty():
-		budget -= _dent_step(_work[0], budget)
+		budget -= (_crumple_step(_work[0], budget) if (_work[0] as Array).size() > 8 else _dent_step(_work[0], budget))
 		if int(_work[0][3]) >= (_work[0][2] as PackedInt32Array).size():
 			_work.pop_front()
 	_rebuild_t -= dt
@@ -242,7 +289,9 @@ func _process(dt: float) -> void:
 
 
 func _start_dent(p: Vector3, s: float) -> void:
-	var depth := clampf((s - 2.5) * 0.032, 0.025, 0.34)
+	# the depth grows faster than the knock: a 20 km/h knock is a shallow dent, a 50 km/h one a deep one
+	var depth := clampf(0.010 * pow(s - 3.0, 1.25), 0.015, 0.34)
+	_crumple(p, s)
 	var radius := clampf(0.45 + s * 0.042, 0.5, 1.25)
 	# pushed in towards the middle of the car (along its length for a hit on an end)
 	var mid := Vector3(0, p.y, clampf(p.z, _box.position.z + 1.0, _box.end.z - 1.0))
@@ -296,8 +345,8 @@ func _dent_step(w: Array, budget: int) -> int:
 		var wob := 0.8 + 0.4 * sin(c.x * 23.0 + c.y * 17.0 + c.z * 29.0)
 		var nc := c + dir * (depth * f * wob)
 		var off := nc - opos[i]
-		if off.length() > MAX_DENT:
-			nc = opos[i] + off.normalized() * MAX_DENT
+		if off.length() > MAX_DENT and off.length() > (c - opos[i]).length():
+			nc = opos[i] + off.normalized() * maxf(MAX_DENT, (c - opos[i]).length())
 		pos[i] += ib * (nc - c)
 		cpos[i] = nc
 		moved = true
@@ -320,10 +369,12 @@ func _rebuild(part: Dictionary) -> void:
 		arr[Mesh.ARRAY_VERTEX] = sf.pos
 		if sf.idx != null:
 			arr[Mesh.ARRAY_INDEX] = sf.idx
+		if sf.has("col"):
+			arr[Mesh.ARRAY_COLOR] = sf.col
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		if sf.omat:
 			am.surface_set_material(si, sf.omat)
-		keep.append(m.get_surface_override_material(si))
+		keep.append(sf.bmat if sf.has("bmat") else m.get_surface_override_material(si))
 	m.mesh = am
 	for si in keep.size():
 		m.set_surface_override_material(si, keep[si])
@@ -344,15 +395,17 @@ func _tear(p: Vector3, s: float) -> void:
 		return
 	var e: Dictionary = _ends.get(end, {"state": "ok"})
 	_ends[end] = e
-	if e.state == "ok" and s >= 6.5:
-		_bumper_loose(end, -signf(p.x) if absf(p.x) > hw * 0.15 else (1.0 if randf() < 0.5 else -1.0), s >= 13.0)
-	elif e.state == "hang" and s >= 5.5:
+	# a bumper takes a parking knock; a real crash (about 40 km/h) tears it loose at one end, a very hard one
+	# (about 70 km/h) off at once, and a loose one comes off at the next solid knock
+	if e.state == "ok" and s >= 10.5:
+		_bumper_loose(end, -signf(p.x) if absf(p.x) > hw * 0.15 else (1.0 if randf() < 0.5 else -1.0), s >= 19.0)
+	elif e.state == "hang" and s >= 8.5:
 		_drop(e.node, e.get("ang", 0.0))
 		e.state = "off"
-	if end == "f" and s >= 7.5:
+	if end == "f" and s >= 9.0:
 		if absf(p.x) > hw * 0.15:
 			_lamp_off(signf(p.x))
-		elif s >= 12.0:
+		elif s >= 15.0:
 			_lamp_off(1.0)
 			_lamp_off(-1.0)
 		else:
@@ -590,3 +643,680 @@ func _swing(dt: float) -> void:
 		e.ang = ang
 		e.angv = angv
 		pv.rotation = Vector3(0.12 * ang * (-1.0 if k == "f" else 1.0), 0, e.side * ang)
+
+
+# ---------------------------------------------------------------- an end crumpling back, the bonnet buckling
+## a hard knock on the front or back pushes the whole end in, most at the face and fading back over a length
+## that grows with the knock (the crumple zone), more on the side that took it; the bonnet (or boot lid) folds
+## up into a ridge
+func _crumple(p: Vector3, s: float) -> void:
+	if s < 10.0:
+		return
+	var span := _box.size.z
+	var front := p.z > _box.end.z - span * 0.22
+	var rear := p.z < _box.position.z + span * 0.22
+	if not front and not rear:
+		return
+	var face := _box.end.z if front else _box.position.z
+	var sg := 1.0 if front else -1.0
+	var L := clampf(0.3 + (s - 10.0) * 0.045, 0.3, minf(1.1, span * 0.26))
+	var depth := clampf((s - 8.5) * 0.03, 0.05, 0.55)
+	var lid_y := car.floor_y + 0.78
+	for pi in _parts.size():
+		var part: Dictionary = _parts[pi]
+		for si in part.surfs.size():
+			var sf: Dictionary = part.surfs[si]
+			var list := PackedInt32Array()
+			for key in sf.cells:
+				var iz := int(key) - int(round(float(key) / 4096.0)) * 4096
+				var z0 := iz * CELL
+				if (front and z0 + CELL > face - L - 0.6) or (rear and z0 < face + L + 0.6):
+					list.append_array(sf.cells[key])
+			if list.is_empty():
+				continue
+			var glass := String(sf.name).contains("Glass") or String(sf.name).begins_with("Tint")
+			_work.append([pi, si, list, 0, p, Vector3(0, 0, -sg), depth, L, 1, face, glass])
+			if s >= 11.0 and not glass:
+				_work.append([pi, si, list, 0, p, Vector3.UP, clampf((s - 9.0) * 0.012, 0.03, 0.16), L + 0.55, 2, face, lid_y])
+
+
+## the work item for an end crumpling (mode 1) or a lid buckling (mode 2)
+func _crumple_step(w: Array, budget: int) -> int:
+	var part: Dictionary = _parts[w[0]]
+	var sf: Dictionary = part.surfs[w[1]]
+	var list: PackedInt32Array = w[2]
+	var from: int = w[3]
+	var end := mini(list.size(), from + budget)
+	var p: Vector3 = w[4]
+	var dir: Vector3 = w[5]
+	var depth: float = w[6]
+	var L: float = w[7]
+	var mode: int = w[8]
+	var face: float = w[9]
+	var sg := -dir.z if mode == 1 else (1.0 if face > 0.0 else -1.0)
+	var hw := _box.size.x * 0.5
+	var cpos: PackedVector3Array = sf.cpos
+	var opos: PackedVector3Array = sf.opos
+	var pos: PackedVector3Array = sf.pos
+	var ib: Basis = (part.inv as Transform3D).basis
+	var moved := false
+	for k in range(from, end):
+		var i := list[k]
+		var c := cpos[i]
+		var o := opos[i]
+		var back := (face - o.z) * sg          # how far behind the face this point was when new
+		if back < -0.05 or back > L:
+			continue
+		var t := clampf(back / L, 0.0, 1.0)
+		# the side that took the knock goes in further
+		var lat := 1.0 - 0.45 * clampf(absf(o.x - p.x) / maxf(hw * 2.0, 0.5), 0.0, 1.0)
+		var wob := 0.75 + 0.5 * sin(o.x * 19.0 + o.y * 31.0 + o.z * 13.0)
+		var nc := c
+		if mode == 1:
+			var f := pow(1.0 - t, 0.8) * lat
+			nc = c + dir * depth * f * (0.85 + 0.3 * wob)
+			# folds: the panel ripples up and down a little as it is pushed back
+			nc.y += sin(back * 22.0 + o.x * 3.0) * 0.025 * f * depth / 0.3
+			nc.x += sin(back * 17.0 + o.y * 9.0) * 0.015 * f * depth / 0.3
+			if (nc - o).length() > MAX_CRUMPLE:
+				nc = o + (nc - o).normalized() * MAX_CRUMPLE
+		else:
+			# the lid: only its top surface, folding into a ridge across the car a little behind the face
+			if o.y < float(w[10]):
+				continue
+			var ridge := sin(clampf((back - 0.1) / maxf(L - 0.1, 0.1), 0.0, 1.0) * PI)
+			var across := cos(clampf(o.x / maxf(hw, 0.3), -1.0, 1.0) * PI * 0.5)
+			nc = c + Vector3.UP * depth * ridge * (0.45 + 0.55 * across) * lat * (0.8 + 0.4 * wob)
+			if (nc - o).length() > MAX_CRUMPLE:
+				continue
+		pos[i] += ib * (nc - c)
+		cpos[i] = nc
+		moved = true
+	sf.pos = pos
+	sf.cpos = cpos
+	w[3] = end
+	if moved:
+		part.dirty = true
+	return maxi(end - from, 1)
+
+
+# ---------------------------------------------------------------- glass, wheels, doors, radiator and engine
+func _parts_hit(p: Vector3, s: float) -> void:
+	var span := _box.size.z
+	var hw := _box.size.x * 0.5
+	var end := ""
+	if p.z > _box.end.z - span * 0.2:
+		end = "f"
+	elif p.z < _box.position.z + span * 0.2:
+		end = "r"
+	_glass_hit(p, s, end)
+	_wheel_hit(p, s, end)
+	# the driver's door sprung by a hard side knock on it
+	if (end == "" or absf(p.x) > hw * 0.8) and s >= 11.0 and car._door != null and signf(p.x) == signf(car._hinge.x) \
+			and p.z < car._hinge.z + 0.3 and p.z > car._hinge.z - car._door_len - 0.3:
+		car.door_sprung = true
+	# the engine sits in front: a blow there wears it most; the radiator behind the grille splits and steams
+	var k := 1.6 if end == "f" else (0.3 if end == "r" else 0.45)
+	car.engine_wear = minf(1.0, car.engine_wear + Car.wear_of(s) * k)
+	if end == "f" and s >= 9.0:
+		_steam_t = maxf(_steam_t, 25.0 + s * 2.0)
+	if end == "f" and s >= 24.0 and randf() < 0.5:
+		car.engine_wear = 1.0
+		_fire_wait = 1.0
+	car._damage_look()
+
+
+func _wheel_mesh(wi: int) -> Node3D:
+	if wi < 0 or wi >= car._wheels.size():
+		return null
+	var vw: VehicleWheel3D = car._wheels[wi]
+	return vw.get_child(0) as Node3D if vw.get_child_count() > 0 else null
+
+
+func _wheel_hit(p: Vector3, s: float, end: String) -> void:
+	if s < 9.0:
+		return
+	var hw := _box.size.x * 0.5
+	for wi in car._wheels.size():
+		var vw: VehicleWheel3D = car._wheels[wi]
+		var wp := vw.position
+		if signf(wp.x) != signf(p.x) or absf(p.x) < hw * (0.75 if end == "" else 0.4):
+			continue
+		if absf(wp.z - p.z) > vw.wheel_radius * 1.8 + (0.4 if end != "" else 0.0):
+			continue
+		var cam := clampf(float(_bent.get(wi, 0.0)) + (s - 8.0) * 0.018, 0.05, 0.2)
+		_bent[wi] = cam
+		var wn := _wheel_mesh(wi)
+		if wn:
+			# tilted inside the spinning wheel's own frame, so it wobbles as it turns, like a bent rim
+			wn.basis = Basis(Vector3(0, 0, 1), cam * signf(wp.x)) * Basis(Vector3(1, 0, 0), cam * 0.5) \
+				* Basis(Vector3.UP, -PI / 2.0)
+	var pull := 0.0
+	var drag := 0.0
+	for wi in _bent:
+		var vw: VehicleWheel3D = car._wheels[int(wi)]
+		pull += signf(vw.position.x) * float(_bent[wi]) * (0.32 if vw.use_as_steering else 0.15)
+		drag += float(_bent[wi]) * 0.9
+	car.steer_pull = clampf(pull, -0.08, 0.08)
+	car.wheel_drag = minf(drag, 0.35)
+
+
+## the window panes: each connected island of a glass surface, with its centre and which way it faces
+func _find_glass() -> void:
+	_glass_done = true
+	for pi in _parts.size():
+		var part: Dictionary = _parts[pi]
+		for si in part.surfs.size():
+			var sf: Dictionary = part.surfs[si]
+			var nm := String(sf.name)
+			if not (nm == "Glass" or nm == "Body_Glass" or nm.begins_with("Tint")):
+				continue
+			var idx: PackedInt32Array = sf.idx
+			var cp: PackedVector3Array = sf.cpos
+			var n := cp.size()
+			var par := PackedInt32Array()
+			par.resize(n)
+			for i in n:
+				par[i] = i
+			var find := func(a: int) -> int:
+				while par[a] != a:
+					par[a] = par[par[a]]
+					a = par[a]
+				return a
+			for t in range(0, idx.size() - 2, 3):
+				var a: int = find.call(idx[t])
+				for q in [idx[t + 1], idx[t + 2]]:
+					var b: int = find.call(q)
+					if a != b:
+						par[b] = a
+			# vertices at the same place (seams) join too, so a pane split along a seam stays one pane
+			var at := {}
+			for i in n:
+				var key := Vector3i(roundi(cp[i].x * 200.0), roundi(cp[i].y * 200.0), roundi(cp[i].z * 200.0))
+				if at.has(key):
+					var a: int = find.call(i)
+					var b: int = find.call(int(at[key]))
+					if a != b:
+						par[b] = a
+				else:
+					at[key] = i
+			var groups := {}
+			var nrm := {}
+			for t in range(0, idx.size() - 2, 3):
+				var r: int = find.call(idx[t])
+				var tn := (cp[idx[t + 1]] - cp[idx[t]]).cross(cp[idx[t + 2]] - cp[idx[t]])
+				nrm[r] = nrm.get(r, Vector3.ZERO) + tn * (1.0 if tn.dot(cp[idx[t]] - _box.get_center()) >= 0.0 else -1.0)
+			for i in n:
+				var r: int = find.call(i)
+				if not groups.has(r):
+					groups[r] = []
+				(groups[r] as Array).append(i)
+			for r in groups:
+				var vs := PackedInt32Array(groups[r])
+				if vs.size() < 3:
+					continue
+				var c := Vector3.ZERO
+				for i in vs:
+					c += cp[i]
+				c /= vs.size()
+				var fn: Vector3 = (nrm.get(r, Vector3.UP) as Vector3)
+				fn = fn.normalized() if fn.length() > 0.0001 else Vector3.UP
+				var kind := "side"
+				if fn.z > 0.35 and absf(fn.x) < 0.6:
+					kind = "front"
+				elif fn.z < -0.35 and absf(fn.x) < 0.6:
+					kind = "rear"
+				elif absf(fn.x) < 0.45:
+					kind = "roof"
+				_glass.append({"pi": pi, "si": si, "verts": vs, "c": c, "n": fn, "kind": kind, "state": "ok", "crack": 0.0})
+
+
+func _glass_hit(p: Vector3, s: float, end: String) -> void:
+	if s < 6.5:
+		return
+	if not _glass_done:
+		_find_glass()
+	var hw := _box.size.x * 0.5
+	for g in _glass:
+		if g.state == "gone":
+			continue
+		var c: Vector3 = g.c
+		match String(g.kind):
+			"front":
+				# laminated: cracks in a web that spreads with each knock, but holds
+				if end == "f" and s >= 7.0:
+					_crack(g, clampf((s - 6.0) / 9.0, 0.3, 1.0))
+				elif s >= 15.0:
+					_crack(g, 0.35)
+			"rear":
+				if end == "r" and s >= 9.5:
+					_shatter(g)
+			"side":
+				# tempered: a hard knock on that side bursts it into crumbs
+				var on_side := end == "" or absf(p.x) > hw * 0.8
+				if on_side and signf(c.x) == signf(p.x) and absf(c.z - p.z) < 0.9 + s * 0.03 and s >= 9.5:
+					_shatter(g)
+				elif end != "" and s >= 17.0 and signf(c.x) == signf(p.x) and absf(c.z - p.z) < span_of_end():
+					_shatter(g)
+
+
+func span_of_end() -> float:
+	return _box.size.z * 0.45
+
+
+## a pane's vertices get a colour that the broken-glass material reads: red = how cracked, green = gone
+func _glass_cols(g: Dictionary) -> PackedColorArray:
+	var part: Dictionary = _parts[g.pi]
+	var sf: Dictionary = part.surfs[g.si]
+	if not sf.has("col"):
+		var col := PackedColorArray()
+		col.resize((sf.pos as PackedVector3Array).size())
+		col.fill(Color(0, 0, 0, 1))
+		sf.col = col
+		var mi: MeshInstance3D = part.mi
+		var cur := mi.get_surface_override_material(g.si)
+		if cur == null:
+			cur = sf.mat
+		sf.bmat = _broken_mat(cur)
+	return sf.col
+
+
+func _crack(g: Dictionary, k: float) -> void:
+	if g.state == "gone" or k <= float(g.crack):
+		return
+	g.crack = k
+	g.state = "cracked"
+	var col := _glass_cols(g)
+	for i in (g.verts as PackedInt32Array):
+		col[i].r = maxf(col[i].r, k)
+	_parts[g.pi].surfs[g.si].col = col
+	_parts[g.pi].dirty = true
+
+
+func _shatter(g: Dictionary) -> void:
+	if g.state == "gone":
+		return
+	g.state = "gone"
+	var col := _glass_cols(g)
+	for i in (g.verts as PackedInt32Array):
+		col[i].g = 1.0
+	_parts[g.pi].surfs[g.si].col = col
+	_parts[g.pi].dirty = true
+	# the crumbs: a burst of small bright cubes falling out of the frame
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = 60
+	p.lifetime = 1.1
+	p.explosiveness = 0.9
+	p.local_coords = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(0.05, 0.2, 0.35)
+	p.direction = (g.n as Vector3)
+	p.spread = 60.0
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 2.4
+	p.gravity = Vector3(0, -9.8, 0)
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.2
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.018, 0.012, 0.018)
+	var mt := StandardMaterial3D.new()
+	mt.albedo_color = Color(0.75, 0.85, 0.85, 0.85)
+	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mt.metallic_specular = 0.9
+	mt.roughness = 0.08
+	bm.material = mt
+	p.mesh = bm
+	car.add_child(p)
+	p.position = g.c
+	p.emitting = true
+	get_tree().create_timer(2.0).timeout.connect(p.queue_free)
+
+
+## the glass material with cracks: the pane's own tint and shine, with a web of white cracks where the vertex
+## colour says so, and nothing where the glass has fallen out
+func _broken_mat(base: Material) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = _broken_shader()
+	var tint := Color(0.18, 0.2, 0.22, 0.45)
+	var rough := 0.05
+	if base is StandardMaterial3D:
+		var b := base as StandardMaterial3D
+		tint = b.albedo_color
+		rough = b.roughness
+	sm.set_shader_parameter("tint", tint)
+	sm.set_shader_parameter("rough", rough)
+	sm.set_shader_parameter("cracks", _cracks())
+	return sm
+
+
+static var _bshader: Shader = null
+
+static func _broken_shader() -> Shader:
+	if _bshader:
+		return _bshader
+	_bshader = Shader.new()
+	_bshader.code = """
+shader_type spatial;
+render_mode blend_mix, cull_disabled, depth_draw_opaque;
+uniform vec4 tint : source_color = vec4(0.18, 0.2, 0.22, 0.45);
+uniform float rough = 0.05;
+uniform sampler2D cracks : filter_linear_mipmap, repeat_enable;
+varying vec3 op;
+varying vec3 on;
+void vertex() {
+	op = VERTEX;
+	on = NORMAL;
+}
+void fragment() {
+	if (COLOR.g > 0.5) {
+		discard;
+	}
+	vec3 w = pow(abs(on), vec3(4.0));
+	w /= (w.x + w.y + w.z + 0.0001);
+	float c = texture(cracks, op.zy * 0.9).r * w.x + texture(cracks, op.xz * 0.9).r * w.y + texture(cracks, op.xy * 0.9).r * w.z;
+	float line = c * smoothstep(0.02, 0.35, COLOR.r);
+	ALBEDO = mix(tint.rgb, vec3(0.86, 0.88, 0.9), line);
+	ALPHA = mix(tint.a, 0.92, line);
+	ROUGHNESS = mix(rough, 0.55, line);
+	METALLIC = 0.0;
+	SPECULAR = 0.7;
+}
+"""
+	return _bshader
+
+
+## a spider's web of cracks: lines running out from a few impact points and rings crossing them
+static func _cracks() -> Texture2D:
+	if _crack_tex:
+		return _crack_tex
+	var n := 512
+	var img := Image.create(n, n, false, Image.FORMAT_L8)
+	img.fill(Color(0, 0, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7171
+	var plot := func(x: float, y: float, v: float) -> void:
+		var ix := posmod(int(x), n)
+		var iy := posmod(int(y), n)
+		var o := img.get_pixel(ix, iy).r
+		img.set_pixel(ix, iy, Color(maxf(o, v), 0, 0))
+	var line := func(a: Vector2, b: Vector2, v: float) -> void:
+		var steps := int(a.distance_to(b)) + 1
+		for k in steps + 1:
+			var q := a.lerp(b, float(k) / steps)
+			plot.call(q.x, q.y, v)
+			plot.call(q.x + 1, q.y, v * 0.55)
+			plot.call(q.x, q.y + 1, v * 0.55)
+	for ci in 4:
+		var c := Vector2(rng.randf() * n, rng.randf() * n)
+		var rays: Array = []
+		var nr := rng.randi_range(9, 14)
+		for r in nr:
+			var ang := TAU * (r + rng.randf_range(-0.3, 0.3)) / nr
+			var pts: Array = [c]
+			var q := c
+			var len := rng.randf_range(90.0, 220.0)
+			var d := 0.0
+			while d < len:
+				var stp := rng.randf_range(8.0, 18.0)
+				ang += rng.randf_range(-0.25, 0.25)
+				var nq := q + Vector2(cos(ang), sin(ang)) * stp
+				line.call(q, nq, 1.0 - 0.4 * d / len)
+				q = nq
+				pts.append(q)
+				d += stp
+			rays.append(pts)
+		# rings joining neighbouring rays at a few distances
+		for ring in 4:
+			var f := 0.12 + ring * 0.17 + rng.randf_range(-0.04, 0.04)
+			for r in nr:
+				var pa: Array = rays[r]
+				var pb: Array = rays[(r + 1) % nr]
+				var ia := mini(int(f * pa.size()), pa.size() - 1)
+				var ib := mini(int(f * pb.size()), pb.size() - 1)
+				if rng.randf() < 0.8:
+					line.call(pa[ia], pb[ib], 0.8)
+	img.generate_mipmaps()
+	_crack_tex = ImageTexture.create_from_image(img)
+	return _crack_tex
+
+
+# ---------------------------------------------------------------- radiator steam, engine fire, burnt out
+func _tick_engine(dt: float) -> void:
+	# steam from a split radiator: thick at first, thinning as the coolant runs out
+	if _steam_t > 0.0 and not _burnt:
+		_steam_t -= dt
+		if _steam == null:
+			_steam = _make_steam()
+		_steam.emitting = _steam_t > 0.0
+		# (amount is not touched here: setting it restarts every particle, which freezes the plume into a blob)
+		var thin := 1.0 if _steam_t > 20.0 else 0.5
+		if absf(_steam.scale_amount_max - thin) > 0.01:
+			_steam.scale_amount_min = thin
+			_steam.scale_amount_max = thin
+	elif _steam and _steam.emitting:
+		_steam.emitting = false
+	if car.engine_wear >= 0.95 and _fire_wait < 0.0 and _fire.is_empty() and not _burnt:
+		_fire_wait = 6.0
+	if _fire_wait > 0.0:
+		_fire_wait -= dt
+		if _fire_wait <= 0.0:
+			_ignite()
+	if _fire.is_empty():
+		return
+	_fire.t += dt
+	var t: float = _fire.t
+	var fl: CPUParticles3D = _fire.flames
+	var li: OmniLight3D = _fire.light
+	# the fire takes hold, burns for half a minute and dies down to smoke
+	var k := clampf(t / 4.0, 0.0, 1.0) * (1.0 - clampf((t - 30.0) / 8.0, 0.0, 1.0))
+	fl.emitting = k > 0.05
+	fl.scale_amount_min = 0.5 + k * 0.6
+	fl.scale_amount_max = 1.0 + k * 1.2
+	li.light_energy = k * (2.2 + 0.8 * sin(t * 23.0) + 0.5 * sin(t * 37.0))
+	var snd: AudioStreamPlayer3D = _fire.snd
+	snd.volume_db = linear_to_db(k * 0.9 + 0.0001) - 2.0
+	if t > 9.0 and not _burnt:
+		_burn_out()
+	if k <= 0.0 and t > 30.0:
+		snd.stop()
+		fl.emitting = false
+		li.visible = false
+		return
+	# whoever sits in a burning car, or stands right by it, gets burnt
+	var m := get_tree().current_scene
+	if m and m.get("hero") and m.get("police") and k > 0.3:
+		var hero: Node3D = m.hero
+		if car.driver == hero:
+			m.police.hurt(9.0 * dt)
+			if not _warned:
+				_warned = true
+				m.show_msg("Mashina yonmoqda! Tezda chiqing (F)", 4.0)
+		elif hero.global_position.distance_to(car.global_position) < car.length * 0.5 + 0.8:
+			m.police.hurt(4.0 * dt)
+
+
+func _ignite() -> void:
+	car.engine_dead = true
+	car.damage = 1.0
+	car.engine_wear = 1.0
+	car._damage_look()
+	var root := Node3D.new()
+	root.name = "Fire"
+	car.add_child(root)
+	root.position = Vector3(0, car.floor_y + 1.0, _box.end.z - minf(0.9, _box.size.z * 0.2))
+	var fl := CPUParticles3D.new()
+	fl.amount = 64
+	fl.lifetime = 0.8
+	fl.local_coords = false
+	fl.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	fl.emission_box_extents = Vector3(_box.size.x * 0.32, 0.05, 0.35)
+	fl.direction = Vector3.UP
+	fl.spread = 14.0
+	fl.initial_velocity_min = 1.2
+	fl.initial_velocity_max = 2.6
+	fl.gravity = Vector3(0, 2.5, 0)
+	fl.damping_min = 0.5
+	fl.damping_max = 1.0
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 0.6))
+	sc.add_point(Vector2(0.4, 1.0))
+	sc.add_point(Vector2(1, 0.15))
+	fl.scale_amount_curve = sc
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1.0, 0.85, 0.35, 0.95))
+	gr.set_color(1, Color(0.35, 0.06, 0.02, 0.0))
+	gr.add_point(0.3, Color(1.0, 0.45, 0.08, 0.9))
+	gr.add_point(0.7, Color(0.75, 0.15, 0.03, 0.55))
+	fl.color_ramp = gr
+	var q := QuadMesh.new()
+	q.size = Vector2(0.6, 0.9)
+	var mt := StandardMaterial3D.new()
+	mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mt.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mt.vertex_color_use_as_albedo = true
+	mt.albedo_texture = _flame()
+	mt.disable_receive_shadows = true
+	q.material = mt
+	fl.mesh = q
+	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fl)
+	var li := OmniLight3D.new()
+	li.light_color = Color(1.0, 0.55, 0.2)
+	li.omni_range = 7.0
+	li.shadow_enabled = false
+	li.position = Vector3(0, 0.6, 0)
+	root.add_child(li)
+	var snd := AudioStreamPlayer3D.new()
+	snd.stream = _fire_sound()
+	snd.unit_size = 6.0
+	snd.max_distance = 60.0
+	snd.volume_db = -40.0
+	root.add_child(snd)
+	snd.play()
+	fl.emitting = true
+	_fire = {"node": root, "flames": fl, "light": li, "snd": snd, "t": 0.0}
+	var m := get_tree().current_scene
+	if m and m.get("traffic") and m.traffic.has_method("panic"):
+		m.traffic.panic(car.global_position, 30.0)
+
+
+## what a fire leaves: charred, black paint and trim, every window gone, the engine dead
+func _burn_out() -> void:
+	_burnt = true
+	if not _glass_done and _state == 2:
+		_find_glass()
+	for g in _glass:
+		if g.state != "gone":
+			_shatter(g)
+	var char_mat := StandardMaterial3D.new()
+	char_mat.albedo_color = Color(0.05, 0.045, 0.04)
+	char_mat.roughness = 0.95
+	var rust := StandardMaterial3D.new()
+	rust.albedo_color = Color(0.16, 0.08, 0.05)
+	rust.roughness = 1.0
+	for mi in Car._meshes(car):
+		var m: MeshInstance3D = mi
+		if m.mesh == null:
+			continue
+		for si in m.mesh.get_surface_count():
+			var om := m.mesh.surface_get_material(si)
+			var nm := String(om.resource_name) if om else ""
+			if nm.contains("Glass") or nm.begins_with("Tint"):
+				continue
+			_charred.append([m, si, m.get_surface_override_material(si)])
+			m.set_surface_override_material(si, rust if (nm.begins_with("Body") and (si + m.get_instance_id()) % 3 == 0) else char_mat)
+	if _steam:
+		_steam.emitting = false
+
+
+func _make_steam() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 16
+	p.lifetime = 1.4
+	p.local_coords = false
+	p.direction = Vector3(0, 1, 0.4)
+	p.spread = 25.0
+	p.initial_velocity_min = 0.8
+	p.initial_velocity_max = 1.8
+	p.gravity = Vector3(0, 0.6, 0)
+	p.damping_min = 0.6
+	p.damping_max = 1.2
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 0.3))
+	sc.add_point(Vector2(1, 1.5))
+	p.scale_amount_curve = sc
+	var gr := Gradient.new()
+	gr.set_color(0, Color(0.95, 0.95, 0.95, 0.2))
+	gr.set_color(1, Color(1, 1, 1, 0.0))
+	p.color_ramp = gr
+	var q := QuadMesh.new()
+	q.size = Vector2(0.42, 0.42)
+	var mt := StandardMaterial3D.new()
+	mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mt.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mt.vertex_color_use_as_albedo = true
+	mt.albedo_texture = Car._puff_tex()
+	q.material = mt
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	car.add_child(p)
+	p.position = Vector3(0, car.floor_y + 0.8, _box.end.z - 0.25)
+	return p
+
+
+static func _flame() -> Texture2D:
+	if _flame_tex:
+		return _flame_tex
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var u := (x + 0.5) / n * 2.0 - 1.0
+			var v := (y + 0.5) / n * 2.0 - 1.0
+			# a teardrop: narrow at the top, round at the bottom
+			var w := lerpf(0.25, 0.85, clampf((v + 1.0) * 0.5, 0.0, 1.0))
+			var d := sqrt(pow(u / w, 2.0) + pow(v, 2.0))
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			a = a * a * (3.0 - 2.0 * a)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	img.generate_mipmaps()
+	_flame_tex = ImageTexture.create_from_image(img)
+	return _flame_tex
+
+
+## a fire's roar and crackle, made once: low rumbling noise with sharp pops
+static func _fire_sound() -> AudioStreamWAV:
+	if _fire_snd:
+		return _fire_snd
+	var rate := 22050
+	var n := rate * 3
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	var lp := 0.0
+	var lp2 := 0.0
+	var pop := 0.0
+	for i in n:
+		var w := rng.randf_range(-1.0, 1.0)
+		lp += (w - lp) * 0.04
+		lp2 += (lp - lp2) * 0.1
+		if rng.randf() < 0.0009:
+			pop = rng.randf_range(0.4, 0.9)
+		var crackle := rng.randf_range(-1.0, 1.0) * pop
+		pop *= 0.985
+		# fade the ends into each other so the loop has no click
+		var e := minf(1.0, minf(float(i), float(n - i)) / 600.0)
+		var smp := clampf((lp2 * 2.6 + lp * 0.6 + crackle * 0.5) * e, -1.0, 1.0)
+		data.encode_s16(i * 2, int(smp * 30000.0))
+	var st := AudioStreamWAV.new()
+	st.format = AudioStreamWAV.FORMAT_16_BITS
+	st.mix_rate = rate
+	st.data = data
+	st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	st.loop_end = n
+	_fire_snd = st
+	return _fire_snd
