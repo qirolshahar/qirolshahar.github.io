@@ -16,6 +16,7 @@ func run() -> void:
 	city._make_materials()
 	check(city._mats.curb.normal_texture != null, "curb normals")
 	check(city._mats.asphalt.detail_normal != null, "asphalt detail")
+	check(city._mats.asphalt.detail_blend_mode == BaseMaterial3D.BLEND_MODE_MUL, "preserve asphalt colour")
 	check(city._mats.paint.normal_texture == city._mats.asphalt.normal_texture, "traffic paint")
 	var props := ["CoffeeCart_01", "hand_truck", "wooden_picnic_table", "plastic_crate_01",
 		"plastic_crate_02", "wooden_crate_02", "plastic_monobloc_chair_01", "planter_box_02"]

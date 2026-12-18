@@ -3906,7 +3906,9 @@ func _tree_shots(dir: String) -> void:
 ## crossing in the rain, by day and by night
 func _wet_shots(dir: String) -> void:
 	var tree := get_tree()
-	for i in 60:
+	# Software rendering on a CI runner can take several seconds per frame.
+	var quick := OS.get_environment("WETSHOT_QUICK") == "1"
+	for i in (12 if quick else 60):
 		await tree.physics_frame
 	# WETSHOT_DRY=1: a clear night looking up at the blocks (v74 lit windows), else rain
 	var dry := OS.get_environment("WETSHOT_DRY") == "1"
@@ -3941,7 +3943,7 @@ func _wet_shots(dir: String) -> void:
 			hero.reset_physics_interpolation()
 			cam_yaw = s[2]
 			cam_pitch = s[3]
-			for i in 90:
+			for i in (8 if quick else 90):
 				await tree.process_frame
 			weather._apply(true)
 			if storm and "fx" in weather and weather.fx and OS.get_environment("RAIN_OLD") != "1":

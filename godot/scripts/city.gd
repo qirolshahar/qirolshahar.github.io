@@ -214,6 +214,8 @@ func _make_materials() -> void:
 	asphalt.normal_scale = 0.68
 	# Cross-scale grain masks the regular repetition of the main 4.5 m tile.
 	asphalt.detail_enabled = true
+	# The default white detail texture must multiply, not replace, the road.
+	asphalt.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
 	asphalt.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
 	asphalt.detail_normal = _tex("asphalt_n.jpg")
 	asphalt.uv2_triplanar = true
