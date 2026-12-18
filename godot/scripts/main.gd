@@ -1679,7 +1679,9 @@ func _process(dt: float) -> void:
 		if absf(turn) > 0.05:
 			soft = minf(soft, _cam_clear_len(pivot, n.rotated(Vector3.UP, turn), full_len, ex, 0.3))
 		_cam_soft = lerpf(_cam_soft, soft, 1.0 - exp(-(12.0 if soft < _cam_soft else 3.0) * dt))
-		var len_now := minf(_cam_soft, hard)
+		# Dampen sudden changes of the soft feeler at door jambs. The hard
+		# sweep still wins immediately, even on long frames.
+		var len_now := minf(maxf(_cam_soft, _cam_len - 13.5 * dt), hard)
 		if len_now < _cam_len:
 			_cam_len = len_now
 		else:
@@ -1697,7 +1699,12 @@ func _process(dt: float) -> void:
 			pass
 		# look past the hero: what is under the crosshair is what a shot hits
 		if not test_cam:
-			cam.look_at(pivot.lerp(want - dir * 30.0, ak), Vector3.UP)
+			# A wall can collapse the arm to zero. Keep the shoulder view
+			# direction even when the camera and the pivot coincide.
+			var focus_point := pivot.lerp(want - dir * 30.0, ak)
+			if want.distance_squared_to(focus_point) < 0.0001:
+				focus_point = want - n
+			cam.look_at(focus_point, Vector3.UP)
 		cam.fov = lerpf(cam.fov, lerpf(62.0, 48.0, ak), 1.0 - exp(-8.0 * dt))
 		hud_speed.text = ""
 		hud_ammo.text = arsenal.ammo_text()
@@ -5586,7 +5593,7 @@ func _damage_only(dir: String) -> void:
 	for w in c._wheels:
 		if w.use_as_steering and w.position.x > 0.0:
 			fw = w
-	dm._hits.append([Vector3(c.half_width, c.floor_y + 0.5, fw.position.z - 0.35), 14.0])
+	dm._hits.append([Vector3(c.half_width, c.floor_y + 0.5, (fw.get_meta("axle_local") as Vector3).z - 0.35), 14.0])
 	for i in 40:
 		await tree.process_frame
 	res.bent = dm._bent.size()

@@ -126,7 +126,11 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		vw.wheel_roll_influence = 0.04   # small: the body leans in turns but does not tip over
 		# the VehicleWheel3D's own origin is the wheel centre (it hangs rest_length below its mount point)
 		vw.position = centre + Vector3(0, vw.wheel_rest_length, 0)
+		# A frozen or teleported VehicleWheel can retain the previous world pose.
+		vw.set_meta("axle_local", centre)
 		add_child(vw)
+		# The imported scene root is no longer an ancestor after reparenting.
+		wn.owner = null
 		wn.get_parent().remove_child(wn)
 		vw.add_child(wn)
 		(wn as Node3D).position = Vector3.ZERO
