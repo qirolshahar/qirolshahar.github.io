@@ -190,7 +190,10 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 					return true
 				# ease in from a stop and out before one, instead of starting at full speed or stopping dead
 				var sp := speed * clampf(vel.length() / maxf(speed, 0.1) + dt * 2.5, 0.25, 1.0)
-				sp *= clampf(_pause_in / 0.9, 0.3, 1.0)
+				# Settle into a corner without multiplying the previous frame's slowdown.
+				var bend := absf(wrapf(head - yaw, -PI, PI))
+				var pace := 1.0 - 0.42 * smoothstep(0.25, 1.65, bend)
+				sp = minf(sp, speed * minf(pace, clampf(_pause_in / 0.65, 0.18, 1.0)))
 				p += dir * sp * dt
 				var after: float = floorf(p / L)
 				if before != after and randf() < 0.4:

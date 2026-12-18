@@ -13,6 +13,7 @@ var model: Node3D
 var skel: Skeleton3D
 var points: Array = []        ## world points of the loop (empty: stays at its post)
 var post_yaw := 0.0
+var _pace := 0.0
 var speed := 1.0
 var scared := 0.0             ## > 0: hands up
 var dead := false
@@ -71,11 +72,17 @@ func tick(dt: float) -> void:
 				_target = (_target + 1) % points.size()
 				_pause = randf_range(1.5, 6.0)
 			else:
-				walking = true
-				global_position += to.normalized() * minf(speed * dt, to.length())
-				_yaw = lerp_angle(_yaw, atan2(to.x, to.z), 1.0 - exp(-6.0 * dt))
+				var heading := atan2(to.x, to.z)
+				_yaw = lerp_angle(_yaw, heading, 1.0 - exp(-6.0 * dt))
+				var facing := maxf(0.0, cos(heading - _yaw))
+				var approach := sqrt(3.6 * maxf(to.length() - 0.12, 0.0))
+				_pace = move_toward(_pace, minf(speed * facing, approach), 2.2 * dt)
+				walking = _pace > 0.001
+				global_position += to.normalized() * minf(_pace * dt, to.length())
 	elif points.is_empty():
 		_yaw = lerp_angle(_yaw, post_yaw, 1.0 - exp(-4.0 * dt))
+	if not walking:
+		_pace = 0.0
 	rotation.y = _yaw
 	_animate(dt, walking)
 
@@ -86,7 +93,7 @@ func _animate(dt: float, walking: bool) -> void:
 	if _loco == null and Loco.load_data():
 		_loco = Loco.Player.new(skel, false)
 	if _loco:
-		_loco.tick(dt, speed if walking else 0.0, true)
+		_loco.tick(dt, _pace if walking else 0.0, true)
 		if scared > 0.0:
 			_hands_up()
 		return
@@ -96,7 +103,7 @@ func _animate(dt: float, walking: bool) -> void:
 	var b := float(WALK_B if walking else IDLE_B)
 	if _i < a or _i >= b - 1.0:
 		_i = a + (randf() * 10.0 if not walking else 0.0)
-	_i += dt * 30.0 * (speed / 0.92 if walking else 1.0)
+	_i += dt * 30.0 * (_pace / 0.92 if walking else 1.0)
 	var i0 := int(_i)
 	var fr := _i - float(i0)
 	for bi in Mocap.nb:

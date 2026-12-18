@@ -22,6 +22,7 @@ var floor_y := 0.0             ## the ground under the tyres, in the car's frame
 var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
 var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
+var _drive_force := 0.0
 var _brk_now := 0.0            ## brake pressure as it builds up and lets go
 var handbraking := false
 var _mis: Array = []
@@ -242,8 +243,13 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	var v := linear_velocity.dot(fwd)
 	var spd := linear_velocity.length()
 	# less steering lock at speed, like a real car (and like GTA's)
-	var lock := max_steer * lerpf(1.0, 0.35, clampf(spd / 35.0, 0.0, 1.0))
-	_steer = move_toward(_steer, steer_in * lock, dt * (2.2 if absf(steer_in) > 0.01 else 3.0))
+	var fast := smoothstep(3.0, 32.0, absf(v))
+	var lock := max_steer * lerpf(1.0, 0.22, fast)
+	# Fine control near centre for sticks. Keyboard taps ramp in more slowly at speed.
+	var command := steer_in * lerpf(0.65, 1.0, absf(steer_in))
+	var returning := absf(command * lock) < absf(_steer) or command * _steer < 0.0
+	var rate := lerpf(2.3, 0.48, fast) * (1.65 if returning else 1.0)
+	_steer = move_toward(_steer, command * lock, dt * rate)
 	# a bent wheel pulls the car to one side as it rolls
 	steering = _steer + steer_pull * clampf(spd / 8.0, 0.0, 1.0)
 	var eng := 0.0
@@ -266,6 +272,12 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	eng *= lerpf(1.0, 0.4, ew * ew) * (1.0 - wheel_drag)
 	if engine_dead:
 		eng = 0.0
+	# Build torque progressively. Let go immediately when braking or changing direction.
+	if eng * _drive_force <= 0.0:
+		_drive_force = 0.0
+	var rise := 4.8 * grip_k if absf(eng) > absf(_drive_force) else 12.0
+	_drive_force = move_toward(_drive_force, eng, max_engine * rise * dt)
+	eng = _drive_force
 	# the brakes bite in over a moment instead of grabbing at once, and let go again quickly
 	_brk_now = move_toward(_brk_now, brk, dt * max_brake * (3.0 if brk > _brk_now else 10.0))
 	brk = _brk_now
@@ -297,6 +309,8 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 
 
 func idle() -> void:
+	_drive_force = 0.0
+	_steer = move_toward(_steer, 0.0, 0.05)
 	braking = 0.0
 	handbraking = false
 	steering = move_toward(steering, 0.0, 0.05)

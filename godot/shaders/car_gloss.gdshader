@@ -38,8 +38,9 @@ void fragment() {
 	vec2 uv = vec2(atan(r.x, -r.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(r.y, -1.0, 1.0)) / 3.1415927);
 	vec3 city = textureLod(city_refl, uv, 1.6).rgb;
 	// below the horizon the lacquer shows plain dark street, not the painted lines under the camera
-	city = mix(city, vec3(0.05), smoothstep(-0.05, -0.5, r.y));
-	city = city * city * 1.4;
+	city = mix(city, vec3(0.05), 1.0 - smoothstep(-0.5, -0.05, r.y));
+	// Keep shadow detail in the clear coat and compress bright sky reflections.
+	city = city * (0.16 + 1.24 * city) / (1.0 + 0.22 * city);
 	// indoors: a plain soft room, a little light from the ceiling, dark floor
 	vec3 room = mix(vec3(0.02), vec3(0.16), smoothstep(-0.2, 0.6, r.y));
 	vec3 c = mix(room, city, outdoor) * fres;

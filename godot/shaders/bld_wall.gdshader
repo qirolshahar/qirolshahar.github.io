@@ -183,6 +183,14 @@ void fragment() {
 			metal = 0.4;
 		}
 	}
+	// Dust at pavement level and subtle mineral colour differences between blocks.
+	if (cust.a < 0.3 && is_roof < 0.5) {
+		float base = 1.0 - smoothstep(0.0, 1.35, m.y);
+		float tint = fract(bid * 0.618034);
+		col *= mix(vec3(0.96, 0.985, 1.02), vec3(1.035, 1.0, 0.94), tint);
+		col *= mix(vec3(1.0), vec3(0.81, 0.78, 0.74), base);
+		rough = mix(rough, 0.88, base * 0.5);
+	}
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = metal;

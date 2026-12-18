@@ -157,7 +157,11 @@ func _physics_process(dt: float) -> void:
 			up_k = -want.normalized().dot(downhill) * clampf((0.97 - fn.y) / 0.12, 0.0, 1.0)
 			want *= 1.0 - 0.22 * maxf(up_k, 0.0) - 0.08 * maxf(-up_k, 0.0)
 	var accel := 9.0 if want.length() > 0.1 else 11.0
-	hv = hv.lerp(want, 1.0 - exp(-accel * dt))
+	# Limit changes in horizontal momentum, especially while airborne.
+	var cap := 21.0 if hv.dot(want - hv) < 0.0 else 14.0
+	if not is_on_floor():
+		cap = 4.5
+	hv = hv.move_toward(hv.lerp(want, 1.0 - exp(-accel * dt)), cap * dt)
 	velocity.x = hv.x
 	velocity.z = hv.z
 	var floor_now := is_on_floor()
