@@ -118,15 +118,15 @@ func apply(force: bool) -> void:
 	# A broader penumbra at low sun and under clouds.
 	sun.shadow_blur = 0.86 + 0.38 * gold + (0.36 * wx.cloud if wx else 0.0)
 	env.adjustment_saturation = lerpf(1.06, 1.12, night)
-	env.adjustment_contrast = lerpf(1.085, 1.045, night)
+	env.adjustment_contrast = lerpf(1.085, 1.0, night)
 	sun.shadow_opacity = 1.0 - clampf((wx.storm_q - 0.25) / 0.5, 0.0, 1.0) * 0.92 if wx else 1.0
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
-	env.ambient_light_energy = lerpf(0.45, 0.66, day)
+	env.ambient_light_energy = lerpf(0.64, 0.66, day)
 	CarGloss.set_light(day)
 	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
 	# so grass and trees go dark instead of glowing green under a black sky
 	# daylight shade a little blue, as under a clear sky, against the warm sun
-	env.ambient_light_color = Color(0.61, 0.69, 0.82).lerp(Color(0.2, 0.24, 0.36), night)
+	env.ambient_light_color = Color(0.61, 0.69, 0.82).lerp(Color(0.32, 0.37, 0.48), night)
 	env.ambient_light_sky_contribution = lerpf(0.45, 0.15, night)
 	env.tonemap_exposure = lerpf(1.55, 1.0, day)
 	env.glow_intensity = lerpf(0.35, 0.9, night)

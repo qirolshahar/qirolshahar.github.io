@@ -703,6 +703,9 @@ func _prewarm() -> void:
 
 
 func _spin_warm() -> void:
+	# In a software preview the requested views themselves compile the shaders.
+	if _test_mode and OS.get_environment("WETSHOT_QUICK") == "1":
+		return
 	if cam == null:
 		return
 	var keep := cam.global_transform
@@ -3908,7 +3911,9 @@ func _wet_shots(dir: String) -> void:
 	var tree := get_tree()
 	# Software rendering on a CI runner can take several seconds per frame.
 	var quick := OS.get_environment("WETSHOT_QUICK") == "1"
-	for i in (12 if quick else 60):
+	while _warming:
+		await tree.process_frame
+	for i in (3 if quick else 60):
 		await tree.physics_frame
 	# WETSHOT_DRY=1: a clear night looking up at the blocks (v74 lit windows), else rain
 	var dry := OS.get_environment("WETSHOT_DRY") == "1"

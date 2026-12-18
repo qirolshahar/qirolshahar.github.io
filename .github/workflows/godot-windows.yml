@@ -64,8 +64,10 @@ jobs:
           set -eo pipefail
           mkdir -p "$RUNNER_TEMP/streets"
           xvfb-run -a "$GODOT" --path godot --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 12 --windowed --resolution 960x540 -- --wetshots="$RUNNER_TEMP/streets" 2>&1 | tee "$RUNNER_TEMP/streets/render.log"
-          test -s "$RUNNER_TEMP/streets/bulvar_kun.jpg"
-          test -s "$RUNNER_TEMP/streets/chorraha_tun.jpg"
+          for view in bulvar_kun bulvar_tun chorraha_kun chorraha_tun; do
+            test -s "$RUNNER_TEMP/streets/$view.jpg"
+          done
+          test "$(sha256sum "$RUNNER_TEMP"/streets/*.jpg | cut -d ' ' -f1 | sort -u | wc -l)" -eq 4
           ! grep -Ei 'SHADER ERROR|SCRIPT ERROR|shader compilation failed' "$RUNNER_TEMP/streets/render.log"
       - name: Keep the rendered frames and shader log
         if: always() && github.event_name == 'pull_request'

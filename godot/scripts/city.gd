@@ -1615,6 +1615,11 @@ func _build_street_dressing() -> void:
 
 ## night factor 0..1 lights the lamp heads
 func set_night(k: float) -> void:
+	for kind in _tree_parts:
+		var leaf := _leaf_mat_of(kind) as StandardMaterial3D
+		if leaf:
+			leaf.albedo_color = Color(0.55, 0.7, 0.42).lerp(Color(0.36, 0.45, 0.34), k)
+			leaf.backlight = Color(0.24, 0.28, 0.13).lerp(Color(0.065, 0.08, 0.05), k)
 	(_mats["lamp"] as StandardMaterial3D).emission_energy_multiplier = k * 6.0
 	if _mats.has("bush"):
 		(_mats["bush"] as ShaderMaterial).set_shader_parameter("night", k)
