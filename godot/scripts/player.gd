@@ -84,7 +84,43 @@ func _fit_model() -> void:
 		fit_rig(model, skel, self)
 
 
+# Keep the original photographs, alpha cutouts and bone weights. Share one
+# surface per imported material across the whole pedestrian pool.
+static var _outfits := {}
+
+static func dress_surfaces(m: Node3D) -> void:
+	for mesh_node in m.find_children("*", "MeshInstance3D", true, false):
+		var piece := mesh_node as MeshInstance3D
+		if not piece.mesh:
+			continue
+		for i in piece.mesh.get_surface_count():
+			var src := piece.mesh.surface_get_material(i) as StandardMaterial3D
+			if not src or not src.albedo_texture:
+				continue
+			var name_lc := src.resource_name.to_lower()
+			var face := name_lc.ends_with("_head")
+			if not face and not name_lc.ends_with("_body"):
+				continue
+			if not _outfits.has(src):
+				var surface := src.duplicate() as StandardMaterial3D
+				surface.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				surface.metallic = 0.0
+				surface.roughness = 0.58 if face else 0.86
+				surface.metallic_specular = 0.32 if face else 0.21
+				if face and RenderingServer.get_current_rendering_method() == "forward_plus":
+					surface.subsurf_scatter_enabled = true
+					surface.subsurf_scatter_skin_mode = true
+					surface.subsurf_scatter_strength = 0.085
+				if not face:
+					surface.rim_enabled = true
+					surface.rim = 0.085
+					surface.rim_tint = 0.86
+				_outfits[src] = surface
+			piece.set_surface_override_material(i, _outfits[src])
+
+
 static func fit_rig(m: Node3D, sk: Skeleton3D, holder: Node) -> void:
+	dress_surfaces(m)
 	var head := sk.find_bone("Head")
 	var toe := sk.find_bone("LeftToeBase")
 	if head < 0 or toe < 0:

@@ -7,6 +7,8 @@ render_mode cull_back;
 uniform sampler2D shop_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D shop_e : source_color, filter_linear_mipmap, repeat_enable;
 uniform float night = 0.0;
+uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
+varying vec3 world_ray;
 uniform float lit_cut = 0.38;   // v74: rooms with cust.y above this have a lamp on at night (was 0.5)
 
 varying vec3 opos;      // position in the module's frame
@@ -18,16 +20,25 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 
 void vertex() {
 	opos = VERTEX;
+	world_ray = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD;
 	ocam = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 	cust = INSTANCE_CUSTOM;
 	code = UV.x;
 }
 
 #include "res://shaders/sky_refl.gdshaderinc"
-vec3 sky(vec3 d) { return sky_refl(d); }
+// Rotate the panorama with the world, not with each window module.
+vec3 pane(vec3 local_ray, vec3 normal_world) {
+	vec3 r = reflect(normalize(world_ray), normal_world);
+	vec2 uv = vec2(atan(r.x, -r.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(r.y, -1.0, 1.0)) / 3.1415927);
+	vec3 city = textureLod(panorama, uv, 2.1).rgb;
+	float horizon = 1.0 - smoothstep(0.18, 0.65, abs(r.y));
+	return mix(sky_refl(local_ray), city, horizon * (0.68 - 0.34 * night));
+}
 
 void fragment() {
 	vec3 col = COLOR.rgb;
+	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float rough = 0.8;
 	float metal = 0.0;
 	vec3 emis = vec3(0.0);
@@ -48,7 +59,7 @@ void fragment() {
 		float inside = 1.0 - smoothstep(0.0, 0.03, max(-rx, rx - 1.0));
 		vec3 shop = texture(shop_c, uv).rgb * mix(0.18, 1.0, inside);
 		float fres = 0.08 + 0.4 * pow(1.0 - clamp(-dir.z, 0.0, 1.0), 3.0);
-		col = mix(shop, sky(reflect(dir, vec3(0.0, 0.0, 1.0))), fres * (1.0 - night * 0.7));
+		col = mix(shop, pane(reflect(dir, vec3(0.0, 0.0, 1.0)), wn), fres * (1.0 - night * 0.7));
 		rough = 0.12;
 		emis = texture(shop_e, uv).rgb * (0.2 + night * 1.8) * (1.0 - fres) * inside;
 	} else if (code > 0.4) {
@@ -84,11 +95,15 @@ void fragment() {
 		// glass: reflection by Fresnel over the room
 		vec3 n = vec3(0.0, 0.0, 1.0);
 		float fres = 0.12 + 0.88 * pow(1.0 - abs(dot(-dir, n)), 4.0);
-		vec3 refl = sky(reflect(dir, n));
+		vec3 refl = pane(reflect(dir, n), wn);
 		// what the eye gets through glass is not lit by the sun on the facade: the room's own light and the
 		// mirrored sky both go out as emission, the surface itself is a dark specular sheet
 		float day = 1.0 - night;
 		vec3 room_light = room * (0.2 * day + night * lit * 0.95 + night * 0.03);
+		// Lamps vary by apartment; unlit rooms keep the cool exterior fill.
+		float lamp = hash(vec2(cust.x, cust.y) * 31.0);
+		vec3 bulb = mix(vec3(1.17, 0.91, 0.67), vec3(0.82, 0.94, 1.13), smoothstep(0.48, 0.92, lamp));
+		room_light *= mix(vec3(1.0), bulb * (0.82 + 0.33 * lamp), lit * night);
 		// window frame reflections: the facade opposite darkens the lower part of the mirror
 		vec3 rd = reflect(dir, n);
 		vec3 mirror = refl * mix(0.55, 0.9, smoothstep(-0.05, 0.25, rd.y)) * (0.25 + 0.75 * day);
@@ -107,7 +122,7 @@ void fragment() {
 	} else if (code > 0.1) {
 		// balcony glass: a pale green-blue sheet that mirrors the sky
 		vec3 dir = normalize(opos - ocam);
-		col = mix(vec3(0.42, 0.52, 0.55), sky(reflect(dir, vec3(0.0, 0.0, 1.0))), 0.45);
+		col = mix(vec3(0.42, 0.52, 0.55), pane(reflect(dir, vec3(0.0, 0.0, 1.0)), wn), 0.45);
 		rough = 0.08;
 	}
 	ALBEDO = col;

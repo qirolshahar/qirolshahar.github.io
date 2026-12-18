@@ -191,19 +191,35 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 			if not (mat is StandardMaterial3D):
 				continue
 			var nm := String(mat.resource_name)
-			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html()]
+			var painted := nm == "Body" or nm == "Body_Alt"
+			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html() if painted else "fixed"]
 			if nm != "Lamp_Red" and _mat_cache.has(key):
 				m.set_surface_override_material(s, _mat_cache[key])
 				continue
 			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-			if nm == "Body" or nm == "Body_Alt":
-				sm.albedo_color = paint
-				sm.metallic = 0.45
-				sm.roughness = 0.24
+			if painted or nm == "Body_Black":
+				if painted:
+					sm.albedo_color = paint
+				# Preserve the factory black of the Gentra, including its rims.
+				sm.metallic = 0.32 if painted else 0.18
+				sm.roughness = 0.23 if painted else 0.19
 				sm.clearcoat_enabled = true
 				sm.clearcoat = 0.8
 				sm.clearcoat_roughness = 0.1
 				sm.next_pass = CarGloss.mat()
+			elif nm == "Tire":
+				sm.metallic = 0.0
+				sm.metallic_specular = 0.24
+				sm.roughness = 0.84
+			elif nm in ["Rim", "Brake_Disc", "Chrome_Satin"]:
+				sm.metallic = 0.86
+				sm.roughness = 0.41 if nm == "Brake_Disc" else (0.3 if nm == "Rim" else 0.23)
+			elif nm in ["Trim_Black", "Black_Plastic", "Grey_Plastic", "Seat_Fabric"]:
+				sm.metallic = 0.0
+				sm.roughness = 0.91 if nm == "Seat_Fabric" else 0.58
+			elif nm == "Tint_Black":
+				sm.roughness = 0.09
+				sm.next_pass = CarGloss.glass()
 			elif nm.contains("Glass") and not nm.contains("Mirror"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.42)

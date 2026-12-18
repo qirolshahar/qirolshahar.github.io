@@ -4,6 +4,7 @@ render_mode cull_disabled, specular_schlick_ggx;
 
 uniform vec3 deep : source_color = vec3(0.07, 0.28, 0.34);
 uniform vec3 shallow : source_color = vec3(0.2, 0.48, 0.44);
+uniform float damp = 0.0;
 uniform float night = 0.0;
 
 varying vec3 wpos;
@@ -28,10 +29,21 @@ void fragment() {
 	float e = 0.5;
 	float h = waves(p);
 	vec3 n = normalize(vec3(waves(p + vec2(e, 0)) - h, 0.25, waves(p + vec2(0, e)) - h));
+	// Analytic circular wave fronts around individual raindrops.
+	float near_water = 1.0 - smoothstep(9.0, 35.0, distance(CAMERA_POSITION_WORLD, wpos));
+	if (near_water * damp > 0.01) {
+		vec2 cell = floor(p * 2.8);
+		vec2 q = fract(p * 2.8) - 0.5;
+		float age = fract(TIME * 1.7 + hash(cell));
+		float radius = length(q);
+		float ring = radius - age * 0.47;
+		float ripple = sin(ring * 116.0) * (1.0 - smoothstep(0.0, 0.068, abs(ring)));
+		n.xz += q / max(radius, 0.01) * ripple * age * (1.0 - age) * damp * near_water * 0.56;
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	ALBEDO = mix(deep, shallow, 0.4 + 0.3 * h) * (1.0 - 0.6 * night);
-	ROUGHNESS = 0.06;
+	ROUGHNESS = 0.06 + 0.15 * damp;
 	METALLIC = 0.0;
 	SPECULAR = 0.6 + 0.4 * fres;
 }

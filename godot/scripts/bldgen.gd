@@ -372,6 +372,7 @@ func _module_material() -> ShaderMaterial:
 	if _mod_mat == null:
 		_mod_mat = ShaderMaterial.new()
 		_mod_mat.shader = load("res://shaders/bld_module.gdshader")
+		_mod_mat.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
 		var shop := load("res://assets/tex/shops_c.jpg") as Texture2D
 		var shop_e := load("res://assets/tex/shops_e.jpg") as Texture2D
 		if shop:

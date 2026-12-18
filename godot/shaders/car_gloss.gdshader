@@ -8,6 +8,13 @@ render_mode blend_add, depth_draw_never, unshaded, cull_back, shadows_disabled, 
 uniform sampler2D city_refl : source_color, filter_linear_mipmap, repeat_enable;
 uniform float light_k = 1.0;     // daylight: 1 by day, low at night (set by DayNight)
 uniform float strength = 1.0;
+uniform float wetness = 0.0;
+uniform float overcast = 0.0;
+varying vec3 surface_pos;
+
+void vertex() {
+	surface_pos = VERTEX;
+}
 uniform float outdoor = 1.0;     // 1 when the player is outside, 0 indoors (no city mirrored in a room)
 uniform vec3 viewer = vec3(0.0, -1000.0, 0.0);   // the player's feet (far away while driving)
 
@@ -32,6 +39,18 @@ void fragment() {
 	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// Beads stay on the panel as it moves. Fade before they become subpixel.
+	float film = wetness * outdoor;
+	float near_mask = 1.0 - smoothstep(1.8, 5.5, length(VERTEX));
+	float bead = 0.0;
+	if (film * near_mask > 0.01) {
+		vec2 grid = vec2(surface_pos.x + 0.61 * surface_pos.y, surface_pos.z + 0.79 * surface_pos.y) * 64.0;
+		vec2 cell = floor(grid);
+		float pick = fract(sin(dot(cell, vec2(37.1, 93.7))) * 1832.18);
+		vec2 q = fract(grid) - 0.25 - vec2(pick, fract(pick * 17.0)) * 0.5;
+		bead = (1.0 - smoothstep(0.05, 0.23, length(q))) * smoothstep(0.56, 0.95, pick) * film * near_mask;
+		n = normalize(n + vec3(q.x, 0.0, q.y) * bead * 2.2);
+	}
 	vec3 r = reflect(-v, n);
 	float ndv = clamp(dot(n, v), 0.0, 1.0);
 	float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
@@ -43,7 +62,9 @@ void fragment() {
 	city = city * (0.16 + 1.24 * city) / (1.0 + 0.22 * city);
 	// indoors: a plain soft room, a little light from the ceiling, dark floor
 	vec3 room = mix(vec3(0.02), vec3(0.16), smoothstep(-0.2, 0.6, r.y));
-	vec3 c = mix(room, city, outdoor) * fres;
+	float luma = dot(city, vec3(0.2126, 0.7152, 0.0722));
+	city = mix(city, vec3(luma) * vec3(0.93, 0.98, 1.06), overcast * 0.72);
+	vec3 c = mix(room, city, outdoor) * (fres * (1.0 + 0.22 * film) + 0.14 * bead);
 	// the player: legs, body, head; hides what is behind them and shows their own dim colours
 	vec3 f = viewer;
 	float legs = capsule_hit(wp, r, f + vec3(0.0, 0.15, 0.0), f + vec3(0.0, 0.85, 0.0), 0.16);

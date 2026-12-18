@@ -191,7 +191,14 @@ func _apply(force: bool) -> void:
 	var asphalt: StandardMaterial3D = main.city._mats["asphalt"]
 	var pave: StandardMaterial3D = main.city._mats["pave"]
 	asphalt.albedo_color = (_base.asph_col as Color) * lerpf(1.0, 0.58, wet)
-	asphalt.roughness = lerpf(_base.asph_r, 0.2, wet)
+	asphalt.roughness = lerpf(_base.asph_r, 0.24, wet)
+	asphalt.normal_scale = lerpf(0.68, 0.32, wet)
+	var curb: StandardMaterial3D = main.city._mats["curb"]
+	curb.roughness = lerpf(0.84, 0.48, wet)
+	curb.albedo_color = Color(0.86, 0.86, 0.83) * lerpf(1.0, 0.74, wet)
+	for stripe in ["paint", "yellow"]:
+		(main.city._mats[stripe] as StandardMaterial3D).roughness = lerpf(0.7, 0.31, wet)
+	CarGloss.set_weather(wet, cloud)
 	pave.albedo_color = (_base.pave_col as Color) * lerpf(1.0, 0.7, wet)
 	pave.roughness = lerpf(_base.pave_r, 0.45, wet)
 	# standing water: a puddle pass over the asphalt while the roads are wet
@@ -220,6 +227,11 @@ func _apply(force: bool) -> void:
 	var pp: Material = null if OS.get_environment("RAIN_OLD") == "1" else puddles
 	if pave.next_pass != pp:
 		pave.next_pass = pp
+	if main.city.relief:
+		for key in ["water", "terrain"]:
+			var surface := main.city.relief._mats.get(key) as ShaderMaterial
+			if surface:
+				surface.set_shader_parameter("damp", rain if key == "water" else wet)
 	for k in ["ring", "ramp"]:
 		var rm = main.city.relief._mats.get(k) if main.city.relief else null
 		if rm is ShaderMaterial:

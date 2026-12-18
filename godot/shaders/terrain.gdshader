@@ -10,6 +10,7 @@ uniform vec3 dry : source_color = vec3(0.74, 0.66, 0.42);
 uniform vec3 earth : source_color = vec3(0.55, 0.45, 0.33);
 uniform vec3 rock : source_color = vec3(0.56, 0.53, 0.5);
 uniform vec3 snow : source_color = vec3(0.95, 0.96, 0.98);
+uniform float damp = 0.0;
 uniform float night = 0.0;
 
 varying vec3 wpos;
@@ -55,12 +56,13 @@ void fragment() {
 	col = mix(col, earth * (0.85 + 0.3 * n2), smoothstep(0.28, 0.45, slope + n2 * 0.1));
 	float high = smoothstep(90.0, 170.0, wpos.y + n * 30.0);
 	col = mix(col, rock * (0.8 + 0.4 * n2), max(high, smoothstep(0.5, 0.7, slope)));
-	col = mix(col, snow, smoothstep(210.0, 250.0, wpos.y + n * 40.0) * smoothstep(0.75, 0.45, slope));
+	col = mix(col, snow, smoothstep(210.0, 250.0, wpos.y + n * 40.0) * (1.0 - smoothstep(0.45, 0.75, slope)));
 	// wet dark band just above the canal
 	col *= mix(0.7, 1.0, smoothstep(-1.4, 0.3, wpos.y));
 	// moonlit fields: darker and a little bluer, so open country doesn't outshine the lit streets
 	col = mix(col, col * vec3(0.66, 0.72, 0.9), night);
-	ALBEDO = col;
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.2;
+	float soak = damp * (1.0 - smoothstep(125.0, 210.0, wpos.y)) * (0.65 + 0.35 * n2);
+	ALBEDO = col * (1.0 - 0.27 * soak);
+	ROUGHNESS = mix(0.95, 0.51, soak);
+	SPECULAR = 0.2 + 0.16 * soak;
 }

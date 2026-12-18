@@ -211,7 +211,14 @@ func _make_materials() -> void:
 	asphalt.albedo_texture = _tex("ph_asphalt_c.jpg")
 	asphalt.normal_enabled = true
 	asphalt.normal_texture = _tex("ph_asphalt_n.jpg")
-	asphalt.normal_scale = 0.5
+	asphalt.normal_scale = 0.68
+	# Cross-scale grain masks the regular repetition of the main 4.5 m tile.
+	asphalt.detail_enabled = true
+	asphalt.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	asphalt.detail_normal = _tex("asphalt_n.jpg")
+	asphalt.uv2_triplanar = true
+	asphalt.uv2_world_triplanar = true
+	asphalt.uv2_scale = Vector3.ONE / 13.7
 	# a lighter, slightly warm grey: sun-bleached city asphalt rather than fresh black tarmac
 	asphalt.albedo_color = Color(0.76, 0.75, 0.72)
 	asphalt.roughness = 0.92
@@ -246,7 +253,15 @@ func _make_materials() -> void:
 
 	var curb := StandardMaterial3D.new()
 	curb.albedo_color = Color(0.86, 0.86, 0.83)
-	curb.roughness = 0.8
+	curb.roughness = 0.84
+	curb.albedo_texture = _tex("pave_c.jpg")
+	curb.normal_enabled = true
+	curb.normal_texture = _tex("pave_n.jpg")
+	curb.normal_scale = 0.32
+	curb.uv1_triplanar = true
+	curb.uv1_world_triplanar = true
+	curb.uv1_scale = Vector3.ONE / 1.6
+	curb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_mats["curb"] = curb
 
 	var paint := StandardMaterial3D.new()
@@ -257,6 +272,15 @@ func _make_materials() -> void:
 	yellow.albedo_color = Color(0.95, 0.75, 0.15)
 	yellow.roughness = 0.7
 	_mats["yellow"] = yellow
+	# Traffic paint follows the aggregate below it, including the crosswalks.
+	for stripe in [paint, yellow]:
+		stripe.normal_enabled = true
+		stripe.normal_texture = asphalt.normal_texture
+		stripe.normal_scale = 0.42
+		stripe.uv1_triplanar = true
+		stripe.uv1_world_triplanar = true
+		stripe.uv1_scale = asphalt.uv1_scale
+		stripe.texture_filter = asphalt.texture_filter
 
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color(0.22, 0.23, 0.25)
@@ -1192,6 +1216,37 @@ var _prop_xf := {}      ## "file|chunk" -> Array of Transform3D
 var _prop_body: StaticBody3D
 
 
+# The simplified street meshes predate the external texture pack. Bind their
+# original UVs to the same albedo, normal and packed AO/roughness/metal maps.
+static func _restore_prop(mesh: Mesh) -> void:
+	for i in mesh.get_surface_count():
+		var src := mesh.surface_get_material(i) as StandardMaterial3D
+		if not src or src.albedo_texture:
+			continue
+		var key := src.resource_name
+		if key == "wooden_picnic_table_table":
+			key = "wooden_picnic_table_top"
+		var prefix := "res://assets/props/textures/" + key
+		if not ResourceLoader.exists(prefix + "_diff_1k.jpg"):
+			continue
+		var mat := src.duplicate() as StandardMaterial3D
+		mat.albedo_texture = load(prefix + "_diff_1k.jpg")
+		mat.normal_enabled = true
+		mat.normal_texture = load(prefix + "_nor_gl_1k.jpg")
+		var arm := load(prefix + "_arm_1k.jpg") as Texture2D
+		mat.ao_enabled = true
+		mat.ao_texture = arm
+		mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		mat.roughness = 1.0
+		mat.roughness_texture = arm
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		mat.metallic = 1.0
+		mat.metallic_texture = arm
+		mat.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		mesh.surface_set_material(i, mat)
+
+
 func _prop_kind(file: String) -> Array:
 	if _prop_parts.has(file):
 		return _prop_parts[file]
@@ -1203,6 +1258,7 @@ func _prop_kind(file: String) -> Array:
 		var holder := Node3D.new()
 		holder.add_child(sc.instantiate())
 		for mi in Car._meshes(holder):
+			_restore_prop((mi as MeshInstance3D).mesh)
 			parts.append([(mi as MeshInstance3D).mesh, Car._rel_xform(mi, holder)])
 		holder.free()
 	_prop_parts[file] = parts

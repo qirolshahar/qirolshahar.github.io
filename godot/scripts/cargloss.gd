@@ -5,6 +5,17 @@ class_name CarGloss
 static var _mat: ShaderMaterial = null
 static var _glass: ShaderMaterial = null
 static var enabled := true
+static var wetness := 0.0
+static var cloud_cover := 0.0
+
+static func set_weather(wet: float, cloud: float) -> void:
+	wetness = wet
+	cloud_cover = cloud
+	for material in [_mat, _glass]:
+		if material:
+			material.set_shader_parameter("wetness", wet)
+			material.set_shader_parameter("overcast", cloud)
+
 
 
 static func mat() -> ShaderMaterial:
@@ -17,6 +28,7 @@ static func mat() -> ShaderMaterial:
 		# v70: toned well down from v66 (the city showed too brightly in the paint)
 		_mat.set_shader_parameter("strength", 0.55)
 		_mat.render_priority = 1
+		set_weather(wetness, cloud_cover)
 	return _mat
 
 
