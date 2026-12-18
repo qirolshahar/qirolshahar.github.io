@@ -44,8 +44,8 @@ void vertex() {
 void fragment() {
 	float across = UV.x * 2.0 - 1.0;
 	float side = exp(-across * across * 3.5);
-	float along = smoothstep(0.0, 0.35, UV.y) * smoothstep(1.0, 0.75, UV.y);
-	float a = side * along * v_a * 0.5;
+	float along = smoothstep(0.0, 0.35, UV.y) * (1.0 - smoothstep(0.75, 1.0, UV.y));
+	float a = side * along * v_a * 0.32;
 	if (a < 0.004) {
 		discard;
 	}

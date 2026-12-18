@@ -263,4 +263,4 @@ func flash() -> float:
 
 
 func fog_k() -> float:
-	return 1.0 + cloud * 0.8 + rain * 2.2 + fog * 9.0
+	return 1.0 + cloud * 0.55 + rain * 1.3 + fog * lerpf(4.0, 9.0, smoothstep(0.45, 1.0, fog))

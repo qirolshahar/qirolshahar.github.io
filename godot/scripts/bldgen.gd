@@ -150,6 +150,8 @@ func building(x0: float, z0: float, x1: float, z1: float, zone: String, seed: in
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:
 				_wall(sname, chunk, base + Vector3(sx * W / 2.0, gh, sz * D / 2.0), Vector3(0.7, H - gh, 0.7), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
+	if sname == "office":
+		_curtain_frame(sname, chunk, base, W, D, gh, H, fh, floors, 0.6, bay, nx, nz)
 	# collision
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
@@ -267,6 +269,8 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 	oc.occluder = ob
 	oc.position = base + Vector3(0, (H - 0.5) / 2.0, 0)
 	city.add_child(oc)
+	if sname in ["p_gl0", "p_gl1", "p_gd0"]:
+		_curtain_frame(sname, chunk, base, W, D, gh, H, fh, floors, 0.0, bay, nx, nz)
 	# shopfronts along every side
 	var mchunk := _chunk(base, 1)
 	var faces := [
@@ -281,6 +285,26 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 		for i in int(f[3]):
 			var at: Vector3 = f[0] + (f[1] as Vector3) * ((i + 0.5) * bay)
 			_mod(sname, "shop", mchunk, Transform3D(basis, at), Color(float(rng.randi() % 14) / 14.0, awning.r, awning.g, awning.b))
+
+
+# Slim metal fins and projecting spandrels, aligned to the bays of all four
+# elevations. Reuse the wall batches and leave collision and random layout intact.
+func _curtain_frame(style: String, chunk: Vector2i, base: Vector3, w: float, d: float,
+		gh: float, h: float, fh: float, floors: int, margin: float, bay: float, nx: int, nz: int) -> void:
+	var design := absi(roundi(base.x * 13.0 + base.z * 7.0)) % 3
+	var finish := _lin(["56616b", "b39670", "a9afb1"][design])
+	finish.a = 0.72
+	var depth := 0.19 + 0.065 * design
+	var spacing := 2 if style == "office" else 1
+	for side in [-1.0, 1.0]:
+		for i in range(0, nx + 1, spacing):
+			var p := base + Vector3(margin + i * bay - w * 0.5, gh, side * (d * 0.5 + depth * 0.45))
+			_wall(style, chunk, p, Vector3(0.15, h - gh, depth), finish)
+		for i in range(0, nz + 1, spacing):
+			var p := base + Vector3(side * (w * 0.5 + depth * 0.45), gh, margin + i * bay - d * 0.5)
+			_wall(style, chunk, p, Vector3(depth, h - gh, 0.15), finish)
+	for level in range(0, floors + 1, design + 2):
+		_wall(style, chunk, base + Vector3.UP * (gh + level * fh), Vector3(w + 0.35, 0.13, d + 0.35), finish)
 
 
 static func _chunk(p: Vector3, size: int) -> Vector2i:
@@ -345,6 +369,7 @@ func _wall_material(sname: String) -> ShaderMaterial:
 	var st := _photo_style(sname)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/bld_wall.gdshader")
+	m.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
 	if PHOTO.has(sname):
 		var ph: Dictionary = PHOTO[sname]
 		var t: String = ph.tex
@@ -372,6 +397,7 @@ func _module_material() -> ShaderMaterial:
 	if _mod_mat == null:
 		_mod_mat = ShaderMaterial.new()
 		_mod_mat.shader = load("res://shaders/bld_module.gdshader")
+		_mod_mat.set_shader_parameter("rooms", load("res://assets/tex/gl1_c.jpg"))
 		_mod_mat.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
 		var shop := load("res://assets/tex/shops_c.jpg") as Texture2D
 		var shop_e := load("res://assets/tex/shops_e.jpg") as Texture2D

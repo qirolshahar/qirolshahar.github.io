@@ -236,6 +236,7 @@ func _make_materials() -> void:
 	pave.normal_texture = _tex("ph_pave_n.jpg")
 	# warm, rosy paving slabs, as on a sunny southern boulevard
 	pave.albedo_color = Color(0.95, 0.96, 1.0)
+	pave.normal_scale = 1.25
 	pave.roughness = 0.85
 	pave.uv1_triplanar = true
 	pave.uv1_world_triplanar = true
@@ -245,7 +246,7 @@ func _make_materials() -> void:
 
 	var grass := StandardMaterial3D.new()
 	grass.albedo_texture = _tex("grass_c.jpg")
-	grass.albedo_color = Color(0.8, 0.92, 0.66)
+	grass.albedo_color = Color(0.75, 0.79, 0.65)
 	grass.roughness = 0.95
 	grass.uv1_triplanar = true
 	grass.uv1_world_triplanar = true
@@ -1022,6 +1023,7 @@ func _build_buildings() -> void:
 
 # ---------------------------------------------------------------- parks, trees, props
 ## Trees are drawn as MultiMeshes, one set per 3x3 blocks so the far ones can be culled.
+var _canopies := {}
 var _tree_parts := {}      ## kind -> Array of [Mesh, Transform3D, Material]
 var _tree_imp := {}        ## kind -> the tree's picture on crossed cards (v71), drawn past TREE_NEAR
 var TREE_NEAR := 135.0     ## blocks of trees whose middle is nearer than this are drawn in full 3D
@@ -1144,7 +1146,19 @@ func _flush_trees() -> void:
 				mm.set_instance_transform(i, (xfs[i] as Transform3D) * (part[1] as Transform3D))
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
-			mmi.material_override = part[2]
+			var material := part[2] as StandardMaterial3D
+			if material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+				if not _canopies.has(kind):
+					var crown := ShaderMaterial.new()
+					crown.shader = preload("res://shaders/canopy.gdshader")
+					var bounds := mm.mesh.get_aabb()
+					crown.set_shader_parameter("leaf_map", material.albedo_texture)
+					crown.set_shader_parameter("centre", bounds.get_center())
+					crown.set_shader_parameter("extent", bounds.size * 0.5)
+					_canopies[kind] = crown
+				mmi.material_override = _canopies[kind]
+			else:
+				mmi.material_override = material
 			mmi.visibility_range_end = near if imp != null else TREE_RANGE
 			mmi.visibility_range_end_margin = 20.0 if imp != null else 30.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
@@ -1615,6 +1629,8 @@ func _build_street_dressing() -> void:
 
 ## night factor 0..1 lights the lamp heads
 func set_night(k: float) -> void:
+	for crown in _canopies.values():
+		(crown as ShaderMaterial).set_shader_parameter("night", k)
 	for kind in _tree_parts:
 		var leaf := _leaf_mat_of(kind) as StandardMaterial3D
 		if leaf:

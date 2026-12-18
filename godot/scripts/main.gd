@@ -23,6 +23,7 @@ var hud_hint: Label
 var hud_fps: Label
 var menu: Control
 var _sharpen: ColorRect
+var _contact: MeshInstance3D
 var quality := 1
 var shadows := true          ## sun shadows: on by default, the slow-PC governor turns them off first
 var _fps_acc := 0.0
@@ -166,6 +167,22 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	cam.make_current()
+	if _light():
+		var surface := QuadMesh.new()
+		surface.size = Vector2(2.0, 2.0)
+		var contact_mat := ShaderMaterial.new()
+		contact_mat.shader = preload("res://shaders/contact.gdshader")
+		contact_mat.render_priority = -120
+		_contact = MeshInstance3D.new()
+		_contact.name = "ContactShading"
+		_contact.mesh = surface
+		_contact.material_override = contact_mat
+		_contact.layers = RoadMirror.LAYER_NO_MIRROR
+		_contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_contact.ignore_occlusion_culling = true
+		_contact.position.z = -0.5
+		_contact.extra_cull_margin = 2.0
+		cam.add_child(_contact)
 	arsenal = Arsenal.new()
 	arsenal.process_mode = Node.PROCESS_MODE_PAUSABLE
 	# muzzle flashes, tracers and holes are placed every drawn frame: not smoothed between physics ticks
@@ -854,7 +871,7 @@ func _environment() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.0
-	env.ssao_enabled = true
+	env.ssao_enabled = not _light()
 	env.ssao_radius = 1.4
 	env.ssao_intensity = 1.6
 	env.glow_enabled = true
@@ -888,7 +905,9 @@ func _environment() -> void:
 func _apply_quality() -> void:
 	_hitch_q = true
 	var vp := get_viewport()
-	env.ssao_enabled = quality >= 1
+	if _contact:
+		_contact.visible = quality >= 1 and shadows
+	env.ssao_enabled = quality >= 1 and not _light()
 	env.ssil_enabled = quality >= 3
 	env.ssr_enabled = quality >= 2
 	env.ssr_max_steps = 48
@@ -932,7 +951,7 @@ func _apply_quality() -> void:
 		vp.scaling_3d_scale = clampf(2160.0 / maxf(h, 1.0), 1.0, 1.5)
 	if _sharpen:
 		_sharpen.visible = true
-		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.6, 0.4, 0.35, 0.3, 0.2][quality])
+		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.42, 0.26, 0.23, 0.21, 0.18][quality])
 	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8, 0.4][quality]
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:

@@ -46,7 +46,7 @@ for(const [src,dst] of jobs){
 }
 /* textures used on 3D surfaces: GPU-compressed with mipmaps (Godot cannot tell for textures loaded from code,
    and without this they import uncompressed and without mipmaps: more VRAM and shimmering in the distance) */
-for(const d of ['tex','decals','props/textures']){const dir=path.join(OUT,d);if(!fs.existsSync(dir))continue;
+for(const d of ['tex','decals','props/textures','trees']){const dir=path.join(OUT,d);if(!fs.existsSync(dir))continue;
   for(const f of fs.readdirSync(dir)){if(!/\.(jpg|png|webp)$/.test(f))continue;const imp=path.join(dir,f+'.import');
     const want='compress/mode=2\nmipmaps/generate=true\ncompress/normal_map='+(/(_n|_nor_gl_1k)\.jpg$/.test(f)?1:0)+'\n';
     if(fs.existsSync(imp)&&fs.readFileSync(imp,'utf8').includes('compress/mode=2'))continue;

@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## The player on foot: a Rocketbox person moved by real motion-capture clips (Loco): idle, walk, run and sprint
 ## blended by speed with the feet in step, a jump that crouches, pushes off, flies and lands, and a lean into turns.
 
+const ACTOR_LAYER := 1 << 17
 const WALK := 1.45
 const RUN := 3.8
 const SPRINT := 5.8
@@ -116,6 +117,7 @@ static func dress_surfaces(m: Node3D) -> void:
 					surface.rim = 0.085
 					surface.rim_tint = 0.86
 				_outfits[src] = surface
+			piece.layers |= ACTOR_LAYER
 			piece.set_surface_override_material(i, _outfits[src])
 
 

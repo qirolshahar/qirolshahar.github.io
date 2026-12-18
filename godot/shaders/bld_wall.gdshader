@@ -5,6 +5,7 @@ shader_type spatial;
 // kind: 0 render/plaster, 0.33 brick, 0.66 glass-and-panel office.
 render_mode cull_back;
 
+uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
 uniform float kind = 0.0;
 uniform float floor_h = 3.1;
 uniform float ground_h = 4.6;
@@ -103,14 +104,22 @@ void fragment() {
 				vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 				vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 				float fres = 0.15 + 0.85 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-				emis += sky_refl(reflect(-wv, wn)) * fres * glass * 0.45 * (1.0 - night * 0.8);
+				vec3 reflected = reflect(-wv, normalize(wn));
+				vec2 pano_uv = vec2(atan(reflected.x, -reflected.z) / 6.2831853 + 0.5,
+					0.5 - asin(clamp(reflected.y, -1.0, 1.0)) / 3.1415927);
+				vec3 opposite = textureLod(panorama, pano_uv, 1.8).rgb;
+				float horizon = 1.0 - smoothstep(0.12, 0.69, abs(reflected.y));
+				vec3 skyline = mix(sky_refl(reflected), opposite, horizon * 0.88);
+				float shade = hash(floor(vec2(m.x / bay,(m.y-ground_h) / floor_h)) + bid);
+				col *= mix(1.0, 0.58 + 0.47 * shade, glass);
+				emis += skyline * fres * glass * 0.69 * (1.0 - night * 0.88);
 				vec3 fe = texture(facade_emission, uv).rgb;
 				if (more_lit && night > 0.01) {
 					// v74: the photo repeats, so the same windows would be lit in every tile. Cut it into rooms
 					// (about a window bay by a storey) and decide per room, per building: a few of the photo's lit
 					// rooms go dark, and about half of the dark glass gets its own lamp - warm, office-white or
 					// the blue of a TV - so a night block reads as lived in, not as one pattern stamped over.
-					vec2 cells = max(floor(tile / vec2(3.3, 3.2) + 0.5), vec2(1.0));
+					vec2 cells = max(floor(tile / vec2(bay, floor_h) + 0.5), vec2(1.0));
 					vec2 cq = vec2(uv.x, (m.y - ground_h) / tile.y) * cells;
 					vec2 cid = floor(cq) + vec2(bid, floor(bid * 1.37));
 					vec2 cf = fract(cq);
@@ -122,10 +131,10 @@ void fragment() {
 					float fl = dot(textureLod(facade_emission, uv, 4.0).rgb, vec3(0.333));
 					float lumb = dot(textureLod(facade_albedo, uv, 4.0).rgb, vec3(0.3, 0.59, 0.11));
 					float glass_b = clamp(gloss + (1.0 - smoothstep(0.08, 0.3, lumb)) * 0.5, 0.0, 1.0);
-					float room = step(0.48, hc) * (1.0 - smoothstep(0.04, 0.18, fl));
+					float room = step(0.59, hc) * (1.0 - smoothstep(0.04, 0.18, fl));
 					vec3 tint = hc > 0.93 ? vec3(0.5, 0.66, 1.0) : (hc > 0.8 ? vec3(0.95, 0.94, 0.88) : vec3(1.0, 0.74, 0.45));
-					float edge = smoothstep(0.02, 0.1, cf.x) * smoothstep(0.98, 0.9, cf.x) * smoothstep(0.04, 0.14, cf.y) * smoothstep(0.96, 0.86, cf.y);
-					emis += tint * room * edge * smoothstep(0.15, 0.45, glass_b) * night * (0.45 + 0.4 * hash(cid + 7.7));
+					float edge = smoothstep(0.02, 0.1, cf.x) * (1.0 - smoothstep(0.9, 0.98, cf.x)) * smoothstep(0.04, 0.14, cf.y) * (1.0 - smoothstep(0.86, 0.96, cf.y));
+					emis += tint * room * edge * smoothstep(0.15, 0.45, glass_b) * night * (0.25 + 0.42 * hash(cid + 7.7)) * (0.23 + 0.77 * smoothstep(0.025,0.46,lum));
 				} else {
 					emis += fe * (0.03 + night * 0.9);
 				}
@@ -176,6 +185,10 @@ void fragment() {
 				float under = q.y < 0.0 && q.y > -1.6 && abs(q.x) < win.x * 0.45 ? 1.0 : 0.0;
 				col *= 1.0 - under * 0.06 * (1.0 + q.y / 1.6);
 			}
+		}
+		if (cust.a > 0.65 && cust.a < 0.8) {
+			metal = 0.62;
+			rough = 0.32;
 		}
 		if (cust.a > 0.8) {
 			col = cust.rgb;
