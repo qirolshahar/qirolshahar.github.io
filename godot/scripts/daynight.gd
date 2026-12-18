@@ -115,7 +115,7 @@ func apply(force: bool) -> void:
 		var az := lerpf(-110.0, 110.0, clampf((h - 6.0) / 13.0, 0.0, 1.0)) - 35.0
 		sun.rotation = Vector3(deg_to_rad(-maxf(e, 1.5)), deg_to_rad(az), 0)
 		sun.light_energy = 2.55 * smoothstep(-3.0, 10.0, e)
-		sun.light_color = Color(1.0, 0.955, 0.88).lerp(Color(1.0, 0.62, 0.34), gold)
+		sun.light_color = Color(1.0, 0.976, 0.925).lerp(Color(1.0, 0.73, 0.50), gold)
 	else:
 		# the moon: a cool, faint light high in the south-east
 		sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(150.0), 0)
@@ -129,8 +129,8 @@ func apply(force: bool) -> void:
 	# off: switching shadows makes the OpenGL renderer recompile every material on screen (a freeze of seconds)
 	# A broader penumbra at low sun and under clouds.
 	sun.shadow_blur = 0.86 + 0.38 * gold + (0.36 * wx.cloud if wx else 0.0)
-	env.adjustment_saturation = lerpf(0.97, 0.93, night)
-	env.adjustment_contrast = lerpf(1.075, 0.975, night)
+	env.adjustment_saturation = lerpf(0.89, 0.88, night)
+	env.adjustment_contrast = lerpf(1.08, 1.025, night)
 	sun.shadow_opacity = 1.0 - clampf((wx.storm_q - 0.25) / 0.5, 0.0, 1.0) * 0.92 if wx else 1.0
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
 	env.ambient_light_energy = lerpf(0.83, 0.61, day)
@@ -138,12 +138,12 @@ func apply(force: bool) -> void:
 	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
 	# so grass and trees go dark instead of glowing green under a black sky
 	# daylight shade a little blue, as under a clear sky, against the warm sun
-	env.ambient_light_color = Color(0.61, 0.69, 0.82).lerp(Color(0.37, 0.42, 0.52), night)
+	env.ambient_light_color = Color(0.67, 0.71, 0.76).lerp(Color(0.40, 0.43, 0.50), night)
 	env.ambient_light_sky_contribution = lerpf(0.45, 0.15, night)
 	env.tonemap_exposure = lerpf(1.47, 1.02, day)
-	env.glow_intensity = lerpf(0.35, 0.9, night)
+	env.glow_intensity = lerpf(0.28, 0.62, night)
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
-	env.glow_bloom = lerpf(0.04, 0.08, night)
+	env.glow_bloom = lerpf(0.025, 0.045, night)
 	var fog_day := Color(0.84, 0.87, 0.92).lerp(Color(0.92, 0.66, 0.48), gold)
 	fog_day = fog_day.lerp(Color(0.54, 0.61, 0.69), clampf((wx.cloud + wx.fog) * 0.8, 0.0, 1.0) if wx else 0.0)
 	env.fog_light_color = fog_day.lerp(Color(0.085, 0.116, 0.165), night)

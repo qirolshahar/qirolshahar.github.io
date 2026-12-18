@@ -1863,6 +1863,7 @@ const FOOD := {"cafe": ["Qahva va somsa", 15], "restaurant": ["Osh va choy", 40]
 ## and long tables. Inside, E buys a meal (full health) at the counter.
 func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	var cafe := kind == "cafe"
+	var crossing_cafe := cafe and is_equal_approx(x0, 13.0) and is_equal_approx(z0, 13.0)
 	var b := Build.new()
 	b.root = Node3D.new()
 	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 6.0))
@@ -1878,6 +1879,10 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 	var outer := K.lin("e9dcc6") if cafe else K.lin("c8a06a")
 	var trim := K.lin("3b2a20") if cafe else K.lin("1d4f7a")
 	var accent := K.lin("c0392b") if cafe else K.lin("1f6fb2")
+	if crossing_cafe:
+		outer = K.lin("bdb09b")
+		trim = K.lin("342a25")
+		accent = K.lin("38534b")
 	var floor_col := K.lin("8b5a3c") if cafe else K.lin("b98d5a")
 	# floor, walls, roof
 	b.solid(true, "wood", Vector3(0, F * 0.5, 0), Vector3(W, F, D), floor_col)
@@ -1894,11 +1899,30 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 	b.solid(false, "matte", Vector3(0, 3.95, fz), Vector3(W, 1.3, 0.35), trim)
 	b.box(false, "steel", Vector3(-1.1, 1.65, fz + 0.03), Vector3(0.12, 3.3, 0.12), trim)
 	b.box(false, "steel", Vector3(1.1, 1.65, fz + 0.03), Vector3(0.12, 3.3, 0.12), trim)
-	b.box(false, "glow", Vector3(0, 3.95, fz + 0.2), Vector3(8.0, 0.9, 0.06), accent)
-	_label(b.root, "KAFE  QAHVA" if cafe else "RESTORAN  SAMARQAND", Vector3(0, 3.93, fz + 0.24), 80, Color(1, 0.97, 0.9))
+	if crossing_cafe:
+		# Cast trim, a narrow glazed koshin frieze and a restrained metal sign.
+		var cream := K.lin("b9a88f")
+		var bronze := K.lin("8a6947")
+		for side in [-1.0, 1.0]:
+			b.box(false, "stonefront", Vector3(side * 7.81, 1.84, fz + 0.12), Vector3(0.32, 3.7, 0.40), cream)
+			b.box(false, "stonefront", Vector3(side * 5.0, 0.49, fz + 0.18), Vector3(6.0, 0.13, 0.36), cream)
+			b.box(false, "steel", Vector3(side * 5.0, 1.42, fz + 0.09), Vector3(5.82, 0.044, 0.06), bronze)
+			b.box(false, "steel", Vector3(side * 5.0, 2.75, fz + 0.09), Vector3(5.82, 0.044, 0.06), bronze)
+		b.box(false, "stonefront", Vector3(0, 4.68, fz + 0.08), Vector3(W + 0.23, 0.15, 0.55), cream)
+		b.box(false, "qstile", Vector3(0, 4.43, fz + 0.19), Vector3(W - 0.41, 0.24, 0.045), K.lin("ffffff"))
+		b.box(false, "matte", Vector3(0, 3.87, fz + 0.22), Vector3(6.9, 0.54, 0.12), accent)
+		b.box(false, "steel", Vector3(0, 3.575, fz + 0.29), Vector3(6.85, 0.028, 0.06), bronze)
+		var name_plate := _label(b.root, "REGISTON QAHVA", Vector3(0, 3.88, fz + 0.291), 42, Color("#e9d7b5"))
+		name_plate.shaded = true
+		name_plate.outline_size = 0
+	else:
+		b.box(false, "glow", Vector3(0, 3.95, fz + 0.2), Vector3(8.0, 0.9, 0.06), accent)
+		_label(b.root, "KAFE  QAHVA" if cafe else "RESTORAN  SAMARQAND", Vector3(0, 3.93, fz + 0.24), 80, Color(1, 0.97, 0.9))
 	var ast := b.st(false, "paint")
 	for i in 16:
 		var c: Color = accent if i % 2 == 0 else K.lin("f4efe6")
+		if crossing_cafe:
+			c = accent.darkened(0.035) if i % 2 == 0 else accent.lightened(0.055)
 		var ax0 := -W * 0.5 + i * W / 16.0
 		var ax1 := ax0 + W / 16.0
 		K.quad(ast, Vector3(ax0, 3.25, fz + 0.2), Vector3(ax1, 3.25, fz + 0.2), Vector3(ax1, 2.8, fz + 1.5),
@@ -2034,7 +2058,24 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 			b.box(true, "paint", ap + Vector3(0.025, 0, 0), Vector3(0.01, 0.95, 1.35), [K.lin("c46a3a"), K.lin("3d6e8a")][k])
 			b.box(true, "paint", ap + Vector3(0.03, -0.1, 0.2), Vector3(0.01, 0.4, 0.6), [K.lin("f1c27d"), K.lin("e9e2d0")][k])
 	_fire_kit(b, Vector3(W * 0.5 - 0.2, F, 3.4), -1.0)
-	_finish(b, {"marble": _marble, "wood": _wood})
+	var surfaces := {"marble": _marble, "wood": _wood}
+	if crossing_cafe:
+		var limestone := StandardMaterial3D.new()
+		limestone.vertex_color_use_as_albedo = true
+		limestone.albedo_texture = load("res://assets/tex/ph_pave_c.jpg")
+		limestone.normal_enabled = true
+		limestone.normal_texture = load("res://assets/tex/ph_pave_n.jpg")
+		limestone.normal_scale = 0.34
+		limestone.roughness = 0.89
+		limestone.uv1_triplanar = true
+		limestone.uv1_scale = Vector3.ONE * 0.82
+		limestone.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		var tile := ShaderMaterial.new()
+		tile.shader = preload("res://shaders/koshin.gdshader")
+		tile.set_shader_parameter("cell", 0.23)
+		surfaces["stonefront"] = limestone
+		surfaces["qstile"] = tile
+	_finish(b, surfaces)
 	_light(b.root, Vector3(-3.0, 3.6, 0.0), 10.0, 0.9)
 	_light(b.root, Vector3(3.5, 3.6, 0.0), 10.0, 0.9)
 	var place := {"kind": kind, "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 2.2, 3.1),

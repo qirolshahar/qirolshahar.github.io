@@ -198,6 +198,9 @@ func _apply(force: bool) -> void:
 	curb.albedo_color = Color(0.86, 0.86, 0.83) * lerpf(1.0, 0.74, wet)
 	for stripe in ["paint", "yellow"]:
 		(main.city._mats[stripe] as StandardMaterial3D).roughness = lerpf(0.7, 0.31, wet)
+	var crossing_paint := main.city._mats.get("crossing_paint") as ShaderMaterial
+	if crossing_paint:
+		crossing_paint.set_shader_parameter("wet", wet)
 	CarGloss.set_weather(wet, cloud)
 	pave.albedo_color = (_base.pave_col as Color) * lerpf(1.0, 0.7, wet)
 	pave.roughness = lerpf(_base.pave_r, 0.45, wet)

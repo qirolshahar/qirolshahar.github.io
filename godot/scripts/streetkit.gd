@@ -135,6 +135,10 @@ static func _signal_head(paint: SurfaceTool, black: Color, c: Vector3) -> void:
 	# backplate with a retro-reflective yellow border
 	K.box(paint, c + Vector3(0, 0, -0.13), Vector3(0.62, 1.22, 0.02), K.lin("e8c020"))
 	K.box(paint, c + Vector3(0, 0, -0.115), Vector3(0.54, 1.14, 0.02), black)
+	# Rear inset: keep the narrow reflective border without a solid yellow back.
+	K.box(paint, c + Vector3(0, 0, -0.143), Vector3(0.54, 1.14, 0.010), K.lin("292d31"))
+	for y in [-0.39, 0.39]:
+		K.box(paint, c + Vector3(0, y, -0.150), Vector3(0.20, 0.045, 0.010), K.lin("41474c"))
 	for li in 3:
 		var lc := c + Vector3(0, LAMP_STEP - li * LAMP_STEP, 0.12)
 		# a visor: an open half tube over the top of each lamp

@@ -186,6 +186,8 @@ func build() -> void:
 			blocks.append({"bx": bx, "bz": bz, "x0": gl(bx) + RH, "z0": gl(bz) + RH, "type": t})
 	_build_ground()
 	_build_markings()
+	_build_crossing_pilot()
+	_crossing_street_sign()
 	_build_buildings()
 	_flush_buildings()
 	_build_parks()
@@ -411,6 +413,8 @@ func _build_markings() -> void:
 	var edges: Array = []
 	var stripes: Array = []
 	var stops: Array = []
+	var pilot_stripes: Array = []
+	var pilot_stops: Array = []
 	var y := 0.012
 	for i in NB + 1:
 		var c := gl(i)
@@ -432,18 +436,150 @@ func _build_markings() -> void:
 		for j in NB + 1:
 			var x := gl(i)
 			var z := gl(j)
+			var crossings := pilot_stripes if i == 6 and j == 6 else stripes
+			var stop_lines := pilot_stops if i == 6 and j == 6 else stops
 			for s in [-1.0, 1.0]:
 				for k in range(-6, 7):
 					var off: float = k * 1.3
-					stripes.append(Transform3D(Basis(), Vector3(x + off, y, z + s * (RH + 2.2))))
-					stripes.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x + s * (RH + 2.2), y, z + off)))
-				stops.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x - s * RH / 2.0, y, z + s * (RH + 4.4))))
-				stops.append(Transform3D(Basis(), Vector3(x + s * (RH + 4.4), y, z + s * RH / 2.0)))
+					crossings.append(Transform3D(Basis(), Vector3(x + off, y, z + s * (RH + 2.2))))
+					crossings.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x + s * (RH + 2.2), y, z + off)))
+				stop_lines.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(x - s * RH / 2.0, y, z + s * (RH + 4.4))))
+				stop_lines.append(Transform3D(Basis(), Vector3(x + s * (RH + 4.4), y, z + s * RH / 2.0)))
 	_quad_mm(_mats["yellow"], yel.map(on_ground), Vector2(1, 1))
 	_quad_mm(_mats["paint"], edges.map(on_ground), Vector2(1, 1))
 	_quad_mm(_mats["paint"], stripes.map(on_ground), Vector2(0.65, 3.6))
 	_quad_mm(_mats["paint"], stops.map(on_ground), Vector2(RH - 0.4, 0.45))
+	var weathered := ShaderMaterial.new()
+	weathered.shader = preload("res://shaders/crossing_paint.gdshader")
+	weathered.set_shader_parameter("aggregate_normal", _tex("ph_asphalt_n.jpg"))
+	_mats["crossing_paint"] = weathered
+	_quad_mm(weathered, pilot_stripes.map(on_ground), Vector2(0.65, 3.6))
+	_quad_mm(weathered, pilot_stops.map(on_ground), Vector2(RH - 0.4, 0.45))
 	_build_medians()
+
+
+## Art pilot on the central four corners. All elements use the existing ground
+## slope and do not change driveable geometry or pathfinding.
+func _build_crossing_pilot() -> void:
+	var tact := StandardMaterial3D.new()
+	tact.albedo_color = Color("#a38b54")
+	tact.roughness = 0.91
+	tact.normal_enabled = true
+	tact.normal_texture = _tex("ph_pave_n.jpg")
+	tact.normal_scale = 0.44
+	var cast_iron := StandardMaterial3D.new()
+	cast_iron.albedo_color = Color("#454542")
+	cast_iron.metallic = 0.63
+	cast_iron.roughness = 0.58
+	var grit := StandardMaterial3D.new()
+	grit.albedo_color = Color("#827e73")
+	grit.albedo_texture = _tex("ph_asphalt_c.jpg")
+	grit.normal_enabled = true
+	grit.normal_texture = _tex("ph_asphalt_n.jpg")
+	grit.uv1_triplanar = true
+	grit.uv1_world_triplanar = true
+	grit.uv1_scale = Vector3.ONE / 4.5
+	grit.roughness = 0.97
+	var pads: Array = []
+	var dots: Array = []
+	var frames: Array = []
+	var gaps: Array = []
+	var patches: Array = []
+	var dashes: Array = []
+	var rot := Basis(Vector3.UP, PI * 0.5)
+	for side: float in [-1.0, 1.0]:
+		for approach: float in [-1.0, 1.0]:
+			for axis in 2:
+				var b := Basis() if axis == 0 else rot
+				var pp := Vector3(side * 9.66, SIDEWALK_H + 0.013, approach * 11.22)
+				var dr := Vector3(side * 8.63, 0.014, approach * 13.68)
+				var patch := Vector3(side * 5.25, 0.004, approach * 18.85)
+				if axis == 1:
+					pp = Vector3(pp.z, pp.y, pp.x)
+					dr = Vector3(dr.z, dr.y, dr.x)
+					patch = Vector3(patch.z, patch.y, patch.x)
+				pads.append(on_ground(Transform3D(b, pp)))
+				frames.append(on_ground(Transform3D(b, dr)))
+				patches.append(on_ground(Transform3D(b.rotated(Vector3.UP, side * 0.045), patch)))
+				for k in 7:
+					gaps.append(on_ground(Transform3D(b, dr + b * Vector3(0.0, 0.002, (k - 3) * 0.073))))
+				for i in 5:
+					for j in 11:
+						dots.append(on_ground(Transform3D(b, pp + b * Vector3((i - 2) * 0.117, 0.006, (j - 5) * 0.116))))
+				for k in 4:
+					var pt := Vector3(side * 4.48, 0.012, approach * (20.3 + k * 8.7))
+					if axis == 1:
+						pt = Vector3(pt.z, pt.y, pt.x)
+					dashes.append(on_ground(Transform3D(b, pt)))
+	_quad_mm(tact, pads, Vector2(0.65, 1.34))
+	_quad_mm(cast_iron, frames, Vector2(0.36, 0.62))
+	var slot := StandardMaterial3D.new()
+	slot.albedo_color = Color("#171715")
+	slot.roughness = 0.88
+	_quad_mm(slot, gaps, Vector2(0.245, 0.032))
+	_quad_mm(grit, patches, Vector2(0.93, 1.52))
+	_quad_mm(_mats["crossing_paint"], dashes, Vector2(0.125, 2.95))
+	# Raised tactile bumps instead of printing them flat on the concrete.
+	var nub := CylinderMesh.new()
+	nub.top_radius = 0.026
+	nub.bottom_radius = 0.034
+	nub.height = 0.010
+	nub.radial_segments = 8
+	nub.rings = 0
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = nub
+	mm.instance_count = dots.size()
+	for i in dots.size():
+		mm.set_instance_transform(i, dots[i])
+	var nubs := MultiMeshInstance3D.new()
+	nubs.multimesh = mm
+	nubs.material_override = tact
+	nubs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(nubs)
+	# Reuse the textured iron covers already shipped with the game.
+	_prop("water_manhole_cover.glb", Vector3(6.35, 0.024, 15.4), 0.64)
+	_prop("water_manhole_cover.glb", Vector3(-5.9, 0.024, -17.1), 1.9)
+
+
+func _crossing_street_sign() -> void:
+	var post_at := Vector3(10.22, SIDEWALK_H, 14.6)
+	var base := Node3D.new()
+	base.position = lift(post_at)
+	add_child(base)
+	var pole := MeshInstance3D.new()
+	var tube := CylinderMesh.new()
+	tube.top_radius = 0.036
+	tube.bottom_radius = 0.043
+	tube.height = 3.02
+	tube.radial_segments = 12
+	pole.mesh = tube
+	pole.material_override = _mats["metal"]
+	pole.position.y = 1.51
+	base.add_child(pole)
+	_static_box(lift(post_at + Vector3(0.0, 1.45, 0.0)), Vector3(0.09, 2.9, 0.09))
+	var board := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = Vector3(1.50, 0.32, 0.038)
+	board.mesh = shape
+	board.position = Vector3(0.47, 2.78, 0.0)
+	var enamel := StandardMaterial3D.new()
+	enamel.albedo_color = Color("#16454d")
+	enamel.metallic = 0.22
+	enamel.roughness = 0.47
+	board.material_override = enamel
+	base.add_child(board)
+	for face: float in [-1.0, 1.0]:
+		var lettering := Label3D.new()
+		lettering.text = "REGISTON  KO‘CHASI"
+		lettering.font_size = 72
+		lettering.pixel_size = 0.00152
+		lettering.outline_size = 0
+		lettering.modulate = Color("#ece8d8")
+		lettering.shaded = true
+		lettering.position.z = face * 0.021
+		lettering.rotation.y = PI if face < 0.0 else 0.0
+		board.add_child(lettering)
 
 
 ## The boulevards' middle strips: a low kerb with grass on top, trees and clipped shrubs, broken at each crossing.
