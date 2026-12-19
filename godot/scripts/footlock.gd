@@ -31,7 +31,7 @@ func reset() -> void:
 
 
 ## ground_y: the floor's height under the character (world); call after the animation has posed the skeleton
-func tick(dt: float, ground_y: float) -> void:
+func tick(dt: float, ground_y: float, speed := 0.0) -> void:
 	if weight < 0.01 or dt <= 0.0:
 		reset()
 		return
@@ -48,14 +48,24 @@ func tick(dt: float, ground_y: float) -> void:
 		if not l.on and low and still:
 			l.on = true
 			l.pin = foot_g
+			l.toe_pin = toe_g
 		elif l.on and (not low or Vector2(foot_g.x - l.pin.x, foot_g.z - l.pin.z).length() > MAX_PULL):
 			l.on = false
 		l.w = move_toward(l.w, 1.0 if l.on else 0.0, dt / (0.06 if l.on else 0.14))
 		if l.w <= 0.001:
 			continue
 		# reach for the pin sideways and forwards; the height stays the animation's (heel and toe roll)
-		var target := Vector3(l.pin.x, foot_g.y, l.pin.z)
-		target = foot_g.lerp(target, l.w * weight)
+		# Transition the load from the heel onto the ball of the foot.
+		# Ease off before the swing so a stale pin cannot pull a knee straight.
+		var running:=smoothstep(1.7,2.8,speed)
+		var roll:=running*smoothstep(0.09,0.155,foot_g.y-ground_y)
+		var anchor:Vector3=l.pin
+		if l.has("toe_pin"):
+			anchor=anchor.lerp(l.toe_pin+foot_g-toe_g,roll)
+		var target := Vector3(anchor.x, foot_g.y, anchor.z)
+		var contact:=1.0-smoothstep(0.064,0.13,toe_g.y-ground_y)
+		contact*=1.0-running*smoothstep(0.055,0.169,foot_g.distance_to(target))
+		target = foot_g.lerp(target, l.w * weight * contact)
 		if target.distance_to(foot_g) > 0.002:
 			_reach(l, xf.affine_inverse() * target)
 

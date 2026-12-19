@@ -33,6 +33,10 @@ var _knock_t := 0.0
 var _idx := PackedInt32Array()
 var _hips := -1
 var _shaper: Mocap.Shaper = null     ## made the first time this person runs
+var _feet: FootLock
+var _posture: Hero.GestureLayer
+var _turn_intent := 0.0
+var _anim_time := 0.0
 var _loco: Loco.Player = null       ## real motion-capture clips (walk / run / stand), when they loaded
 var _k := 1.0
 var _i := 538.0
@@ -107,6 +111,8 @@ func setup(scene: PackedScene) -> void:
 	speed = float(WALKS[_walk][2]) * randf_range(1.05, 1.3)
 	_run_speed = randf_range(3.4, 4.4)
 	if skel and Loco.load_data():
+		_feet=FootLock.new(skel)
+		_posture=Hero.GestureLayer.new(skel)
 		_loco = Loco.Player.new(skel, false, "Slouch walk" if randf() < 0.22 else "Walk")
 	_lane = randf_range(-0.9, 1.3)
 	_pause_in = randf_range(15.0, 60.0)
@@ -133,7 +139,16 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 	_knock_t = 0.0
 	_idle_t = 0.0
 	position = ring_pos(bx, bz, p, _lane)
-	model.rotation = Vector3.ZERO
+	var ahead:=ring_pos(bx,bz,p+dir*0.18,_lane)-position
+	yaw=atan2(ahead.x,ahead.z)
+	_look=0.0
+	_anim_time=0.0
+	_turn_intent=0.0
+	if _feet:_feet.reset()
+	if _loco:
+		_loco.speaking=false
+		_loco.gesture_weight=0.0
+	model.rotation = Vector3(0,yaw,0)
 	model.position.y = _model_y
 	visible = true
 	reset_physics_interpolation()
@@ -141,6 +156,8 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 
 ## allowed(axis): may a walker cross along that axis now (0 = along x, 1 = along z)
 func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
+	_anim_time=minf(0.18,_anim_time+dt)
+	_turn_intent=0.0
 	match state:
 		"knocked", "dead":
 			_knock_t += dt
@@ -178,12 +195,15 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 				var ahead := ring_pos(bx, bz, p + dir * 0.3, _lane) - position
 				ahead.y = 0.0
 				var head := atan2(ahead.x, ahead.z)
+				var look_ahead:=ring_pos(bx,bz,p+dir*0.87,_lane)-position
+				_turn_intent=wrapf(atan2(look_ahead.x,look_ahead.z)-yaw,-PI,PI)
 				if ahead.length() > 0.05 and absf(wrapf(head - yaw, -PI, PI)) > 2.2:
-					yaw = lerp_angle(yaw, head, 1.0 - exp(-7.0 * dt))
+					yaw = rotate_toward(yaw,head,4.2*dt)
 					vel = ahead.normalized() * 0.3
 					model.rotation.y = yaw
 					if near_cam or _anim_skip <= 0:
-						_animate(dt if near_cam else dt * 3.0, true)
+						_animate(_anim_time,true)
+						_anim_time=0.0
 						_anim_skip = 2
 					else:
 						_anim_skip -= 1
@@ -237,15 +257,24 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 				reset_physics_interpolation()
 				state = "walk"
 			else:
-				vel = to.normalized() * speed * 1.3
+				var pace:=move_toward(vel.length(),speed*1.3,dt*2.5)
+				vel = to.normalized() * pace
 				position += vel * dt
 				position.y = City.rise(position) + (City.SIDEWALK_H if _on_pavement() else City.ROAD_Y)
 	if vel.length() > 0.2:
-		yaw = lerp_angle(yaw, atan2(vel.x, vel.z), 1.0 - exp(-6.0 * dt))
+		var delta:=wrapf(atan2(vel.x,vel.z)-yaw,-PI,PI)
+		yaw+=clampf(delta*(1.0-exp(-7.5*dt)),-5.2*dt,5.2*dt)
 	model.rotation.y = yaw
 	if near_cam or _anim_skip <= 0:
 		var walking := vel.length() > 0.2
-		_animate(dt if near_cam else dt * 3.0, walking)
+		if _loco:_loco.speaking=state=="talk" and speaking>0.0
+		_animate(_anim_time,walking)
+		if _feet:
+			if near_cam:
+				_feet.tick(_anim_time,global_position.y,vel.length())
+				_posture.tick(_anim_time,vel.length(),yaw,_turn_intent*0.42)
+			else:_feet.reset()
+		_anim_time=0.0
 		if near_cam:
 			_look_at_player(dt)
 			if speaking > 0.0 and _head >= 0:
@@ -270,7 +299,7 @@ func _look_at_player(dt: float) -> void:
 	if d < 6.0 and d > 0.3:
 		var rel := wrapf(atan2(to.x, to.z) - yaw, -PI, PI)
 		if absf(rel) < 1.7:
-			want = clampf(rel, -1.1, 1.1)
+			want = clampf(rel, -0.76, 0.76)*(1.0-smoothstep(0.12,0.66,absf(_turn_intent)))
 	_look = lerpf(_look, want, 1.0 - exp(-4.0 * dt))
 	if absf(_look) < 0.01:
 		return

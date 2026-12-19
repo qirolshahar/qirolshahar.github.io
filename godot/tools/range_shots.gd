@@ -57,4 +57,14 @@ func run() -> void:
 			lab.telemetry.visible=true
 	lab._quit()
 	for n in 4: await process_frame
+	if not reel_only:
+		var gait:=preload("res://tools/gait_capture.gd").new()
+		root.add_child(gait)
+		var passed:=await gait.record(dir)
+		gait.queue_free()
+		for n in 3:await process_frame
+		if not passed:
+			push_error("Character motion check failed")
+			quit(1)
+			return
 	quit()

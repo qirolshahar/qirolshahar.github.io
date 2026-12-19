@@ -102,7 +102,9 @@ func _process(dt: float) -> void:
 	# ---- the head follows the camera
 	var cy: float = main.cam_yaw + PI
 	var rel := wrapf(cy - hero.yaw, -PI, PI)
-	var want_look := Vector2(clampf(rel, -1.1, 1.1), clampf(-main.cam_pitch * 0.6, -0.4, 0.35))
+	# Reserve part of the neck travel for the turn anticipated by the spine.
+	var available:=maxf(0.0,1.02-absf(hero._gaze))
+	var want_look := Vector2(clampf(rel, -available, available), clampf(-main.cam_pitch * 0.6, -0.4, 0.35))
 	if absf(rel) > 2.2 or aiming or speed > 3.5:
 		want_look = Vector2.ZERO
 	_look = _look.lerp(want_look, 1.0 - exp(-4.0 * dt))
