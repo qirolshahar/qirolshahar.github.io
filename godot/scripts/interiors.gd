@@ -1691,6 +1691,50 @@ func _bag_tick() -> void:
 
 
 # ---------------------------------------------------------------- the shop
+# Four 3 m bays inside each 12 m side elevation. Fixed glass still blocks
+# movement, so the collision plane and camera sweep retain their original size.
+func _shop_sides(b:Build, finish:Color, lining:Color, legend:String) -> void:
+	var frame:=K.lin("243038")
+	var brass:=K.lin("b09366")
+	for side in [-1.0,1.0]:
+		var x:float=8.0*side
+		_coll(b,Vector3(x,2.3,0),Vector3(0.35,4.6,12))
+		for band in [[0.625,1.25],[4.0,1.20]]:
+			b.box(false,"matte",Vector3(x,band[0],0),Vector3(0.35,band[1],12),finish)
+			b.box(true,"matte",Vector3(x-side*0.19,band[0],0),Vector3(0.02,band[1],11.6),lining)
+		b.box(false,"paint",Vector3(x+side*0.194,0.136,0),Vector3(0.056,0.272,12.03),frame)
+		# Split lower plinth into individual courses, leaving dry joints.
+		for row in 2:
+			for j in 10:
+				b.box(false,"marble",Vector3(x+side*0.19,0.50+0.46*row,-5.4+1.2*j),Vector3(0.046,0.448,1.186),finish)
+		for k in 5:
+			var z:float=-6+3*k
+			b.box(false,"matte",Vector3(x,2.325,z),Vector3(0.35,2.15,0.33),finish)
+			b.box(true,"matte",Vector3(x-side*0.19,2.325,z),Vector3(0.02,2.15,0.33),lining)
+			for j in 3:
+				b.box(false,"wood",Vector3(x+side*0.22,2.43,z+0.107*(j-1)),Vector3(0.11,4.32,0.083),K.lin("986046"))
+			if k==4:continue
+			var mid:=z+1.5
+			# Glass is recessed 14 cm. It looks into the furnished room.
+			b.box(false,"glass",Vector3(x+side*0.036,2.325,mid),Vector3(0.018,2.08,2.60),K.lin("9dbec9"))
+			for offset in [-1.304,0.0,1.304]:
+				b.box(false,"paint",Vector3(x+side*0.034,2.325,mid+offset),Vector3(0.162,2.15,0.064),frame)
+			for y in [1.292,2.985,3.36]:
+				b.box(false,"paint",Vector3(x+side*0.03,y,mid),Vector3(0.169,0.074,2.67),frame)
+			b.box(false,"steel",Vector3(x+side*0.047,1.247,mid),Vector3(0.511,0.036,2.69),brass)
+			for j in 4:
+				b.box(false,"wood",Vector3(x+side*0.164,3.48+j*0.28,mid),Vector3(0.157,0.251,2.68),K.lin("644534"))
+		b.box(false,"paint",Vector3(x+side*0.197,3.939,0),Vector3(0.19,0.77,5.73),frame)
+		var letters:=_label(b.root,legend,Vector3(x+side*0.306,3.933,0),42,Color("ffe0ad"),side*PI/2)
+		letters.visibility_range_end=64
+		b.box(false,"paint",Vector3(x+side*0.12,4.577,0),Vector3(0.66,0.165,12.36),frame)
+		b.box(false,"glow",Vector3(x+side*0.375,4.485,0),Vector3(0.061,0.027,11.98),K.lin("ffddae"))
+		var drain:=Vector3(x+side*0.34,0.083,-5.86)
+		K.tube(b.st(false,"steel"),drain,drain+Vector3.UP*4.42,0.052,0.052,12,brass)
+		for y in [0.35,1.33,2.91,4.22]:
+			b.box(false,"paint",drain+Vector3(-side*0.055,y,0),Vector3(0.244,0.044,0.124),frame)
+
+
 func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
@@ -1711,8 +1755,6 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	# floor: light tiles; walls: brick outside
 	b.solid(true, "marble", Vector3(0, F * 0.5, 0), Vector3(W, F, D), K.lin("e3e5e6"))
 	b.solid(false, "matte", Vector3(0, H * 0.5, -fz), Vector3(W, H, 0.35), brick)
-	b.solid(false, "matte", Vector3(-W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), brick)
-	b.solid(false, "matte", Vector3(W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), brick)
 	b.solid(false, "matte", Vector3(0, H + 0.15, 0), Vector3(W + 0.2, 0.3, D + 0.2), K.lin("6f6a64"))
 	# shopfront: a glass wall with a dark aluminium frame, the door in the middle
 	b.solid(false, "matte", Vector3(-5.0, 0.25, fz), Vector3(6.0, 0.5, 0.3), dark)
@@ -1738,8 +1780,7 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	b.box(true, "matte", Vector3(0, H - 0.05, 0), Vector3(W - 0.7, 0.1, D - 0.7), K.lin("f0f0ee"))
 	for i in 4:
 		b.box(true, "glow", Vector3(0, H - 0.12, -4.0 + i * 2.6), Vector3(W - 3.0, 0.03, 0.3), K.lin("ffffff"))
-	for sx in [-1.0, 1.0]:
-		b.box(true, "matte", Vector3(sx * (W * 0.5 - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), K.lin("ecebe6"))
+	_shop_sides(b,brick,K.lin("ecebe6"),"DO‘KON  24/7")
 	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), K.lin("ecebe6"))
 	# a green tiled band low on the walls with a steel rail on it, and the shop's colours in a stripe near the top
 	for sx in [-1.0, 1.0]:
@@ -1882,8 +1923,6 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 	# floor, walls, roof
 	b.solid(true, "wood", Vector3(0, F * 0.5, 0), Vector3(W, F, D), floor_col)
 	b.solid(false, "matte", Vector3(0, H * 0.5, -fz), Vector3(W, H, 0.35), outer)
-	b.solid(false, "matte", Vector3(-W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), outer)
-	b.solid(false, "matte", Vector3(W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), outer)
 	b.solid(false, "matte", Vector3(0, H + 0.15, 0), Vector3(W + 0.2, 0.3, D + 0.2), trim)
 	# front: big windows each side of the door, a sign band, a striped awning
 	for sx in [-1.0, 1.0]:
@@ -1906,8 +1945,7 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 	# inside: warm walls, ceiling, a counter along the back wall
 	b.box(true, "matte", Vector3(0, H - 0.05, 0), Vector3(W - 0.7, 0.1, D - 0.7), K.lin("f3ece0"))
 	var wall := K.lin("efe3cf") if cafe else K.lin("f2e6d0")
-	for sx in [-1.0, 1.0]:
-		b.box(true, "matte", Vector3(sx * (W * 0.5 - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), wall)
+	_shop_sides(b,outer,wall,"QAHVA" if cafe else "SAMARQAND")
 	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), wall)
 	# a wooden wainscot round the room
 	for sx in [-1.0, 1.0]:
@@ -2078,8 +2116,6 @@ func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> vo
 	var accent := K.lin("d4a24c")
 	b.solid(true, "marble", Vector3(0, F * 0.5, 0), Vector3(W, F, D), K.lin("e8e4de"))
 	b.solid(false, "matte", Vector3(0, H * 0.5, -fz), Vector3(W, H, 0.35), outer)
-	b.solid(false, "matte", Vector3(-W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), outer)
-	b.solid(false, "matte", Vector3(W * 0.5, H * 0.5, 0), Vector3(0.35, H, D), outer)
 	b.solid(false, "matte", Vector3(0, H + 0.15, 0), Vector3(W + 0.2, 0.3, D + 0.2), trim)
 	# front: tall shop windows, a gold sign band
 	for sx in [-1.0, 1.0]:
@@ -2094,8 +2130,7 @@ func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> vo
 	_label(b.root, "KIYIM  DO'KONI", Vector3(0, 3.93, fz + 0.24), 80, Color(0.98, 0.82, 0.45))
 	# inside: light walls, a ceiling, a dark wood band
 	b.box(true, "matte", Vector3(0, H - 0.05, 0), Vector3(W - 0.7, 0.1, D - 0.7), K.lin("f5f3ef"))
-	for sx in [-1.0, 1.0]:
-		b.box(true, "matte", Vector3(sx * (W * 0.5 - 0.19), H * 0.5, 0), Vector3(0.02, H, D - 0.4), K.lin("efece6"))
+	_shop_sides(b,outer,K.lin("efece6"),"KIYIMLAR")
 	b.box(true, "matte", Vector3(0, H * 0.5, -fz + 0.19), Vector3(W - 0.4, H, 0.02), K.lin("efece6"))
 	b.box(true, "wood", Vector3(0, 3.3, -fz + 0.22), Vector3(W - 0.6, 0.12, 0.04), K.lin("4a2f1d"))
 	# warm oak panels low on the walls and a deep green back wall behind the outfits

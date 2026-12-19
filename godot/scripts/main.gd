@@ -4180,8 +4180,18 @@ func _wet_shots(dir: String) -> void:
 		for i in 6:await tree.process_frame
 		await RenderingServer.frame_post_draw
 		vp.get_texture().get_image().save_jpg(lenses + "/shelter.jpg",0.97)
+		# West elevation at the starting junction, for inspecting the
+		# actual furniture behind the new side windows and exterior trim.
+		hero.global_position=City.lift(Vector3(16.6,0.32,25.6))
+		hero.reset_physics_interpolation()
+		cam.global_position=City.lift(Vector3(11.35,1.83,28.6))
+		cam.look_at(City.lift(Vector3(19.94,2.34,21.05)))
+		cam.reset_physics_interpolation()
+		for i in 4:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(lenses + "/corner.jpg",0.97)
 		var seen := {}
-		for shot in ["portrait","avenue","shelter"]:
+		for shot in ["portrait","avenue","shelter","corner"]:
 			var hash_value := FileAccess.get_sha256(lenses.path_join(shot+".jpg"))
 			if hash_value.is_empty() or seen.has(hash_value):
 				push_error("Missing or duplicate photo: "+shot)
