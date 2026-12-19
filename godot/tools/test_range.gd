@@ -122,7 +122,7 @@ func _initialize() -> void:
 		rolled=rolled and point.y>=0.32999 and point.x<=1.40001 and point.is_finite()
 	check(rolled,"detached wheel contact")
 	for id in D.CARS.size():
-		for elevation in [20,50,100,200,300,500]:
+		for elevation in D.DROP_HEIGHTS:
 			for roof_down in [false,true]:
 				var drop:=D.new(4,id,0.0,float(elevation))
 				drop.inverted=roof_down

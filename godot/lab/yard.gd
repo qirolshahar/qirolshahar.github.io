@@ -455,7 +455,7 @@ func build(s:D) -> void:
 			drum(Vector3(0,10.5,0),2.0,1.0,red)
 			drum(Vector3(0,10.03,0),2.14,0.12,steel)
 	if mode==4:
-		var levels:=maxi(4,roundi(s.height/4.0))
+		var levels:=maxi(1,roundi(s.height/4.0))
 		var lift_h:=s.height/levels
 		for sx in [-1,1]:
 			for sz in [-1,1]:

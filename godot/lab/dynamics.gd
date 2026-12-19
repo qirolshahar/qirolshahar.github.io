@@ -14,6 +14,7 @@ const HINT := ["Yengil panellarni yorib o‘ting","Zarba oldidagi tezlikni o‘l
 const DEFAULT := [300,110,300,100,100,120,30,80,80,100,110,60,130,180,55,65,100,90,90]
 const WORLDS := ["Oy","Yer","Yupiter"]
 const G := [1.62,9.80665,24.79]
+const DROP_HEIGHTS := [1,3,5,8,12,15,20,50,100,200,300,500]
 const HZ := 60
 const SUB := 6
 const END := 20.0

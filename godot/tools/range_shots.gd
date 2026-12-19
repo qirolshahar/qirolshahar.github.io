@@ -74,7 +74,7 @@ func run() -> void:
 		# Same vehicle, release height, lens and time axis in both takes.
 		for inverted in [false,true]:
 			lab.car=0
-			lab.height_m=20
+			lab.height_m=5
 			lab.roof_first=inverted
 			lab._select(4)
 			lab.state=Lab.State.LIVE

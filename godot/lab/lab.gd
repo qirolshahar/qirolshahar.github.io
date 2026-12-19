@@ -309,7 +309,7 @@ func _select(i:int) -> void:
 func _extra(i:int) -> void:
 	match selected:
 		1: padded=i==1
-		4: height_m=[20,50,100,200,300,500][i]
+		4: height_m=D.DROP_HEIGHTS[i]
 		7: number=i+1
 		17: world=i
 		14,15: grip=[50,105,180,300][i]
@@ -376,8 +376,8 @@ func _setup() -> void:
 		extra.add_item("Zarba yutuvchi to‘siq   ·   80 sm")
 		extra.select(1 if padded else 0)
 	if selected==4:
-		for v in [20,50,100,200,300,500]:extra.add_item("Balandlik   %d m"%v)
-		extra.select([20,50,100,200,300,500].find(height_m))
+		for v in D.DROP_HEIGHTS:extra.add_item("Balandlik   %d m"%v)
+		extra.select(D.DROP_HEIGHTS.find(height_m))
 	if selected==7:
 		for i in 10:extra.add_item("Mashinalar   %d"%(i+1))
 		extra.select(number-1)
