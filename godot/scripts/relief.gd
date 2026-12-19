@@ -538,6 +538,7 @@ func _make_materials(city: City) -> void:
 	_mats["terrain"] = terrain
 	var road := ShaderMaterial.new()
 	road.shader = load("res://shaders/road.gdshader")
+	road.set_shader_parameter("asphalt_n",city._tex("ph_asphalt_n.jpg"))
 	road.set_shader_parameter("asphalt_tex", city._tex("ph_asphalt_c.jpg"))
 	road.set_shader_parameter("width", RW)
 	road.set_shader_parameter("lanes", 1.0)

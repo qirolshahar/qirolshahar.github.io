@@ -226,6 +226,11 @@ void fragment() {
 		float facing=kind<0.2 || m.y<ground_h?1.0:0.0;
 		float panel=0.83+0.11*block+0.16*dust-0.42*seam*facing;
 		float foot=1.0-smoothstep(0.0,0.83,m.y);
+		// Rain runoff collects below ledges and in recessed joints.
+		float runnel=texture(wall_grain,vec2(m.x*0.39,m.y*0.026)+bid*0.013).r;
+		float below=mod(ground_h+sill-m.y+floor_h*12.0,floor_h);
+		float stain=smoothstep(0.48,0.72,runnel)*(1.0-smoothstep(0.0,1.9,below));
+		panel*=1.0-0.21*stain-0.095*foot*dust;
 		float grit=0.76+0.32*grain+0.38*aggregate.r;
 		col*=mix(1.0,panel*grit*(1.0-0.31*foot),lod*substrate);
 		rough=clamp(rough+(grain-0.5)*0.28*substrate,0.11,0.98);

@@ -79,5 +79,26 @@ func _initialize() -> void:
 		var jump := finish(D.new(17,0,90.0,300.0,planet))
 		check(jump.result>0 and jump.result<last,"gravity order")
 		last=jump.result
+	for id in D.CARS.size():
+		var decel:=D.new(1,id,75.0)
+		for j in 16: decel.step(0,0,true,false)
+		check(decel.lean.x< -0.02 and decel.sample().braking,"brake pitch %d"%id)
+		for j in 46: decel.step(0,0,false,false)
+		check(absf(decel.lean.x)<0.003 and not decel.sample().braking,"settling %d"%id)
+		var ice:=D.new(15,id,65.0)
+		ice.pos.x=12.1
+		var e0:=ice.energy()
+		for j in 24: ice.step(0,1,true,false)
+		check(ice.v.z>0 and ice.energy()<e0 and ice.lean.y<0,"ice steering %d"%id)
+		for direction in [-1.0,1.0]:
+			var slide:=D.new(1,id,0.0)
+			slide.grounded=false
+			slide.pos=Vector3(0,1,direction*5.299)
+			slide.cda=0
+			slide.v.z=direction*8.0
+			slide.step(0,0,false,false)
+			var sides:Vector2=slide.sample().sides
+			check(slide.hits==1 and slide.v.z*direction<0 and (sides.y-sides.x)*direction>0,"side %s/%d"%[direction,id])
+			check(absf(slide.absorbed+slide.unmodelled_j-0.48*slide.mass*64)<0.1,"lateral energy %d"%id)
 	print("RANGE ",checks," checks, ",errors," errors")
 	quit(1 if errors else 0)

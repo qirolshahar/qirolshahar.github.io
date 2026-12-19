@@ -81,6 +81,22 @@ var unit := "m"
 var brake_x := -1.0
 var spring := 0.0
 var spring_v := 0.0
+var lean := Vector2.ZERO # sprung mass pitch and roll in radians
+var lean_rate := Vector2.ZERO
+var braking := false
+var side_left := 0.0
+var side_right := 0.0
+
+# Second-order response to the inertial moments about the suspension.
+# Ride frequencies and CG height are gameplay estimates. Never rotate the axles.
+func _suspension(dt:float, longitudinal:float, lateral:float) -> void:
+	var h := 0.36*roof
+	var target_lean := Vector2(clampf(longitudinal*h/wheelbase*0.024,-0.082,0.055),
+		clampf(-lateral*h*0.012,-0.094,0.094))
+	var freq := Vector2(9.8,10.9)*sqrt(tare/mass)
+	lean_rate += ((target_lean-lean)*freq*freq-1.24*freq*lean_rate)*dt
+	lean += lean_rate*dt
+
 var _last_step := 0
 var _last_hammer := -1
 var _last_fx := -1.0
@@ -213,7 +229,7 @@ func _front_stop() -> void:
 	if hits==1 and _auto_slow: slow=1.25
 	_end("Zarba qayd etildi")
 
-func _compress() -> void:
+func _compress(dt:float) -> void:
 	# Exact solution of m*x'' = -(Fy+k*x)/(1-e²), from first contact to
 	# zero velocity. Stop at available stroke and report the energy deficit.
 	var f := 155000.0*tare/1350.0
@@ -233,11 +249,13 @@ func _compress() -> void:
 	force = (f+k*x)/(1.0-e*e)
 	last_g = force/(mass*G[1])
 	peak_g = maxf(peak_g,last_g)
+	_suspension(dt,-force/mass,0.0)
 	spring = -0.065*sin(PI*phase/maxf(end_phase,0.0001))
 	if phase>=end_phase or x>=stroke:
 		_folding=false
-		unmodelled_j=maxf(0.0,0.5*mass*(contact_speed**2-_rebound**2)-(absorbed-_work0))
+		unmodelled_j+=maxf(0.0,0.5*mass*(contact_speed**2-_rebound**2)-(absorbed-_work0))
 		v.x=-_rebound
+		spring_v=0.64
 		spring=0.0
 
 func _rig(dt: float) -> void:
@@ -354,28 +372,40 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 			if brake_x<0: brake_x=pos.x
 			brake=true
 		var limit := mu*g*cos(slope)
-		var braking := minf(limit,absf(u)/dt)
-		if brake: ax = -signf(u)*braking
-		elif mode != 13: ax = clampf(ax,-limit,limit)
-		var lateral := sqrt(maxf(0.0,limit*limit - minf(limit,absf(ax))**2))
+		var braking_force := minf(limit,absf(u)/dt)
+		if mode != 13: ax = clampf(ax,-limit,limit)
+		braking = brake
 		steer = move_toward(steer,turn*clampf(6.0/(speed+5.0),0.025,0.46),dt*1.5)
-		var ay := clampf(u*u*tan(steer)/wheelbase - v.z*(0.5 if on_ice else 3.0),-lateral,lateral)
+		# Allocate one friction budget to braking and cornering. Retain
+		# steering authority under braking without exceeding mu*N.
+		var demand := u*u*tan(steer)/wheelbase - v.z*(0.5 if on_ice else 3.0)
+		if brake:
+			var reserve := minf(absf(demand),limit*0.64)
+			ax = -signf(u)*minf(braking_force,sqrt(maxf(0.0,limit*limit-reserve*reserve)))
+		var lateral := sqrt(maxf(0.0,limit*limit - minf(limit,absf(ax))**2))
+		var ay := clampf(demand,-lateral,lateral)
+		# Steering rotates velocity. It cannot add kinetic energy.
+		var lateral_start := v.z
 		v.z += ay*dt
+		if absf(v.z)>absf(lateral_start):
+			u=signf(u)*sqrt(maxf(0.0,u*u+lateral_start*lateral_start-v.z*v.z))
 		angle.y = lerp_angle(angle.y,-atan2(v.z,maxf(absf(v.x),1.0)),dt*5.0)
-		angle.x = lerpf(angle.x,-ay*0.008,dt*7.0)
+		_suspension(dt,ax,ay)
 		var resistance := (0.0 if mode==17 else 0.6125*cda*u*absf(u)/mass) + signf(u)*minf(0.014*g,absf(u)/dt)
 		u += (ax - resistance - g*sin(slope))*dt
 		if brake and absf(u)<0.12: u=0.0
 		v.x = u*cos(slope)
 		v.y = u*sin(slope)
 		wheel -= u*dt/0.32
-		angle.z = lerpf(angle.z,slope + clampf(ax*0.006,-0.06,0.06),dt*12.0)
+		angle.z = lerpf(angle.z,slope,dt*12.0)
 		if mode==8:
 			spring_v += (-180.0*spring - 9.0*spring_v)*dt
 			spring += spring_v*dt
 		else:
-			spring = lerpf(spring,-0.006*absf(ax),dt*10.0)
+			spring_v += (-175.0*spring-14.0*spring_v)*dt
+			spring = clampf(spring+spring_v*dt,-0.095,0.055)
 	else:
+		_suspension(dt,0,0)
 		var density := 0.0 if mode==17 else 1.225
 		var drag := 0.5*density*cda*speed/mass
 		v *= maxf(0.0,1.0-drag*dt)
@@ -412,6 +442,7 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 	if not grounded and pos.y<=surface and v.y<0.0:
 		var down := -v.y
 		pos.y=surface
+		spring_v = -minf(2.0,down*0.32)
 		if down>2.2:
 			impact(down*1.15,0.5*mass*down*down*(0.55 if mode==4 else 0.14),1,pos)
 		v.y=down*0.15
@@ -428,8 +459,19 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 			_end("Qo‘nish",1.5)
 	if mode!=18 and absf(pos.z)>5.3:
 		pos.z=signf(pos.z)*5.3
-		impact(absf(v.z),0.5*mass*v.z*v.z,2,pos)
-		v.z*=-0.2
+		if pos.z*v.z>0.0:
+			var right := pos.z>0
+			var prior := crush.z
+			crush.z = side_right if right else side_left
+			var loss := 0.5*mass*v.z*v.z*(1.0-0.2*0.2)
+			var saved := absorbed
+			impact(1.2*absf(v.z),loss,2,pos)
+			unmodelled_j+=maxf(0.0,loss-(absorbed-saved))
+			if right: side_right=crush.z
+			else: side_left=crush.z
+			crush.z=maxf(prior,crush.z)
+			lean_rate.y+=clampf(v.z*0.09,-0.9,0.9)
+			v.z*=-0.2
 	_max_y=maxf(_max_y,pos.y)
 	if mode in [0,1] and finish_time<0:
 		while broken < 100 and pos.x+length_m*0.5-crush.x >= WALL_X+broken*SPACING-(0.5 if mode==1 else 0.055):
@@ -469,7 +511,13 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 				_last_hammer=i
 				var p := hammer(i,t)
 				if absf(p.y-pos.z)<2.0 and p.x < roof+1.0:
+					var hit_left := p.y<pos.z
+					var old_depth := crush.z
+					crush.z=side_left if hit_left else side_right
 					impact(v.x*0.72,energy()*0.55,2,pos+Vector3.UP)
+					if hit_left: side_left=crush.z
+					else: side_right=crush.z
+					crush.z=maxf(old_depth,crush.z)
 					v.x*=0.28
 					v.z=signf(cos(2.45*t+i*1.92))*9.0
 					omega.x=2.2
@@ -515,7 +563,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		if mode in [2,3,7,11]:
 			_rig(dt)
 		elif _folding:
-			_compress()
+			_compress(dt)
 		elif ring>=0.0:
 			_loop(dt)
 		else:
@@ -554,7 +602,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		_: result=clampf(pos.x,0.0,FINISH)
 
 func sample() -> Dictionary:
-	return {"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits}

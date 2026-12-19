@@ -26,7 +26,6 @@ var _flash_in := 20.0
 var _rng := RandomNumberGenerator.new()
 var _curtains: Array[MeshInstance3D] = []
 var _rain_mat: ShaderMaterial
-var _base := {}
 var _apply_t := 0.0
 var _puddle_mat: ShaderMaterial
 var fx: RainFx                 ## v75: the falling drops, lightning and thunder
@@ -88,10 +87,6 @@ func setup(m: Node) -> void:
 	mirror = RoadMirror.new()
 	main.add_child(mirror)
 	mirror.setup(main)
-	var asphalt: StandardMaterial3D = main.city._mats["asphalt"]
-	var pave: StandardMaterial3D = main.city._mats["pave"]
-	_base = {"asph_col": asphalt.albedo_color, "asph_r": asphalt.roughness,
-		"pave_col": pave.albedo_color, "pave_r": pave.roughness}
 	_next = 150.0 + _rng.randf() * 120.0     # the first few minutes stay clear
 	var force := OS.get_environment("WEATHER")
 	if force != "" and STATES.has(force):
@@ -188,11 +183,10 @@ func _apply(force: bool) -> void:
 		var mi := _curtains[i]
 		mi.visible = old_rain and rain > 0.02 and not inside and (i == 0 or main.quality >= 2)
 		(mi.material_override as ShaderMaterial).set_shader_parameter("amount", rain * (1.0 if i == 0 else 0.8))
-	var asphalt: StandardMaterial3D = main.city._mats["asphalt"]
-	var pave: StandardMaterial3D = main.city._mats["pave"]
-	asphalt.albedo_color = (_base.asph_col as Color) * lerpf(1.0, 0.58, wet)
-	asphalt.roughness = lerpf(_base.asph_r, 0.24, wet)
-	asphalt.normal_scale = lerpf(0.68, 0.32, wet)
+	var asphalt:ShaderMaterial=main.city._mats["asphalt"]
+	var pave:ShaderMaterial=main.city._mats["pave"]
+	asphalt.set_shader_parameter("wet",wet)
+	pave.set_shader_parameter("wet",wet)
 	var curb: StandardMaterial3D = main.city._mats["curb"]
 	curb.roughness = lerpf(0.84, 0.48, wet)
 	curb.albedo_color = Color(0.86, 0.86, 0.83) * lerpf(1.0, 0.74, wet)
@@ -200,8 +194,6 @@ func _apply(force: bool) -> void:
 		(main.city._mats[stripe] as StandardMaterial3D).roughness = lerpf(0.7, 0.31, wet)
 	CarGloss.set_weather(wet, cloud)
 	Hero.set_dampness(0.0 if inside else rain)
-	pave.albedo_color = (_base.pave_col as Color) * lerpf(1.0, 0.7, wet)
-	pave.roughness = lerpf(_base.pave_r, 0.45, wet)
 	# standing water: a puddle pass over the asphalt while the roads are wet
 	var puddles: Material = null
 	if wet > 0.05 and OS.get_environment("WET_OLD") != "1":

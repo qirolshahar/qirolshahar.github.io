@@ -7,6 +7,8 @@ uniform sampler2D skyline : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool frozen = false;
 uniform vec3 car_center;
 uniform float car_length;
+uniform float axle_spacing;
+uniform float car_yaw;
 uniform vec3 paint : source_color;
 varying vec3 wp;
 
@@ -36,7 +38,9 @@ void fragment(){
 	vec3 sky=textureLod(skyline,env_uv,3.8-2.3*wet).rgb;
 	// A blurred contact reflection. Fade out when the vehicle leaves the surface.
 	vec3 q=car_center-wp;
-	vec2 mirror=q.xz-ray.xz*(q.y+0.47)/max(0.09,ray.y);
+	float c=cos(car_yaw),sn=sin(car_yaw);
+	mat2 local=mat2(vec2(c,sn),vec2(-sn,c));
+	vec2 mirror=local*(q.xz-ray.xz*(q.y+0.47)/max(0.09,ray.y));
 	float region=length(mirror/vec2(car_length*0.47,1.08));
 	float shadow=(1.0-smoothstep(0.68,1.29,region))*(1.0-smoothstep(0.15,1.6,abs(q.y)));
 	vec3 image_color=mix(sky*vec3(0.67,0.76,0.85),paint*0.52,shadow);
@@ -48,11 +52,22 @@ void fragment(){
 		float frost=smoothstep(0.47,0.75,0.65*grit+0.35*macro);
 		base=mix(vec3(0.12,0.25,0.34),vec3(0.52,0.69,0.79),frost);
 	}
-	float under=length(q.xz/vec2(max(0.6,car_length*0.51),1.06));
+	vec2 body=abs(local*q.xz);
+	float under=length(body/vec2(max(0.6,car_length*0.51),1.06));
 	float contact=(1.0-smoothstep(0.47,1.42,under))*(1.0-smoothstep(0.18,1.42,abs(q.y)));
+	vec2 tire=(body-vec2(axle_spacing*0.5,0.76))/vec2(0.37,0.22);
+	float occlusion=(1.0-smoothstep(0.17,1.3,length(tire)))*(1.0-smoothstep(0.04,0.38,abs(q.y)));
 	base*=1.0-contact*0.46;
+	base*=1.0-0.69*occlusion;
+	if(frozen){
+		float etch=texture(grain,p*vec2(0.28,5.7)).r;
+		float grooves=smoothstep(0.57,0.75,etch)*(0.23+0.77*rubber);
+		float bubbles=smoothstep(0.62,0.79,texture(grain,p*4.2).r);
+		base=mix(base,vec3(0.78,0.88,0.91),grooves*0.51+bubbles*0.24);
+		wet-=0.29*grooves+0.13*bubbles;
+	}
 	ALBEDO=base*(1.0-0.33*rubber-0.26*seam)*(1.0-wet*0.38);
 	ROUGHNESS=mix(0.86,0.12,wet)+rubber*0.075;
 	SPECULAR=0.38;
-	EMISSION=image_color*(0.15+0.52*fres)*wet*wet;
+	EMISSION=image_color*(0.15+0.52*fres)*wet*wet*(1.0-0.89*occlusion);
 }

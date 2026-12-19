@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 uniform sampler2D asphalt_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float width = 16.0;
 uniform float lanes = 1.0;   // 1: a dashed line between the two lanes each way
 uniform float wet = 0.0;     // rain: darker and glossy, so it mirrors the sky
@@ -42,6 +43,10 @@ void fragment() {
 	yellow *= coverage;
 	col = mix(col, vec3(0.95, 0.74, 0.14), yellow);
 	col = mix(col, vec3(0.92, 0.92, 0.88), white);
+	vec2 bump=texture(asphalt_n,st/4.5).rg*2.0-1.0;
+	vec3 n=(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz;
+	n+=vec3(bump.x,0.0,-bump.y)*mix(0.67,0.21,wet)*(1.0-0.5*max(yellow,white));
+	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
 	ALBEDO = col * mix(1.0, 0.6, wet * (1.0 - 0.5 * max(yellow, white)));
 	ROUGHNESS = mix(mix(0.9, 0.6, max(yellow, white)), mix(0.17, 0.33, wear), wet);
 }

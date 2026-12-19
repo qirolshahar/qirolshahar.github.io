@@ -18,6 +18,8 @@ uniform bool paint;
 uniform bool plate;
 uniform bool lamp;
 uniform bool brake_lamp;
+uniform bool braking;
+uniform vec2 side_depth;
 varying float strain;
 varying vec3 rest;
 // A stable pair of nearest crack nuclei on each pane. Rest coordinates
@@ -46,7 +48,9 @@ void vertex(){
 	rest=p;
 	float front=smoothstep(0.05,nose,p.x);
 	float band=smoothstep(-0.42,nose-0.25,p.x);
-	float side=smoothstep(-1.2,0.65,p.z);
+	float right_d=side_depth.y*smoothstep(-0.32,0.72,p.z);
+	float left_d=side_depth.x*smoothstep(-0.32,0.72,-p.z);
+	float dent=left_d+right_d;
 	float folds=sin(20.1*p.z+4.3*p.y)*cos(p.x*5.1);
 	float buckle=min(1.0,crush.x)*smoothstep(0.30,0.75,p.y);
 	float ridge=1.0-smoothstep(0.0,0.76,abs(p.x-0.61*nose+0.19*p.z*p.z));
@@ -94,9 +98,9 @@ void vertex(){
 		p.z+=min(1.0,crush.y)*(0.19*sign(p.z)+0.075*folds)*sin(h*3.14159);
 		p.x+=crush.y*(0.15*sin(p.x*1.8)+0.05*folds)*h;
 	}
-	p.z-=crush.z*side*(1.0+0.16*folds);
-	p.y+=crush.z*side*(0.12+0.07*pleat);
-	strain=clamp(crease*0.52+(front+0.22*ridge)*crush.x+h*crush.y+side*crush.z,0.0,1.0);
+	p.z-=(right_d-left_d)*(1.0+0.16*folds);
+	p.y+=dent*(0.12+0.07*pleat);
+	strain=clamp(crease*0.52+(front+0.22*ridge)*crush.x+h*crush.y+dent,0.0,1.0);
 	VERTEX=(from_body*vec4(p,1.0)).xyz;
 }
 void fragment(){
@@ -152,5 +156,5 @@ void fragment(){
 		EMISSION=base*0.075*(1.0-strain);
 	}
 	if(lamp) EMISSION=vec3(0.72,0.91,1.0)*(1.0-strain)*1.55;
-	if(brake_lamp) EMISSION=vec3(1.0,0.029,0.004)*(1.0-strain)*1.3;
+	if(brake_lamp) EMISSION=vec3(1.0,0.029,0.004)*(1.0-strain)*(braking?3.6:0.31);
 }

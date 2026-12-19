@@ -569,6 +569,8 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	var lift:=0.16 if mode==2 else (0.16 if mode==7 else 0.0)
 	actor.pose(s,Vector3.UP*lift)
 	if mode==7:actor.rotation.y=PI
+	track.set_shader_parameter("car_yaw",s.a.y)
+	track.set_shader_parameter("axle_spacing",sim.wheelbase)
 	track.set_shader_parameter("car_center",p+Vector3.UP*lift)
 	track.set_shader_parameter("car_length",sim.length_m-s.d.x)
 	shadow.position=Vector3(p.x,s.ground+0.037+lift,p.z)

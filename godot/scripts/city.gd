@@ -207,42 +207,17 @@ func _tex(name: String) -> Texture2D:
 
 
 func _make_materials() -> void:
-	var asphalt := StandardMaterial3D.new()
-	asphalt.albedo_texture = _tex("ph_asphalt_c.jpg")
-	asphalt.normal_enabled = true
-	asphalt.normal_texture = _tex("ph_asphalt_n.jpg")
-	asphalt.normal_scale = 0.68
-	# Cross-scale grain masks the regular repetition of the main 4.5 m tile.
-	asphalt.detail_enabled = true
-	# The default white detail texture must multiply, not replace, the road.
-	asphalt.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
-	asphalt.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
-	asphalt.detail_normal = _tex("asphalt_n.jpg")
-	asphalt.uv2_triplanar = true
-	asphalt.uv2_world_triplanar = true
-	asphalt.uv2_scale = Vector3.ONE / 13.7
-	# a lighter, slightly warm grey: sun-bleached city asphalt rather than fresh black tarmac
-	asphalt.albedo_color = Color(0.76, 0.75, 0.72)
-	asphalt.roughness = 0.92
-	asphalt.uv1_triplanar = true
-	asphalt.uv1_world_triplanar = true
-	asphalt.uv1_scale = Vector3(1, 1, 1) / 4.5
-	asphalt.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_mats["asphalt"] = asphalt
-
-	var pave := StandardMaterial3D.new()
-	pave.albedo_texture = _tex("ph_pave_c.jpg")
-	pave.normal_enabled = true
-	pave.normal_texture = _tex("ph_pave_n.jpg")
-	# warm, rosy paving slabs, as on a sunny southern boulevard
-	pave.albedo_color = Color(0.95, 0.96, 1.0)
-	pave.normal_scale = 1.25
-	pave.roughness = 0.85
-	pave.uv1_triplanar = true
-	pave.uv1_world_triplanar = true
-	pave.uv1_scale = Vector3(1, 1, 1) / 2.4
-	pave.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_mats["pave"] = pave
+	for key in ["asphalt","pave"]:
+		var surface:=ShaderMaterial.new()
+		surface.shader=preload("res://shaders/street_surface.gdshader")
+		surface.set_shader_parameter("stone",_tex("ph_%s_c.jpg"%key))
+		surface.set_shader_parameter("relief",_tex("ph_%s_n.jpg"%key))
+		surface.set_shader_parameter("detail_normal",_tex("asphalt_n.jpg"))
+		surface.set_shader_parameter("grain",_tex("track_grain.png"))
+		surface.set_shader_parameter("paved",key=="pave")
+		surface.set_shader_parameter("pitch_m",PITCH)
+		surface.set_shader_parameter("half_road",RH)
+		_mats[key]=surface
 
 	var grass := StandardMaterial3D.new()
 	grass.albedo_texture = _tex("grass_c.jpg")
@@ -278,12 +253,12 @@ func _make_materials() -> void:
 	# Traffic paint follows the aggregate below it, including the crosswalks.
 	for stripe in [paint, yellow]:
 		stripe.normal_enabled = true
-		stripe.normal_texture = asphalt.normal_texture
+		stripe.normal_texture = _tex("ph_asphalt_n.jpg")
 		stripe.normal_scale = 0.42
 		stripe.uv1_triplanar = true
 		stripe.uv1_world_triplanar = true
-		stripe.uv1_scale = asphalt.uv1_scale
-		stripe.texture_filter = asphalt.texture_filter
+		stripe.uv1_scale = Vector3.ONE/4.5
+		stripe.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color(0.22, 0.23, 0.25)

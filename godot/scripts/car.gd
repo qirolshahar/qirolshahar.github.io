@@ -303,10 +303,15 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	brk = _brk_now
 	braking = brk / max_brake if brk > 3.0 else 0.0
 	handbraking = handbrake
+	# Approximate axle load shift using requested deceleration and a 0.54 m CG.
+	# Keep the original total brake effort. Reverse shifts load to the rear.
+	var decel := clampf(brk/max_brake,0.0,1.0)*grip_k*0.87
+	var transfer := decel*0.54/maxf(1.8,length*0.59)*clampf(v/3.0,-1.0,1.0)
+	var bias := clampf(0.56+transfer,0.38,0.75)
 	for wh in _wheels:
 		wh.engine_force = eng / _wheels.size() * 2.0 if wh.use_as_traction else 0.0
 		# more of the braking on the front wheels, and a wheel that starts to lock is eased off (ABS)
-		wh.brake = brk * (0.82 if wh.use_as_steering else 0.62)
+		wh.brake = brk * 1.44 * (bias if wh.use_as_steering else 1.0-bias)
 		if brk > 20.0 and spd > 4.0 and wh.is_in_contact() and wh.get_skidinfo() < 0.35:
 			wh.brake *= 0.45
 		if handbrake and not wh.use_as_steering:
@@ -317,8 +322,11 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		else:
 			wh.wheel_friction_slip = 2.2 * grip_k
 	# keeps the tyres pressed to the road as speed builds (aerodynamic downforce), so the car does not go light
-	if _wheels.size() > 0 and _wheels[0].is_in_contact():
-		apply_central_force(-global_transform.basis.y * mass * minf(spd * spd * 0.0045, 6.0))
+	var contacts := 0
+	for wh in _wheels:
+		if wh.is_in_contact(): contacts+=1
+	if contacts>0:
+		apply_central_force(-global_transform.basis.y * mass * minf(spd * spd * 0.0045, 6.0) * float(contacts)/_wheels.size())
 	# anti-roll bar: push the body back upright when it leans hard (keeps cars on four wheels in fast turns)
 	var up := global_transform.basis.y
 	if up.y > 0.3:

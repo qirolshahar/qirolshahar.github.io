@@ -15,9 +15,13 @@ func run() -> void:
 	root.add_child(city)
 	city._make_materials()
 	check(city._mats.curb.normal_texture != null, "curb normals")
-	check(city._mats.asphalt.detail_normal != null, "asphalt detail")
-	check(city._mats.asphalt.detail_blend_mode == BaseMaterial3D.BLEND_MODE_MUL, "preserve asphalt colour")
-	check(city._mats.paint.normal_texture == city._mats.asphalt.normal_texture, "traffic paint")
+	var asphalt:ShaderMaterial=city._mats.asphalt
+	check(asphalt.get_shader_parameter("detail_normal")==city._tex("asphalt_n.jpg"),"asphalt detail")
+	check(asphalt.get_shader_parameter("stone")==city._tex("ph_asphalt_c.jpg"),"preserve asphalt colour")
+	check(city._mats.paint.normal_texture==asphalt.get_shader_parameter("relief"),"traffic paint")
+	for mat in [asphalt,city._mats.pave]:
+		check(mat.get_shader_parameter("grain")!=null and mat.get_shader_parameter("half_road")==City.RH,"street grid and grain")
+		check(mat.get_shader_parameter("paved")== (mat==city._mats.pave),"paving selection")
 	var props := ["CoffeeCart_01", "hand_truck", "wooden_picnic_table", "plastic_crate_01",
 		"plastic_crate_02", "wooden_crate_02", "plastic_monobloc_chair_01", "planter_box_02"]
 	var seen := {}

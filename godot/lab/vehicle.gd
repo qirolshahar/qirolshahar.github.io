@@ -71,7 +71,7 @@ func build(id: int,serial:=0) -> void:
 		if part_name.begins_with("W_"):
 			var original: Transform3D=Car._rel_xform(part,pivot)
 			var hub:=Node3D.new()
-			pivot.add_child(hub)
+			add_child(hub)
 			hub.position=original.origin
 			part.reparent(hub,false)
 			part.transform=Transform3D(original.basis,Vector3.ZERO)
@@ -113,9 +113,14 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	position=s.p+offset
 	rotation=s.a
 	pivot.position.y=s.spring
+	var lean:Vector2=s.get("lean",Vector2.ZERO)
+	pivot.rotation=Vector3(lean.y,0,lean.x)
+	var sides:Vector2=s.get("sides",Vector2(0,d.z))
 	var press:bool=s.get("press",false)
 	for mat in materials:
 		mat.set_shader_parameter("crush",d)
+		mat.set_shader_parameter("side_depth",sides)
+		mat.set_shader_parameter("braking",s.get("braking",false))
 		mat.set_shader_parameter("platen",press)
 	# Separation is timestamped in simulation time. Seeking and exporting
 	# a replay must not change the trajectory of loose parts.
@@ -129,7 +134,6 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		var hub:Node3D=item[0]
 		var base:Vector3=item[1]
 		hub.position=base
-		hub.position.y-=s.spring
 		# The ram first reaches the cabin, then the arches. Keep the wheels
 		# round until the remaining gap is near their actual diameter.
 		if press:
@@ -143,7 +147,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			hub.scale=Vector3(1,maxf(0.39,1.0-d.y/roof),1)
 		hub.position.y*=hub.scale.y
 		if item[2]: hub.position.x-=d.x*0.61
-		hub.position.z-=d.z*smoothstep(-0.8,0.8,base.z)
+		hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
 		hub.rotation=Vector3((d.z*0.7+d.x*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
 		if loose and item[2] and not detached:
 			detached=true
