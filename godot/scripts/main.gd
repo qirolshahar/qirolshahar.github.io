@@ -5267,9 +5267,11 @@ static func _light() -> bool:
 
 
 func _has_graphics_card() -> bool:
+	var nm := (RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name()).to_lower()
+	if _virtual_gpu(nm):
+		return false
 	if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
 		return true
-	var nm := (RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name()).to_lower()
 	for k in ["geforce", "rtx", "gtx", "quadro", "radeon rx", "radeon pro", "arc a", "arc b"]:
 		if nm.contains(k):
 			return true
@@ -5282,6 +5284,16 @@ func _save_renderer(m: String, drv := "") -> void:
 	cf.set_value("gfx2", "renderer", m)
 	cf.set_value("gfx2", "driver", drv)
 	cf.save("user://settings.cfg")
+
+
+## A graphics chip seen through a virtual machine or drawn by the processor: the Linux on a Chromebook (Crostini)
+## passes the chip through "virgl"/"virtio"/"venus", and llvmpipe/SwiftShader draw in software. None of them can
+## carry the full renderer, whatever real card the name mentions.
+static func _virtual_gpu(nm: String) -> bool:
+	for k in ["virgl", "virtio", "venus", "llvmpipe", "softpipe", "swiftshader", "lavapipe"]:
+		if nm.contains(k):
+			return true
+	return false
 
 
 static func _is_intel_igpu() -> bool:
@@ -5308,6 +5320,8 @@ static func renderer_for(saved: String, saved_drv: String, adapter: String, disc
 	var card := discrete
 	for k in ["geforce", "rtx", "gtx", "quadro", "radeon rx", "radeon pro", "arc a", "arc b"]:
 		card = card or nm.contains(k)
+	if _virtual_gpu(nm):
+		card = false      # Chromebook Linux and software drawing: the light renderer only
 	var m := saved
 	var d := saved_drv
 	if m == "":
@@ -5337,6 +5351,11 @@ static func renderer_test() -> bool:
 		["forward_plus", "", "NVIDIA NVIDIA GeForce RTX 3060", true, true, "forward_plus", ""],
 		["forward_plus", "", "Intel Intel(R) Arc(TM) A750 Graphics", true, true, "forward_plus", ""],
 		["forward_plus", "", "Mesa llvmpipe", false, false, "gl_compatibility", ""],
+		# Chromebook Linux (Crostini): the chip comes through virgl, never the full renderer
+		["", "", "Red Hat virgl (Mesa Intel(R) UHD Graphics 600 (GLK 2))", false, false, "gl_compatibility", ""],
+		["forward_plus", "", "Mesa virgl", false, false, "gl_compatibility", ""],
+		["forward_plus", "", "Red Hat virgl (NVIDIA GeForce GTX 1650)", true, false, "gl_compatibility", ""],
+		["", "", "Mesa Intel(R) UHD Graphics 620 (KBL GT2)", false, false, "gl_compatibility", ""],
 	]
 	var ok := true
 	for c in cases:
