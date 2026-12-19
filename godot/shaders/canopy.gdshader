@@ -15,6 +15,8 @@ void vertex() {
 	float phase = dot(world.xz, vec2(0.49,0.27));
 	float breeze = sin(phase + TIME * 1.42) + 0.35 * sin(phase * 3.2 + TIME * 2.33);
 	VERTEX.xz += vec2(0.037,0.016) * breeze * smoothstep(0.6, 8.0, VERTEX.y);
+	float ripple=sin(phase*4.71+TIME*3.47+world.y*2.15);
+	VERTEX.y+=ripple*0.013*smoothstep(0.39,1.06,length(local));
 	float shell = smoothstep(0.1, 1.02, length(local));
 	float sunward = smoothstep(-0.9,0.85,local.y);
 	float variation = sin(phase * 3.73 + world.y * 2.94);
@@ -27,9 +29,14 @@ void fragment() {
 	vec4 leaf = texture(leaf_map, UV);
 	ALPHA = leaf.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.38;
-	NORMAL = normalize(crown_normal);
+	vec3 card=NORMAL*(FRONT_FACING?1.0:-1.0);
+	vec3 crown=normalize(crown_normal);
+	NORMAL=normalize(crown+0.19*card);
 	float luma = dot(leaf.rgb, vec3(0.26,0.62,0.12));
-	ALBEDO = mix(leaf.rgb,vec3(luma),0.26) * leaf_light;
-	BACKLIGHT = vec3(0.11,0.14,0.05) * (1.0 - 0.8 * night);
+	float edge=1.0-smoothstep(0.41,0.97,leaf.a);
+	float veins=smoothstep(0.07,0.56,luma);
+	ALBEDO=mix(leaf.rgb,vec3(luma),0.20)*leaf_light*mix(0.87,1.22,veins);
+	ALBEDO+=vec3(0.029,0.034,0.009)*edge*(1.0-night);
+	BACKLIGHT = vec3(0.13,0.18,0.049)*(0.51+0.65*veins) * (1.0 - 0.8 * night);
 	ROUGHNESS = 0.93;
 }

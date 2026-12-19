@@ -108,6 +108,26 @@ func build(id: int,serial:=0) -> void:
 				materials.append(mat)
 	_plates(id,serial)
 
+# Closed-form flight segments keep replay seeks deterministic. Each bounce
+# loses normal velocity and ground friction damps the horizontal speed.
+static func loose_wheel(start:Vector3,velocity:Vector3,age:float,floor_y:float,limit:float) -> Vector3:
+	var p:=start
+	var remaining:=age
+	var v:=velocity
+	for j in 5:
+		var fall:=(v.y+sqrt(v.y*v.y+19.62*maxf(0,p.y-floor_y)))/9.81
+		var dt:=minf(remaining,fall)
+		p+=v*dt-Vector3.UP*4.905*dt*dt
+		remaining-=dt
+		if p.x>limit and v.x>0:
+			p.x=limit-0.42*(p.x-limit)
+			v.x*=-0.42
+		if remaining<=0:break
+		p.y=floor_y
+		v=Vector3(0.76*v.x,(9.81*fall-v.y)*0.42,0.76*v.z)
+	p.y=maxf(floor_y,p.y)
+	return p
+
 func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void:
 	var d: Vector3 = s.d
 	position=s.p+offset
@@ -153,14 +173,9 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			detached=true
 			var attach:=base-Vector3(event.d.x*0.61,base.y*minf(0.61,event.d.y/roof),0)
 			var velocity:=Vector3(clampf(event.v.x*0.42,-10,14)-2.3,4.8,3.8)
-			var path:Vector3=origin*attach+velocity*age
-			# Keep the detached wheel on the near side of the rigid barrier.
 			var radius:=maxf(base.y,0.27)
-			var limit:=wall_face-radius
-			if path.x>limit:path.x=limit-0.42*(path.x-limit)
-			hub.global_position=path
-			hub.global_position.y=maxf(event.ground+radius,hub.global_position.y-4.905*age*age)
-			hub.rotation.x+=age*4.0
+			hub.global_position=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
+			hub.rotation.x+=minf(age,1.55)*4.0
 	for item in doors:
 		var door:Node3D=item[0]
 		door.transform=item[1]

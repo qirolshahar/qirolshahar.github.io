@@ -237,6 +237,14 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	var H := 2.55
 	# paving slab under it
 	K.box(matte, Vector3(0, 0.01, 0), Vector3(L + 0.4, 0.02, D + 0.6), K.lin("9c958a"))
+	# Tactile boarding edge and four recessed joints in the concrete.
+	for j in 18:
+		var xx:float=-2.975+0.35*j
+		K.box(matte,Vector3(xx,0.013,1.94),Vector3(0.343,0.023,0.336),K.lin(["d9ad53","dbb55d","d1a651"][j%3]))
+		for z in [1.843,1.94,2.037]:
+			K.box(matte,Vector3(xx,0.028,z),Vector3(0.285,0.008,0.027),K.lin("e4bf6d"))
+	for x in [-1.8,-0.6,0.6,1.8]:
+		K.box(matte,Vector3(x,0.0205,0),Vector3(0.011,0.002,2.19),K.lin("594f43"))
 	# posts
 	for x in [-L / 2 + 0.06, L / 2 - 0.06]:
 		for z in [-D / 2 + 0.06, D / 2 - 0.25]:
@@ -245,7 +253,17 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	# curved-looking roof: a slab, a thick fascia at the front with the stop name, a rain gutter at the back
 	K.box(paint, Vector3(0, H + 0.06, 0.05), Vector3(L + 0.3, 0.08, D + 0.5), frame)
 	K.box(paint, Vector3(0, H + 0.02, D / 2 + 0.28), Vector3(L + 0.3, 0.26, 0.06), frame)
-	K.box(glow, Vector3(0, H + 0.02, D / 2 + 0.315), Vector3(1.6, 0.14, 0.01), K.lin("f2c94c"))
+	# Shared illuminated fascia. Build the lettering once per shelter mesh.
+	var title:=TextMesh.new()
+	title.text="AVTOBUS  BEKATI"
+	title.font=ThemeDB.fallback_font
+	title.font_size=64
+	title.pixel_size=0.00265
+	title.depth=0.008
+	var legend:=_st(parts,"legend")
+	legend.append_from(title,0,Transform3D(Basis(),Vector3(0,H+0.02,D/2+0.319)))
+	for edge in [-1,1]:
+		K.box(glow,Vector3(edge*1.68,H+0.02,D/2+0.315),Vector3(1.11,0.034,0.01),K.lin("f3bf44"))
 	K.box(paint, Vector3(0, H + 0.0, -D / 2 - 0.19), Vector3(L + 0.3, 0.1, 0.12), frame)
 	# Slatted soffit, recessed strips, drainage pipe and steel shoes.
 	for j in 12:
@@ -345,7 +363,12 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	for s in [-1,1]:
 		K.box(glow,fp+Vector3(0.079*s,2.554,0.032),Vector3(0.032,0.048,0.009),frame)
 		K.disc(glow,fp+Vector3(0.077*s,2.611,0.033),Vector3.BACK,0.016,9,K.lin("fffac2"))
-	return finish(parts, {"ad": ad})
+	var letters:=StandardMaterial3D.new()
+	letters.albedo_color=Color("fff1c7")
+	letters.emission_enabled=true
+	letters.emission=Color("ffd98e")
+	letters.emission_energy_multiplier=0.68
+	return finish(parts, {"ad": ad,"legend":letters})
 
 
 ## an advert material: the picture, lit from inside

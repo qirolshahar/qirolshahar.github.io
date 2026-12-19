@@ -16,6 +16,7 @@ func run() -> void:
 	for i in TIMES.size():
 		if reel_only and i not in [1,3]:continue
 		lab.car=CARS[i]
+		lab.padded=reel_only and i==1
 		lab._select(i)
 		if i==0:
 			for n in 4: await process_frame
@@ -55,6 +56,21 @@ func run() -> void:
 			await RenderingServer.frame_post_draw
 			lab.view.get_texture().get_image().save_jpg(dir.path_join("Car-%02d.jpg"%(i+1)),0.97)
 			lab.telemetry.visible=true
+	if not reel_only:
+		lab.car=0
+		lab.padded=true
+		lab._select(1)
+		lab.state=Lab.State.LIVE
+		lab.panel.visible=false
+		lab._layout()
+		while not lab.d.done:
+			lab.d.step()
+			lab.history.append(lab.d.sample())
+		for frame in [52,95,130]:
+			lab._draw_frame(lab.history[frame])
+			for n in 2:await process_frame
+			await RenderingServer.frame_post_draw
+			lab.view.get_texture().get_image().save_jpg(dir.path_join("Buffer-%d.jpg"%frame),0.97)
 	lab._quit()
 	for n in 4: await process_frame
 	if not reel_only:

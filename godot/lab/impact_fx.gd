@@ -144,8 +144,15 @@ func update_at(s: Dictionary) -> float:
 				start=Vector3(sin(k)*1.12,sim.roof*0.64,side*0.79)
 				velocity=Vector3(cos(k*1.83),-0.28-absf(sin(k)),side*(0.95+1.65*absf(cos(k))))
 			var airborne:=start+velocity*life-Vector3.UP*4.905*life*life
+			var floor_y:float=s.ground+0.015
+			if airborne.y<floor_y:
+				var strike:float=(velocity.y+sqrt(velocity.y**2+19.62*maxf(0,start.y-floor_y)))/9.81
+				var slide:=maxf(0.0,life-strike)
+				var bounce:=0.31*(9.81*strike-velocity.y)
+				var coast:=strike+0.61*(1.0-exp(-slide*4.0))/4.0
+				airborne=start+velocity*coast
+				airborne.y=floor_y+maxf(0,bounce*slide-4.905*slide*slide)
 			n.position=airborne
-			n.position.y=maxf(s.ground+0.015,airborne.y)
 			var fade:=1.0-smoothstep(0.66,1.25,life)
 			if hot:
 				var tail:=velocity-Vector3.UP*9.81*life

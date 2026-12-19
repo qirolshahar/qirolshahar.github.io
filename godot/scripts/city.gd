@@ -1482,6 +1482,12 @@ func _build_street_dressing() -> void:
 				# the shelter stands where the second verge tree was: no tree growing through its roof
 				if not verge_tree.is_empty():
 					_untree(verge_tree)
+				# Cut out the boarding area, including the grass tuft instances.
+				_verges.pop_back()
+				for bounds in [Vector2(39,43.65),Vector2(50.35,57)]:
+					var mid_stop:Vector3=o+dir*(bounds.x+bounds.y)*0.5-nrm*1.05+Vector3.UP*(SIDEWALK_H+0.012)
+					var side_basis:=Basis(Vector3.UP,atan2(dir.x,dir.z))
+					_verges.append(on_ground(Transform3D(side_basis*Basis.from_scale(Vector3(1.4,1,bounds.y-bounds.x)),mid_stop)))
 				var sp: Vector3 = lift(o + dir * 47.0 - nrm * 2.4 + Vector3(0, SIDEWALK_H, 0))
 				_shelters.append([Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp), _rng.randi() % 3])
 				bus_stops.append(Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp))

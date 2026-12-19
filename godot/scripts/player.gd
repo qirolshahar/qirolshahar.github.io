@@ -125,6 +125,8 @@ static func dress_surfaces(m: Node3D) -> void:
 					surface.set_shader_parameter("detail_map", src.normal_texture)
 				surface.set_shader_parameter("grain", load("res://assets/tex/track_grain.png"))
 				surface.set_shader_parameter("skin", face)
+				surface.set_shader_parameter("eyelids",name_lc in ["m013_head","m004_head","f005_head"])
+				surface.set_shader_parameter("phase_offset",float(name_lc.hash()%1300)*0.01)
 				surface.set_shader_parameter("damp", _damp)
 				_outfits[src] = surface
 			piece.layers |= ACTOR_LAYER

@@ -105,6 +105,16 @@ var _landing := false
 var _pressed := false
 var contact_speed := -1.0
 var contact_time := -1.0
+# Idealised single-use crush cartridge. Peak resistance stays below the
+# smallest car's yield threshold. Assumptions for gameplay, not test data.
+const PAD_STROKE := 0.80
+const PAD_YIELD := 60000.0
+const PAD_RATE := 75000.0
+var padded := false
+var pad_x := 0.0
+var pad_j := 0.0
+var _body_speed := 0.0
+var _body_time := 0.0
 var unmodelled_j := 0.0
 var _folding := false
 var _nose0 := 0.0
@@ -220,7 +230,16 @@ func _front_stop() -> void:
 	_folding = true
 	_nose0 = crush.x
 	_work0 = absorbed
-	_rebound = minf(0.1*contact_speed,8.0)
+	_body_time=t
+	_body_speed=contact_speed
+	if padded and mode==1:
+		var capacity:=PAD_YIELD*PAD_STROKE+0.5*PAD_RATE*PAD_STROKE**2
+		_body_speed=sqrt(maxf(0.0,contact_speed**2-2.0*capacity/mass))
+		var w:=sqrt(PAD_RATE/mass)
+		var a:=PAD_YIELD/PAD_RATE
+		var b:=contact_speed/w
+		_body_time+=maxf(0.0,atan2(b,a)-asin(clampf(_body_speed/maxf(w*sqrt(a*a+b*b),0.001),0,1)))/w
+	_rebound = minf(0.1*_body_speed,8.0)
 	_face = WALL_X + broken*SPACING - (0.5 if mode==1 else 0.055)
 	pos.x = _face - length_m*0.5 + crush.x
 	if first_speed < 0: first_speed = contact_speed
@@ -232,19 +251,36 @@ func _front_stop() -> void:
 func _compress(dt:float) -> void:
 	# Exact solution of m*x'' = -(Fy+k*x)/(1-e²), from first contact to
 	# zero velocity. Stop at available stroke and report the energy deficit.
+	if padded and mode==1:
+		var wp:=sqrt(PAD_RATE/mass)
+		var phi:=(minf(t,_body_time)-contact_time)*wp
+		var offset:=PAD_YIELD/PAD_RATE
+		pad_x=clampf(offset*(cos(phi)-1.0)+contact_speed*sin(phi)/wp,0,PAD_STROKE)
+		pad_j=pad_x*(PAD_YIELD+0.5*PAD_RATE*pad_x)
+		if t<_body_time or _body_speed<=0.0:
+			pos.x=_face-length_m*0.5+pad_x
+			v.x=maxf(0.0,contact_speed*cos(phi)-wp*offset*sin(phi))
+			force=PAD_YIELD+PAD_RATE*pad_x
+			last_g=force/(mass*G[1])
+			peak_g=maxf(peak_g,last_g)
+			_suspension(dt,-force/mass,0.0)
+			if t>=_body_time:
+				_folding=false
+				v.x=0.0
+			return
 	var f := 155000.0*tare/1350.0
 	var k := 390000.0*tare/1350.0
-	var e := _rebound/maxf(0.0001,contact_speed)
+	var e := _rebound/maxf(0.0001,_body_speed)
 	var w := sqrt(k/(mass*(1.0-e*e)))
 	var a := f/k+_nose0
-	var b := contact_speed/w
+	var b := _body_speed/w
 	var end_phase := atan2(b,a)
-	var phase := minf((t-contact_time)*w,end_phase)
+	var phase := minf((t-_body_time)*w,end_phase)
 	var stroke := length_m*0.44
 	var x := clampf(a*cos(phase)+b*sin(phase)-f/k,_nose0,stroke)
 	absorbed = _work0+(f+0.5*k*(x+_nose0))*(x-_nose0)
 	crush.x = x
-	pos.x = _face-length_m*0.5+x
+	pos.x = _face+pad_x-length_m*0.5+x
 	v.x = w*(b*cos(phase)-a*sin(phase))
 	force = (f+k*x)/(1.0-e*e)
 	last_g = force/(mass*G[1])
@@ -253,7 +289,7 @@ func _compress(dt:float) -> void:
 	spring = -0.065*sin(PI*phase/maxf(end_phase,0.0001))
 	if phase>=end_phase or x>=stroke:
 		_folding=false
-		unmodelled_j+=maxf(0.0,0.5*mass*(contact_speed**2-_rebound**2)-(absorbed-_work0))
+		unmodelled_j+=maxf(0.0,0.5*mass*(_body_speed**2-_rebound**2)-(absorbed-_work0))
 		v.x=-_rebound
 		spring_v=0.64
 		spring=0.0
@@ -567,7 +603,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		elif ring>=0.0:
 			_loop(dt)
 		else:
-			_drive(dt,gas,turn,brake)
+			_drive(dt,0.0 if mode==1 and contact_time>=0 else gas,turn,brake)
 		if mode not in [3,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
 			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
 		frame_peak=maxf(frame_peak,last_g)
@@ -602,7 +638,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		_: result=clampf(pos.x,0.0,FINISH)
 
 func sample() -> Dictionary:
-	return {"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits}

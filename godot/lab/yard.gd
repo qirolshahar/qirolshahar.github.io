@@ -16,6 +16,7 @@ const Track=preload("res://lab/pavement.gdshader")
 var fx:FX
 var track:ShaderMaterial
 var barrier:ShaderMaterial
+var bellows:Node3D
 var rollers: Array[Node3D]=[]
 var storm:ShaderMaterial
 var foam:ShaderMaterial
@@ -332,11 +333,30 @@ func build(s:D) -> void:
 	if mode in [0,1]:
 		barrier=industrial("787774",0.0,0.83)
 		barrier.set_shader_parameter("wall",true)
+		if s.padded:barrier.set_shader_parameter("finish",Color("3b687d"))
 		for i in (100 if mode==0 else 1):
 			var root:=node(Vector3(D.WALL_X+i*D.SPACING,0,0))
 			panels.append(root)
 			var thick:=0.11 if mode==0 else 1.0
+			if s.padded:
+				# Fixed backplate, guided folding layers and a moving strike face.
+				thick=0.11
+				root.position.x=D.WALL_X-0.445
+				box(Vector3(D.WALL_X+1.10,1.45,0),Vector3(1.0,2.9,12.6),concrete)
+				bellows=node(Vector3(D.WALL_X+0.60,0,0))
+				for j in 10:
+					var x:float=-0.99*(j+0.5)/10.0
+					box(Vector3(x,1.38,0),Vector3(0.096,2.62,12.14),rubber,bellows)
+					for edge in [-1,1]:
+						box(Vector3(x,1.36,edge*6.11),Vector3(0.067,2.59,0.12),bright,bellows)
+					box(Vector3(x,2.70,0),Vector3(0.064,0.09,12.24),orange,bellows)
 			box(Vector3(0,1.45,0),Vector3(thick,2.9,12.6),barrier,root)
+			if s.padded:
+				for z in [-2.38,-1.78,1.78,2.38]:
+					for h in [0.22,1.28,2.56]:
+						box(Vector3(-0.072,h,z),Vector3(0.04,0.083,0.083),bright,root)
+				for j in 16:
+					box(Vector3(-0.062,1.71,-3.0+0.4*j),Vector3(0.012,0.086,0.394),orange if j%2 else white,root)
 			for j in 9:
 				if mode==1 and j in [3,4,5]:continue
 				box(Vector3(-thick*0.5-0.02,1.45,j*1.4-5.6),Vector3(0.035,2.86,0.18),steel,root)
@@ -344,7 +364,7 @@ func build(s:D) -> void:
 				box(Vector3(0,1.45,side*6.25),Vector3(thick+0.085,2.9,0.15),orange,root)
 			box(Vector3(0,2.84,0),Vector3(thick+0.09,0.17,12.6),yellow,root)
 			var num:=Label3D.new()
-			num.text="IMPACT    /    02" if mode==1 else "%03d" % (i+1)
+			num.text=("DAMPER    /    02" if s.padded else "IMPACT    /    02") if mode==1 else "%03d" % (i+1)
 			num.position=Vector3(-thick*0.5-0.06,2.29 if mode==1 else 1.48,0)
 			num.rotation.y=-PI/2
 			num.font_size=80
@@ -355,7 +375,7 @@ func build(s:D) -> void:
 	if mode==1:
 		for z in [-5.1,-3.9,3.9,5.1]:
 			for n in 6:
-				box(Vector3(D.WALL_X-0.54,0.23+0.46*n,z),Vector3(0.06,0.44,1.11),yellow if n%2 else rubber)
+				box(Vector3(-0.095 if s.padded else -0.54,0.23+0.46*n,z),Vector3(0.06,0.44,1.11),yellow if n%2 else rubber,panels[0])
 		for x in [17.0,22.0,27.0]:
 			for z in [-4.5,4.5]:
 				box(Vector3(x,0.06,z),Vector3(0.52,0.11,0.52),rubber)
@@ -567,6 +587,10 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	var t:float=s.t
 	var p:Vector3=s.p
 	var lift:=0.16 if mode==2 else (0.16 if mode==7 else 0.0)
+	if sim.padded:
+		panels[0].position.x=D.WALL_X-0.445+s.pad_x
+		bellows.scale.x=1.0-s.pad_x/0.99
+		actor.wall_face=D.WALL_X-0.5+s.pad_x
 	actor.pose(s,Vector3.UP*lift)
 	if mode==7:actor.rotation.y=PI
 	track.set_shader_parameter("car_yaw",s.a.y)

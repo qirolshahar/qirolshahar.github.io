@@ -4135,6 +4135,11 @@ func _wet_shots(dir: String) -> void:
 		await RenderingServer.frame_post_draw
 		var portrait := vp.get_texture().get_image()
 		portrait.save_jpg(lenses + "/portrait.jpg",0.97)
+		for face_mat in Hero._outfits.values():face_mat.set_shader_parameter("lid_preview",1.0)
+		for j in 2:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(lenses+"/eyelids.jpg",0.98)
+		for face_mat in Hero._outfits.values():face_mat.set_shader_parameter("lid_preview",-1.0)
 		# A valid file can still be badly underexposed. Measure subject
 		# coverage and overall brightness in addition to the file uniqueness checks.
 		var meter := 0.0

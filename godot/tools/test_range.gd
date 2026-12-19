@@ -100,5 +100,26 @@ func _initialize() -> void:
 			var sides:Vector2=slide.sample().sides
 			check(slide.hits==1 and slide.v.z*direction<0 and (sides.y-sides.x)*direction>0,"side %s/%d"%[direction,id])
 			check(absf(slide.absorbed+slide.unmodelled_j-0.48*slide.mass*64)<0.1,"lateral energy %d"%id)
+	for id in D.CARS.size():
+		for kph in [25,60,110,300,1000]:
+			var buffered:=D.new(1,id,float(kph))
+			buffered.padded=true
+			var start:=buffered.sample()
+			finish(buffered)
+			var rigid:=finish(D.new(1,id,float(kph)))
+			var kinetic:=0.5*buffered.mass*buffered.contact_speed**2
+			var recover:=minf(64.0,0.01*maxf(0.0,2.0*(kinetic-72000.0)/buffered.mass))
+			var used:=buffered.absorbed+buffered.pad_j+buffered.unmodelled_j+0.5*buffered.mass*recover
+			check(absf(kinetic-used)<0.2,"two-stage energy %d/%d"%[id,kph])
+			check(start.pad_x==0 and buffered.pad_x<=0.8 and buffered.pad_x>0,"pad stroke and replay")
+			check(buffered.crush.x<=rigid.crush.x and (kph!=60 or buffered.crush.x<rigid.crush.x),"crush reduction")
+			if kph==25:check(buffered.crush.x==0.0,"low speed cartridge")
+			if id==0:print("PAD ",kph," rigid=",rigid.crush.x," body=",buffered.crush.x," pad=",buffered.pad_x," J=",buffered.pad_j)
+	var vehicle=preload("res://lab/vehicle.gd")
+	var rolled:=true
+	for j in 160:
+		var point:Vector3=vehicle.loose_wheel(Vector3(0,0.33,0),Vector3(8,4,1),j*0.01,0.33,1.4)
+		rolled=rolled and point.y>=0.32999 and point.x<=1.40001 and point.is_finite()
+	check(rolled,"detached wheel contact")
 	print("RANGE ",checks," checks, ",errors," errors")
 	quit(1 if errors else 0)
