@@ -264,6 +264,9 @@ func build(s:D) -> void:
 				var x:=i*10.0
 				box(Vector3(x,0.009,side*3.1),Vector3(4,0.014,0.11),white)
 				box(Vector3(x,0.015,side*5.52),Vector3(0.14,0.02,0.64),white)
+				# Keep the low camera and the vehicle on one unobstructed
+				# apron, including the wider standoff for vertical video.
+				if mode in [2,3,11] and abs(i)<2:continue
 				box(Vector3(x,0.39,side*7.5),Vector3(9.98,0.78,0.5),concrete)
 				box(Vector3(x,0.81,side*7.5),Vector3(9.9,0.08,0.52),steel)
 				box(Vector3(x,1.0,side*7.5),Vector3(0.10,0.36,0.14),steel)
@@ -586,7 +589,7 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 			if mode==3:
 				look.y=sim.roof*0.45
 				var slide:=smoothstep(0.0,4.68,s.real_t)
-				view=Vector3(2.34-3.25*slide,0.50-0.78*slide,7.62-0.78*slide)
+				view=Vector3(2.34-3.25*slide,0.44-0.54*slide,7.62-0.78*slide)
 				look.y=lerpf(0.99,0.53,slide)
 			if mode==5:
 				look.x-=3.0
