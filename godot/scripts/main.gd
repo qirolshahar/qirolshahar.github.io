@@ -35,7 +35,12 @@ var cam_yaw := 0.0
 var cam_pitch := -0.18
 var cam_dist := 4.2
 var photo_lens := 0
-var _focus_plane: MeshInstance3D
+var _focus_view: SubViewport
+var _focus_cam: Camera3D
+var _focus_objects: Array[GeometryInstance3D] = []
+var _focus_subject: Node3D
+var _standard_mat: Material
+const FOCUS_LAYER := 1 << 19
 var _focus_mat: ShaderMaterial
 var arrested := false             ## an officer has hold of the player: no driving, walking or keys
 var mouse_sens := 1.0          ## the menu's mouse sensitivity, 1 = standard
@@ -1499,22 +1504,61 @@ func _restore_people() -> void:
 func _set_lens(value: int) -> void:
 	_restore_people()
 	photo_lens=value
-	if value==2 and not _focus_plane:
-		var screen := QuadMesh.new()
-		screen.size=Vector2(2,2)
-		_focus_mat=ShaderMaterial.new()
-		_focus_mat.shader=preload("res://shaders/focus.gdshader")
-		_focus_mat.render_priority=-100
-		_focus_plane=MeshInstance3D.new()
-		_focus_plane.mesh=screen
-		_focus_plane.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_focus_plane.material_override=_focus_mat
-		_focus_plane.extra_cull_margin=4.0
-		_focus_plane.position.z=-1
-		cam.add_child(_focus_plane)
-	if _focus_plane:_focus_plane.visible=value==2
+	if value==2:
+		_sync_focus()
+	elif _focus_view:
+		_focus_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		_sharpen.material=_standard_mat
+		_clear_focus()
 	hud_layer.visible=value==0
 	if missions:missions.visible=value==0
+
+
+func _clear_focus() -> void:
+	for obj in _focus_objects:
+		if is_instance_valid(obj):obj.layers &= ~FOCUS_LAYER
+	_focus_objects.clear()
+	_focus_subject=null
+
+
+func _sync_focus() -> void:
+	if not _focus_view:
+		_standard_mat=_sharpen.material
+		_focus_view=SubViewport.new()
+		_focus_view.name="SubjectCoverage"
+		_focus_view.transparent_bg=true
+		_focus_view.positional_shadow_atlas_size=0
+		_focus_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		add_child(_focus_view)
+		_focus_cam=Camera3D.new()
+		_focus_cam.physics_interpolation_mode=Node.PHYSICS_INTERPOLATION_MODE_OFF
+		_focus_cam.cull_mask=FOCUS_LAYER
+		_focus_cam.environment=Environment.new()
+		_focus_cam.environment.background_mode=Environment.BG_COLOR
+		_focus_cam.environment.background_color=Color.TRANSPARENT
+		_focus_view.add_child(_focus_cam)
+		_focus_mat=ShaderMaterial.new()
+		_focus_mat.shader=preload("res://shaders/focus.gdshader")
+		_focus_mat.set_shader_parameter("subject",_focus_view.get_texture())
+	var subject:Node3D=car if car else hero.model
+	if subject!=_focus_subject:
+		_clear_focus()
+		_focus_subject=subject
+		for obj in subject.find_children("*","GeometryInstance3D",true,false):
+			if (obj.layers & FOCUS_LAYER)==0:
+				obj.layers |= FOCUS_LAYER
+				_focus_objects.append(obj)
+	var size_px:=get_viewport().get_visible_rect().size
+	var target:=Vector2i(size_px*minf(0.65,850.0/maxf(1.0,size_px.x)))
+	if target.x<2 or target.y<2:return
+	if _focus_view.size!=target:_focus_view.size=target
+	_focus_cam.global_transform=cam.global_transform
+	_focus_cam.fov=cam.fov
+	_focus_cam.near=cam.near
+	_focus_cam.far=minf(cam.far,55.0)
+	_focus_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	_sharpen.material=_focus_mat
+
 
 func _open_lab() -> void:
 	if _warming or is_instance_valid(_lab):
@@ -1718,8 +1762,6 @@ func _process(dt: float) -> void:
 			look = cur.lerp(look, lerpf(0.15, 1.0, _cam_k * _cam_k))
 		if not test_cam:
 			cam.look_at(look, Vector3.UP)
-		if photo_lens==2:
-			_focus_mat.set_shader_parameter("subject_m",cam.global_position.distance_to(car.global_position)+1.05)
 		cam.fov = lerpf(cam.fov, (37.0 if photo_lens==2 else (52.0 if photo_lens==1 else 62.0)) + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
 		if not hero.model.visible:
 			hero.model.visible = true
@@ -1802,7 +1844,6 @@ func _process(dt: float) -> void:
 		cam.fov = lerpf(cam.fov, lerpf(30.0 if photo_lens==2 else (49.0 if photo_lens==1 else 62.0), 48.0, ak), 1.0 - exp(-8.0 * dt))
 		if photo_lens == 2:
 			_portrait_clearance()
-			_focus_mat.set_shader_parameter("subject_m",maxf(0.55,cam.global_position.distance_to(pivot)))
 		hud_speed.text = ""
 		hud_ammo.text = arsenal.ammo_text()
 		hud_cross.visible = arsenal.kind != 0 and ak > 0.3
@@ -1811,6 +1852,7 @@ func _process(dt: float) -> void:
 			hud_hint.text = ""
 		else:
 			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
+	if photo_lens==2:_sync_focus()
 	if show_fps:
 		hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	_p_speed.visible = car != null
@@ -4091,7 +4133,26 @@ func _wet_shots(dir: String) -> void:
 		_set_lens(2)
 		for i in 6:await tree.process_frame
 		await RenderingServer.frame_post_draw
-		vp.get_texture().get_image().save_jpg(lenses + "/portrait.jpg",0.97)
+		var portrait := vp.get_texture().get_image()
+		portrait.save_jpg(lenses + "/portrait.jpg",0.97)
+		# A valid file can still be badly underexposed. Measure subject
+		# coverage and overall brightness in addition to the file uniqueness checks.
+		var meter := 0.0
+		var samples := 0
+		var mask_image := _focus_view.get_texture().get_image()
+		var covered := 0
+		for y in range(0,portrait.get_height(),8):
+			for x in range(0,portrait.get_width(),8):
+				meter+=portrait.get_pixel(x,y).get_luminance()
+				samples+=1
+				if mask_image.get_pixel(int(x*mask_image.get_width()/float(portrait.get_width())),int(y*mask_image.get_height()/float(portrait.get_height()))).a>0.5:covered+=1
+		var level:=meter/maxi(samples,1)
+		var fraction:=covered/float(maxi(samples,1))
+		print("PORTRAIT brightness=",level," coverage=",fraction)
+		if level<0.14 or level>0.90 or fraction<0.01 or fraction>0.94:
+			push_error("Invalid portrait exposure or subject coverage")
+			tree.quit(1)
+			return
 		_set_lens(1)
 		hero.global_position=spots[0][1]+Vector3(0,0.05,0)
 		hero.reset_physics_interpolation()
