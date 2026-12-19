@@ -1,0 +1,186 @@
+extends Node3D
+const D = preload("res://lab/dynamics.gd")
+const Shell = preload("res://lab/body.gdshader")
+var body: Node3D
+var materials: Array[ShaderMaterial] = []
+var wheels := []
+var doors := []
+var roof := 1.0
+var length_m := 4.5
+var pivot: Node3D
+var wall_face := INF
+var panorama: Texture2D = load("res://textures/env/city_refl.jpg")
+var grain: Texture2D = load("res://assets/tex/track_grain.png")
+
+# Each bumper has its own measured mounting point. A subdivided plate
+# uses exactly the same body-space deformation as the metal behind it.
+const MOUNTS := [
+	[2.26,0.399,2.12,0.826], [2.24,0.437,2.18,0.823],
+	[2.24,0.40,2.24,0.585], [2.46,0.466,2.39,0.846],
+	[2.56,0.595,2.50,0.956], [2.35,0.612,2.16,0.500],
+	[2.17,0.402,2.14,0.722]]
+func _plates(id:int,serial:int) -> void:
+	var tex:=load("res://textures/plates/plate_%02d.png"%((id+serial)%14))
+	for side in [1,-1]:
+		var mount:Array=MOUNTS[id]
+		var i:=0 if side==1 else 2
+		var panel:=MeshInstance3D.new()
+		var sheet:=PlaneMesh.new()
+		sheet.orientation=PlaneMesh.FACE_Z
+		sheet.size=Vector2(0.516,0.113)
+		sheet.subdivide_width=15
+		sheet.subdivide_depth=3
+		panel.mesh=sheet
+		panel.position=Vector3(side*(mount[i]+0.012),mount[i+1],0)
+		panel.rotation.y=side*PI/2
+		panel.extra_cull_margin=3.0
+		pivot.add_child(panel)
+		var mat:=ShaderMaterial.new()
+		mat.shader=Shell
+		mat.set_shader_parameter("to_body",panel.transform)
+		mat.set_shader_parameter("from_body",panel.transform.affine_inverse())
+		mat.set_shader_parameter("roof",roof)
+		mat.set_shader_parameter("nose",length_m*0.5)
+		mat.set_shader_parameter("rough",0.42)
+		mat.set_shader_parameter("original",tex)
+		mat.set_shader_parameter("panorama",panorama)
+		mat.set_shader_parameter("grain",grain)
+		mat.set_shader_parameter("plate",true)
+		panel.material_override=mat
+		materials.append(mat)
+
+func build(id: int,serial:=0) -> void:
+	var spec: Array = D.CARS[id]
+	length_m=spec[4]
+	roof=spec[5]
+	pivot=Node3D.new()
+	add_child(pivot)
+	body=(load("res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
+	pivot.add_child(body)
+	var box := AABB()
+	var first := true
+	for m in Car._meshes(body):
+		var a: AABB=Car._rel_xform(m,pivot)*m.get_aabb()
+		box=a if first else box.merge(a)
+		first=false
+	body.scale=Vector3(length_m/box.size.x,roof/box.size.y,length_m/box.size.x)
+	body.position=-Vector3(box.get_center().x,box.position.y,box.get_center().z)*body.scale
+	for part in body.get_children():
+		if not part is Node3D: continue
+		var part_name:=String(part.name)
+		if part_name.begins_with("W_"):
+			var original: Transform3D=Car._rel_xform(part,pivot)
+			var hub:=Node3D.new()
+			add_child(hub)
+			hub.position=original.origin
+			part.reparent(hub,false)
+			part.transform=Transform3D(original.basis,Vector3.ZERO)
+			wheels.append([hub,hub.position,hub.position.x>0])
+			continue
+		if part_name=="D_L": doors.append([part,part.transform])
+		for obj in Car._meshes(part):
+			var m:=obj as MeshInstance3D
+			var xf:=Car._rel_xform(m,pivot)
+			m.extra_cull_margin=3.0
+			for i in m.mesh.get_surface_count():
+				var src:=m.mesh.surface_get_material(i) as StandardMaterial3D
+				if not src: continue
+				var key:=src.resource_name
+				var paint:=key in ["Body","Body_Alt","Body_Black"]
+				var glass: bool=("Glass" in key or key=="Tint_Black") and not "Mirror" in key
+				var mat:=ShaderMaterial.new()
+				mat.shader=Shell
+				mat.set_shader_parameter("panorama",panorama)
+				mat.set_shader_parameter("grain",grain)
+				mat.set_shader_parameter("brake_lamp",key=="Lamp_Red")
+				mat.set_shader_parameter("to_body",xf)
+				mat.set_shader_parameter("from_body",xf.affine_inverse())
+				mat.set_shader_parameter("roof",roof)
+				mat.set_shader_parameter("nose",length_m*0.5)
+				mat.set_shader_parameter("tint",Color("182b36") if glass else (spec[7] if paint else src.albedo_color))
+				if src.albedo_texture and not glass: mat.set_shader_parameter("original",src.albedo_texture)
+				mat.set_shader_parameter("metal",0.58 if paint else (0.47 if glass else src.metallic))
+				mat.set_shader_parameter("rough",0.15 if paint else (0.065 if glass else src.roughness))
+				mat.set_shader_parameter("paint",paint)
+				mat.set_shader_parameter("glazing",glass)
+				mat.set_shader_parameter("lamp",key=="Lamp_White")
+				m.set_surface_override_material(i,mat)
+				materials.append(mat)
+	_plates(id,serial)
+
+# Closed-form flight segments keep replay seeks deterministic. Each bounce
+# loses normal velocity and ground friction damps the horizontal speed.
+static func loose_wheel(start:Vector3,velocity:Vector3,age:float,floor_y:float,limit:float) -> Vector3:
+	var p:=start
+	var remaining:=age
+	var v:=velocity
+	for j in 5:
+		var fall:=(v.y+sqrt(v.y*v.y+19.62*maxf(0,p.y-floor_y)))/9.81
+		var dt:=minf(remaining,fall)
+		p+=v*dt-Vector3.UP*4.905*dt*dt
+		remaining-=dt
+		if p.x>limit and v.x>0:
+			p.x=limit-0.42*(p.x-limit)
+			v.x*=-0.42
+		if remaining<=0:break
+		p.y=floor_y
+		v=Vector3(0.76*v.x,(9.81*fall-v.y)*0.42,0.76*v.z)
+	p.y=maxf(floor_y,p.y)
+	return p
+
+func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void:
+	var d: Vector3 = s.d
+	position=s.p+offset
+	rotation=s.a
+	pivot.position.y=s.spring
+	var lean:Vector2=s.get("lean",Vector2.ZERO)
+	pivot.rotation=Vector3(lean.y,0,lean.x)
+	var sides:Vector2=s.get("sides",Vector2(0,d.z))
+	var press:bool=s.get("press",false)
+	for mat in materials:
+		mat.set_shader_parameter("crush",d)
+		mat.set_shader_parameter("side_depth",sides)
+		mat.set_shader_parameter("braking",s.get("braking",false))
+		mat.set_shader_parameter("platen",press)
+	# Separation is timestamped in simulation time. Seeking and exporting
+	# a replay must not change the trajectory of loose parts.
+	var event:Dictionary=s.detach
+	var loose:=not event.is_empty() and not duplicate_car
+	var age:float=s.t-event.time if loose else 0.0
+	var origin:=Transform3D()
+	if loose: origin=Transform3D(Basis.from_euler(event.a),event.p+offset)
+	var detached:=false
+	for item in wheels:
+		var hub:Node3D=item[0]
+		var base:Vector3=item[1]
+		hub.position=base
+		# The ram first reaches the cabin, then the arches. Keep the wheels
+		# round until the remaining gap is near their actual diameter.
+		if press:
+			var gap:=roof-d.y
+			var diameter:=maxf(0.40,2.0*base.y)
+			var flatten:=minf(1.0,maxf(0.1,gap-0.032)/diameter)
+			var spread:=1.0-flatten
+			hub.scale=Vector3(1.0+0.09*spread,flatten,1.0+0.27*spread)
+			hub.position.z+=signf(base.z)*0.095*spread
+		else:
+			hub.scale=Vector3(1,maxf(0.39,1.0-d.y/roof),1)
+		hub.position.y*=hub.scale.y
+		if item[2]: hub.position.x-=d.x*0.61
+		hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
+		hub.rotation=Vector3((d.z*0.7+d.x*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
+		if loose and item[2] and not detached:
+			detached=true
+			var attach:=base-Vector3(event.d.x*0.61,base.y*minf(0.61,event.d.y/roof),0)
+			var velocity:=Vector3(clampf(event.v.x*0.42,-10,14)-2.3,4.8,3.8)
+			var radius:=maxf(base.y,0.27)
+			hub.global_position=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
+			hub.rotation.x+=minf(age,1.55)*4.0
+	for item in doors:
+		var door:Node3D=item[0]
+		door.transform=item[1]
+		if loose:
+			door.global_transform=origin*body.transform*door.transform
+			door.global_position+=Vector3(-1.4*age,maxf(-0.08,3.7*age-4.905*age*age),-4.3*age)
+			door.rotate_y(age*4.4)
+			door.rotate_x(-minf(1.4,age*2.6))

@@ -23,6 +23,7 @@ var hud_hint: Label
 var hud_fps: Label
 var menu: Control
 var _sharpen: ColorRect
+var _contact: MeshInstance3D
 var quality := 1
 var shadows := true          ## sun shadows: on by default, the slow-PC governor turns them off first
 var _fps_acc := 0.0
@@ -33,6 +34,14 @@ var _note := ""
 var cam_yaw := 0.0
 var cam_pitch := -0.18
 var cam_dist := 4.2
+var photo_lens := 0
+var _focus_view: SubViewport
+var _focus_cam: Camera3D
+var _focus_objects: Array[GeometryInstance3D] = []
+var _focus_subject: Node3D
+var _standard_mat: Material
+const FOCUS_LAYER := 1 << 19
+var _focus_mat: ShaderMaterial
 var arrested := false             ## an officer has hold of the player: no driving, walking or keys
 var mouse_sens := 1.0          ## the menu's mouse sensitivity, 1 = standard
 var mouse_invert := false      ## mouse up looks down (off by default, like most games)
@@ -126,6 +135,9 @@ func _ready() -> void:
 	city = City.new()
 	city.light = _light()
 	add_child(city)
+	traffic = Traffic.new()
+	if not city.light:
+		traffic.prefetch_people()
 	city.build()
 	city.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hero = Hero.new()
@@ -140,7 +152,6 @@ func _ready() -> void:
 	dealer.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(dealer)
 	dealer.setup(self)
-	traffic = Traffic.new()
 	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(traffic)
 	traffic.setup(_light())
@@ -166,6 +177,21 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	cam.make_current()
+	if _light():
+		# Local contact shadow. No camera overlay or depth-buffer copy.
+		var patch := PlaneMesh.new()
+		patch.size = Vector2(1.26, 1.54)
+		var contact_mat := ShaderMaterial.new()
+		contact_mat.shader = preload("res://shaders/contact.gdshader")
+		contact_mat.render_priority = 4
+		_contact = MeshInstance3D.new()
+		_contact.name = "FootShadow"
+		_contact.mesh = patch
+		_contact.material_override = contact_mat
+		_contact.layers = RoadMirror.LAYER_NO_MIRROR
+		_contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_contact.visible = false
+		hero.add_child(_contact)
 	arsenal = Arsenal.new()
 	arsenal.process_mode = Node.PROCESS_MODE_PAUSABLE
 	# muzzle flashes, tracers and holes are placed every drawn frame: not smoothed between physics ticks
@@ -703,6 +729,9 @@ func _prewarm() -> void:
 
 
 func _spin_warm() -> void:
+	# In a software preview the requested views themselves compile the shaders.
+	if _test_mode and OS.get_environment("WETSHOT_QUICK") == "1":
+		return
 	if cam == null:
 		return
 	var keep := cam.global_transform
@@ -851,7 +880,7 @@ func _environment() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.0
-	env.ssao_enabled = true
+	env.ssao_enabled = not _light()
 	env.ssao_radius = 1.4
 	env.ssao_intensity = 1.6
 	env.glow_enabled = true
@@ -885,7 +914,7 @@ func _environment() -> void:
 func _apply_quality() -> void:
 	_hitch_q = true
 	var vp := get_viewport()
-	env.ssao_enabled = quality >= 1
+	env.ssao_enabled = quality >= 1 and not _light()
 	env.ssil_enabled = quality >= 3
 	env.ssr_enabled = quality >= 2
 	env.ssr_max_steps = 48
@@ -929,7 +958,7 @@ func _apply_quality() -> void:
 		vp.scaling_3d_scale = clampf(2160.0 / maxf(h, 1.0), 1.0, 1.5)
 	if _sharpen:
 		_sharpen.visible = true
-		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.6, 0.4, 0.35, 0.3, 0.2][quality])
+		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.42, 0.26, 0.23, 0.21, 0.18][quality])
 	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8, 0.4][quality]
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:
@@ -1449,7 +1478,113 @@ func _play(n: String, at: Vector3) -> void:
 
 
 # ---------------------------------------------------------------- loop
+var _lab: CanvasLayer
+
+# F7 cycles standard framing, a clean wide frame and a portrait lens.
+# The usual camera collision sweep remains active at all three settings.
+var _lens_hidden: Array[Node3D] = []
+
+func _portrait_clearance() -> void:
+	var a := cam.global_position
+	var b := hero.global_position + Vector3.UP * 1.45
+	for ped in traffic.peds:
+		var centre := ped.global_position + Vector3.UP * 1.36
+		var near := Geometry3D.get_closest_point_to_segment(centre, a, b)
+		if centre.distance_squared_to(near) < 0.62 and ped.model.visible:
+			_lens_hidden.append(ped.model)
+			ped.model.hide()
+
+
+func _restore_people() -> void:
+	for model in _lens_hidden:
+		if is_instance_valid(model): model.show()
+	_lens_hidden.clear()
+
+
+func _set_lens(value: int) -> void:
+	_restore_people()
+	photo_lens=value
+	if value==2:
+		_sync_focus()
+	elif _focus_view:
+		_focus_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		_sharpen.material=_standard_mat
+		_clear_focus()
+	hud_layer.visible=value==0
+	if missions:missions.visible=value==0
+
+
+func _clear_focus() -> void:
+	for obj in _focus_objects:
+		if is_instance_valid(obj):obj.layers &= ~FOCUS_LAYER
+	_focus_objects.clear()
+	_focus_subject=null
+
+
+func _sync_focus() -> void:
+	if not _focus_view:
+		_standard_mat=_sharpen.material
+		_focus_view=SubViewport.new()
+		_focus_view.name="SubjectCoverage"
+		_focus_view.transparent_bg=true
+		_focus_view.positional_shadow_atlas_size=0
+		_focus_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		add_child(_focus_view)
+		_focus_cam=Camera3D.new()
+		_focus_cam.physics_interpolation_mode=Node.PHYSICS_INTERPOLATION_MODE_OFF
+		_focus_cam.cull_mask=FOCUS_LAYER
+		_focus_cam.environment=Environment.new()
+		_focus_cam.environment.background_mode=Environment.BG_COLOR
+		_focus_cam.environment.background_color=Color.TRANSPARENT
+		_focus_view.add_child(_focus_cam)
+		_focus_mat=ShaderMaterial.new()
+		_focus_mat.shader=preload("res://shaders/focus.gdshader")
+		_focus_mat.set_shader_parameter("subject",_focus_view.get_texture())
+	var subject:Node3D=car if car else hero.model
+	if subject!=_focus_subject:
+		_clear_focus()
+		_focus_subject=subject
+		for obj in subject.find_children("*","GeometryInstance3D",true,false):
+			if (obj.layers & FOCUS_LAYER)==0:
+				obj.layers |= FOCUS_LAYER
+				_focus_objects.append(obj)
+	var size_px:=get_viewport().get_visible_rect().size
+	var target:=Vector2i(size_px*minf(0.65,850.0/maxf(1.0,size_px.x)))
+	if target.x<2 or target.y<2:return
+	if _focus_view.size!=target:_focus_view.size=target
+	_focus_cam.global_transform=cam.global_transform
+	_focus_cam.fov=cam.fov
+	_focus_cam.near=cam.near
+	_focus_cam.far=minf(cam.far,55.0)
+	_focus_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	_sharpen.material=_focus_mat
+
+
+func _open_lab() -> void:
+	if _warming or is_instance_valid(_lab):
+		return
+	var session := preload("res://lab/lab.gd").new()
+	_lab = session
+	_show_menu(true)
+	menu.visible = false
+	hud_layer.visible = false
+	visible = false
+	session.leave.connect(func():
+		visible = true
+		hud_layer.visible = true
+		_lab = null
+		_show_menu(false))
+	add_child(session)
+
 func _unhandled_input(e: InputEvent) -> void:
+	if is_instance_valid(_lab):
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F7 and not get_tree().paused and not _warming:
+		_set_lens((photo_lens+1)%3)
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F8:
+		_open_lab()
+		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		# mouse right turns right, mouse down looks down (unless the player chose inverted in the menu)
 		var sx := 0.0026 * mouse_sens
@@ -1571,6 +1706,7 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
+	if not _lens_hidden.is_empty(): _restore_people()
 	_beat += 1
 	_phase = "process"
 	call_deferred("_mark_render")
@@ -1626,7 +1762,7 @@ func _process(dt: float) -> void:
 			look = cur.lerp(look, lerpf(0.15, 1.0, _cam_k * _cam_k))
 		if not test_cam:
 			cam.look_at(look, Vector3.UP)
-		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
+		cam.fov = lerpf(cam.fov, (37.0 if photo_lens==2 else (52.0 if photo_lens==1 else 62.0)) + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
 		if not hero.model.visible:
 			hero.model.visible = true
 		hud_speed.text = "%d" % int(car.speed_kmh())
@@ -1657,7 +1793,7 @@ func _process(dt: float) -> void:
 		var hp0 := hero.global_position if boarding else hero.get_global_transform_interpolated().origin
 		var pivot := hp0 + Vector3(0, lerpf(1.55, 1.62, ak), 0)
 		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
-		var want := pivot + dir * lerpf(cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
+		var want := pivot + dir * lerpf(2.25 if photo_lens==2 else cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
 		# keep the camera out of walls: a ball swept out from the head finds how far it can go (a thin ray slips past
 		# door frames and corners and flickers on their edges, which shook the view indoors). A wall coming between
 		# pulls it in at once; the room's own size eases it in, so walking through a door no longer jerks it; it eases
@@ -1679,7 +1815,9 @@ func _process(dt: float) -> void:
 		if absf(turn) > 0.05:
 			soft = minf(soft, _cam_clear_len(pivot, n.rotated(Vector3.UP, turn), full_len, ex, 0.3))
 		_cam_soft = lerpf(_cam_soft, soft, 1.0 - exp(-(12.0 if soft < _cam_soft else 3.0) * dt))
-		var len_now := minf(_cam_soft, hard)
+		# Dampen sudden changes of the soft feeler at door jambs. The hard
+		# sweep still wins immediately, even on long frames.
+		var len_now := minf(maxf(_cam_soft, _cam_len - 13.5 * dt), hard)
 		if len_now < _cam_len:
 			_cam_len = len_now
 		else:
@@ -1697,8 +1835,15 @@ func _process(dt: float) -> void:
 			pass
 		# look past the hero: what is under the crosshair is what a shot hits
 		if not test_cam:
-			cam.look_at(pivot.lerp(want - dir * 30.0, ak), Vector3.UP)
-		cam.fov = lerpf(cam.fov, lerpf(62.0, 48.0, ak), 1.0 - exp(-8.0 * dt))
+			# A wall can collapse the arm to zero. Keep the shoulder view
+			# direction even when the camera and the pivot coincide.
+			var focus_point := pivot.lerp(want - dir * 30.0, ak)
+			if want.distance_squared_to(focus_point) < 0.0001:
+				focus_point = want - n
+			cam.look_at(focus_point, Vector3.UP)
+		cam.fov = lerpf(cam.fov, lerpf(30.0 if photo_lens==2 else (49.0 if photo_lens==1 else 62.0), 48.0, ak), 1.0 - exp(-8.0 * dt))
+		if photo_lens == 2:
+			_portrait_clearance()
 		hud_speed.text = ""
 		hud_ammo.text = arsenal.ammo_text()
 		hud_cross.visible = arsenal.kind != 0 and ak > 0.3
@@ -1707,6 +1852,7 @@ func _process(dt: float) -> void:
 			hud_hint.text = ""
 		else:
 			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
+	if photo_lens==2:_sync_focus()
 	if show_fps:
 		hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	_p_speed.visible = car != null
@@ -1722,6 +1868,13 @@ func _process(dt: float) -> void:
 	_p_hint.visible = _hint_t > 0.0 and hud_hint.text != ""
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
+	if _contact:
+		_contact.visible = quality >= 1 and shadows and car == null and not hero.hold and hero.is_on_floor() and hero.model.visible
+		if _contact.visible:
+			var up := hero.get_floor_normal()
+			var facing := Vector3.FORWARD.rotated(Vector3.UP, hero.yaw)
+			_contact.basis = Basis.looking_at(facing.slide(up).normalized(), up)
+			_contact.position = up * 0.027
 	daynight.step(dt)
 	weather.step(dt)
 	sound.step(dt)
@@ -2092,7 +2245,16 @@ func _hud() -> void:
 	var resume := Button.new()
 	resume.text = "Davom etish"
 	resume.pressed.connect(func(): _show_menu(false))
-	box.add_child(resume)
+	var actions := HBoxContainer.new()
+	box.add_child(actions)
+	resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(resume)
+	var lab_button := Button.new()
+	lab_button.text = "QIROL TEST   F8"
+	lab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lab_button.add_theme_color_override("font_color", Color("ffc25e"))
+	lab_button.pressed.connect(_open_lab)
+	actions.add_child(lab_button)
 	var ql := Label.new()
 	ql.name = "QL"
 	box.add_child(ql)
@@ -2237,6 +2399,7 @@ func _refresh_menu() -> void:
 
 
 func _show_menu(on: bool) -> void:
+	if on and photo_lens!=0:_set_lens(0)
 	menu.visible = on
 	get_tree().paused = on
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
@@ -3899,7 +4062,11 @@ func _tree_shots(dir: String) -> void:
 ## crossing in the rain, by day and by night
 func _wet_shots(dir: String) -> void:
 	var tree := get_tree()
-	for i in 60:
+	# Software rendering on a CI runner can take several seconds per frame.
+	var quick := OS.get_environment("WETSHOT_QUICK") == "1"
+	while _warming:
+		await tree.process_frame
+	for i in (3 if quick else 60):
 		await tree.physics_frame
 	# WETSHOT_DRY=1: a clear night looking up at the blocks (v74 lit windows), else rain
 	var dry := OS.get_environment("WETSHOT_DRY") == "1"
@@ -3934,7 +4101,7 @@ func _wet_shots(dir: String) -> void:
 			hero.reset_physics_interpolation()
 			cam_yaw = s[2]
 			cam_pitch = s[3]
-			for i in 90:
+			for i in (5 if quick else 90):
 				await tree.process_frame
 			weather._apply(true)
 			if storm and "fx" in weather and weather.fx and OS.get_environment("RAIN_OLD") != "1":
@@ -3942,7 +4109,7 @@ func _wet_shots(dir: String) -> void:
 				f.y = 0.0
 				weather.fx.strike(f.normalized().rotated(Vector3.UP, 0.35) * 330.0)
 				weather.fx.hold = true
-			for i in 5:
+			for i in (3 if quick else 5):
 				await tree.process_frame
 			vp.get_texture().get_image().save_jpg(dir + "/" + s[0] + "_" + t[0] + ".jpg", 0.85)
 			if storm and "fx" in weather and weather.fx:
@@ -3952,6 +4119,91 @@ func _wet_shots(dir: String) -> void:
 				vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+	# Capture the same camera options available in live play.
+	if quick and not dry and not storm:
+		# Keep the four baseline weather comparisons separate from lens checks.
+		var lenses := dir.path_join("lenses")
+		if DirAccess.make_dir_recursive_absolute(lenses) != OK:
+			tree.quit(1)
+			return
+		daynight.mode=1
+		daynight.apply(true)
+		cam_yaw=-0.64
+		cam_pitch=0.04
+		_set_lens(2)
+		for i in 6:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		var portrait := vp.get_texture().get_image()
+		portrait.save_jpg(lenses + "/portrait.jpg",0.97)
+		for face_mat in Hero._outfits.values():face_mat.set_shader_parameter("lid_preview",1.0)
+		for j in 2:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(lenses+"/eyelids.jpg",0.98)
+		for face_mat in Hero._outfits.values():face_mat.set_shader_parameter("lid_preview",-1.0)
+		# A valid file can still be badly underexposed. Measure subject
+		# coverage and overall brightness in addition to the file uniqueness checks.
+		var meter := 0.0
+		var samples := 0
+		var mask_image := _focus_view.get_texture().get_image()
+		var covered := 0
+		for y in range(0,portrait.get_height(),8):
+			for x in range(0,portrait.get_width(),8):
+				meter+=portrait.get_pixel(x,y).get_luminance()
+				samples+=1
+				if mask_image.get_pixel(int(x*mask_image.get_width()/float(portrait.get_width())),int(y*mask_image.get_height()/float(portrait.get_height()))).a>0.5:covered+=1
+		var level:=meter/maxi(samples,1)
+		var fraction:=covered/float(maxi(samples,1))
+		print("PORTRAIT brightness=",level," coverage=",fraction)
+		if level<0.14 or level>0.90 or fraction<0.01 or fraction>0.94:
+			push_error("Invalid portrait exposure or subject coverage")
+			tree.quit(1)
+			return
+		_set_lens(1)
+		hero.global_position=spots[0][1]+Vector3(0,0.05,0)
+		hero.reset_physics_interpolation()
+		cam_yaw=2.6
+		cam_pitch=0.015
+		for i in 6:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(lenses + "/avenue.jpg",0.97)
+		if city.bakery_stops.is_empty():
+			push_error("Missing shelter with bread poster")
+			tree.quit(1)
+			return
+		var stop:Transform3D = city.bakery_stops[0]
+		for item in city.bakery_stops:
+			if item.origin.length_squared() < stop.origin.length_squared():
+				stop = item
+		weather.set_mode(1)
+		weather._snap()
+		test_cam = true
+		hero.global_position = stop * Vector3(-0.8,0.24,0.91)
+		hero.reset_physics_interpolation()
+		cam.global_position = stop * Vector3(6.28,1.47,3.75)
+		cam.look_at(stop * Vector3(0.9,1.37,0.18))
+		cam.reset_physics_interpolation()
+		for i in 6:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(lenses + "/shelter.jpg",0.97)
+		# West elevation at the starting junction, for inspecting the
+		# actual furniture behind the new side windows and exterior trim.
+		hero.global_position=City.lift(Vector3(16.6,0.32,25.6))
+		hero.reset_physics_interpolation()
+		cam.global_position=City.lift(Vector3(11.35,1.83,28.6))
+		cam.look_at(City.lift(Vector3(19.94,2.34,21.05)))
+		cam.reset_physics_interpolation()
+		for i in 4:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(lenses + "/corner.jpg",0.97)
+		var seen := {}
+		for shot in ["portrait","avenue","shelter","corner"]:
+			var hash_value := FileAccess.get_sha256(lenses.path_join(shot+".jpg"))
+			if hash_value.is_empty() or seen.has(hash_value):
+				push_error("Missing or duplicate photo: "+shot)
+				tree.quit(1)
+				return
+			seen[hash_value] = true
+		_set_lens(0)
 	print("WETSHOTS done")
 	tree.quit()
 
@@ -5586,7 +5838,7 @@ func _damage_only(dir: String) -> void:
 	for w in c._wheels:
 		if w.use_as_steering and w.position.x > 0.0:
 			fw = w
-	dm._hits.append([Vector3(c.half_width, c.floor_y + 0.5, fw.position.z - 0.35), 14.0])
+	dm._hits.append([Vector3(c.half_width, c.floor_y + 0.5, (fw.get_meta("axle_local") as Vector3).z - 0.35), 14.0])
 	for i in 40:
 		await tree.process_frame
 	res.bent = dm._bent.size()

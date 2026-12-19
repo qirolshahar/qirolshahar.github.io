@@ -31,7 +31,7 @@ func setup(tr: Traffic, bus_stops: Array, is_light: bool) -> void:
 	for k in by_road:
 		(by_road[k] as Array).sort_custom(func(a, b): return a.s < b.s)
 	for n in SCENES:
-		var sc := load("res://assets/people_sd/" + n + ".glb") as PackedScene
+		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if is_light else "people", n]) as PackedScene
 		if sc:
 			_people.append(sc)
 	var routes := [["12", "MARKAZ"], ["7", "QIROL BOZOR"], ["21", "TOG' YO'LI"]]

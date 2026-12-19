@@ -1,0 +1,644 @@
+extends RefCounted
+## SI units. Reduced-order rigid-body motion + irreversible crush zones.
+## All vehicle and barrier parameters are estimates for gameplay, not factory data.
+const CARS := [
+	["Gentra","chevrolet_gentra",1300.0,2.61,4.52,1.41,0.68,Color("171c21")],
+	["Cobalt","chevrolet_cobalt_2014",1160.0,2.62,4.48,1.51,0.70,Color("e5e8e8")],
+	["Nexia 2","daewoo_nexia_2",1080.0,2.52,4.48,1.47,0.67,Color("963027")],
+	["Malibu 2","chevrolet_malibu_2022",1530.0,2.83,4.93,1.45,0.62,Color("3a5267")],
+	["Tahoe","chevrolet_tahoe_2007",2470.0,2.95,5.13,2.0,1.13,Color("f3f1ea")],
+	["G-Class","mercedes_g_class_2008",2520.0,2.85,4.7,1.95,1.22,Color("515b4b")],
+	["350Z","nissan_350z_2003",1470.0,2.65,4.35,1.30,0.63,Color("de6329")]]
+const NAMES := ["100 ta devor","Beton to‘siq","Tezlik lentasi","Gidravlik press","100 qavat","Qulayotgan ko‘prik","Maydalagich","Poyezd va avtomobillar","1 000 ta zina","Tebranma bolg‘alar","Sunami","Elektromagnit","360° halqa","Raketa sakrashi","Muzli dovon","Muzda tormoz","Gigant g‘ildirak","Sayyora gravitatsiyasi","Tornado"]
+const HINT := ["Yengil panellarni yorib o‘ting","Zarba oldidagi tezlikni o‘lchang","G‘ildirak tezligi va yuklanish","Tomni bosqichma-bosqich ezing","Tushish balandligini tanlang","Plitalar qulashidan oldin o‘ting","Aylanma vallar orasidagi bosim","Poyezd nechta mashinani suradi?","Pastga tushib, kuzovni asrang","Bolg‘alardan chetlab o‘ting","To‘lqindan oldin marraga yeting","Magnit qo‘yib yuborganda nima bo‘ladi?","Halqaning tepasida tezlikni saqlang","Tezlatgich va 24° tramplin","Muzda eng yuqori nuqtaga chiqing","Chiziqdan so‘ng avtomatik tormoz","Ulkan shinadan qoching","Bir xil tramplin, uch xil tortishish","Girdob markazidan qoching"]
+const DEFAULT := [300,110,300,100,100,120,30,80,80,100,110,60,130,180,55,65,100,90,90]
+const WORLDS := ["Oy","Yer","Yupiter"]
+const G := [1.62,9.80665,24.79]
+const HZ := 60
+const SUB := 6
+const END := 20.0
+const RADIUS := 13.0
+const LOOP_START := 40.0
+const WALL_X := 32.0
+const SPACING := 4.6
+const PANEL_J := 46000.0
+const SLOPE := 0.22
+const STEP_X := 0.68
+const STEP_H := 0.18
+const FINISH := 240.0
+const TRAIN_M := 78000.0
+const RAMP := 0.44523
+var mode := 0
+var vehicle := 0
+var target := 300.0
+var height := 300.0
+var gravity := 9.80665
+var planet := 1
+var count := 5
+var mass := 1300.0
+var tare := 1300.0 # cargo changes inertia, not sheet metal stiffness
+var length_m := 4.52
+var roof := 1.41
+var wheelbase := 2.61
+var cda := 0.68
+var mu := 0.96
+var t := 0.0
+var real_t := 0.0
+var pos := Vector3.ZERO
+var v := Vector3.ZERO
+var angle := Vector3.ZERO
+var omega := Vector3.ZERO
+var wheel := 0.0
+var steer := 0.0
+var crush := Vector3.ZERO # permanent deformation in m, front / roof / side
+var absorbed := 0.0
+var peak_g := 0.0
+var max_force := 0.0
+var last_g := 0.0
+var force := 0.0
+var peak_speed := 0.0
+var first_speed := -1.0
+var hits := 0
+var broken := 0
+var progress := 0.0
+var slow := 0.0
+var done := false
+var status := ""
+var finish_time := -1.0
+var grounded := true
+var ring := -1.0
+var machine := 0.0
+# Each entry stores contact position, permanent crush and elapsed stroke.
+var capture_x:=PackedFloat64Array()
+var capture_limit:=PackedFloat64Array()
+var capture_depth:=PackedFloat64Array()
+var mover := 0.0
+var mover_v := 0.0
+var air_start := -1.0
+var events: Array = []
+var result := 0.0
+var unit := "m"
+var brake_x := -1.0
+var spring := 0.0
+var spring_v := 0.0
+var lean := Vector2.ZERO # sprung mass pitch and roll in radians
+var lean_rate := Vector2.ZERO
+var braking := false
+var side_left := 0.0
+var side_right := 0.0
+
+# Second-order response to the inertial moments about the suspension.
+# Ride frequencies and CG height are gameplay estimates. Never rotate the axles.
+func _suspension(dt:float, longitudinal:float, lateral:float) -> void:
+	var h := 0.36*roof
+	var target_lean := Vector2(clampf(longitudinal*h/wheelbase*0.024,-0.082,0.055),
+		clampf(-lateral*h*0.012,-0.094,0.094))
+	var freq := Vector2(9.8,10.9)*sqrt(tare/mass)
+	lean_rate += ((target_lean-lean)*freq*freq-1.24*freq*lean_rate)*dt
+	lean += lean_rate*dt
+
+var _last_step := 0
+var _last_hammer := -1
+var _last_fx := -1.0
+var _max_y := 0.0
+var _landing := false
+var _pressed := false
+var contact_speed := -1.0
+var contact_time := -1.0
+# Idealised single-use crush cartridge. Peak resistance stays below the
+# smallest car's yield threshold. Assumptions for gameplay, not test data.
+const PAD_STROKE := 0.80
+const PAD_YIELD := 60000.0
+const PAD_RATE := 75000.0
+var padded := false
+var pad_x := 0.0
+var pad_j := 0.0
+var _body_speed := 0.0
+var _body_time := 0.0
+var unmodelled_j := 0.0
+var _folding := false
+var _nose0 := 0.0
+var _work0 := 0.0
+var _face := 0.0
+var _rebound := 0.0
+var _detachment := {}
+var _auto_slow := true
+
+var _last_spin := 0.0
+var belt_speed := 0.0
+var frame_peak := 0.0
+var frame_force := 0.0
+
+func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars := 5):
+	mode = test
+	vehicle = car
+	target = speed
+	planet = world
+	count = cars
+	height = drop
+	mass = CARS[car][2]
+	tare = mass
+	wheelbase = CARS[car][3]
+	length_m = CARS[car][4]
+	roof = CARS[car][5]
+	cda = CARS[car][6]
+	gravity = G[world] if mode == 17 else G[1]
+	mu = 0.105 if mode in [14,15] else 0.96
+	v.x = target / 3.6
+	if mode in [2,3,4,7,11]:
+		v.x = 0.0
+	if mode == 4:
+		pos.y = height
+		grounded = false
+		omega.z = -0.04
+	if mode == 7:
+		mover = -28.0
+		mover_v = target / 3.6
+	if mode == 3:
+		machine = roof + 1.1
+	if mode in [10,16]:
+		mover = -30.0
+		mover_v = 29.0 if mode == 10 else 32.0
+	if mode == 6:
+		v.x = minf(v.x,11.0)
+	if mode == 8:
+		pos.y = STEP_H * 1000.0
+	peak_speed = speed_mps()
+
+func speed_mps() -> float:
+	return absf(_last_spin) if mode == 2 else v.length()
+
+func energy() -> float:
+	if mode == 2: return 0.5 * 62.0 * _last_spin**2
+	return 0.5 * mass * v.length_squared()
+
+func ground(x: float) -> float:
+	match mode:
+		5:
+			if x > 6 and x < FINISH and t > 1.1 + floor((x - 6) / 6.0) * 0.21: return -42.0
+		8: return STEP_H * (1000.0 - clampf(floor((x - 8.0) / STEP_X)+1.0,0.0,1000.0))
+		13,17: return (x - 10.0) * RAMP if x > 10 and x <= 30 else 0.0
+		14: return clampf(x - 12,0.0,210.0) * SLOPE
+	return 0.0
+
+static func hammer(i: int, time: float) -> Vector2:
+	var theta := 1.02 * sin(2.45 * time + i * 1.92)
+	return Vector2(7.2 - 6.25 * cos(theta),6.25 * sin(theta))
+
+func _end(msg: String, delay := 1.25) -> void:
+	if finish_time < 0:
+		status = msg
+		finish_time = t + delay
+
+# F(d)=yield + rate*d. Integrate F over permanent displacement. The excess
+# beyond the crush stroke is NOT assigned to the body as recoverable energy.
+func deform(work: float, axis: int) -> void:
+	var before := crush[axis]
+	var yield_n := [155000.0,46000.0,79000.0][axis] as float
+	var rate := [390000.0,123000.0,215000.0][axis] as float
+	var limit := [length_m * 0.44,roof * 0.79,0.78][axis] as float
+	yield_n *= tare / 1350.0
+	rate *= tare / 1350.0
+	var f := yield_n + rate * before
+	var d := minf(limit - before, (sqrt(f*f + 2.0 * rate * maxf(work,0.0)) - f) / rate)
+	d = maxf(0.0,d)
+	crush[axis] = before + d
+	absorbed += f*d + 0.5*rate*d*d
+	if d > 0: max_force = maxf(max_force,f + rate*d)
+
+func impact(dv: float, work: float, axis: int, at: Vector3, kind := "metal") -> void:
+	if first_speed < 0: first_speed = v.length()
+	hits += 1
+	var start := crush[axis]
+	deform(work,axis)
+	# A finite pulse width approximates load duration for display. It is not
+	# an occupant acceleration, even in a head-on stop.
+	var pulse := clampf(2.0 * (crush[axis]-start + 0.08) / maxf(dv,1.0),0.014,0.16)
+	force = mass * absf(dv) / pulse
+	max_force = maxf(max_force,force)
+	last_g = force / mass / G[1]
+	peak_g = maxf(peak_g,last_g)
+	if t - _last_fx > 0.055 or kind == "panel":
+		events.append([t,at,dv,kind,real_t])
+		_last_fx = t
+	if hits == 1 and _auto_slow:
+		slow = 1.25
+
+func _front_stop() -> void:
+	contact_speed = maxf(0.0,v.x)
+	contact_time = t
+	_folding = true
+	_nose0 = crush.x
+	_work0 = absorbed
+	_body_time=t
+	_body_speed=contact_speed
+	if padded and mode==1:
+		var capacity:=PAD_YIELD*PAD_STROKE+0.5*PAD_RATE*PAD_STROKE**2
+		_body_speed=sqrt(maxf(0.0,contact_speed**2-2.0*capacity/mass))
+		var w:=sqrt(PAD_RATE/mass)
+		var a:=PAD_YIELD/PAD_RATE
+		var b:=contact_speed/w
+		_body_time+=maxf(0.0,atan2(b,a)-asin(clampf(_body_speed/maxf(w*sqrt(a*a+b*b),0.001),0,1)))/w
+	_rebound = minf(0.1*_body_speed,8.0)
+	_face = WALL_X + broken*SPACING - (0.5 if mode==1 else 0.055)
+	pos.x = _face - length_m*0.5 + crush.x
+	if first_speed < 0: first_speed = contact_speed
+	hits += 1
+	events.append([t,Vector3(_face,0.65,pos.z),contact_speed,"metal",real_t])
+	if hits==1 and _auto_slow: slow=1.25
+	_end("Zarba qayd etildi")
+
+func _compress(dt:float) -> void:
+	# Exact solution of m*x'' = -(Fy+k*x)/(1-e²), from first contact to
+	# zero velocity. Stop at available stroke and report the energy deficit.
+	if padded and mode==1:
+		var wp:=sqrt(PAD_RATE/mass)
+		var phi:=(minf(t,_body_time)-contact_time)*wp
+		var offset:=PAD_YIELD/PAD_RATE
+		pad_x=clampf(offset*(cos(phi)-1.0)+contact_speed*sin(phi)/wp,0,PAD_STROKE)
+		pad_j=pad_x*(PAD_YIELD+0.5*PAD_RATE*pad_x)
+		if t<_body_time or _body_speed<=0.0:
+			pos.x=_face-length_m*0.5+pad_x
+			v.x=maxf(0.0,contact_speed*cos(phi)-wp*offset*sin(phi))
+			force=PAD_YIELD+PAD_RATE*pad_x
+			last_g=force/(mass*G[1])
+			peak_g=maxf(peak_g,last_g)
+			_suspension(dt,-force/mass,0.0)
+			if t>=_body_time:
+				_folding=false
+				v.x=0.0
+			return
+	var f := 155000.0*tare/1350.0
+	var k := 390000.0*tare/1350.0
+	var e := _rebound/maxf(0.0001,_body_speed)
+	var w := sqrt(k/(mass*(1.0-e*e)))
+	var a := f/k+_nose0
+	var b := _body_speed/w
+	var end_phase := atan2(b,a)
+	var phase := minf((t-_body_time)*w,end_phase)
+	var stroke := length_m*0.44
+	var x := clampf(a*cos(phase)+b*sin(phase)-f/k,_nose0,stroke)
+	absorbed = _work0+(f+0.5*k*(x+_nose0))*(x-_nose0)
+	crush.x = x
+	pos.x = _face+pad_x-length_m*0.5+x
+	v.x = w*(b*cos(phase)-a*sin(phase))
+	force = (f+k*x)/(1.0-e*e)
+	last_g = force/(mass*G[1])
+	peak_g = maxf(peak_g,last_g)
+	_suspension(dt,-force/mass,0.0)
+	spring = -0.065*sin(PI*phase/maxf(end_phase,0.0001))
+	if phase>=end_phase or x>=stroke:
+		_folding=false
+		unmodelled_j+=maxf(0.0,0.5*mass*(_body_speed**2-_rebound**2)-(absorbed-_work0))
+		v.x=-_rebound
+		spring_v=0.64
+		spring=0.0
+
+func _rig(dt: float) -> void:
+	match mode:
+		2:
+			# Servo-driven rollers with finite torque and effective wheel inertia.
+			belt_speed = target / 3.6 * smoothstep(0.0,4.0,t)
+			var traction := clampf((belt_speed-_last_spin)*2200.0,-mu*mass*gravity,mu*mass*gravity)
+			_last_spin += traction / 62.0 * dt
+			wheel -= _last_spin * dt / 0.32
+			machine += belt_speed * dt
+			force = traction
+			if t >= 7.0: _end("Lenta sinovi tugadi",0.0)
+		3:
+			machine = maxf(roof*0.23,roof+1.1-0.62*t)
+			var depth := maxf(0.0,roof-machine)
+			if depth > crush.y:
+				if not _pressed:
+					impact(0.62,0.0,1,pos+Vector3.UP*roof)
+					_pressed = true
+				force = (46000.0+123000.0*depth)*tare/1350.0
+				var delta := maxf(0.0,depth-crush.y)
+				deform(delta*(force-61500.0*delta*tare/1350.0),1)
+			if machine <= roof*0.23: _end("Press to‘xtadi")
+		7:
+			# Inelastic capture of each parked car. No engine thrust after contact.
+			mover += mover_v*dt
+			# Cars face the locomotive. The packed length determines where
+			# the next contact occurs, independently of the camera and FPS.
+			var edge:=mover
+			for i in broken:
+				var progress:=maxf(0.0,edge-capture_x[i])
+				capture_depth[i]=minf(capture_limit[i],progress)
+				edge+=length_m-capture_depth[i]
+			while broken<count and edge>=6.5*broken-length_m*0.5:
+				var contact:=6.5*broken-length_m*0.5
+				var total:=TRAIN_M+broken*mass
+				var u:=mover_v
+				mover_v*=total/(total+mass)
+				var lost:=0.5*total*mass/(total+mass)*u*u
+				var work0:=absorbed
+				crush.x=0
+				impact(mover_v,lost,0,Vector3(contact,0.81,0))
+				unmodelled_j+=maxf(0.0,lost-(absorbed-work0))
+				capture_x.append(contact)
+				capture_limit.append(crush.x)
+				capture_depth.append(minf(crush.x,edge-contact))
+				edge+=length_m-capture_depth[broken]
+				broken+=1
+			if broken>0:
+				crush.x=capture_depth[0]
+				pos.x=mover+length_m*0.5-crush.x
+				v.x=mover_v
+				wheel=maxf(0.0,pos.x)/0.32
+			if broken >= count: _end("Tarkib bilan to‘qnashuv",0.85)
+		11:
+			var h := maxf(0.75,10.0-pos.y-roof)
+			var magnetic := minf(6.0*mass*gravity,1900000.0/(h*h)) if t<3.2 else 0.0
+			force = magnetic
+			v.y += (magnetic/mass-gravity)*dt
+			pos.y += v.y*dt
+			if pos.y >= 10.0-roof:
+				if not _pressed:
+					impact(v.y,0.5*mass*v.y*v.y,1,pos+Vector3.UP*roof)
+					_pressed = true
+				pos.y = 10.0-roof
+				v.y = minf(0.0,v.y)
+			if pos.y <= 0.0:
+				pos.y = 0.0
+				if t>3.2 or magnetic < mass*gravity:
+					if t>3.2 and finish_time<0:
+						impact(absf(v.y),energy()*0.33,1,pos)
+						_end("Yerga tushdi")
+					else: _end("Magnit kuchi yetmadi")
+				v.y = 0.0
+			_max_y = maxf(_max_y,pos.y)
+
+func _loop(dt: float) -> void:
+	var u := v.length()
+	u = maxf(0.0,u - (gravity*sin(ring)+0.014*gravity + 0.6125*cda*u*u/mass)*dt)
+	ring += u*dt/RADIUS
+	var load_g := u*u/(gravity*RADIUS)+cos(ring)
+	peak_g = maxf(peak_g,load_g)
+	pos = Vector3(LOOP_START+RADIUS*sin(ring), RADIUS*(1.0-cos(ring)),0)
+	angle.z = ring
+	v = Vector3(cos(ring)*u,sin(ring)*u,0)
+	wheel -= u*dt/0.32
+	if ring >= TAU:
+		angle.z = 0
+		pos.y = 0.0
+		v.y = 0
+		ring = -2.0
+		_end("Halqa to‘liq o‘tildi",0.8)
+	elif load_g <= 0.0 or u < 0.1:
+		air_start = t
+		omega.z = u/RADIUS
+		ring = -2.0
+		grounded = false
+
+func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
+	var initial := pos
+	var speed := v.length()
+	var g := gravity
+	var on_ice := mode in [14,15]
+	if grounded:
+		var slope := 0.0
+		if mode == 14 and pos.x > 12.0 and pos.x < 222.0: slope = atan(SLOPE)
+		if mode in [13,17] and pos.x >= 10.0 and pos.x <= 30.0: slope = atan(RAMP)
+		if mode == 8 and pos.x > 8.0 and pos.x < 688.0: slope = -atan(STEP_H/STEP_X)
+		var u := signf(v.x)*Vector2(v.x,v.y).length()
+		var ax := gas * minf(6.2,100000.0/maxf(absf(u),3.0)/mass)
+		if mode == 13 and pos.x<30.0: ax += 27.0
+		if mode == 15 and pos.x>=12.0:
+			if brake_x<0: brake_x=pos.x
+			brake=true
+		var limit := mu*g*cos(slope)
+		var braking_force := minf(limit,absf(u)/dt)
+		if mode != 13: ax = clampf(ax,-limit,limit)
+		braking = brake
+		steer = move_toward(steer,turn*clampf(6.0/(speed+5.0),0.025,0.46),dt*1.5)
+		# Allocate one friction budget to braking and cornering. Retain
+		# steering authority under braking without exceeding mu*N.
+		var demand := u*u*tan(steer)/wheelbase - v.z*(0.5 if on_ice else 3.0)
+		if brake:
+			var reserve := minf(absf(demand),limit*0.64)
+			ax = -signf(u)*minf(braking_force,sqrt(maxf(0.0,limit*limit-reserve*reserve)))
+		var lateral := sqrt(maxf(0.0,limit*limit - minf(limit,absf(ax))**2))
+		var ay := clampf(demand,-lateral,lateral)
+		# Steering rotates velocity. It cannot add kinetic energy.
+		var lateral_start := v.z
+		v.z += ay*dt
+		if absf(v.z)>absf(lateral_start):
+			u=signf(u)*sqrt(maxf(0.0,u*u+lateral_start*lateral_start-v.z*v.z))
+		angle.y = lerp_angle(angle.y,-atan2(v.z,maxf(absf(v.x),1.0)),dt*5.0)
+		_suspension(dt,ax,ay)
+		var resistance := (0.0 if mode==17 else 0.6125*cda*u*absf(u)/mass) + signf(u)*minf(0.014*g,absf(u)/dt)
+		u += (ax - resistance - g*sin(slope))*dt
+		if brake and absf(u)<0.12: u=0.0
+		v.x = u*cos(slope)
+		v.y = u*sin(slope)
+		wheel -= u*dt/0.32
+		angle.z = lerpf(angle.z,slope,dt*12.0)
+		if mode==8:
+			spring_v += (-180.0*spring - 9.0*spring_v)*dt
+			spring += spring_v*dt
+		else:
+			spring_v += (-175.0*spring-14.0*spring_v)*dt
+			spring = clampf(spring+spring_v*dt,-0.095,0.055)
+	else:
+		_suspension(dt,0,0)
+		var density := 0.0 if mode==17 else 1.225
+		var drag := 0.5*density*cda*speed/mass
+		v *= maxf(0.0,1.0-drag*dt)
+		v.y -= g*dt
+		angle += omega*dt
+	if mode==18:
+		var r := Vector3(pos.x-44.0,0,pos.z)
+		var power := clampf(1.0-r.length()/36.0,0,1)
+		if power>0.25:
+			grounded=false
+			var wind := Vector3(-r.z,0,r.x).normalized()*58.0 - r*1.3
+			v += (wind-v)*power*dt*2.0
+			v.y += power*dt*(56.0-pos.y*1.8)
+			omega = Vector3(1.2,2.0,0.75)*power
+			if t>6.8: _end("Girdob sinovi tugadi")
+	pos += v*dt
+	var surface := ground(pos.x)
+	if grounded:
+		if mode in [13,17] and initial.x <= 30.0 and pos.x>30.0:
+			grounded=false
+			air_start=t
+			pos.y=20.0*RAMP
+			angle.z=atan(RAMP)
+			omega.z=-0.17
+		elif mode==5 and surface < -1.0:
+			grounded=false
+			omega.z=-0.72
+		else:
+			pos.y=surface
+	if mode==18 and pos.y<=surface and v.y<0.0 and _max_y < 0.5:
+		pos.y=surface
+		v.y=0.0
+		grounded=true
+	if not grounded and pos.y<=surface and v.y<0.0:
+		var down := -v.y
+		pos.y=surface
+		spring_v = -minf(2.0,down*0.32)
+		if down>2.2:
+			impact(down*1.15,0.5*mass*down*down*(0.55 if mode==4 else 0.14),1,pos)
+		v.y=down*0.15
+		v.x*=0.85
+		omega*=0.4
+		if v.y < 2.0 or mode==4:
+			grounded=true
+			v.y=0
+			omega=Vector3.ZERO
+			angle=Vector3.ZERO
+		if not _landing:
+			_landing=true
+			if mode in [13,17]: progress=maxf(0.0,pos.x-30.0)
+			_end("Qo‘nish",1.5)
+	if mode!=18 and absf(pos.z)>5.3:
+		pos.z=signf(pos.z)*5.3
+		if pos.z*v.z>0.0:
+			var right := pos.z>0
+			var prior := crush.z
+			crush.z = side_right if right else side_left
+			var loss := 0.5*mass*v.z*v.z*(1.0-0.2*0.2)
+			var saved := absorbed
+			impact(1.2*absf(v.z),loss,2,pos)
+			unmodelled_j+=maxf(0.0,loss-(absorbed-saved))
+			if right: side_right=crush.z
+			else: side_left=crush.z
+			crush.z=maxf(prior,crush.z)
+			lean_rate.y+=clampf(v.z*0.09,-0.9,0.9)
+			v.z*=-0.2
+	_max_y=maxf(_max_y,pos.y)
+	if mode in [0,1] and finish_time<0:
+		while broken < 100 and pos.x+length_m*0.5-crush.x >= WALL_X+broken*SPACING-(0.5 if mode==1 else 0.055):
+			if mode==1 or 0.5*mass*v.x*v.x <= PANEL_J:
+				_front_stop()
+				break
+			var out_speed := sqrt(maxf(0.0,v.x*v.x-2.0*PANEL_J/mass))
+			impact(v.x-out_speed,PANEL_J*0.14,0,Vector3(WALL_X+broken*SPACING,0.86,pos.z),"panel")
+			v.x=out_speed
+			broken+=1
+			if broken==100: _end("100 ta panel o‘tildi",0.6)
+	if mode==5 and pos.x>=FINISH: _end("Ko‘prikdan o‘tdingiz")
+	if mode==6 and pos.x>14:
+		v.x = minf(v.x,2.3)
+		var bite := clampf((pos.x-14.0)/5.5,0.0,1.0)
+		if not _pressed:
+			impact(4.0,5500.0,2,pos)
+			_pressed=true
+		force=280000.0*bite
+		deform(force*dt*0.8,2)
+		deform(force*dt*0.55,0)
+		if bite>=1.0:
+			v.x=0
+			_end("Vallar to‘xtadi")
+	if mode==8:
+		var step_index := clampi(floori((pos.x-8.0)/STEP_X)+1,0,1000)
+		if step_index>_last_step:
+			_last_step=step_index
+			spring_v=minf(1.3,spring_v+0.28)
+			if step_index%32==1:
+				impact(0.65,mass*gravity*STEP_H*0.3,1,pos)
+		if step_index>=1000: _end("Zinalar tugadi")
+	if mode==9:
+		for i in 6:
+			if i<=_last_hammer: continue
+			if initial.x < 24.0+20.0*i and pos.x>=24.0+20.0*i:
+				_last_hammer=i
+				var p := hammer(i,t)
+				if absf(p.y-pos.z)<2.0 and p.x < roof+1.0:
+					var hit_left := p.y<pos.z
+					var old_depth := crush.z
+					crush.z=side_left if hit_left else side_right
+					impact(v.x*0.72,energy()*0.55,2,pos+Vector3.UP)
+					if hit_left: side_left=crush.z
+					else: side_right=crush.z
+					crush.z=maxf(old_depth,crush.z)
+					v.x*=0.28
+					v.z=signf(cos(2.45*t+i*1.92))*9.0
+					omega.x=2.2
+					_end("Bolg‘a zarbasi")
+		if pos.x>142: _end("Bolg‘alar ortda qoldi")
+	if mode in [10,16]:
+		mover+=mover_v*dt
+		if mover>=pos.x-1.6:
+			if not _pressed:
+				_pressed=true
+				impact(absf(mover_v-v.x),0.35*mass*(mover_v-v.x)**2,1,pos)
+				_end("To‘lqin yetib oldi" if mode==10 else "Shina zarbasi")
+				v.x*=0.5
+				if mode==10:
+					v.y=9.0
+					grounded=false
+					omega.z=-1.6
+			if mode==16: deform(370000.0*dt,1)
+		if pos.x>FINISH: _end("Marraga yetdingiz",0.55)
+	if mode==12 and ring == -1 and pos.x>=LOOP_START:
+		ring=0.0
+		pos.x=LOOP_START
+	if mode==14:
+		if v.x<=0.08 and pos.x>12: _end("Ilashish chegarasi")
+		if pos.x>=222: _end("Dovon zabt etildi")
+	if mode==15 and brake_x>=0 and speed_mps()<0.15: _end("To‘xtadi",0.5)
+	if mode==18 and pos.x>100: _end("Girdobdan chiqdingiz")
+	if pos.x>1500 or pos.x< -24 or pos.y< -50: _end("Poligon chegarasi",0.0)
+	if t>2.2 and speed_mps()<0.08 and grounded: _end("To‘xtadi",0.3)
+
+func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
+	if done: return
+	_auto_slow=auto_slow
+	var dt := (0.22 if slow>0 else 1.0)/float(HZ*SUB)
+	real_t+=1.0/HZ
+	slow=maxf(0.0,slow-1.0/HZ)
+	frame_peak=0.0
+	frame_force=0.0
+	for sub in SUB:
+		t+=dt
+		force=0.0
+		last_g=0.0
+		if mode in [2,3,7,11]:
+			_rig(dt)
+		elif _folding:
+			_compress(dt)
+		elif ring>=0.0:
+			_loop(dt)
+		else:
+			_drive(dt,0.0 if mode==1 and contact_time>=0 else gas,turn,brake)
+		if mode not in [3,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
+			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
+		frame_peak=maxf(frame_peak,last_g)
+		frame_force=maxf(frame_force,absf(force))
+		max_force=maxf(max_force,frame_force)
+		peak_speed=maxf(peak_speed,speed_mps())
+		if finish_time>=0 and t>=finish_time:
+			done=true
+			break
+	if real_t>=END:
+		done=true
+		if status=="": status="Vaqt tugadi"
+	match mode:
+		0,7,8:
+			unit="ta"
+			result=_last_step if mode==8 else broken
+		1:
+			unit="km/h"
+			result=maxf(contact_speed,0.0)*3.6
+		2,4,6,9:
+			unit="km/h"
+			result=peak_speed*3.6
+		3:
+			unit="kN"
+			result=max_force/1000.0
+		11,14,18: result=_max_y
+		12:
+			unit="°"
+			result=maxf(result,rad_to_deg(ring) if ring>=0.0 else (360.0 if status=="Halqa to‘liq o‘tildi" else 0.0))
+		13,17: result=progress
+		15: result=maxf(0.0,pos.x-brake_x) if brake_x>=0 else 0.0
+		_: result=clampf(pos.x,0.0,FINISH)
+
+func sample() -> Dictionary:
+	return {"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
+		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
+		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits}

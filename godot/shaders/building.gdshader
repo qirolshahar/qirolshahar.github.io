@@ -4,6 +4,10 @@ shader_type spatial;
 // Each building's colours come from the MultiMesh custom data: rgb main colour, a = accent shade.
 render_mode cull_back;
 
+uniform sampler2D skyline : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D rooms : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_detail : filter_linear_mipmap, repeat_enable;
+uniform float night;
 varying vec4 tint;
 varying vec3 wpos;
 
@@ -36,7 +40,12 @@ void fragment() {
 		float streak = noise(vec2(fp.x * 1.7, fp.y * 0.05));
 		c = tint.rgb * 0.92 * (0.84 + 0.22 * patches) * (0.8 + 0.2 * smoothstep(0.0, 7.0, wpos.y))
 			* (1.0 - 0.1 * smoothstep(0.6, 0.9, streak));
-		rough = 0.8 + (patches - 0.5) * 0.15;
+		float patina=texture(wall_detail,fp*vec2(0.47,0.054)).r;
+		float fine=texture(wall_detail,fp*0.26).r;
+		vec2 joint=abs(fract(fp/vec2(1.2,0.65)+0.5)-0.5)*vec2(1.2,0.65);
+		float reveal=(1.0-smoothstep(0.002,0.013,min(joint.x,joint.y)))*(1.0-smoothstep(15.0,52.0,length(VERTEX)));
+		c*=0.69+0.34*patina+0.25*fine-0.34*reveal;
+		rough=clamp(0.61+fine*0.28+0.1*reveal,0.35,0.99);
 	} else if (m > 0.37) {
 		// accent: a deeper shade of the main colour, or anthracite / white trim
 		vec3 shade = tint.rgb * 0.55;
@@ -50,7 +59,19 @@ void fragment() {
 		vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 		float fres = 0.18 + 0.82 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 		vec3 room = mix(vec3(0.05, 0.05, 0.05), tint.rgb * 0.12, 0.3);
-		emis = mix(room, sky_refl(reflect(-wv, wn)) * 0.7, fres);
+		vec2 meter=vec2(wpos.x+wpos.z,wpos.y);
+		vec2 cells=meter/vec2(1.65,3.28);
+		vec2 tile=fract(cells);
+		float seed=hash(floor(cells));
+		vec3 r=reflect(-wv,normalize(wn+vec3(0.014,0.009,-0.014)*(seed-0.5)));
+		vec2 sky_uv=vec2(atan(r.x,-r.z)/6.283185+0.5,0.5-asin(clamp(r.y,-1.0,1.0))/3.141593);
+		vec3 city=textureLod(skyline,sky_uv,1.6).rgb;
+		vec2 parallax=vec2(wv.x+wv.z,wv.y)/max(0.32,dot(wv,wn));
+		room=mix(room,texture(rooms,meter/vec2(20.0,-10.0)+0.046*parallax).rgb,0.5);
+		float shade=smoothstep(0.018,0.045,min(min(tile.x,1.0-tile.x),min(tile.y,1.0-tile.y)));
+		emis=mix(room*(0.18+seed*0.2),mix(sky_refl(r),city,0.79),fres)*mix(0.24,0.75,shade);
+		emis*=1.0-0.86*night;
+		emis+=night*shade*smoothstep(0.66,0.74,seed)*mix(vec3(0.36,0.19,0.083),vec3(0.28,0.315,0.34),step(0.91,seed))*(0.27+room);
 		c = vec3(0.02, 0.025, 0.03);
 		rough = 0.05;
 		metal = 0.2;

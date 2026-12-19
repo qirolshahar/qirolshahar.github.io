@@ -91,7 +91,7 @@ void fragment() {
 		* (1.0 - smoothstep(mirror_far * 0.7, mirror_far, dist));
 	// the thin water film over all the wet asphalt: a mirror that grows at a glancing look
 	float fres = 0.02 + 0.98 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 5.0);
-	float film = smoothstep(0.1, 0.6, wet) * fres * 0.62 * fit;
+	float film = smoothstep(0.1, 0.6, wet) * fres * (0.52 + 0.37 * smoothstep(0.24,0.61,n)) * fit;
 	m *= 1.0 - smoothstep(far_fade * 0.6, far_fade, dist);
 	vec3 rp = rain > 0.02 ? ripples(p, TIME) : vec3(0.0);
 	float hit = clamp(rp.z * rain * 0.8 * smoothstep(0.1, 0.5, wet), 0.0, 1.0) * (1.0 - smoothstep(25.0, 45.0, dist));
@@ -110,7 +110,9 @@ void fragment() {
 	}
 	float pf = 0.35 + 0.65 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
 	vec3 col = pud * mix(0.72, 1.0, pf);
-	float a = m * mix(0.8, 0.96, pf);
+	// Break up the mirror with fine asphalt grain around the edges of pools.
+	float grain = wp_noise(p*17.0) * (1.0 - smoothstep(9.0,24.0,dist));
+	float a = m * mix(0.68, 0.94, pf) * (1.0 - grain * 0.28);
 	// the film: the same picture smeared up and down the screen, as a wet road stretches a light into a streak
 	if (film > 0.004) {
 		vec3 acc = vec3(0.0);

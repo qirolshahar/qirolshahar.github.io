@@ -231,12 +231,20 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	var glass := _st(parts, "glass")
 	var glow := _st(parts, "glow")
 	var adp := _st(parts, "ad")
-	var frame := K.lin("2a3a4a")
+	var frame := K.lin("243340")
 	var L := 4.4
 	var D := 1.6
 	var H := 2.55
 	# paving slab under it
 	K.box(matte, Vector3(0, 0.01, 0), Vector3(L + 0.4, 0.02, D + 0.6), K.lin("9c958a"))
+	# Tactile boarding edge and four recessed joints in the concrete.
+	for j in 18:
+		var xx:float=-2.975+0.35*j
+		K.box(matte,Vector3(xx,0.013,1.94),Vector3(0.343,0.023,0.336),K.lin(["d9ad53","dbb55d","d1a651"][j%3]))
+		for z in [1.843,1.94,2.037]:
+			K.box(matte,Vector3(xx,0.028,z),Vector3(0.285,0.008,0.027),K.lin("e4bf6d"))
+	for x in [-1.8,-0.6,0.6,1.8]:
+		K.box(matte,Vector3(x,0.0205,0),Vector3(0.011,0.002,2.19),K.lin("594f43"))
 	# posts
 	for x in [-L / 2 + 0.06, L / 2 - 0.06]:
 		for z in [-D / 2 + 0.06, D / 2 - 0.25]:
@@ -245,8 +253,32 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	# curved-looking roof: a slab, a thick fascia at the front with the stop name, a rain gutter at the back
 	K.box(paint, Vector3(0, H + 0.06, 0.05), Vector3(L + 0.3, 0.08, D + 0.5), frame)
 	K.box(paint, Vector3(0, H + 0.02, D / 2 + 0.28), Vector3(L + 0.3, 0.26, 0.06), frame)
-	K.box(glow, Vector3(0, H + 0.02, D / 2 + 0.315), Vector3(1.6, 0.14, 0.01), K.lin("f2c94c"))
+	# Shared illuminated fascia. Build the lettering once per shelter mesh.
+	var title:=TextMesh.new()
+	title.text="AVTOBUS  BEKATI"
+	title.font=ThemeDB.fallback_font
+	title.font_size=64
+	title.pixel_size=0.00265
+	title.depth=0.008
+	var legend:=_st(parts,"legend")
+	legend.append_from(title,0,Transform3D(Basis(),Vector3(0,H+0.02,D/2+0.319)))
+	for edge in [-1,1]:
+		K.box(glow,Vector3(edge*1.68,H+0.02,D/2+0.315),Vector3(1.11,0.034,0.01),K.lin("f3bf44"))
 	K.box(paint, Vector3(0, H + 0.0, -D / 2 - 0.19), Vector3(L + 0.3, 0.1, 0.12), frame)
+	# Slatted soffit, recessed strips, drainage pipe and steel shoes.
+	for j in 12:
+		K.box(paint,Vector3(0,2.547,-0.81+j*0.155),Vector3(4.49,0.045,0.103),K.lin("956344"))
+	for x in [-1.12,1.12]:
+		K.box(glow,Vector3(x,2.516,0.59),Vector3(1.92,0.018,0.055),K.lin("fff2ce"))
+		for j in [-1,1]:
+			for y in [0.31,2.27]:
+				K.box(steel,Vector3(x+0.91*j,y,-0.74),Vector3(0.16,0.052,0.087),K.lin("a2a7ad"))
+	for x in [-2.14,2.14]:
+		for z in [-0.74,0.55]:
+			K.box(steel,Vector3(x,0.068,z),Vector3(0.191,0.094,0.196),frame)
+			for a in [-1,1]:
+				K.tube(steel,Vector3(x+0.067*a,0.105,z),Vector3(x+0.067*a,0.137,z),0.018,0.018,6,K.lin("838786"),0.0)
+	K.tube(steel,Vector3(2.06,0.12,-0.87),Vector3(2.06,2.55,-0.87),0.046,0.046,10,frame,0.0)
 	# glass: the back wall in two panes and one side
 	for x in [-L / 4, L / 4]:
 		K.box(glass, Vector3(x, 0.15 + (H - 0.35) / 2, -D / 2 + 0.06), Vector3(L / 2 - 0.12, H - 0.35, 0.02), K.lin("c8dbe6"))
@@ -255,17 +287,21 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	K.box(glass, Vector3(-L / 2 + 0.06, 0.15 + (H - 0.35) / 2, -0.1), Vector3(0.02, H - 0.35, D - 0.4), K.lin("c8dbe6"))
 	# the advert light box on the other end, double sided
 	var ac := Vector3(L / 2 - 0.06, 1.2, -0.1)
-	K.box(paint, ac, Vector3(0.16, 1.95, 1.28), K.lin("dfe3e6"))
+	var poster := (ad as StandardMaterial3D).albedo_texture
+	var hh := minf(0.88,0.56*poster.get_height()/float(poster.get_width()))
+	K.box(paint, ac, Vector3(0.16, 1.95, 1.28), frame)
+	for pos_y in [-hh-0.038,hh+0.038]:
+		K.box(steel,ac+Vector3(0,pos_y,0),Vector3(0.18,0.042,1.15),K.lin("677880"))
 	for s in [-1.0, 1.0]:
 		var x: float = ac.x + s * 0.085
 		var n := Vector3(s, 0, 0)
-		var y0: float = ac.y - 0.88
-		var y1: float = ac.y + 0.88
+		var y0: float = ac.y - hh
+		var y1: float = ac.y + hh
 		var z0: float = ac.z - 0.56
 		var z1: float = ac.z + 0.56
 		# uv: the ad picture (the code is not used by this material)
 		var pts := [Vector3(x, y0, z0 if s > 0 else z1), Vector3(x, y0, z1 if s > 0 else z0), Vector3(x, y1, z1 if s > 0 else z0), Vector3(x, y1, z0 if s > 0 else z1)]
-		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		var uvs := [Vector2(1, 1), Vector2(0, 1), Vector2(0, 0), Vector2(1, 0)]
 		for tri in [[0, 1, 2], [0, 2, 3]]:
 			var a: Vector3 = pts[tri[0]]
 			var b: Vector3 = pts[tri[1]]
@@ -285,6 +321,15 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	# route map on the back glass
 	K.box(glow, Vector3(-1.1, 1.55, -D / 2 + 0.085), Vector3(0.7, 0.9, 0.01), K.lin("eaf1f5"))
 	K.box(glow, Vector3(-1.1, 1.85, -D / 2 + 0.09), Vector3(0.7, 0.14, 0.01), K.lin("1d63b8"))
+	# The schematic is mounted above the bench, on the public side.
+	for j in 3:
+		var route_color:=K.lin(["186388","cf6f34","367f60"][j])
+		var xx:float=-1.34+0.221*j
+		K.box(glow,Vector3(xx,1.462,-0.701),Vector3(0.018,0.553,0.007),route_color)
+		for n in 5:
+			var yy:=1.21+0.122*n
+			K.box(glow,Vector3(xx,yy,-0.694),Vector3(0.045,0.042,0.012),route_color)
+			K.box(glow,Vector3(xx+0.089,yy,-0.697),Vector3(0.103,0.017,0.006),frame)
 	# bus stop flag on its own pole at the front corner
 	var fp := Vector3(-L / 2 - 0.45, 0, D / 2 + 0.1)
 	K.tube(steel, fp, fp + Vector3(0, 3.0, 0), 0.04, 0.04, 6, K.lin("b8bec4"))
@@ -292,9 +337,38 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	K.box(glow, fp + Vector3(0, 2.7, 0.022), Vector3(0.36, 0.36, 0.005), K.lin("ffffff"))
 	K.box(glow, fp + Vector3(0, 2.7, 0.026), Vector3(0.24, 0.26, 0.005), K.lin("1d63b8"))
 	K.box(paint, fp + Vector3(0, 2.25, 0), Vector3(0.5, 0.3, 0.04), K.lin("f2c94c"))
-	# a bin by the shelter
-	K.tube(steel, Vector3(L / 2 + 0.45, 0, 0.3), Vector3(L / 2 + 0.45, 0.85, 0.3), 0.22, 0.24, 10, K.lin("4a555f"))
-	return finish(parts, {"ad": ad})
+	# Move the bin beside the rear corner so that it clears the ad on the pavement.
+	var foot:=Vector3(2.92,0,-0.96)
+	var alloy:=K.lin("98a1a5")
+	K.tube(matte,foot,foot+Vector3.UP*0.094,0.222,0.212,20,frame)
+	K.tube(paint,foot+Vector3.UP*0.078,foot+Vector3.UP*0.76,0.188,0.216,24,K.lin("28363a"))
+	for j in 18:
+		var axis:=Vector3(cos(j*TAU/18),0,sin(j*TAU/18))
+		K.tube(paint,foot+axis*0.193+Vector3.UP*0.103,foot+axis*0.218+Vector3.UP*0.755,0.028,0.032,6,K.lin(["a57952","936943","805736"][j%3]))
+	for y in [0.114,0.741,0.804]:
+		var radius:=0.233 if y<0.3 else 0.253
+		K.tube(steel,foot+Vector3.UP*y,foot+Vector3.UP*(y+0.043),radius,radius,24,alloy)
+	K.tube(matte,foot+Vector3.UP*0.845,foot+Vector3.UP*0.851,0.202,0.202,24,K.lin("090d10"))
+	for s in [-1,1]:
+		var pole:Vector3=foot+Vector3.RIGHT*0.217*s
+		K.tube(paint,pole+Vector3.UP*0.75,pole+Vector3.UP*0.995,0.016,0.016,8,frame)
+	K.tube(paint,foot+Vector3.UP*0.982,foot+Vector3.UP*1.043,0.277,0.18,24,frame)
+	# Where the poles meet the concrete add anchors, base plates and washers.
+	K.tube(paint,fp,fp+Vector3.UP*0.14,0.104,0.064,14,frame)
+	for j in 4:
+		var bolt:=fp+Vector3(0.105*cos(j*PI/2),0.02,0.105*sin(j*PI/2))
+		K.tube(steel,bolt,bolt+Vector3.UP*0.038,0.022,0.022,6,alloy)
+	# Pictogram: windscreen, running lights and tyres.
+	K.box(glow,fp+Vector3(0,2.734,0.031),Vector3(0.191,0.101,0.006),K.lin("ffffff"))
+	for s in [-1,1]:
+		K.box(glow,fp+Vector3(0.079*s,2.554,0.032),Vector3(0.032,0.048,0.009),frame)
+		K.disc(glow,fp+Vector3(0.077*s,2.611,0.033),Vector3.BACK,0.016,9,K.lin("fffac2"))
+	var letters:=StandardMaterial3D.new()
+	letters.albedo_color=Color("fff1c7")
+	letters.emission_enabled=true
+	letters.emission=Color("ffd98e")
+	letters.emission_energy_multiplier=0.68
+	return finish(parts, {"ad": ad,"legend":letters})
 
 
 ## an advert material: the picture, lit from inside
@@ -304,8 +378,9 @@ static func ad_material(tex: Texture2D) -> Material:
 	m.emission_enabled = true
 	m.emission_texture = tex
 	m.emission = Color(1, 1, 1)
-	m.emission_energy_multiplier = 0.55
-	m.roughness = 0.15
+	m.emission_energy_multiplier = 0.36
+	m.roughness = 0.41
+	m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 
 

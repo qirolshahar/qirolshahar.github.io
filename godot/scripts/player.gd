@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## The player on foot: a Rocketbox person moved by real motion-capture clips (Loco): idle, walk, run and sprint
 ## blended by speed with the feet in step, a jump that crouches, pushes off, flies and lands, and a lean into turns.
 
+const ACTOR_LAYER := 1 << 17
 const WALK := 1.45
 const RUN := 3.8
 const SPRINT := 5.8
@@ -19,6 +20,11 @@ var _jump_wait := -1.0     ## a standing jump: the crouch before the push off
 var _air_t := 0.0
 var _lean := 0.0
 var _prev_yaw := 0.0
+var _yaw_rate := 0.0
+var _gaze := 0.0
+var _still_for := 0.0
+const GestureLayer = preload("res://scripts/gesture_layer.gd")
+var _posture:GestureLayer
 var look := "rb_m07"            ## which person model the player wears (the clothes shop changes it)
 var yaw := 0.0
 var cam_yaw := 0.0
@@ -74,6 +80,7 @@ func swap_model(name: String) -> Node3D:
 	mm = Mocap.Player.new(skel) if skel and Mocap.ready and OS.get_environment("MOVE_OLD") != "1" else null
 	feet = FootLock.new(skel) if mm else null
 	loco = Loco.Player.new(skel, true) if skel and Loco.ready else null
+	_posture=GestureLayer.new(skel) if skel and loco else null
 	look = name
 	return old
 
@@ -84,7 +91,50 @@ func _fit_model() -> void:
 		fit_rig(model, skel, self)
 
 
+# Keep the original photographs, alpha cutouts and bone weights. Share one
+# surface per imported material across the whole pedestrian pool.
+static var _outfits := {}
+static var _damp := 0.0
+
+static func set_dampness(value: float) -> void:
+	if absf(value-_damp)<0.008 and value!=0.0:return
+	if value==_damp:return
+	_damp=value
+	for item in _outfits.values():
+		item.set_shader_parameter("damp", value)
+
+
+static func dress_surfaces(m: Node3D) -> void:
+	for mesh_node in m.find_children("*", "MeshInstance3D", true, false):
+		var piece := mesh_node as MeshInstance3D
+		if not piece.mesh:
+			continue
+		for i in piece.mesh.get_surface_count():
+			var src := piece.mesh.surface_get_material(i) as StandardMaterial3D
+			if not src or not src.albedo_texture:
+				continue
+			var name_lc := src.resource_name.to_lower()
+			var face := name_lc.ends_with("_head")
+			if not face and not name_lc.ends_with("_body"):
+				continue
+			if not _outfits.has(src):
+				var surface := ShaderMaterial.new()
+				surface.shader = preload("res://shaders/portrait.gdshader")
+				surface.set_shader_parameter("diffuse_map", src.albedo_texture)
+				if src.normal_texture:
+					surface.set_shader_parameter("detail_map", src.normal_texture)
+				surface.set_shader_parameter("grain", load("res://assets/tex/track_grain.png"))
+				surface.set_shader_parameter("skin", face)
+				surface.set_shader_parameter("eyelids",name_lc in ["m013_head","m004_head","f005_head"])
+				surface.set_shader_parameter("phase_offset",float(name_lc.hash()%1300)*0.01)
+				surface.set_shader_parameter("damp", _damp)
+				_outfits[src] = surface
+			piece.layers |= ACTOR_LAYER
+			piece.set_surface_override_material(i, _outfits[src])
+
+
 static func fit_rig(m: Node3D, sk: Skeleton3D, holder: Node) -> void:
+	dress_surfaces(m)
 	var head := sk.find_bone("Head")
 	var toe := sk.find_bone("LeftToeBase")
 	if head < 0 or toe < 0:
@@ -127,6 +177,10 @@ func _physics_process(dt: float) -> void:
 		want = Vector3.ZERO
 		model.rotation.y = yaw
 		_pitch = 0.0
+		_yaw_rate=0.0
+		_prev_yaw=yaw
+		_gaze=0.0
+		if feet:feet.reset()
 		_stop_armed = false
 		return
 	var input := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
@@ -143,11 +197,17 @@ func _physics_process(dt: float) -> void:
 	var hv := Vector3(velocity.x, 0, velocity.z)
 	var hv0 := hv
 	# a sharp turn back at a run: plant the feet, slow right down and turn, rather than sliding round in a wide arc
-	var err := 0.0
-	if want.length() > 0.3 and not aim_lock and not auto:
-		err = absf(wrapf(atan2(want.x, want.z) - yaw, -PI, PI))
-		if err > 2.0 and hv.length() > 2.6:
-			want *= 0.15
+	var moving:=want.length()>0.1
+	var desired:=atan2(want.x,want.z) if moving else yaw
+	var gap:=wrapf(desired-yaw,-PI,PI)
+	if absf(gap)>3.12 and absf(_yaw_rate)>0.1:
+		gap=signf(_yaw_rate)*absf(gap)
+	_gaze=0.0
+	if moving and not aim_lock and not auto:
+		_gaze=gap*0.64
+		# Brake before pushing off in the reverse direction. Preserve the
+		# requested heading even when the horizontal speed reaches zero.
+		want*=1.0-smoothstep(0.68,2.26,absf(gap))
 	# stairs and slopes: a little slower going up a flight, a touch slower going down
 	var up_k := 0.0
 	if is_on_floor():
@@ -157,7 +217,11 @@ func _physics_process(dt: float) -> void:
 			up_k = -want.normalized().dot(downhill) * clampf((0.97 - fn.y) / 0.12, 0.0, 1.0)
 			want *= 1.0 - 0.22 * maxf(up_k, 0.0) - 0.08 * maxf(-up_k, 0.0)
 	var accel := 9.0 if want.length() > 0.1 else 11.0
-	hv = hv.lerp(want, 1.0 - exp(-accel * dt))
+	# Limit changes in horizontal momentum, especially while airborne.
+	var cap := 21.0 if hv.dot(want - hv) < 0.0 else 14.0
+	if not is_on_floor():
+		cap = 4.5
+	hv = hv.move_toward(hv.lerp(want, 1.0 - exp(-accel * dt)), cap * dt)
 	velocity.x = hv.x
 	velocity.z = hv.z
 	var floor_now := is_on_floor()
@@ -192,12 +256,16 @@ func _physics_process(dt: float) -> void:
 		yaw = lerp_angle(yaw, auto_face, 1.0 - exp(-9.0 * dt))
 	elif aim_lock:
 		yaw = lerp_angle(yaw, cam_yaw + PI, 1.0 - exp(-16.0 * dt))
-	elif want.length() > 0.3:
-		var target := atan2(want.x, want.z)
-		var turn_rate := lerpf(7.0, 4.5, clampf(hv.length() / SPRINT, 0.0, 1.0))
-		# a big change of direction is made quickly, more so from a standstill (no slow moonwalk round)
-		turn_rate += 9.0 * clampf((err - 0.6) / 1.6, 0.0, 1.0) + 5.0 * clampf(1.0 - hv.length() / 1.5, 0.0, 1.0)
-		yaw = lerp_angle(yaw, target, 1.0 - exp(-turn_rate * dt))
+	elif moving:
+		var cap_rate:=lerpf(8.8,5.9,smoothstep(1.3,5.8,hv.length()))
+		var rate:=clampf(gap*10.0,-cap_rate,cap_rate)
+		_yaw_rate=move_toward(_yaw_rate,rate,dt*48.0)
+		var delta:=_yaw_rate*dt
+		if delta*gap>0.0 and absf(delta)>=absf(gap):
+			delta=gap
+			_yaw_rate=0.0
+		yaw=wrapf(yaw+delta,-PI,PI)
+	if not moving or aim_lock or (auto and face_lock):_yaw_rate=0.0
 	# lean into a turn the faster it is run, as people do
 	var yr := wrapf(yaw - _prev_yaw, -PI, PI) / maxf(dt, 0.001)
 	_prev_yaw = yaw
@@ -260,16 +328,23 @@ func _process(dt: float) -> void:
 			var l := Basis(Vector3.UP, -yaw) * hv.normalized()
 			side = Vector2(-l.x, maxf(-l.z, 0.0))
 		loco.side = loco.side.lerp(side, 1.0 - exp(-8.0 * dt))
+		loco.expression=move_toward(loco.expression,0.0 if hold or aim_lock else 1.0,dt*5.0)
 		loco.tick(dt, hv.length(), is_on_floor(), velocity.y)
 		if mm:
 			var ground := is_on_floor() and not hold and not aim_lock and loco.air_w < 0.05 and loco.land_w < 0.05 \
 				and loco.jump == 0
 			mm.interval = 0.1
-			mm.tick(dt, yaw, hv, want, hv.length(), ground)
+			# Leave a complete braking step before allowing the long idle
+			# take to play without reselection of the same few poses.
+			_still_for=_still_for+dt if ground and hv.length()<0.12 and want.length()<0.1 else 0.0
+			mm.tick(dt, yaw, hv, want, hv.length(), ground and _still_for<0.36 and maxf(hv.length(),want.length())<2.3)
 			_mm_on = mm.w
 			if feet:
-				feet.weight = mm.w if ground else 0.0
-				feet.tick(dt, global_position.y)
+				feet.weight = 1.0 if ground else 0.0
+				feet.tick(dt, global_position.y,hv.length())
+		if _posture:
+			var enabled:=not aim_lock and not hold and is_on_floor() and loco.jump==0
+			_posture.tick(dt,hv.length(),yaw,_gaze,1.0 if enabled else 0.0)
 	elif mm:
 		mm.interval = 0.1
 		mm.tick(dt, yaw, hv, want, hv.length(), true)

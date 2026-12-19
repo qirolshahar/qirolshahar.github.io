@@ -5,6 +5,9 @@ shader_type spatial;
 // kind: 0 render/plaster, 0.33 brick, 0.66 glass-and-panel office.
 render_mode cull_back;
 
+uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_grain : filter_linear_mipmap, repeat_enable;
 uniform float kind = 0.0;
 uniform float floor_h = 3.1;
 uniform float ground_h = 4.6;
@@ -98,19 +101,37 @@ void fragment() {
 				float lum = dot(ph, vec3(0.3, 0.59, 0.11));
 				// dark parts of the photo are glass: they mirror the sky and the street
 				float glass = clamp(gloss + (1.0 - smoothstep(0.08, 0.3, lum)) * 0.5, 0.0, 1.0);
-				rough = mix(0.85, 0.12, glass);
+				// Streaks below parapets and dust gathering beneath each sill.
+				float course=fract((m.y-ground_h)/floor_h);
+				float sill_dust=1.0-smoothstep(0.0,0.35,course);
+				float runoff=noise(vec2(6.8*m.x+bid,0.29*m.y));
+				float mineral=noise(m*vec2(0.39,0.083)+bid);
+				float weathering=(sill_dust*0.22+0.16*mineral)*runoff;
+				col*=1.0-weathering*(1.0-0.56*glass);
+				rough = mix(0.85, 0.12, glass)+weathering*0.21;
 				metal = 0.15 * glass;
 				vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 				vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 				float fres = 0.15 + 0.85 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-				emis += sky_refl(reflect(-wv, wn)) * fres * glass * 0.45 * (1.0 - night * 0.8);
+				vec2 bay_id=floor(vec2(m.x/bay,(m.y-ground_h)/floor_h));
+				vec2 warp=vec2(hash(bay_id+bid),hash(bay_id+bid+8.7))-0.5;
+				vec3 glass_n=normalize(wn+vec3(warp.x,warp.y,-warp.x)*0.028);
+				vec3 reflected = reflect(-wv, glass_n);
+				vec2 pano_uv = vec2(atan(reflected.x, -reflected.z) / 6.2831853 + 0.5,
+					0.5 - asin(clamp(reflected.y, -1.0, 1.0)) / 3.1415927);
+				vec3 opposite = textureLod(panorama, pano_uv, 1.8).rgb;
+				float horizon = 1.0 - smoothstep(0.12, 0.69, abs(reflected.y));
+				vec3 skyline = mix(sky_refl(reflected), opposite, horizon * 0.88);
+				float shade = hash(floor(vec2(m.x / bay,(m.y-ground_h) / floor_h)) + bid);
+				col *= mix(1.0, 0.58 + 0.47 * shade, glass);
+				emis += skyline * fres * glass * 0.69 * (1.0 - night * 0.88);
 				vec3 fe = texture(facade_emission, uv).rgb;
 				if (more_lit && night > 0.01) {
 					// v74: the photo repeats, so the same windows would be lit in every tile. Cut it into rooms
 					// (about a window bay by a storey) and decide per room, per building: a few of the photo's lit
 					// rooms go dark, and about half of the dark glass gets its own lamp - warm, office-white or
 					// the blue of a TV - so a night block reads as lived in, not as one pattern stamped over.
-					vec2 cells = max(floor(tile / vec2(3.3, 3.2) + 0.5), vec2(1.0));
+					vec2 cells = max(floor(tile / vec2(bay, floor_h) + 0.5), vec2(1.0));
 					vec2 cq = vec2(uv.x, (m.y - ground_h) / tile.y) * cells;
 					vec2 cid = floor(cq) + vec2(bid, floor(bid * 1.37));
 					vec2 cf = fract(cq);
@@ -122,10 +143,10 @@ void fragment() {
 					float fl = dot(textureLod(facade_emission, uv, 4.0).rgb, vec3(0.333));
 					float lumb = dot(textureLod(facade_albedo, uv, 4.0).rgb, vec3(0.3, 0.59, 0.11));
 					float glass_b = clamp(gloss + (1.0 - smoothstep(0.08, 0.3, lumb)) * 0.5, 0.0, 1.0);
-					float room = step(0.48, hc) * (1.0 - smoothstep(0.04, 0.18, fl));
+					float room = step(0.59, hc) * (1.0 - smoothstep(0.04, 0.18, fl));
 					vec3 tint = hc > 0.93 ? vec3(0.5, 0.66, 1.0) : (hc > 0.8 ? vec3(0.95, 0.94, 0.88) : vec3(1.0, 0.74, 0.45));
-					float edge = smoothstep(0.02, 0.1, cf.x) * smoothstep(0.98, 0.9, cf.x) * smoothstep(0.04, 0.14, cf.y) * smoothstep(0.96, 0.86, cf.y);
-					emis += tint * room * edge * smoothstep(0.15, 0.45, glass_b) * night * (0.45 + 0.4 * hash(cid + 7.7));
+					float edge = smoothstep(0.02, 0.1, cf.x) * (1.0 - smoothstep(0.9, 0.98, cf.x)) * smoothstep(0.04, 0.14, cf.y) * (1.0 - smoothstep(0.86, 0.96, cf.y));
+					emis += tint * room * edge * smoothstep(0.15, 0.45, glass_b) * night * (0.25 + 0.42 * hash(cid + 7.7)) * (0.23 + 0.77 * smoothstep(0.025,0.46,lum));
 				} else {
 					emis += fe * (0.03 + night * 0.9);
 				}
@@ -177,11 +198,55 @@ void fragment() {
 				col *= 1.0 - under * 0.06 * (1.0 + q.y / 1.6);
 			}
 		}
+		if (cust.a > 0.65 && cust.a < 0.8) {
+			metal = 0.62;
+			rough = 0.32;
+		}
 		if (cust.a > 0.8) {
 			col = cust.rgb;
 			rough = 0.6;
 			metal = 0.4;
 		}
+	}
+	// Material in metres on blind walls, plinths and window reveals.
+	if(is_roof<0.5 && cust.a<0.64 && dist<125.0){
+		float lod=1.0-smoothstep(55.0,125.0,dist);
+		float substrate=(photo_wall && m.y>ground_h)?0.18:1.0;
+		vec2 local=m+vec2(bid*0.93,0.0);
+		float dust=texture(wall_grain,local*vec2(0.44,0.065)).r;
+		vec3 aggregate=texture(stone,local*vec2(0.18,0.23)).rgb;
+		float grain=texture(wall_grain,local*0.84).r;
+		float course_h=m.y<ground_h?0.59:floor_h/4.0;
+		vec2 size_m=vec2(1.22,course_h);
+		vec2 cell=m/size_m;
+		vec2 edge_m=abs(fract(cell+0.5)-0.5)*size_m;
+		float px=max(0.002,max(fwidth(m.x),fwidth(m.y)));
+		float seam=(1.0-smoothstep(0.002,0.009+px,min(edge_m.x,edge_m.y)))*min(1.0,0.012/px);
+		float block=hash(floor(cell)+bid);
+		float facing=kind<0.2 || m.y<ground_h?1.0:0.0;
+		float panel=0.83+0.11*block+0.16*dust-0.42*seam*facing;
+		float foot=1.0-smoothstep(0.0,0.83,m.y);
+		// Rain runoff collects below ledges and in recessed joints.
+		float runnel=texture(wall_grain,vec2(m.x*0.39,m.y*0.026)+bid*0.013).r;
+		float below=mod(ground_h+sill-m.y+floor_h*12.0,floor_h);
+		float stain=smoothstep(0.48,0.72,runnel)*(1.0-smoothstep(0.0,1.9,below));
+		panel*=1.0-0.21*stain-0.095*foot*dust;
+		float grit=0.76+0.32*grain+0.38*aggregate.r;
+		col*=mix(1.0,panel*grit*(1.0-0.31*foot),lod*substrate);
+		rough=clamp(rough+(grain-0.5)*0.28*substrate,0.11,0.98);
+		if(!photo_wall && cust.a<0.3 && m.y<ground_h){
+			vec3 r=reflect(normalize(wpos-CAMERA_POSITION_WORLD),normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz));
+			vec2 env_uv=vec2(atan(r.x,-r.z)/6.283185+0.5,0.5-asin(clamp(r.y,-1.0,1.0))/3.14159);
+			emis+=textureLod(panorama,env_uv,3.0).rgb*0.035*lod*(1.0-night);
+		}
+	}
+	// Dust at pavement level and subtle mineral colour differences between blocks.
+	if (cust.a < 0.3 && is_roof < 0.5) {
+		float base = 1.0 - smoothstep(0.0, 1.35, m.y);
+		float tint = fract(bid * 0.618034);
+		col *= mix(vec3(0.96, 0.985, 1.02), vec3(1.035, 1.0, 0.94), tint);
+		col *= mix(vec3(1.0), vec3(0.81, 0.78, 0.74), base);
+		rough = mix(rough, 0.88, base * 0.5);
 	}
 	ALBEDO = col;
 	ROUGHNESS = rough;

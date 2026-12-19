@@ -1,0 +1,160 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform sampler2D original : source_color, hint_default_white, filter_linear_mipmap_anisotropic;
+uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
+uniform mat4 to_body;
+uniform mat4 from_body;
+uniform vec3 crush;
+uniform float nose;
+uniform float roof;
+uniform float metal;
+uniform float rough;
+uniform bool glazing;
+uniform bool platen;
+varying float crease;
+uniform bool paint;
+uniform bool plate;
+uniform bool lamp;
+uniform bool brake_lamp;
+uniform bool braking;
+uniform vec2 side_depth;
+varying float strain;
+varying vec3 rest;
+// A stable pair of nearest crack nuclei on each pane. Rest coordinates
+// keep the damage attached to the glass throughout a replay.
+vec2 fracture(vec2 p){
+	vec2 id=floor(p);
+	vec2 q=fract(p);
+	float d1=9.0;
+	float d2=9.0;
+	float pick=0.0;
+	for(int y=-1;y<=1;y++){
+		for(int x=-1;x<=1;x++){
+			vec2 cell=vec2(float(x),float(y));
+			vec2 key=id+cell;
+			vec2 jitter=fract(sin(vec2(dot(key,vec2(27.51,86.23)),dot(key,vec2(39.23,11.1))))*13757.33);
+			vec2 delta=cell+0.12+jitter*0.76-q;
+			float d=dot(delta,delta);
+			if(d<d1){d2=d1;d1=d;pick=jitter.y;}
+			else{d2=min(d2,d);}
+		}
+	}
+	return vec2(sqrt(d2)-sqrt(d1),pick);
+}
+void vertex(){
+	vec3 p=(to_body*vec4(VERTEX,1.0)).xyz;
+	rest=p;
+	float front=smoothstep(0.05,nose,p.x);
+	float band=smoothstep(-0.42,nose-0.25,p.x);
+	float right_d=side_depth.y*smoothstep(-0.32,0.72,p.z);
+	float left_d=side_depth.x*smoothstep(-0.32,0.72,-p.z);
+	float dent=left_d+right_d;
+	float folds=sin(20.1*p.z+4.3*p.y)*cos(p.x*5.1);
+	float buckle=min(1.0,crush.x)*smoothstep(0.30,0.75,p.y);
+	float ridge=1.0-smoothstep(0.0,0.76,abs(p.x-0.61*nose+0.19*p.z*p.z));
+	float rib=11.3*p.x+2.7*p.z+1.4*sin(4.3*p.z+2.1*p.y);
+	float pleat=0.64-abs(sin(rib));
+	float hinge=sin(5.7*p.x-3.3*p.z+0.5*sin(13.2*p.y));
+	float lip=smoothstep(0.3,0.94,p.x/nose)*(1.0-smoothstep(0.93,1.0,p.x/nose));
+	float twist=buckle*lip;
+	p.x+=twist*(0.075*hinge+0.061*pleat);
+	p.y+=twist*(0.159*pleat+0.07*hinge+0.064*p.z);
+	p.z+=twist*0.07*hinge;
+	p.x-=crush.x*(front*0.78+band*0.22);
+	p.y+=buckle*(ridge*(0.36+0.19*pleat)+front*0.16*pleat);
+	p.z+=front*min(1.0,crush.x)*(0.14*sign(p.z)+0.11*pleat+0.04*folds);
+	float h=clamp(p.y/roof,0.0,1.0);
+	crease=0.0;
+	if(platen && crush.y>0.0){
+		// Layered crush zones. First shorten the roof rails and pillars,
+		// then buckle the doors. Preserve the sill during early contact.
+		float gap=roof-crush.y;
+		float q=crush.y/roof;
+		float sill=roof*0.17;
+		float belt=roof*0.595;
+		float floor_y=min(sill,gap*0.47);
+		float ledge=min(belt,floor_y+(gap-floor_y)*0.86);
+		float lower=clamp((rest.y-sill)/(belt-sill),0.0,1.0);
+		float upper=clamp((rest.y-belt)/(roof-belt),0.0,1.0);
+		float y=rest.y<sill?rest.y*floor_y/sill:mix(floor_y,ledge,lower);
+		y+=upper*(gap-ledge);
+		float hinge_a=1.0-abs(upper*2.0-1.0);
+		float hinge_b=1.0-abs(lower*2.0-1.0);
+		float lateral=clamp(rest.z*3.0,-1.0,1.0);
+		float pillar=hinge_a*smoothstep(0.0,0.41,q);
+		float door=hinge_b*smoothstep(0.32,0.75,q);
+		float wave=abs(sin(rest.x*6.1+rest.y*5.4+rest.z*1.6));
+		float kink=0.55-wave;
+		p.z+=lateral*(pillar*(0.18+0.21*kink)+door*(0.23+0.17*hinge));
+		p.x+=0.15*pillar*sin(3.4*rest.x+rest.z)+0.115*door*hinge;
+		float crown=smoothstep(0.77,0.995,h)*smoothstep(0.0,0.23,q);
+		float crimp=0.066*abs(pleat)*crown+0.085*kink*(pillar+door);
+		p.y=clamp(y-crimp,0.0,gap);
+		crease=clamp(pillar+door+0.31*crown,0.0,1.0)*wave;
+	}else{
+		p.y-=crush.y*pow(h,1.12);
+		p.z+=min(1.0,crush.y)*(0.19*sign(p.z)+0.075*folds)*sin(h*3.14159);
+		p.x+=crush.y*(0.15*sin(p.x*1.8)+0.05*folds)*h;
+	}
+	p.z-=(right_d-left_d)*(1.0+0.16*folds);
+	p.y+=dent*(0.12+0.07*pleat);
+	strain=clamp(crease*0.52+(front+0.22*ridge)*crush.x+h*crush.y+dent,0.0,1.0);
+	VERTEX=(from_body*vec4(p,1.0)).xyz;
+}
+void fragment(){
+	vec3 base=texture(original,UV).rgb*tint.rgb;
+	vec2 local_uv=vec2(rest.x+0.43*rest.z,rest.y+0.76*rest.z);
+	float grit=texture(grain,local_uv*0.86).r;
+	float scrape=smoothstep(0.40,0.95,strain)*smoothstep(0.50,0.68,texture(grain,local_uv*vec2(0.52,5.6)).r);
+	float dirt=(1.0-smoothstep(0.04,0.62,rest.y))*smoothstep(0.38,0.78,grit);
+	float split=0.0;
+	if(glazing && strain+crush.x*0.12>0.04){
+		vec2 pane=vec2(rest.x+0.72*rest.z,rest.y-0.3*rest.z);
+		vec2 crack=fracture(pane*vec2(10.0,12.0)+0.08*sin(pane.yx*58.0));
+		float fault=1.0-smoothstep(0.011,0.048,crack.x);
+		float damage=strain+0.14*crush.x;
+		if(platen)damage+=0.28*smoothstep(0.10,0.31,crush.y/roof);
+		split=fault*smoothstep(0.06,0.34,damage);
+		if(damage>0.42+crack.y*0.71) discard;
+	}
+	vec3 face=cross(dFdx(VERTEX),dFdy(VERTEX));
+	face=face/max(0.00000001,length(face));
+	if(dot(face,NORMAL)<0.0)face=-face;
+	NORMAL=normalize(mix(NORMAL,face,strain*0.82));
+	vec3 n=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
+	vec3 v=normalize((INV_VIEW_MATRIX*vec4(VIEW,0.0)).xyz);
+	float fres=pow(1.0-clamp(dot(n,v),0.0,1.0),4.0);
+	vec3 r=reflect(-v,n);
+	vec2 uv=vec2(atan(r.x,-r.z)/6.2831853+0.5,0.5-asin(clamp(r.y,-1.0,1.0))/3.141593);
+	vec3 env=textureLod(panorama,uv,1.12+strain*3.6).rgb;
+	env=mix(vec3(0.048,0.062,0.072),env,smoothstep(-0.35,0.08,r.y));
+	env*=vec3(0.80,0.90,1.0);
+	float coat=paint?0.085+0.37*fres:(glazing?0.19+0.44*fres:0.0);
+	float wheel_spray=(1.0-smoothstep(0.07,0.54,rest.y))*smoothstep(0.32,0.56,texture(grain,local_uv*vec2(1.1,3.3)).r);
+	if(paint) {
+		dirt=max(dirt,wheel_spray*0.81);
+		base*=0.91+0.075*grit;
+	}
+	if(glazing) base*=0.68;
+	ALBEDO=mix(mix(base,vec3(0.16,0.13,0.11),dirt*0.34),vec3(0.25,0.26,0.26),scrape*0.8);
+	float abrasion=smoothstep(0.25,0.8,strain)*smoothstep(0.35,0.78,grit);
+	if(paint){
+		ALBEDO=mix(ALBEDO,vec3(0.18,0.175,0.155),abrasion*0.62);
+		ALBEDO*=1.0-0.53*crease;
+		ALBEDO*=1.0-0.32*smoothstep(0.19,0.81,strain)*(1.0-abs(dot(NORMAL,VIEW)));
+	}
+	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape,0.04,1.0);
+	METALLIC=metal;
+	CLEARCOAT=paint?0.72:0.08;
+	CLEARCOAT_ROUGHNESS=0.12;
+	EMISSION=env*coat*(1.0-0.85*strain-0.12*dirt)+vec3(0.49,0.60,0.63)*split;
+	if(plate){
+		float screw=min(distance(UV*vec2(4.56,1.0),vec2(0.12,0.5)),distance(UV*vec2(4.56,1.0),vec2(4.44,0.5)));
+		ALBEDO=mix(vec3(0.1),base*0.8,smoothstep(0.023,0.041,screw));
+		EMISSION=base*0.075*(1.0-strain);
+	}
+	if(lamp) EMISSION=vec3(0.72,0.91,1.0)*(1.0-strain)*1.55;
+	if(brake_lamp) EMISSION=vec3(1.0,0.029,0.004)*(1.0-strain)*(braking?3.6:0.31);
+}

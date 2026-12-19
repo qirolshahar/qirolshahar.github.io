@@ -5,7 +5,7 @@ extends Node3D
 ## the road and red tail lights. Two shaders and a handful of draws for the whole city, so built-in graphics get the
 ## full night street too; DayNight keeps its few real lights for the lamps and cars right next to the player.
 
-const LAMP_COL := Color(1.0, 0.72, 0.42)
+const LAMP_COL := Color(1.0, 0.81, 0.59)
 const HEAD_COL := Color(1.0, 0.95, 0.85)
 const SHOP_COL := Color(1.0, 0.9, 0.75)
 const TAIL_COL := Color(1.0, 0.08, 0.04)
@@ -110,9 +110,9 @@ func _build_lamps() -> void:
 			if y < h.y - 7.0:
 				gy = y
 		pools.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
-		pools.set_instance_color(i, LAMP_COL * 0.55)
+		pools.set_instance_color(i, LAMP_COL * 0.24)
 		streaks.set_instance_transform(i, Transform3D(Basis(), Vector3(h.x, gy + 0.1, h.z)))
-		streaks.set_instance_color(i, LAMP_COL * 0.95)
+		streaks.set_instance_color(i, LAMP_COL * 0.62)
 		pools.set_instance_custom_data(i, Color(0, 0, 0, 0))
 		halos.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(2.6, 2.6, 2.6)), h - Vector3(0, 0.15, 0)))
 		halos.set_instance_color(i, LAMP_COL * 0.75)
@@ -213,7 +213,7 @@ func step() -> void:
 		# the beams' patch on the road ahead
 		var pb := Basis(b.x * hw * 2.6, b.y, fwd * 15.0)
 		pools.set_instance_transform(np, Transform3D(pb, xf * Vector3(0, 0.06, clen * 0.5 + 7.6)))
-		pools.set_instance_color(np, HEAD_COL * 0.4)
+		pools.set_instance_color(np, HEAD_COL * 0.27)
 		pools.set_instance_custom_data(np, Color(1, 0, 0, 0))
 		np += 1
 		# two headlights and two tail lights

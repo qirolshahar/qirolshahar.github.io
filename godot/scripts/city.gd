@@ -207,36 +207,21 @@ func _tex(name: String) -> Texture2D:
 
 
 func _make_materials() -> void:
-	var asphalt := StandardMaterial3D.new()
-	asphalt.albedo_texture = _tex("ph_asphalt_c.jpg")
-	asphalt.normal_enabled = true
-	asphalt.normal_texture = _tex("ph_asphalt_n.jpg")
-	asphalt.normal_scale = 0.5
-	# a lighter, slightly warm grey: sun-bleached city asphalt rather than fresh black tarmac
-	asphalt.albedo_color = Color(0.76, 0.75, 0.72)
-	asphalt.roughness = 0.92
-	asphalt.uv1_triplanar = true
-	asphalt.uv1_world_triplanar = true
-	asphalt.uv1_scale = Vector3(1, 1, 1) / 4.5
-	asphalt.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_mats["asphalt"] = asphalt
-
-	var pave := StandardMaterial3D.new()
-	pave.albedo_texture = _tex("ph_pave_c.jpg")
-	pave.normal_enabled = true
-	pave.normal_texture = _tex("ph_pave_n.jpg")
-	# warm, rosy paving slabs, as on a sunny southern boulevard
-	pave.albedo_color = Color(0.95, 0.96, 1.0)
-	pave.roughness = 0.85
-	pave.uv1_triplanar = true
-	pave.uv1_world_triplanar = true
-	pave.uv1_scale = Vector3(1, 1, 1) / 2.4
-	pave.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_mats["pave"] = pave
+	for key in ["asphalt","pave"]:
+		var surface:=ShaderMaterial.new()
+		surface.shader=preload("res://shaders/street_surface.gdshader")
+		surface.set_shader_parameter("stone",_tex("ph_%s_c.jpg"%key))
+		surface.set_shader_parameter("relief",_tex("ph_%s_n.jpg"%key))
+		surface.set_shader_parameter("detail_normal",_tex("asphalt_n.jpg"))
+		surface.set_shader_parameter("grain",_tex("track_grain.png"))
+		surface.set_shader_parameter("paved",key=="pave")
+		surface.set_shader_parameter("pitch_m",PITCH)
+		surface.set_shader_parameter("half_road",RH)
+		_mats[key]=surface
 
 	var grass := StandardMaterial3D.new()
 	grass.albedo_texture = _tex("grass_c.jpg")
-	grass.albedo_color = Color(0.8, 0.92, 0.66)
+	grass.albedo_color = Color(0.75, 0.79, 0.65)
 	grass.roughness = 0.95
 	grass.uv1_triplanar = true
 	grass.uv1_world_triplanar = true
@@ -246,7 +231,15 @@ func _make_materials() -> void:
 
 	var curb := StandardMaterial3D.new()
 	curb.albedo_color = Color(0.86, 0.86, 0.83)
-	curb.roughness = 0.8
+	curb.roughness = 0.84
+	curb.albedo_texture = _tex("pave_c.jpg")
+	curb.normal_enabled = true
+	curb.normal_texture = _tex("pave_n.jpg")
+	curb.normal_scale = 0.32
+	curb.uv1_triplanar = true
+	curb.uv1_world_triplanar = true
+	curb.uv1_scale = Vector3.ONE / 1.6
+	curb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_mats["curb"] = curb
 
 	var paint := StandardMaterial3D.new()
@@ -257,11 +250,29 @@ func _make_materials() -> void:
 	yellow.albedo_color = Color(0.95, 0.75, 0.15)
 	yellow.roughness = 0.7
 	_mats["yellow"] = yellow
+	# Traffic paint follows the aggregate below it, including the crosswalks.
+	for stripe in [paint, yellow]:
+		stripe.normal_enabled = true
+		stripe.normal_texture = _tex("ph_asphalt_n.jpg")
+		stripe.normal_scale = 0.42
+		stripe.uv1_triplanar = true
+		stripe.uv1_world_triplanar = true
+		stripe.uv1_scale = Vector3.ONE/4.5
+		stripe.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color(0.22, 0.23, 0.25)
 	metal.metallic = 0.6
 	metal.roughness = 0.45
+	# Surface wear stays fixed in metres across road markings and street furniture.
+	metal.uv1_triplanar = true
+	metal.uv1_world_triplanar = true
+	metal.uv1_scale = Vector3.ONE / 2.7
+	var wear := _tex("track_grain.png")
+	for material in [metal, paint, yellow]:
+		material.roughness_texture = wear
+		material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		material.roughness = 0.78 if material == metal else 1.0
 	_mats["metal"] = metal
 	var lamp := StandardMaterial3D.new()
 	lamp.albedo_color = Color(1, 0.95, 0.85)
@@ -807,6 +818,9 @@ func _building_vc_mat() -> Material:
 	if not _mats.has("bld_vc"):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/building.gdshader")
+		m.set_shader_parameter("skyline",load("res://textures/env/city_refl.jpg"))
+		m.set_shader_parameter("wall_detail",load("res://assets/tex/track_grain.png"))
+		m.set_shader_parameter("rooms",load("res://assets/tex/gl1_c.jpg"))
 		_mats["bld_vc"] = m
 	return _mats["bld_vc"]
 
@@ -996,6 +1010,7 @@ func _build_buildings() -> void:
 
 # ---------------------------------------------------------------- parks, trees, props
 ## Trees are drawn as MultiMeshes, one set per 3x3 blocks so the far ones can be culled.
+var _canopies := {}
 var _tree_parts := {}      ## kind -> Array of [Mesh, Transform3D, Material]
 var _tree_imp := {}        ## kind -> the tree's picture on crossed cards (v71), drawn past TREE_NEAR
 var TREE_NEAR := 135.0     ## blocks of trees whose middle is nearer than this are drawn in full 3D
@@ -1118,7 +1133,19 @@ func _flush_trees() -> void:
 				mm.set_instance_transform(i, (xfs[i] as Transform3D) * (part[1] as Transform3D))
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
-			mmi.material_override = part[2]
+			var material := part[2] as StandardMaterial3D
+			if material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+				if not _canopies.has(kind):
+					var crown := ShaderMaterial.new()
+					crown.shader = preload("res://shaders/canopy.gdshader")
+					var bounds := mm.mesh.get_aabb()
+					crown.set_shader_parameter("leaf_map", material.albedo_texture)
+					crown.set_shader_parameter("centre", bounds.get_center())
+					crown.set_shader_parameter("extent", bounds.size * 0.5)
+					_canopies[kind] = crown
+				mmi.material_override = _canopies[kind]
+			else:
+				mmi.material_override = material
 			mmi.visibility_range_end = near if imp != null else TREE_RANGE
 			mmi.visibility_range_end_margin = 20.0 if imp != null else 30.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
@@ -1192,17 +1219,49 @@ var _prop_xf := {}      ## "file|chunk" -> Array of Transform3D
 var _prop_body: StaticBody3D
 
 
+# The simplified street meshes predate the external texture pack. Bind their
+# original UVs to the same albedo, normal and packed AO/roughness/metal maps.
+static func _restore_prop(mesh: Mesh) -> void:
+	for i in mesh.get_surface_count():
+		var src := mesh.surface_get_material(i) as StandardMaterial3D
+		if not src or src.albedo_texture:
+			continue
+		var key := src.resource_name
+		if key == "wooden_picnic_table_table":
+			key = "wooden_picnic_table_top"
+		var prefix := "res://assets/props/textures/" + key
+		if not ResourceLoader.exists(prefix + "_diff_1k.jpg"):
+			continue
+		var mat := src.duplicate() as StandardMaterial3D
+		mat.albedo_texture = load(prefix + "_diff_1k.jpg")
+		mat.normal_enabled = true
+		mat.normal_texture = load(prefix + "_nor_gl_1k.jpg")
+		var arm := load(prefix + "_arm_1k.jpg") as Texture2D
+		mat.ao_enabled = true
+		mat.ao_texture = arm
+		mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		mat.roughness = 1.0
+		mat.roughness_texture = arm
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		mat.metallic = 1.0
+		mat.metallic_texture = arm
+		mat.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		mesh.surface_set_material(i, mat)
+
+
 func _prop_kind(file: String) -> Array:
 	if _prop_parts.has(file):
 		return _prop_parts[file]
 	var parts: Array = []
 	# v69: a lighter copy of the model (tools/make_lite_props.gd: same look, far fewer triangles) when there is one
 	var lite := "res://props_lite/" + file.get_basename() + ".scn"
-	var sc := load(lite if ResourceLoader.exists(lite) else "res://assets/props/" + file) as PackedScene
+	var sc := load(lite if light and ResourceLoader.exists(lite) else "res://assets/props/" + file) as PackedScene
 	if sc:
 		var holder := Node3D.new()
 		holder.add_child(sc.instantiate())
 		for mi in Car._meshes(holder):
+			_restore_prop((mi as MeshInstance3D).mesh)
 			parts.append([(mi as MeshInstance3D).mesh, Car._rel_xform(mi, holder)])
 		holder.free()
 	_prop_parts[file] = parts
@@ -1277,6 +1336,7 @@ func _lamp_mesh() -> Mesh:
 	return StreetKit.street_light_mesh(_mats["lamp"])
 
 
+var bakery_stops: Array[Transform3D] = []
 var _shelters: Array = []     ## [Transform3D, ad index]
 var bus_stops: Array = []     ## Transform3D of every shelter (+Z faces the road)
 var cafes: Array = []         ## [table position, pavement direction] of each pavement cafe
@@ -1302,17 +1362,18 @@ func _chunked_mm(mesh: Mesh, xfs: Array, range_end: float) -> void:
 		mmi.multimesh = mm
 		mmi.visibility_range_end = range_end
 		mmi.visibility_range_end_margin = 15.0
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if range_end>=120.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
 
 
 func _flush_street_kit() -> void:
-	var ads := ["ad_muzbek", "ad_nonvoy", "ad_tezkor"]
+	var ads := ["samarqand_non", "ad_nonvoy", "ad_tezkor"]
 	for ai in ads.size():
 		var list: Array = []
 		for sh in _shelters:
 			if sh[1] == ai:
 				list.append(sh[0])
+				if ai == 0: bakery_stops.append(sh[0])
 		if list.is_empty():
 			continue
 		var tex := load("res://assets/decals/%s.webp" % ads[ai]) as Texture2D
@@ -1421,6 +1482,12 @@ func _build_street_dressing() -> void:
 				# the shelter stands where the second verge tree was: no tree growing through its roof
 				if not verge_tree.is_empty():
 					_untree(verge_tree)
+				# Cut out the boarding area, including the grass tuft instances.
+				_verges.pop_back()
+				for bounds in [Vector2(39,43.65),Vector2(50.35,57)]:
+					var mid_stop:Vector3=o+dir*(bounds.x+bounds.y)*0.5-nrm*1.05+Vector3.UP*(SIDEWALK_H+0.012)
+					var side_basis:=Basis(Vector3.UP,atan2(dir.x,dir.z))
+					_verges.append(on_ground(Transform3D(side_basis*Basis.from_scale(Vector3(1.4,1,bounds.y-bounds.x)),mid_stop)))
 				var sp: Vector3 = lift(o + dir * 47.0 - nrm * 2.4 + Vector3(0, SIDEWALK_H, 0))
 				_shelters.append([Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp), _rng.randi() % 3])
 				bus_stops.append(Transform3D(Basis.looking_at(-nrm, Vector3.UP), sp))
@@ -1557,6 +1624,15 @@ func _build_street_dressing() -> void:
 
 ## night factor 0..1 lights the lamp heads
 func set_night(k: float) -> void:
+	if _mats.has("bld_vc"):
+		(_mats["bld_vc"] as ShaderMaterial).set_shader_parameter("night", k)
+	for crown in _canopies.values():
+		(crown as ShaderMaterial).set_shader_parameter("night", k)
+	for kind in _tree_parts:
+		var leaf := _leaf_mat_of(kind) as StandardMaterial3D
+		if leaf:
+			leaf.albedo_color = Color(0.55, 0.7, 0.42).lerp(Color(0.36, 0.45, 0.34), k)
+			leaf.backlight = Color(0.24, 0.28, 0.13).lerp(Color(0.065, 0.08, 0.05), k)
 	(_mats["lamp"] as StandardMaterial3D).emission_energy_multiplier = k * 6.0
 	if _mats.has("bush"):
 		(_mats["bush"] as ShaderMaterial).set_shader_parameter("night", k)

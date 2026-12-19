@@ -7,7 +7,7 @@ extends RefCounted
 
 const SRC := "res://assets/people/rb_m07.glb"
 const FPS := 30.0
-const CLIPS := ["Idle", "Walk", "Slouch walk", "Run", "Walk backwards", "Strafe left", "Strafe right",
+const CLIPS := ["Idle", "Look around", "Talk with gestures", "Walk", "Slouch walk", "Run", "Walk backwards", "Strafe left", "Strafe right",
 	"Jump start", "Jump (in air)", "Jump land", "Running jump"]
 ## the bones that the people in the street use (cheaper); the player uses every bone the clips move
 const LITE := ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftShoulder", "LeftArm", "LeftForeArm",
@@ -93,7 +93,8 @@ static func _real_loops(sk: Skeleton3D, xf: Transform3D, up_s: Vector3, metres: 
 	var shift := Vector3.ZERO      ## the capture keeps the feet under the body's centre; move the other clips to match
 	var first := true
 	for name in meta.loops:
-		if not clips.has(name):
+		# Retain the rig-native run. The alternate loop flips the ankles by up to 172 degrees in one frame.
+		if name=="Run" or not clips.has(name):
 			continue
 		var r: Array = meta.loops[name]
 		var a := int(r[0])
@@ -306,6 +307,12 @@ class Player:
 	var walk: Dictionary
 	var phase := 0.0
 	var idle_t := 0.0
+	var attention_time := 0.0
+	var idle_delay := 3.0
+	var speaking := false
+	var gesture_weight := 0.0
+	var gesture_t := 0.0
+	var expression := 1.0
 	var w_move := 0.0
 	var w_run := 0.0
 	var sprint := 0.0
@@ -333,7 +340,8 @@ class Player:
 		hips = idx[Loco.hips_b] if Loco.hips_b >= 0 else -1
 		walk = Loco.clips.get(walk_name, Loco.clips["Walk"])
 		phase = randf()
-		idle_t = randf() * 3.0
+		idle_t = randf() * float(Loco.clips["Idle"].len)
+		idle_delay=2.8+fmod(s.get_instance_id()%171,7.9)
 
 	## crouch and push off (the caller lifts the body after `crouch` seconds), or leap straight from a run
 	func start_jump(running: bool) -> void:
@@ -412,6 +420,18 @@ class Player:
 		if not lc.is_empty():
 			var land_len := float(lc.len) * (0.55 if speed > 1.0 else 0.9)
 			land_w = land_amt * clampf(1.0 - land_t / land_len, 0.0, 1.0) if land_t < land_len else 0.0
+		if speed>0.15 or not on_floor or speaking:
+			attention_time=move_toward(attention_time,0.0,dt*7.0)
+			idle_delay=maxf(idle_delay,2.6)
+		elif idle_delay>0.0:
+			idle_delay-=dt
+		else:
+			attention_time+=dt
+			if attention_time>=6.0:
+				attention_time=0.0
+				idle_delay=6.0+fmod(idle_t*1.71,9.0)
+		gesture_weight=move_toward(gesture_weight,1.0 if speaking else 0.0,dt*3.8)
+		if gesture_weight>0.0:gesture_t+=dt
 		_pose(speed, up_v)
 
 	func _pose(speed: float, up_v: float) -> void:
@@ -433,9 +453,18 @@ class Player:
 					air = Loco.clips["Running jump"]
 					air_time = clampf(0.16 + jump_t * 0.95, 0.16, 0.66)
 		var lc: Dictionary = Loco.clips["Jump land"]
+		var scan:Dictionary=Loco.clips.get("Look around",{})
+		var hands:Dictionary=Loco.clips.get("Talk with gestures",{})
+		var scan_w:=expression*0.75*smoothstep(0.0,0.62,attention_time)*(1.0-smoothstep(5.3,6.0,attention_time))
 		var sides := side.length() > 0.05 and w_run < 0.5
 		for b in use:
 			var q := Loco.loop_q(idle, idle_t / float(idle.len), b)
+			var bone:=Loco.bones[b]
+			if scan_w>0.001 and not scan.is_empty() and bone in ["Head","Neck"]:
+				var delta:=Loco.once_q(scan,attention_time,b)*Loco.rot(scan,0,b).inverse()
+				q=Quaternion.IDENTITY.slerp(delta,scan_w)*q
+			if gesture_weight>0.001 and not hands.is_empty() and (bone.ends_with("Arm") or bone.ends_with("Hand") or bone.ends_with("Shoulder")):
+				q=q.slerp(Loco.loop_q(hands,gesture_t/float(hands.len),b),gesture_weight*0.87)
 			if w_move > 0.005:
 				var m := Loco.loop_q(walk, ph_w, b)
 				if sides:

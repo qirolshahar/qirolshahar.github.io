@@ -126,7 +126,8 @@ func forward() -> Vector3:
 
 ## light: "g", "a" or "r" for this car's road; returns false when it left the city and should be recycled
 func tick(dt: float, light: String) -> bool:
-	var target := cruise
+	var grip := clampf(Car.grip_k, 0.7, 1.0)
+	var target := cruise * sqrt(grip)
 	if not turning:
 		var j := int(floor((s - City.ORG) / City.PITCH)) + (1 if dir > 0 else 0)
 		if dir < 0 and is_equal_approx(fposmod(s - City.ORG, City.PITCH), 0.0):
@@ -137,18 +138,29 @@ func tick(dt: float, light: String) -> bool:
 		var to_stop := dir * (stop_at - s) - length * 0.5
 		if light != "g" and to_stop > -0.5:
 			if light == "r" or to_stop > 6.0:
-				target = minf(target, maxf(0.0, to_stop) * 0.9)
+				var distance := maxf(0.0, to_stop)
+				target = minf(target, minf(distance * 1.35, sqrt(6.5 * grip * distance)))
 		if dir * (s - s_in) >= 0.0:
 			if not _begin_turn(j):
 				return false
 	# keep a gap to whatever is ahead
-	if gap < 40.0:
-		target = minf(target, maxf(0.0, gap - 2.5) * 1.1)
-	var acc := 3.0 if target > speed else 8.0
+	if turning and _next[0] != axis:
+		# Peak curvature of a symmetric quadratic corner occurs halfway through.
+		var radius := _p0.distance_to(_p1) * 0.7071
+		target = minf(target, sqrt(4.2 * grip * maxf(radius, 1.0)))
+	var clear := maxf(0.0, gap - 2.5)
+	target = minf(target, clear * grip / 1.25)
+	var acc := 2.7 * grip if target > speed else 4.5 * grip
+	if clear < speed * speed / (9.0 * grip) or turning:
+		acc = 8.0
 	speed = move_toward(speed, target, acc * dt)
 	stuck = stuck + dt if speed < 0.2 and target < 0.2 else 0.0
 	var step := speed * dt
 	if turning:
+		# Integrate distance along the Bezier so the car and its tyres agree.
+		var tangent := (_p1 - _p0).lerp(_p2 - _p1, _t)
+		var mid := minf(1.0, _t + 0.25 * step / maxf(tangent.length(), 0.01))
+		_len = maxf(0.01, 2.0 * (_p1 - _p0).lerp(_p2 - _p1, mid).length())
 		_t += step / _len
 		if _t >= 1.0:
 			turning = false
@@ -203,7 +215,6 @@ func _begin_turn(j: int) -> bool:
 	else:
 		var np0 := lane_pos(pick[0], pick[1], pick[2], 0.0)
 		_p1 = Vector3(np0.x, 0, _p0.z) if axis == 0 else Vector3(_p0.x, 0, np0.z)
-	_len = maxf(1.0, (_p0.distance_to(_p1) + _p1.distance_to(_p2)) * 0.92)
 	_next = [pick[0], pick[1], pick[2]]
 	_t = 0.0
 	turning = true

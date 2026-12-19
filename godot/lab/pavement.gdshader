@@ -1,0 +1,73 @@
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D skyline : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool frozen = false;
+uniform vec3 car_center;
+uniform float car_length;
+uniform float axle_spacing;
+uniform float car_yaw;
+uniform vec3 paint : source_color;
+varying vec3 wp;
+
+void vertex() {
+	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+}
+
+void fragment(){
+	vec2 p=wp.xz;
+	vec2 uv=(p+vec2(1.73,0.19))/6.75;
+	vec3 aggregate=texture(stone,uv).rgb;
+	vec3 patch_color=texture(stone,vec2(-uv.y,uv.x)*0.64).rgb;
+	float repairs=smoothstep(0.41,0.62,texture(grain,p/24.6).r);
+	aggregate=mix(aggregate,patch_color*0.73,repairs*0.64);
+	float grit=texture(grain,p/12.0).r;
+	float macro=texture(grain,p*vec2(0.023,0.032)).r;
+	float water=smoothstep(0.51,0.65,0.42*grit+0.58*macro);
+	float wet=frozen?0.92:0.23+0.75*water;
+	vec2 stone_n=texture(relief,uv).rg*2.0-1.0;
+	vec3 nw=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
+	vec3 view_dir=normalize((INV_VIEW_MATRIX*vec4(VIEW,0.0)).xyz);
+	vec3 n=normalize(nw+vec3(stone_n.x,0.0,stone_n.y)*mix(0.53,0.046,wet));
+	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
+	float fres=pow(1.0-clamp(dot(n,view_dir),0.0,1.0),3.0);
+	vec3 ray=reflect(-view_dir,n);
+	vec2 env_uv=vec2(atan(ray.x,-ray.z)/6.2831853+0.5,0.5-asin(clamp(ray.y,-1.0,1.0))/3.141593);
+	vec3 sky=textureLod(skyline,env_uv,3.8-2.3*wet).rgb;
+	// A blurred contact reflection. Fade out when the vehicle leaves the surface.
+	vec3 q=car_center-wp;
+	float c=cos(car_yaw),sn=sin(car_yaw);
+	mat2 local=mat2(vec2(c,sn),vec2(-sn,c));
+	vec2 mirror=local*(q.xz-ray.xz*(q.y+0.47)/max(0.09,ray.y));
+	float region=length(mirror/vec2(car_length*0.47,1.08));
+	float shadow=(1.0-smoothstep(0.68,1.29,region))*(1.0-smoothstep(0.15,1.6,abs(q.y)));
+	vec3 image_color=mix(sky*vec3(0.67,0.76,0.85),paint*0.52,shadow);
+	float line=abs(abs(p.y+0.07*sin(p.x*0.11))-0.77);
+	float rubber=(1.0-smoothstep(0.078,0.135,line))*smoothstep(0.24,0.59,macro);
+	float seam=1.0-smoothstep(0.008,0.036+fwidth(p.x),abs(mod(p.x+3.3,17.0)-8.5));
+	vec3 base=aggregate*vec3(0.64,0.71,0.78)*(0.84+0.23*grit+0.18*macro);
+	if(frozen){
+		float frost=smoothstep(0.47,0.75,0.65*grit+0.35*macro);
+		base=mix(vec3(0.12,0.25,0.34),vec3(0.52,0.69,0.79),frost);
+	}
+	vec2 body=abs(local*q.xz);
+	float under=length(body/vec2(max(0.6,car_length*0.51),1.06));
+	float contact=(1.0-smoothstep(0.47,1.42,under))*(1.0-smoothstep(0.18,1.42,abs(q.y)));
+	vec2 tire=(body-vec2(axle_spacing*0.5,0.76))/vec2(0.37,0.22);
+	float occlusion=(1.0-smoothstep(0.17,1.3,length(tire)))*(1.0-smoothstep(0.04,0.38,abs(q.y)));
+	base*=1.0-contact*0.46;
+	base*=1.0-0.69*occlusion;
+	if(frozen){
+		float etch=texture(grain,p*vec2(0.28,5.7)).r;
+		float grooves=smoothstep(0.57,0.75,etch)*(0.23+0.77*rubber);
+		float bubbles=smoothstep(0.62,0.79,texture(grain,p*4.2).r);
+		base=mix(base,vec3(0.78,0.88,0.91),grooves*0.51+bubbles*0.24);
+		wet-=0.29*grooves+0.13*bubbles;
+	}
+	ALBEDO=base*(1.0-0.33*rubber-0.26*seam)*(1.0-wet*0.38);
+	ROUGHNESS=mix(0.86,0.12,wet)+rubber*0.075;
+	SPECULAR=0.38;
+	EMISSION=image_color*(0.15+0.52*fres)*wet*wet*(1.0-0.89*occlusion);
+}

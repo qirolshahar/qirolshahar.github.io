@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 uniform sampler2D asphalt_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float width = 16.0;
 uniform float lanes = 1.0;   // 1: a dashed line between the two lanes each way
 uniform float wet = 0.0;     // rain: darker and glossy, so it mirrors the sky
@@ -21,6 +22,12 @@ float band(float x, float c, float w) {
 
 void fragment() {
 	vec3 col = texture(asphalt_tex, wpos.xz / 4.5).rgb * vec3(0.66, 0.67, 0.7);
+	// Second scale breaks up the repeating asphalt and carries wear across paint.
+	vec2 st = wpos.xz;
+	float grain = dot(col, vec3(0.3, 0.59, 0.11));
+	float patch = texture(asphalt_tex, vec2(st.x + st.y, st.y - st.x) / 22.7).g;
+	float wear = smoothstep(0.015, 0.23, grain * 0.75 + patch * 0.25);
+	col *= mix(0.91, 1.09, smoothstep(0.03, 0.26, patch));
 	float u = UV.x;
 	float v = UV.y;
 	float au = abs(u);
@@ -28,10 +35,18 @@ void fragment() {
 	col *= 1.0 - 0.06 * (band(au, width * 0.25 - 1.0, 0.5) + band(au, width * 0.25 + 1.0, 0.5)) * lanes;
 	float yellow = band(au, 0.2, 0.08);
 	float white = band(au, width * 0.5 - 0.55, 0.08);
-	float dash = band(au, width * 0.25, 0.08) * step(fract(v / 12.0), 0.4) * lanes;
-	white = max(white, dash);
+	float edge = abs(fract(v / 12.0 + 0.3) - 0.5);
+	float aa = clamp(fwidth(v) / 12.0, 0.001, 0.2);
+	float dash = band(au, width * 0.25, 0.08) * (1.0 - smoothstep(0.2 - aa, 0.2 + aa, edge)) * lanes;
+	float coverage = mix(0.68, 0.96, wear);
+	white = max(white, dash) * coverage;
+	yellow *= coverage;
 	col = mix(col, vec3(0.95, 0.74, 0.14), yellow);
 	col = mix(col, vec3(0.92, 0.92, 0.88), white);
+	vec2 bump=texture(asphalt_n,st/4.5).rg*2.0-1.0;
+	vec3 n=(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz;
+	n+=vec3(bump.x,0.0,-bump.y)*mix(0.67,0.21,wet)*(1.0-0.5*max(yellow,white));
+	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
 	ALBEDO = col * mix(1.0, 0.6, wet * (1.0 - 0.5 * max(yellow, white)));
-	ROUGHNESS = mix(mix(0.9, 0.6, max(yellow, white)), 0.22, wet);
+	ROUGHNESS = mix(mix(0.9, 0.6, max(yellow, white)), mix(0.17, 0.33, wear), wet);
 }

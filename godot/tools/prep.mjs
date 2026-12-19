@@ -1,3 +1,4 @@
+import {trackMap} from "./track-map.mjs";
 /* Copies the web game's assets into godot/assets so Godot can import them.
    Godot cannot read Draco-compressed meshes, so those GLBs are decoded here; everything else is copied as-is.
    The desktop build uses the HD pack wherever one exists. Run: node tools/prep.mjs (from godot/). */
@@ -13,10 +14,12 @@ const list=d=>fs.readdirSync(path.join(R,d)).filter(f=>!f.startsWith('.'));
 for(const f of list('assets/models/modern-city'))if(f.endsWith('.glb'))add('assets/models/modern-city/'+f,'buildings/'+f);
 for(const f of list('assets/vehicles/openx'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/vehicles/openx',f),path.join(OUT,'vehicles',f)]);
 for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+f,'people/'+f);
-/* pedestrians: the standard-resolution people (the HD 2048 px skins are kept for the hero) */
+/* pedestrians: standard-resolution crowd for Compatibility, HD for Forward+ */
 for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
 for(const f of list('assets/weapons'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/weapons',f),path.join(OUT,'weapons',f)]);
 for(const f of list('assets/props'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/props',f),path.join(OUT,'props',f)]);
+// The prop GLBs reference external CC0 Poly Haven texture triplets by relative URI.
+for(const f of list('assets/props/textures'))if(f.endsWith('.jpg'))add('assets/props/textures/'+f);
 for(const f of ['linden.glb','poplar.glb','linden_bark.jpg','poplar_bark.jpg','linden_leaf.webp','poplar_leaf.webp','grass_tuft.webp'])if(fs.existsSync(path.join(R,'assets/trees',f)))add('assets/trees/'+f,'trees/'+f);
 for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','ph_asphalt_c.jpg','ph_asphalt_n.jpg','ph_pave_c.jpg','ph_pave_n.jpg','grass_c.jpg','shops_c.jpg','shops_e.jpg','sky_env.jpg'])add('assets/tex/'+f,'tex/'+f);
 /* photographed building facades: colour, night-window emission and normal map per style */
@@ -44,9 +47,10 @@ for(const [src,dst] of jobs){
 }
 /* textures used on 3D surfaces: GPU-compressed with mipmaps (Godot cannot tell for textures loaded from code,
    and without this they import uncompressed and without mipmaps: more VRAM and shimmering in the distance) */
-for(const d of ['tex','decals']){const dir=path.join(OUT,d);if(!fs.existsSync(dir))continue;
+trackMap(path.join(OUT,'tex'));
+for(const d of ['tex','decals','props/textures','trees']){const dir=path.join(OUT,d);if(!fs.existsSync(dir))continue;
   for(const f of fs.readdirSync(dir)){if(!/\.(jpg|png|webp)$/.test(f))continue;const imp=path.join(dir,f+'.import');
-    const want='compress/mode=2\nmipmaps/generate=true\ncompress/normal_map='+(/_n\.jpg$/.test(f)?1:0)+'\n';
+    const want='compress/mode=2\nmipmaps/generate=true\ncompress/normal_map='+(/(_n|_nor_gl_1k)\.jpg$/.test(f)?1:0)+'\n';
     if(fs.existsSync(imp)&&fs.readFileSync(imp,'utf8').includes('compress/mode=2'))continue;
     fs.writeFileSync(imp,'[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n\n'+want);}}
 /* motion-capture database: unpacked to plain float32 so GDScript can slice it without a per-value loop.

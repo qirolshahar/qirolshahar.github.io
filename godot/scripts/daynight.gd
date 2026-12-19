@@ -15,6 +15,7 @@ var night := 0.0                   ## 0 day .. 1 full night
 var _sky_t := 0.0
 var _light_t := 0.0
 var _sky_hours := -100.0
+var _bounce: OmniLight3D
 var _lamps: Array[OmniLight3D] = []
 var _heads: Array[SpotLight3D] = []
 var _day_sky := {}
@@ -24,6 +25,16 @@ static var sky_updates := 0
 
 func setup(m: Node) -> void:
 	main = m
+	# One broad, shadowless fill for nearby people under street and shop lights.
+	# Its layer excludes the street, glass, vehicles and rain.
+	_bounce = OmniLight3D.new()
+	_bounce.light_cull_mask = Hero.ACTOR_LAYER
+	_bounce.omni_range = 11.0
+	_bounce.omni_attenuation = 0.54
+	_bounce.light_specular = 0.18
+	_bounce.light_color = Color(1.0, 0.90, 0.80)
+	_bounce.position = Vector3(-1.65, 1.15, -0.25)
+	main.cam.add_child(_bounce)
 	var sm := main.env.sky.sky_material as ShaderMaterial
 	_day_sky = {"top": sm.get_shader_parameter("sky_top_color"), "hor": sm.get_shader_parameter("sky_horizon_color"),
 		"gh": sm.get_shader_parameter("ground_horizon_color"), "gb": sm.get_shader_parameter("ground_bottom_color")}
@@ -96,6 +107,7 @@ func apply(force: bool) -> void:
 	night = 1.0 - smoothstep(-8.0, 3.0, e)
 	var day := smoothstep(-4.0, 12.0, e)
 	var gold := (1.0 - smoothstep(3.0, 30.0, e)) * smoothstep(-7.0, 1.0, e)
+	_bounce.light_energy = lerpf(0.42, 1.32, night)
 	var sun: DirectionalLight3D = main.sun
 	var env: Environment = main.env
 	if e > -3.0:
@@ -103,7 +115,7 @@ func apply(force: bool) -> void:
 		var az := lerpf(-110.0, 110.0, clampf((h - 6.0) / 13.0, 0.0, 1.0)) - 35.0
 		sun.rotation = Vector3(deg_to_rad(-maxf(e, 1.5)), deg_to_rad(az), 0)
 		sun.light_energy = 2.55 * smoothstep(-3.0, 10.0, e)
-		sun.light_color = Color(1.0, 0.9, 0.74).lerp(Color(1.0, 0.62, 0.34), gold)
+		sun.light_color = Color(1.0, 0.955, 0.88).lerp(Color(1.0, 0.62, 0.34), gold)
 	else:
 		# the moon: a cool, faint light high in the south-east
 		sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(150.0), 0)
@@ -115,22 +127,26 @@ func apply(force: bool) -> void:
 		sun.light_energy *= wx.sun_k()
 	# v75: under storm clouds there is no direct sun, so no sharp shadows. They are faded out rather than switched
 	# off: switching shadows makes the OpenGL renderer recompile every material on screen (a freeze of seconds)
+	# A broader penumbra at low sun and under clouds.
+	sun.shadow_blur = 0.86 + 0.38 * gold + (0.36 * wx.cloud if wx else 0.0)
+	env.adjustment_saturation = lerpf(0.97, 0.93, night)
+	env.adjustment_contrast = lerpf(1.075, 0.975, night)
 	sun.shadow_opacity = 1.0 - clampf((wx.storm_q - 0.25) / 0.5, 0.0, 1.0) * 0.92 if wx else 1.0
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
-	env.ambient_light_energy = lerpf(0.45, 0.66, day)
+	env.ambient_light_energy = lerpf(0.83, 0.61, day)
 	CarGloss.set_light(day)
 	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
 	# so grass and trees go dark instead of glowing green under a black sky
 	# daylight shade a little blue, as under a clear sky, against the warm sun
-	env.ambient_light_color = Color(0.64, 0.68, 0.76).lerp(Color(0.2, 0.24, 0.36), night)
+	env.ambient_light_color = Color(0.61, 0.69, 0.82).lerp(Color(0.37, 0.42, 0.52), night)
 	env.ambient_light_sky_contribution = lerpf(0.45, 0.15, night)
-	env.tonemap_exposure = lerpf(1.55, 1.0, day)
+	env.tonemap_exposure = lerpf(1.47, 1.02, day)
 	env.glow_intensity = lerpf(0.35, 0.9, night)
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
 	env.glow_bloom = lerpf(0.04, 0.08, night)
 	var fog_day := Color(0.84, 0.87, 0.92).lerp(Color(0.92, 0.66, 0.48), gold)
-	fog_day = fog_day.lerp(Color(0.62, 0.64, 0.67), clampf((wx.cloud + wx.fog) * 0.8, 0.0, 1.0) if wx else 0.0)
-	env.fog_light_color = fog_day.lerp(Color(0.05, 0.065, 0.1), night)
+	fog_day = fog_day.lerp(Color(0.54, 0.61, 0.69), clampf((wx.cloud + wx.fog) * 0.8, 0.0, 1.0) if wx else 0.0)
+	env.fog_light_color = fog_day.lerp(Color(0.085, 0.116, 0.165), night)
 	if wx:
 		env.fog_density = main.fog_base * wx.fog_k()
 		env.ambient_light_energy *= lerpf(1.0, 0.72, wx.storm_q)
@@ -190,7 +206,7 @@ func _place_lights() -> void:
 	_heads.assign(_heads.filter(func(x): return is_instance_valid(x) and not x.is_queued_for_deletion()))
 	while _lamps.size() < want.x:
 		var l := OmniLight3D.new()
-		l.light_color = Color(1.0, 0.76, 0.46)
+		l.light_color = Color(1.0, 0.84, 0.65)
 		l.omni_range = LAMP_RANGE
 		l.omni_attenuation = 0.9
 		l.shadow_enabled = false
@@ -227,7 +243,7 @@ func _place_lights() -> void:
 		var l := _lamps[i]
 		if i < want.x and i < near.size():
 			l.global_position = near[i][1]
-			l.light_energy = 4.5 * night
+			l.light_energy = 5.8 * night
 			# the farthest of the pool fade out, so a light moving to another lamp does not pop
 			l.distance_fade_enabled = true
 			l.distance_fade_begin = 45.0

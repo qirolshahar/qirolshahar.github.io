@@ -779,7 +779,7 @@ func _wheel_hit(p: Vector3, s: float, end: String) -> void:
 	var hw := _box.size.x * 0.5
 	for wi in car._wheels.size():
 		var vw: VehicleWheel3D = car._wheels[wi]
-		var wp := vw.position
+		var wp: Vector3 = vw.get_meta("axle_local", vw.position)
 		if signf(wp.x) != signf(p.x) or absf(p.x) < hw * (0.75 if end == "" else 0.4):
 			continue
 		if absf(wp.z - p.z) > vw.wheel_radius * 1.8 + (0.4 if end != "" else 0.0):
@@ -795,7 +795,8 @@ func _wheel_hit(p: Vector3, s: float, end: String) -> void:
 	var drag := 0.0
 	for wi in _bent:
 		var vw: VehicleWheel3D = car._wheels[int(wi)]
-		pull += signf(vw.position.x) * float(_bent[wi]) * (0.32 if vw.use_as_steering else 0.15)
+		var axle: Vector3 = vw.get_meta("axle_local", vw.position)
+		pull += signf(axle.x) * float(_bent[wi]) * (0.32 if vw.use_as_steering else 0.15)
 		drag += float(_bent[wi]) * 0.9
 	car.steer_pull = clampf(pull, -0.08, 0.08)
 	car.wheel_drag = minf(drag, 0.35)

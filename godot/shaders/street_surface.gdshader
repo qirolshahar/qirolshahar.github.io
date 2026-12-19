@@ -1,0 +1,55 @@
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
+uniform bool paved;
+uniform float pitch_m;
+uniform float half_road;
+uniform float wet;
+varying vec3 world;
+
+void vertex() {
+	world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+}
+
+void fragment() {
+	vec2 p=world.xz;
+	vec2 uv=p/(paved?2.4:4.5);
+	vec3 base=texture(stone,uv).rgb;
+	vec2 bump=texture(relief,uv).rg*2.0-1.0;
+	vec2 grid=abs(mod(p+pitch_m*0.5,pitch_m)-pitch_m*0.5);
+	float dist=min(grid.x,grid.y);
+	float junction=smoothstep(half_road-1.0,half_road+3.0,max(grid.x,grid.y));
+	float dust=texture(grain,p/17.6).r;
+	float patchiness=texture(grain,p/47.2+0.26).r;
+	float damp=wet*smoothstep(0.12,0.68,dust*0.57+patchiness*0.43);
+	float edge=(1.0-smoothstep(0.0,0.65,abs(dist-half_road)))*junction;
+	float rough;
+	if(paved) {
+		float slab=texture(grain,(floor(p/0.6)+0.5)*0.018).r;
+		base*=vec3(0.91,0.92,0.94)*(0.73+0.28*slab+0.25*dust);
+		rough=mix(0.87,0.36,damp);
+	} else {
+		// Two lanes per direction. Fade wear through the crossroads.
+		float across=abs(mod(dist,half_road*0.5)-half_road*0.25);
+		float polish=(1.0-smoothstep(0.075,0.49,abs(across-0.78)))*junction;
+		vec2 alt=vec2(-uv.y,uv.x)*0.71;
+		float repair=smoothstep(0.48,0.62,patchiness*0.7+dust*0.3);
+		base=mix(base,texture(stone,alt).rgb*0.77,repair*0.72);
+		vec2 n2=texture(relief,alt).rg*2.0-1.0;
+		bump=mix(bump,vec2(n2.y,-n2.x),repair*0.72);
+		bump+=0.26*(texture(detail_normal,p/13.7).rg*2.0-1.0);
+		base*=vec3(0.55,0.55,0.54)*(0.88+0.25*dust-0.13*polish);
+		rough=mix(0.93-0.12*polish,0.19,damp);
+	}
+	base*=1.0-0.31*edge-0.36*damp;
+	vec3 n=(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz;
+	n+=vec3(bump.x,0.0,-bump.y)*abs(n.y)*(paved?0.93:0.67)*(1.0-0.65*damp);
+	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
+	ALBEDO=base;
+	ROUGHNESS=clamp(rough+0.14*(dust-0.5),0.12,0.99);
+	SPECULAR=0.35+0.16*damp;
+}

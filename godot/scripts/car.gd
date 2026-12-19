@@ -22,6 +22,7 @@ var floor_y := 0.0             ## the ground under the tyres, in the car's frame
 var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
 var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
+var _drive_force := 0.0
 var _brk_now := 0.0            ## brake pressure as it builds up and lets go
 var handbraking := false
 var _mis: Array = []
@@ -125,7 +126,11 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		vw.wheel_roll_influence = 0.04   # small: the body leans in turns but does not tip over
 		# the VehicleWheel3D's own origin is the wheel centre (it hangs rest_length below its mount point)
 		vw.position = centre + Vector3(0, vw.wheel_rest_length, 0)
+		# A frozen or teleported VehicleWheel can retain the previous world pose.
+		vw.set_meta("axle_local", centre)
 		add_child(vw)
+		# The imported scene root is no longer an ancestor after reparenting.
+		wn.owner = null
 		wn.get_parent().remove_child(wn)
 		vw.add_child(wn)
 		(wn as Node3D).position = Vector3.ZERO
@@ -190,19 +195,35 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 			if not (mat is StandardMaterial3D):
 				continue
 			var nm := String(mat.resource_name)
-			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html()]
+			var painted := nm == "Body" or nm == "Body_Alt"
+			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html() if painted else "fixed"]
 			if nm != "Lamp_Red" and _mat_cache.has(key):
 				m.set_surface_override_material(s, _mat_cache[key])
 				continue
 			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-			if nm == "Body" or nm == "Body_Alt":
-				sm.albedo_color = paint
-				sm.metallic = 0.45
-				sm.roughness = 0.24
+			if painted or nm == "Body_Black":
+				if painted:
+					sm.albedo_color = paint
+				# Preserve the factory black of the Gentra, including its rims.
+				sm.metallic = 0.32 if painted else 0.18
+				sm.roughness = 0.23 if painted else 0.19
 				sm.clearcoat_enabled = true
 				sm.clearcoat = 0.8
 				sm.clearcoat_roughness = 0.1
 				sm.next_pass = CarGloss.mat()
+			elif nm == "Tire":
+				sm.metallic = 0.0
+				sm.metallic_specular = 0.24
+				sm.roughness = 0.84
+			elif nm in ["Rim", "Brake_Disc", "Chrome_Satin"]:
+				sm.metallic = 0.86
+				sm.roughness = 0.41 if nm == "Brake_Disc" else (0.3 if nm == "Rim" else 0.23)
+			elif nm in ["Trim_Black", "Black_Plastic", "Grey_Plastic", "Seat_Fabric"]:
+				sm.metallic = 0.0
+				sm.roughness = 0.91 if nm == "Seat_Fabric" else 0.58
+			elif nm == "Tint_Black":
+				sm.roughness = 0.09
+				sm.next_pass = CarGloss.glass()
 			elif nm.contains("Glass") and not nm.contains("Mirror"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.42)
@@ -242,8 +263,13 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	var v := linear_velocity.dot(fwd)
 	var spd := linear_velocity.length()
 	# less steering lock at speed, like a real car (and like GTA's)
-	var lock := max_steer * lerpf(1.0, 0.35, clampf(spd / 35.0, 0.0, 1.0))
-	_steer = move_toward(_steer, steer_in * lock, dt * (2.2 if absf(steer_in) > 0.01 else 3.0))
+	var fast := smoothstep(3.0, 32.0, absf(v))
+	var lock := max_steer * lerpf(1.0, 0.22, fast)
+	# Fine control near centre for sticks. Keyboard taps ramp in more slowly at speed.
+	var command := steer_in * lerpf(0.65, 1.0, absf(steer_in))
+	var returning := absf(command * lock) < absf(_steer) or command * _steer < 0.0
+	var rate := lerpf(2.3, 0.48, fast) * (1.65 if returning else 1.0)
+	_steer = move_toward(_steer, command * lock, dt * rate)
 	# a bent wheel pulls the car to one side as it rolls
 	steering = _steer + steer_pull * clampf(spd / 8.0, 0.0, 1.0)
 	var eng := 0.0
@@ -266,15 +292,26 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	eng *= lerpf(1.0, 0.4, ew * ew) * (1.0 - wheel_drag)
 	if engine_dead:
 		eng = 0.0
+	# Build torque progressively. Let go immediately when braking or changing direction.
+	if eng * _drive_force <= 0.0:
+		_drive_force = 0.0
+	var rise := 4.8 * grip_k if absf(eng) > absf(_drive_force) else 12.0
+	_drive_force = move_toward(_drive_force, eng, max_engine * rise * dt)
+	eng = _drive_force
 	# the brakes bite in over a moment instead of grabbing at once, and let go again quickly
 	_brk_now = move_toward(_brk_now, brk, dt * max_brake * (3.0 if brk > _brk_now else 10.0))
 	brk = _brk_now
 	braking = brk / max_brake if brk > 3.0 else 0.0
 	handbraking = handbrake
+	# Approximate axle load shift using requested deceleration and a 0.54 m CG.
+	# Keep the original total brake effort. Reverse shifts load to the rear.
+	var decel := clampf(brk/max_brake,0.0,1.0)*grip_k*0.87
+	var transfer := decel*0.54/maxf(1.8,length*0.59)*clampf(v/3.0,-1.0,1.0)
+	var bias := clampf(0.56+transfer,0.38,0.75)
 	for wh in _wheels:
 		wh.engine_force = eng / _wheels.size() * 2.0 if wh.use_as_traction else 0.0
 		# more of the braking on the front wheels, and a wheel that starts to lock is eased off (ABS)
-		wh.brake = brk * (0.82 if wh.use_as_steering else 0.62)
+		wh.brake = brk * 1.44 * (bias if wh.use_as_steering else 1.0-bias)
 		if brk > 20.0 and spd > 4.0 and wh.is_in_contact() and wh.get_skidinfo() < 0.35:
 			wh.brake *= 0.45
 		if handbrake and not wh.use_as_steering:
@@ -285,8 +322,11 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		else:
 			wh.wheel_friction_slip = 2.2 * grip_k
 	# keeps the tyres pressed to the road as speed builds (aerodynamic downforce), so the car does not go light
-	if _wheels.size() > 0 and _wheels[0].is_in_contact():
-		apply_central_force(-global_transform.basis.y * mass * minf(spd * spd * 0.0045, 6.0))
+	var contacts := 0
+	for wh in _wheels:
+		if wh.is_in_contact(): contacts+=1
+	if contacts>0:
+		apply_central_force(-global_transform.basis.y * mass * minf(spd * spd * 0.0045, 6.0) * float(contacts)/_wheels.size())
 	# anti-roll bar: push the body back upright when it leans hard (keeps cars on four wheels in fast turns)
 	var up := global_transform.basis.y
 	if up.y > 0.3:
@@ -297,6 +337,8 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 
 
 func idle() -> void:
+	_drive_force = 0.0
+	_steer = move_toward(_steer, 0.0, 0.05)
 	braking = 0.0
 	handbraking = false
 	steering = move_toward(steering, 0.0, 0.05)

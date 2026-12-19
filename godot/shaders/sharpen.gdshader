@@ -16,7 +16,7 @@ void fragment() {
 	vec3 mn = min(c, min(min(n, s), min(e, w)));
 	vec3 mx = max(c, max(max(n, s), max(e, w)));
 	vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
-	vec3 wgt = -amp * mix(0.125, 0.2, amount);
+	vec3 wgt = -amp * mix(0.045, 0.17, amount);
 	vec3 res = (c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt);
 	COLOR = vec4(clamp(res, 0.0, 1.0), 1.0);
 }
