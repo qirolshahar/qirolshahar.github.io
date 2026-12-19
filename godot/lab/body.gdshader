@@ -66,7 +66,13 @@ void fragment(){
 	vec3 env=textureLod(panorama,uv,1.12+strain*3.6).rgb;
 	env=mix(vec3(0.048,0.062,0.072),env,smoothstep(-0.35,0.08,r.y));
 	env*=vec3(0.80,0.90,1.0);
-	float coat=paint?0.17+0.32*fres:(glazing?0.30+0.34*fres:0.0);
+	float coat=paint?0.085+0.37*fres:(glazing?0.19+0.44*fres:0.0);
+	float wheel_spray=(1.0-smoothstep(0.07,0.54,rest.y))*smoothstep(0.32,0.56,texture(grain,local_uv*vec2(1.1,3.3)).r);
+	if(paint) {
+		dirt=max(dirt,wheel_spray*0.81);
+		base*=0.91+0.075*grit;
+	}
+	if(glazing) base*=0.68;
 	ALBEDO=mix(mix(base,vec3(0.16,0.13,0.11),dirt*0.34),vec3(0.25,0.26,0.26),scrape*0.8);
 	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape,0.04,1.0);
 	METALLIC=metal;

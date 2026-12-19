@@ -289,6 +289,15 @@ func _make_materials() -> void:
 	metal.albedo_color = Color(0.22, 0.23, 0.25)
 	metal.metallic = 0.6
 	metal.roughness = 0.45
+	# Surface wear stays fixed in metres across road markings and street furniture.
+	metal.uv1_triplanar = true
+	metal.uv1_world_triplanar = true
+	metal.uv1_scale = Vector3.ONE / 2.7
+	var wear := _tex("track_grain.png")
+	for material in [metal, paint, yellow]:
+		material.roughness_texture = wear
+		material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		material.roughness = 0.78 if material == metal else 1.0
 	_mats["metal"] = metal
 	var lamp := StandardMaterial3D.new()
 	lamp.albedo_color = Color(1, 0.95, 0.85)

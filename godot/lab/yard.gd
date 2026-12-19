@@ -143,7 +143,7 @@ func _world() -> void:
 	env.ambient_light_energy=0.56
 	env.ambient_light_sky_contribution=0.68
 	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure=0.96
+	env.tonemap_exposure=0.84
 	env.fog_enabled=true
 	env.fog_light_color=Color("a6bac9")
 	env.fog_density=0.0021
@@ -151,7 +151,7 @@ func _world() -> void:
 	env.fog_sun_scatter=0.17
 	env.adjustment_enabled=true
 	env.adjustment_contrast=1.045
-	env.adjustment_saturation=0.94
+	env.adjustment_saturation=0.86
 	var world:=WorldEnvironment.new()
 	world.environment=env
 	add_child(world)
@@ -162,7 +162,8 @@ func _world() -> void:
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=92.0
 	sun.shadow_bias=0.035
-	sun.shadow_normal_bias=0.85
+	sun.shadow_normal_bias=0.46
+	sun.shadow_blur=1.34
 	add_child(sun)
 	cam=Camera3D.new()
 	cam.far=3200.0
@@ -223,12 +224,12 @@ func build(s:D) -> void:
 	sim=s
 	_world()
 	var mode:=s.mode
-	var steel:=mat("344855",0.6,0.32)
-	var bright:=mat("9ba6ab",0.81,0.26)
+	var steel:=industrial("39474e",0.62,0.37)
+	var bright:=industrial("959d9e",0.79,0.24)
 	var orange:=industrial("d65c1b",0.33,0.42)
-	var red:=mat("e73419",0.18,0.48)
+	var red:=industrial("ac3924",0.21,0.47)
 	var yellow:=industrial("ce8b18",0.22,0.46)
-	var white:=mat("b0b7bd")
+	var white:=surface("ph_asphalt","eeeae1",6.75,0.62)
 	var rubber:=mat("171b20",0.03,0.93)
 	var concrete:=surface("ph_pave","9097a0",4.5)
 	track=pavement()
@@ -266,7 +267,7 @@ func build(s:D) -> void:
 				box(Vector3(x,0.015,side*5.52),Vector3(0.14,0.02,0.64),white)
 				# Keep the low camera and the vehicle on one unobstructed
 				# apron, including the wider standoff for vertical video.
-				if mode in [2,3,11] and abs(i)<2:continue
+				if (mode in [2,3,11] and abs(i)<2) or (mode==7 and i<85):continue
 				box(Vector3(x,0.39,side*7.5),Vector3(9.98,0.78,0.5),concrete)
 				box(Vector3(x,0.81,side*7.5),Vector3(9.9,0.08,0.52),steel)
 				box(Vector3(x,1.0,side*7.5),Vector3(0.10,0.36,0.14),steel)
@@ -274,7 +275,7 @@ func build(s:D) -> void:
 					box(Vector3(x+4.85,0.58,side*7.23),Vector3(0.18,0.31,0.08),orange if i%2==0 else white)
 					for k in 4:
 						box(Vector3(x-4.0+2.3*k,0.29,side*7.24),Vector3(0.095,0.095,0.035),steel)
-		for x in [0,12,240]:
+		for x in ([] if mode==7 else [0,12,240]):
 			for i in 20:
 				box(Vector3(x+0.32*(i%2),0.022,(i-10)*0.56),Vector3(0.32,0.012,0.55),white)
 	Site.new().build(self,ground_y)
@@ -295,6 +296,14 @@ func build(s:D) -> void:
 				box(Vector3(x-19+j*3.8,h*0.5+ground_y,z-side*8.28),Vector3(0.23,h,0.38),bright)
 			for j in 3:
 				box(Vector3(x-12+j*12,2.55+ground_y,z-side*8.46),Vector3(6.9,5.1,0.28),shutters)
+			if i<10:
+				for j in 3:
+					var bay:=Vector3(x-12+j*12,ground_y,z-side*8.73)
+					box(bay+Vector3.UP*5.34,Vector3(7.7,0.17,1.48),steel)
+					for k in [-1,1]:
+						box(bay+Vector3(k*3.56,2.6,0),Vector3(0.19,5.2,0.32),steel)
+						box(bay+Vector3(k*3.37,0.61,-side*0.94),Vector3(0.17,1.22,0.17),yellow)
+					for k in 14:box(bay+Vector3(0,k*0.35+0.16,side*0.09),Vector3(6.88,0.036,0.095),steel)
 			for j in 4: box(Vector3(x-12+j*8,h+0.88+ground_y,z),Vector3(3.1,1.40,3.4),steel)
 			if i<8:caption(Vector3(x,h-1.0+ground_y,z-side*8.55),"QIROL   /   %02d" % (i+3),0.98,-side)
 			var mast:=Vector3(x+20,ground_y,side*13)
@@ -379,6 +388,12 @@ func build(s:D) -> void:
 		caption(Vector3(0,tall,2.86),"QIROL    /    "+("PRESS  04" if mode==3 else "MAGNET  12"),0.43)
 		rig=node()
 		if mode==3:
+			for x in [-3.4,3.4]:
+				for z in [-2.4,2.4]:
+					for j in 3:
+						drum(Vector3(x,4.74+j*0.17,z),0.305,0.128,steel)
+					for j in 6:
+						drum(Vector3(x+0.26*cos(j*PI/3),5.14,z+0.26*sin(j*PI/3)),0.035,0.15,bright)
 			box(Vector3(0,0.28,0),Vector3(6.55,0.56,4.48),yellow,rig)
 			box(Vector3(0,0.031,0),Vector3(6.58,0.057,4.53),steel,rig)
 			for n in 23:
@@ -415,21 +430,8 @@ func build(s:D) -> void:
 				box(Vector3(1.91,0,0),Vector3(0.49,2.55,0.28),bright,arm)
 				drum(Vector3(0.98,1.63,0),0.082,0.12,rubber,arm)
 	if mode==7:
-		for z in [-0.72,0.72]: box(Vector3(350,0.085,z),Vector3(1100,0.15,0.13),bright)
 		rig=node()
-		for i in 3:
-			var loc:=node(Vector3(-8.2-i*16.8,0,0),rig)
-			box(Vector3(0,1.05,0),Vector3(16,0.64,3.1),rubber,loc)
-			box(Vector3(0,2.61,0),Vector3(15.7,2.64,3.05),red if i==0 else steel,loc)
-			box(Vector3(0,4.0,0),Vector3(15.6,0.35,2.96),bright,loc)
-			box(Vector3(0,2.14,0),Vector3(15.84,0.42,3.09),white,loc)
-			for j in 9:
-				box(Vector3(6.5-j*1.65,3.16,0),Vector3(1.27,0.95,3.1),mat("1d323e",0.56,0.15),loc)
-			for x in [-6,-4.6,4.6,6]:
-				drum(Vector3(x,0.59,0),0.51,2.66,steel,loc,PI/2)
-			caption(Vector3(0,1.7,1.55),"SAMARQAND     /     0"+str(i+1),0.42,1,loc)
-		box(Vector3(-0.29,3.03,0),Vector3(0.34,1.12,2.7),mat("132336",0.4,0.18),rig)
-		for z in [-1.1,1.1]: box(Vector3(-0.11,1.65,z),Vector3(0.26,0.35,0.44),mat("fff1cd",0.0,0.4,3),rig)
+		preload("res://lab/freight.gd").new().build(self)
 		for i in range(1,s.count):
 			var other:=Auto.new()
 			add_child(other)
@@ -579,8 +581,9 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 				view=Vector3(6.5,3.8,5.7)
 				look.y-=minf(1.4,p.y*0.12)
 			if mode==7:
-				view=Vector3(6.7,3.6,10.1)
-				look.x-=1.3
+				var slide:=smoothstep(0.12,1.65,s.real_t)
+				look=Vector3(s.mover-1.4+1.78*slide,1.93-0.23*slide,0)
+				view=Vector3(8.6,0.28,6.1).lerp(Vector3(5.25,1.33,9.67),slide)
 			if mode in [12,13,17] and p.y>0.1:
 				wide=1.48
 				view=Vector3(-1.0,2.3,8.2)
@@ -610,6 +613,12 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	elif camera_mode==2: view=Vector3(0.5,1.16,8.3)
 	elif camera_mode==3: view=Vector3(-2.5,12.7,0.05)
 	else: view=Vector3(5.4,1.9,5.4).rotated(Vector3.UP,orbit)
+	if mode==7 and preview and camera_mode==0:
+		look=Vector3(s.mover-2.1,2.13,0)
+		view=Vector3(8.1,0.65,7.3)
+	if mode==7 and camera_mode==1:
+		view=Vector3(9.2,0.72,-4.73)
+		look=Vector3(s.mover,1.83,0)
 	if portrait: wide*=1.38
 	if mode==1 and camera_mode==0 and not preview:
 		var close:=smoothstep(0.62,1.12,s.real_t)

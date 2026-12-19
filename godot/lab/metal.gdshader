@@ -10,7 +10,7 @@ uniform float locus;
 varying vec3 local_p;
 varying vec3 local_n;
 void vertex(){
-	local_p=VERTEX;
+	local_p=VERTEX*vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz));
 	local_n=NORMAL;
 }
 void fragment(){
@@ -39,6 +39,15 @@ void fragment(){
 	}else{
 		c+=vec3(0.09)*smoothstep(0.71,0.77,streak);
 	}
+	// Fine directional abrasion, in surface metres.
+	vec3 dpdx=dFdx(VERTEX);
+	vec3 dpdy=dFdy(VERTEX);
+	vec3 rx=cross(dpdy,NORMAL);
+	vec3 ry=cross(NORMAL,dpdx);
+	float det=dot(dpdx,rx);
+	float height=(grit*0.0018+streak*0.00075)*(wall?2.2:1.0);
+	vec3 slope=sign(det)*(dFdx(height)*rx+dFdy(height)*ry);
+	NORMAL=normalize(NORMAL-slope/max(abs(det),0.0000001));
 	ALBEDO=c;
 	METALLIC=metallicity*(1.0-0.87*rust);
 	ROUGHNESS=clamp(satin+0.38*(grit-0.5)+0.26*rust+0.19*bruise,0.12,1.0);

@@ -108,11 +108,11 @@ func build(yard:Node3D,h:float) -> void:
 	rock.vertex_color_use_as_albedo=true
 	for side in [-1,1]:mountain(yard,side,noise,rock)
 	trees(yard,h)
-	var steel:Material=yard.mat("35444a",0.58,0.41)
-	var alloy:Material=yard.mat("969fa0",0.55,0.38)
+	var steel:Material=yard.industrial("35444a",0.58,0.41)
+	var alloy:Material=yard.industrial("969fa0",0.55,0.38)
 	var orange:Material=yard.industrial("b75420",0.33,0.51)
 	var ivory:Material=yard.industrial("888d8b",0.29,0.53)
-	var red:Material=yard.mat("aa3722",0.16,0.58)
+	var red:Material=yard.industrial("923c2b",0.16,0.58)
 	var led:Material=yard.mat("ff4821",0.08,0.42,2.2)
 	var warm:Material=yard.mat("ffca7c",0.0,0.44,1.4)
 	for side in [-1,1]:

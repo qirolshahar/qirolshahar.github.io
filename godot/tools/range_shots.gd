@@ -38,6 +38,16 @@ func run() -> void:
 		var path := dir.path_join("Test-%02d.jpg"%(i+1))
 		lab.view.get_texture().get_image().save_jpg(path,0.96)
 		print(path)
+		if i==7:
+			lab.telemetry.visible=false
+			for k in [0,1]:
+				lab.camera=k
+				lab.yard.camera_mode=k
+				lab._draw_frame(lab.history[12 if k==0 else 71])
+				await process_frame
+				await RenderingServer.frame_post_draw
+				lab.view.get_texture().get_image().save_jpg(dir.path_join("Freight-%d.jpg"%k),0.98)
+			lab.telemetry.visible=true
 		if i in [1,2,3]:
 			lab.telemetry.visible=false
 			lab._draw_frame(lab.history[roundi(60*[0.0,0.73,4.1,4.05][i])])

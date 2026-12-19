@@ -18,6 +18,9 @@ void fragment(){
 	vec2 p=wp.xz;
 	vec2 uv=(p+vec2(1.73,0.19))/6.75;
 	vec3 aggregate=texture(stone,uv).rgb;
+	vec3 patch_color=texture(stone,vec2(-uv.y,uv.x)*0.64).rgb;
+	float repairs=smoothstep(0.41,0.62,texture(grain,p/24.6).r);
+	aggregate=mix(aggregate,patch_color*0.73,repairs*0.64);
 	float grit=texture(grain,p/12.0).r;
 	float macro=texture(grain,p*vec2(0.023,0.032)).r;
 	float water=smoothstep(0.51,0.65,0.42*grit+0.58*macro);
@@ -45,6 +48,9 @@ void fragment(){
 		float frost=smoothstep(0.47,0.75,0.65*grit+0.35*macro);
 		base=mix(vec3(0.12,0.25,0.34),vec3(0.52,0.69,0.79),frost);
 	}
+	float under=length(q.xz/vec2(max(0.6,car_length*0.51),1.06));
+	float contact=(1.0-smoothstep(0.47,1.42,under))*(1.0-smoothstep(0.18,1.42,abs(q.y)));
+	base*=1.0-contact*0.46;
 	ALBEDO=base*(1.0-0.33*rubber-0.26*seam)*(1.0-wet*0.38);
 	ROUGHNESS=mix(0.86,0.12,wet)+rubber*0.075;
 	SPECULAR=0.38;
