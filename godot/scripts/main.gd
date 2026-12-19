@@ -168,21 +168,20 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 	if _light():
-		var surface := QuadMesh.new()
-		surface.size = Vector2(2.0, 2.0)
+		# Local contact shadow. No camera overlay or depth-buffer copy.
+		var patch := PlaneMesh.new()
+		patch.size = Vector2(1.26, 1.54)
 		var contact_mat := ShaderMaterial.new()
 		contact_mat.shader = preload("res://shaders/contact.gdshader")
-		contact_mat.render_priority = -120
+		contact_mat.render_priority = 4
 		_contact = MeshInstance3D.new()
-		_contact.name = "ContactShading"
-		_contact.mesh = surface
+		_contact.name = "FootShadow"
+		_contact.mesh = patch
 		_contact.material_override = contact_mat
 		_contact.layers = RoadMirror.LAYER_NO_MIRROR
 		_contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_contact.ignore_occlusion_culling = true
-		_contact.position.z = -0.5
-		_contact.extra_cull_margin = 2.0
-		cam.add_child(_contact)
+		_contact.visible = false
+		hero.add_child(_contact)
 	arsenal = Arsenal.new()
 	arsenal.process_mode = Node.PROCESS_MODE_PAUSABLE
 	# muzzle flashes, tracers and holes are placed every drawn frame: not smoothed between physics ticks
@@ -905,8 +904,6 @@ func _environment() -> void:
 func _apply_quality() -> void:
 	_hitch_q = true
 	var vp := get_viewport()
-	if _contact:
-		_contact.visible = quality >= 1 and shadows
 	env.ssao_enabled = quality >= 1 and not _light()
 	env.ssil_enabled = quality >= 3
 	env.ssr_enabled = quality >= 2
@@ -1751,6 +1748,13 @@ func _process(dt: float) -> void:
 	_p_hint.visible = _hint_t > 0.0 and hud_hint.text != ""
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
+	if _contact:
+		_contact.visible = quality >= 1 and shadows and car == null and not hero.hold and hero.is_on_floor() and hero.model.visible
+		if _contact.visible:
+			var up := hero.get_floor_normal()
+			var facing := Vector3.FORWARD.rotated(Vector3.UP, hero.yaw)
+			_contact.basis = Basis.looking_at(facing.slide(up).normalized(), up)
+			_contact.position = up * 0.027
 	daynight.step(dt)
 	weather.step(dt)
 	sound.step(dt)

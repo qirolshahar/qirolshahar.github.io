@@ -16,11 +16,7 @@ void fragment() {
 	vec3 mn = min(c, min(min(n, s), min(e, w)));
 	vec3 mx = max(c, max(max(n, s), max(e, w)));
 	vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
-	vec3 wgt = -amp * (0.19 * amount);
+	vec3 wgt = -amp * mix(0.045, 0.17, amount);
 	vec3 res = (c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt);
-	// Soften isolated subpixel highlights without smearing the HUD or broad edges.
-	vec3 mean = (n+s+e+w)*0.25;
-	float outlier = length(c-mean);
-	res = mix(res, mean, 0.24 * smoothstep(0.14,0.55,outlier));
 	COLOR = vec4(clamp(res, 0.0, 1.0), 1.0);
 }
