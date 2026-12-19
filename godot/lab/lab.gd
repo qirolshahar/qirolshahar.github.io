@@ -37,6 +37,8 @@ var config:VBoxContainer
 var mode_box:OptionButton
 var vehicle_box:OptionButton
 var extra:OptionButton
+var drop_side:OptionButton
+var roof_first:=false
 var info:Label
 var record:Label
 var slider:HSlider
@@ -182,6 +184,8 @@ func _ui() -> void:
 			_record_label())
 	extra=choices(config,[])
 	extra.item_selected.connect(_extra)
+	drop_side=choices(config,["G‘ildirak bilan tushish","Tom bilan tushish"])
+	drop_side.item_selected.connect(func(i:int):roof_first=i==1;_setup())
 	var masses:=choices(config,["Qo‘shimcha yuk   0 kg","Qo‘shimcha yuk   100 kg","Qo‘shimcha yuk   250 kg","Qo‘shimcha yuk   500 kg"])
 	masses.item_selected.connect(func(i:int):payload=[0,100,250,500][i];_record_label())
 	record=label(config,"",14,CYAN)
@@ -316,12 +320,14 @@ func _speed_label() -> void:
 
 func _record_label() -> void:
 	last_key="%d_%d_%d_%d_%d_%d_%d_%d" % [selected,car,speed,payload,height_m if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,grip if selected in [14,15] else 0]
+	if selected==4:last_key+="_roof" if roof_first else "_wheels"
 	if selected==1 and padded:last_key+="_pad"
 	var value:String=str(board.get_value("records",last_key,"—"))
 	record.text="Shaxsiy rekord    "+value
 
 func _reset_sim() -> void:
 	d=D.new(selected,car,speed,height_m,world,number)
+	d.inverted=selected==4 and roof_first
 	d.mass+=payload
 	d.padded=selected==1 and padded
 	if selected in [14,15]:d.mu=grip/1000.0
@@ -362,6 +368,8 @@ func _setup() -> void:
 	speed_title.visible=slider.visible
 	_speed_label()
 	extra.clear()
+	drop_side.visible=selected==4
+	drop_side.select(1 if roof_first else 0)
 	extra.visible=selected in [1,4,7,14,15,17]
 	if selected==1:
 		extra.add_item("Qattiq beton")
@@ -414,6 +422,8 @@ func _finish() -> void:
 	_record_label()
 	report.text="%s   ·   %.1f %s   ·   %s\nEng katta kuch %.1f kN   /   Ezilish energiyasi %.1f kJ" % [d.status,d.result,d.unit,record.text,d.max_force/1000.0,d.absorbed/1000.0]
 	banner.text="T   Qayta ko‘rish      C   Rakurs      V   9:16 video      R   Qayta sinash"
+	if selected==4:
+		report.text+="\n%s  %.0f mm    /    Qaytish %.1f kJ"%["Tom" if d.inverted else "Taglik",(d.crush.y+d.bottom_crush)*1000,d.return_energy/1000]
 	if d.padded:
 		report.text+="\nTo‘siq  %.0f mm  /  %.1f kJ     Kuzov  %.0f mm"%[d.pad_x*1000,d.pad_j/1000,d.crush.x*1000]
 	if d.unmodelled_j>1.0:
@@ -449,7 +459,10 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	if selected==3:metric.text="%.1f  kN" % (s.max_force/1000.0)
 	if selected==3:readout.text="%.2f s    /    %.0f mm    /    %.1f kJ" % [s.t,s.d.y*1000.0,s.work*0.001]
 	if selected==7:metric.text="Poyezd   %03d km/h" % roundi(s.mover_v*3.6)
-	if selected==4:readout.text="%.2f s    /    %.1f m    /    %.0f kJ" % [s.t,s.p.y,s.energy*0.001]
+	if selected==4 and s.hits>0:
+		metric.text="%.1f km/h"%[s.drop_speed*3.6]
+		readout.text="%s %.0f mm   /   %.0f kJ   /   %.0f kN"%["Tom" if s.inverted else "Taglik",(s.d.y+s.floor_d)*1000,s.work/1000,s.max_force/1000]
+	elif selected==4:readout.text="%.2f s    /    %.1f m    /    %.0f kJ" % [s.t,s.p.y,s.energy*0.001]
 	cam_btn.text=("Kabina" if camera==5 else CAMS[camera])+"  C"
 	frame_btn.text="16:9  P" if portrait else "9:16  P"
 	replay_btn.disabled=history.size()<3 or state==State.LIVE
@@ -579,7 +592,7 @@ func _csv() -> void:
 	if not f:
 		notice.text="Fayl ochilmadi"
 		return
-	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J")
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J")
 	for s in history:
 		f.store_csv_line(PackedStringArray([
 			str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),
@@ -588,7 +601,7 @@ func _csv() -> void:
 			str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken),str(s.unmodelled),
 			str(speed) if selected not in [3,4,11] else "",str(payload),str(s.belt) if selected==2 else "",
 			str(s.rpm) if selected==2 else "",str(s.mover_v) if selected==7 else "",str(s.machine) if selected==3 else "",
-			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j)]))
+			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j)]))
 	f.close()
 	notice.text="CSV   ·   "+path
 

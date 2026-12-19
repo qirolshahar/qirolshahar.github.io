@@ -7,6 +7,7 @@ uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform mat4 to_body;
 uniform mat4 from_body;
 uniform vec3 crush;
+uniform float floor_crush;
 uniform float nose;
 uniform float roof;
 uniform float metal;
@@ -98,9 +99,21 @@ void vertex(){
 		p.z+=min(1.0,crush.y)*(0.19*sign(p.z)+0.075*folds)*sin(h*3.14159);
 		p.x+=crush.y*(0.15*sin(p.x*1.8)+0.05*folds)*h;
 	}
+	// Wheel-first impact drives the rockers upward and flares the arches.
+	// Preserve the roof and glass until the lower structure bottoms out.
+	if(floor_crush>0.0){
+		float load=smoothstep(0.06,0.54,floor_crush/roof);
+		float lower=1.0-smoothstep(0.11,0.74,h);
+		float rail=lower*load;
+		float arches=1.0-smoothstep(0.15,0.73,abs(abs(rest.x)-nose*0.59));
+		p.y=max(0.018,rest.y-floor_crush+rail*(0.13+0.085*hinge+0.13*arches));
+		p.z+=rail*clamp(rest.z*2.5,-1.0,1.0)*(0.105+0.09*folds+0.081*arches);
+		p.x+=0.09*rail*pleat;
+		crease=rail*(0.63+0.31*hinge);
+	}
 	p.z-=(right_d-left_d)*(1.0+0.16*folds);
 	p.y+=dent*(0.12+0.07*pleat);
-	strain=clamp(crease*0.52+(front+0.22*ridge)*crush.x+h*crush.y+dent,0.0,1.0);
+	strain=clamp(0.43*floor_crush/roof+crease*0.52+(front+0.22*ridge)*crush.x+h*crush.y+dent,0.0,1.0);
 	VERTEX=(from_body*vec4(p,1.0)).xyz;
 }
 void fragment(){
