@@ -594,6 +594,7 @@ func _drop(pivot: Node3D, _ang: float) -> void:
 	var aabb := mi.mesh.get_aabb()
 	var rb := RigidBody3D.new()
 	rb.mass = 6.0
+	rb.continuous_cd = true
 	rb.collision_layer = 0
 	rb.collision_mask = 1
 	var cs := CollisionShape3D.new()

@@ -455,7 +455,7 @@ func build(s:D) -> void:
 			drum(Vector3(0,10.5,0),2.0,1.0,red)
 			drum(Vector3(0,10.03,0),2.14,0.12,steel)
 	if mode==4:
-		var levels:=maxi(4,roundi(s.height/4.0))
+		var levels:=maxi(1,roundi(s.height/4.0))
 		var lift_h:=s.height/levels
 		for sx in [-1,1]:
 			for sz in [-1,1]:
@@ -674,8 +674,12 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 				look.x-=1.2
 			if mode==2: view=Vector3(5.2,1.33,6.3).rotated(Vector3.UP,-0.08*t)
 			if mode==4:
-				view=Vector3(6.5,3.8,5.7)
-				look.y-=minf(1.4,p.y*0.12)
+				# Track the falling car and settle into a low three-quarter view.
+				var approach:=1.0-smoothstep(0.0,26.0,p.y)
+				var damage:float=s.floor_d+s.d.y
+				look.y=p.y+(sim.roof-damage)*0.48-minf(1.2,p.y*0.10)
+				view=Vector3(5.2,2.6,6.8).lerp(Vector3(2.8,0.98,6.28),approach)
+				wide=lerpf(1.0,0.84,approach)
 			if mode==7:
 				var slide:=smoothstep(0.12,1.65,s.real_t)
 				look=Vector3(s.mover-1.4+1.78*slide,1.93-0.23*slide,0)

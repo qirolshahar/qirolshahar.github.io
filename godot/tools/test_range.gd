@@ -121,5 +121,25 @@ func _initialize() -> void:
 		var point:Vector3=vehicle.loose_wheel(Vector3(0,0.33,0),Vector3(8,4,1),j*0.01,0.33,1.4)
 		rolled=rolled and point.y>=0.32999 and point.x<=1.40001 and point.is_finite()
 	check(rolled,"detached wheel contact")
+	for id in D.CARS.size():
+		for elevation in D.DROP_HEIGHTS:
+			for roof_down in [false,true]:
+				var drop:=D.new(4,id,0.0,float(elevation))
+				drop.inverted=roof_down
+				var history:=drop.sample()
+				var frames:=0
+				var depth:=0.0
+				var valid:=true
+				while not drop.done:
+					drop.step()
+					var now:=drop.bottom_crush+drop.crush.y
+					valid=valid and drop.pos.y>=0.0 and now>=depth and drop.pos.is_finite()
+					if now>depth:frames+=1
+					depth=now
+				var expected:=drop.drop_energy+drop.mass*drop.gravity*depth
+				var accounted:=drop.absorbed+drop.return_energy+drop.unmodelled_j
+				check(valid and frames>1 and drop.hits==1 and drop.grounded,"drop progression %d/%d"%[id,elevation])
+				check(absf(expected-accounted)<1.0,"drop energy %d/%d"%[id,elevation])
+				check(history.d.y==0 and history.floor_d==0 and ((drop.crush.y>0)==roof_down) and ((drop.bottom_crush>0)!=roof_down),"drop orientation")
 	print("RANGE ",checks," checks, ",errors," errors")
 	quit(1 if errors else 0)

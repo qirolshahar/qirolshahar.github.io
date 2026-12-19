@@ -60,7 +60,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	can_sleep = true
 	contact_monitor = true
-	max_contacts_reported = 4
+	max_contacts_reported = 8
+	continuous_cd = true
 	model.rotation.y = -PI / 2.0
 	add_child(model)
 	_mis = _meshes(model)
@@ -113,15 +114,13 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		vw.use_as_steering = front
 		vw.use_as_traction = true
 		vw.wheel_radius = radius
-		# suspension (Godot's scale: damping 0.3-0.5 for a road car; the old 2.4/3.0 made it shudder)
-		# firm enough that the car sits on its tyres with only a few centimetres of sag and settles at once after a
-		# bump (the old 38 let it sink 11 cm and float up and down)
+		# Higher rebound damping arrests the second hop on landing.
 		vw.wheel_rest_length = 0.12
 		vw.suspension_travel = 0.14
 		vw.suspension_stiffness = 115.0
 		vw.suspension_max_force = 30000.0
-		vw.damping_compression = 0.75
-		vw.damping_relaxation = 1.05
+		vw.damping_compression = 1.6
+		vw.damping_relaxation = 2.35
 		vw.wheel_friction_slip = 2.2 if front else 2.0
 		vw.wheel_roll_influence = 0.04   # small: the body leans in turns but does not tip over
 		# the VehicleWheel3D's own origin is the wheel centre (it hangs rest_length below its mount point)
@@ -141,11 +140,26 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	floor_y = ground
 	# body collision: the hull from just above the wheels' contact to the roof
 	var cs := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
+	# Separate the greenhouse from the lower body. The roof no longer
+	# extends to both bumpers, and bonnet corners have a chamfer.
+	var sh := ConvexPolygonShape3D.new()
 	var bottom := ground + radius * 0.75
-	sh.size = Vector3(box.size.x * 0.96, box.end.y - bottom, box.size.z * 0.97)
-	cs.shape = sh
-	cs.position = Vector3(box.get_center().x, (bottom + box.end.y) / 2.0, box.get_center().z)
+	var tall := box.size.y>1.63
+	var pts := PackedVector3Array()
+	var centre := box.get_center()
+	for side in [-1.0,1.0]:
+		for end in [-1.0,1.0]:
+			var x:float=half_width*side
+			var z:float=box.size.z*end
+			for y in [bottom,ground+box.size.y*(0.65 if tall else 0.57)]:
+				pts.append(Vector3(x*0.96,y,z*0.419))
+				pts.append(Vector3(x*0.75,y,z*0.485))
+			var edge:float=(0.39 if tall else 0.29) if end<0 else (0.23 if tall else 0.16)
+			pts.append(Vector3(x*0.76,box.end.y,z*edge))
+	sh.points=pts
+	sh.margin=0.015
+	cs.shape=sh
+	cs.position=Vector3(centre.x,0,centre.z)
 	add_child(cs)
 	# low centre of mass: real cars keep it near axle height, which is what stops them rolling over in turns
 	center_of_mass = Vector3(0, ground + radius * 0.7, box.get_center().z * 0.5)
@@ -159,6 +173,11 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	elif box.size.y < 1.35:
 		max_engine = 6400.0
 		top_speed = 62.0
+	# Use the same mass as the test range for the seven matching vehicles.
+	for spec in preload("res://lab/dynamics.gd").CARS:
+		if spec[1]==model_id:
+			mass=spec[2]
+			break
 
 
 static func _meshes(n: Node) -> Array:

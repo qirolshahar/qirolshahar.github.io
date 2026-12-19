@@ -71,6 +71,27 @@ func run() -> void:
 			for n in 2:await process_frame
 			await RenderingServer.frame_post_draw
 			lab.view.get_texture().get_image().save_jpg(dir.path_join("Buffer-%d.jpg"%frame),0.97)
+		# Same vehicle, release height, lens and time axis in both takes.
+		for inverted in [false,true]:
+			lab.car=0
+			lab.height_m=5
+			lab.roof_first=inverted
+			lab._select(4)
+			lab.state=Lab.State.LIVE
+			lab.panel.visible=false
+			lab._layout()
+			var touch:=0
+			while not lab.d.done:
+				lab.d.step()
+				lab.history.append(lab.d.sample())
+				if lab.d.hits>0 and touch==0:touch=lab.history.size()-1
+			var folder:=dir.path_join("roof" if inverted else "wheels")
+			DirAccess.make_dir_recursive_absolute(folder)
+			lab.view.size=Vector2i(864,486)
+			for k in 63:
+				lab._draw_frame(lab.history[touch-34+k*2])
+				await RenderingServer.frame_post_draw
+				lab.view.get_texture().get_image().save_jpg(folder.path_join("%03d.jpg"%k),0.96)
 	lab._quit()
 	for n in 4: await process_frame
 	if not reel_only:
