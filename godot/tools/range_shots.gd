@@ -12,7 +12,9 @@ func run() -> void:
 	root.add_child(lab)
 	var dir := OS.get_cmdline_user_args()[0]
 	lab.export_dir=dir
+	var reel_only:=OS.get_environment("RANGE_REELS")=="1"
 	for i in TIMES.size():
+		if reel_only and i not in [1,3]:continue
 		lab.car=CARS[i]
 		lab._select(i)
 		if i==0:
@@ -25,6 +27,10 @@ func run() -> void:
 		while not lab.d.done:
 			lab.d.step()
 			lab.history.append(lab.d.sample())
+		if reel_only:
+			await lab._export()
+			print(lab.notice.text)
+			continue
 		lab._csv()
 		lab._draw_frame(lab.history[mini(lab.history.size()-1,roundi(TIMES[i]*60))])
 		for n in 2: await process_frame
@@ -32,9 +38,13 @@ func run() -> void:
 		var path := dir.path_join("Test-%02d.jpg"%(i+1))
 		lab.view.get_texture().get_image().save_jpg(path,0.96)
 		print(path)
-		if i in [1,3]:
-			await lab._export()
-			print(lab.notice.text)
+		if i in [1,2,3]:
+			lab.telemetry.visible=false
+			lab._draw_frame(lab.history[roundi(60*[0.0,0.73,4.1,4.05][i])])
+			await process_frame
+			await RenderingServer.frame_post_draw
+			lab.view.get_texture().get_image().save_jpg(dir.path_join("Car-%02d.jpg"%(i+1)),0.97)
+			lab.telemetry.visible=true
 	lab._quit()
 	for n in 4: await process_frame
 	quit()

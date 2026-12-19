@@ -8,6 +8,9 @@ var doors := []
 var roof := 1.0
 var length_m := 4.5
 var pivot: Node3D
+var wall_face := INF
+var panorama: Texture2D = load("res://textures/env/city_refl.jpg")
+var grain: Texture2D = load("res://assets/tex/track_grain.png")
 
 func build(id: int) -> void:
 	var spec: Array = D.CARS[id]
@@ -50,6 +53,9 @@ func build(id: int) -> void:
 				var glass: bool=("Glass" in key or key=="Tint_Black") and not "Mirror" in key
 				var mat:=ShaderMaterial.new()
 				mat.shader=Shell
+				mat.set_shader_parameter("panorama",panorama)
+				mat.set_shader_parameter("grain",grain)
+				mat.set_shader_parameter("brake_lamp",key=="Lamp_Red")
 				mat.set_shader_parameter("to_body",xf)
 				mat.set_shader_parameter("from_body",xf.affine_inverse())
 				mat.set_shader_parameter("roof",roof)
@@ -92,8 +98,13 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			detached=true
 			var attach:=base-Vector3(event.d.x*0.61,base.y*minf(0.61,event.d.y/roof),0)
 			var velocity:=Vector3(clampf(event.v.x*0.42,-10,14)-2.3,4.8,3.8)
-			hub.global_position=origin*attach+velocity*age
-			hub.global_position.y=maxf(event.ground+0.22,hub.global_position.y-4.905*age*age)
+			var path:Vector3=origin*attach+velocity*age
+			# Keep the detached wheel on the near side of the rigid barrier.
+			var radius:=maxf(base.y,0.27)
+			var limit:=wall_face-radius
+			if path.x>limit:path.x=limit-0.42*(path.x-limit)
+			hub.global_position=path
+			hub.global_position.y=maxf(event.ground+radius,hub.global_position.y-4.905*age*age)
 			hub.rotation.x+=age*4.0
 	for item in doors:
 		var door:Node3D=item[0]

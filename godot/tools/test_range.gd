@@ -16,6 +16,8 @@ func finish(d: D) -> D:
 	return d
 
 func _initialize() -> void:
+	var detail:=load("res://assets/tex/track_grain.png") as Texture2D
+	check(detail!=null and detail.get_width()==4096 and detail.get_height()==4096,"4K surface map")
 	for i in D.NAMES.size():
 		for id in D.CARS.size():
 			var d := finish(D.new(i,id,float(D.DEFAULT[i])))

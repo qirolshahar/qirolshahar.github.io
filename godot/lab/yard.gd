@@ -8,7 +8,14 @@ var train := []
 var slabs := []
 var panels := []
 var hammers := []
-var chips := []
+const FX=preload("res://lab/impact_fx.gd")
+const Site=preload("res://lab/scenery.gd")
+const Track=preload("res://lab/pavement.gdshader")
+var fx:FX
+var track:ShaderMaterial
+var storm:ShaderMaterial
+var foam:ShaderMaterial
+var dust_rng:=RandomNumberGenerator.new()
 var rotor := []
 var stripes := []
 var dust := []
@@ -21,8 +28,7 @@ var portrait := false
 var orbit := 0.0
 var zoom := 1.0
 var blast: Node3D
-var contact: Vector3
-var ice: StandardMaterial3D
+
 
 func mat(hex: String, metal:=0.0, rough:=0.76, glow:=0.0) -> StandardMaterial3D:
 	var key:=str([hex,metal,rough,glow])
@@ -111,7 +117,7 @@ func caption(p:Vector3,txt:String,sz:float,side:float=1.0,parent:Node=null) -> v
 func _world() -> void:
 	var env:=Environment.new()
 	env.background_mode=Environment.BG_SKY
-	env.background_energy_multiplier=0.81
+	env.background_energy_multiplier=0.85
 	var sky:=Sky.new()
 	var sm:=PanoramaSkyMaterial.new()
 	sm.panorama=load("res://assets/tex/sky_env.jpg")
@@ -119,21 +125,25 @@ func _world() -> void:
 	env.sky=sky
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color=Color("ccd7e2")
-	env.ambient_light_energy=0.69
+	env.ambient_light_energy=0.59
 	env.ambient_light_sky_contribution=0.68
 	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure=0.96
 	env.fog_enabled=true
-	env.fog_light_color=Color("abbfd2")
-	env.fog_density=0.0008
-	env.fog_sky_affect=0.07
+	env.fog_light_color=Color("a6bac9")
+	env.fog_density=0.0024
+	env.fog_sky_affect=0.11
+	env.fog_sun_scatter=0.17
+	env.adjustment_enabled=true
+	env.adjustment_contrast=1.045
+	env.adjustment_saturation=0.94
 	var world:=WorldEnvironment.new()
 	world.environment=env
 	add_child(world)
 	var sun:=DirectionalLight3D.new()
-	sun.rotation_degrees=Vector3(-26,-28,0)
-	sun.light_color=Color("ffe2b8")
-	sun.light_energy=1.26
+	sun.rotation_degrees=Vector3(-21,-42,0)
+	sun.light_color=Color("ffdbad")
+	sun.light_energy=1.18
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=92.0
 	sun.shadow_bias=0.035
@@ -144,36 +154,55 @@ func _world() -> void:
 	cam.near=0.09
 	add_child(cam)
 	cam.make_current()
-	var hills:=SurfaceTool.new()
-	hills.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var noise:=FastNoiseLite.new()
-	noise.seed=83
-	noise.frequency=0.005
-	for side in [-1,1]:
-		var last: Array=[]
-		for j in 28:
-			var row: Array=[]
-			for i in 111:
-				var x:=float(i*34-1120)
-				var z:=float(side*(100+j*32))
-				var y:=maxf(-5,(noise.get_noise_2d(x,z)+0.5)*225.0*smoothstep(0,15,j))-6.0
-				row.append(Vector3(x,y,z))
-				if j>0 and i>0:
-					var normal:Vector3=(row[i]-row[i-1]).cross(row[i-1]-last[i-1]).normalized()
-					var shade:=absf(normal.dot(Vector3(-0.57,0.75,0.31)))
-					for pt in [last[i-1],row[i-1],row[i],last[i-1],row[i],last[i]]:
-						var snow:=smoothstep(135,215,pt.y)
-						var rock_color:=Color("444951").lerp(Color("998374"),shade).lerp(Color("c5c8d0"),snow)
-						hills.set_color(rock_color.lerp(Color("9aafc1"),clampf(0.10+j*0.021,0.0,0.78)))
-						hills.add_vertex(pt)
-			last=row
-	hills.generate_normals()
-	var rock:=mat("ffffff")
-	rock.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	rock.disable_fog=true
-	rock.cull_mode=BaseMaterial3D.CULL_DISABLED
-	rock.vertex_color_use_as_albedo=true
-	piece(hills.commit(),Vector3.ZERO,rock)
+
+func pavement() -> ShaderMaterial:
+	var m:=ShaderMaterial.new()
+	m.shader=Track
+	var files:={"stone":"ph_asphalt_c.jpg","relief":"ph_asphalt_n.jpg","grain":"track_grain.png"}
+	for key in files:
+		var name_:String=files[key]
+		m.set_shader_parameter(key,load("res://assets/tex/"+name_))
+	m.set_shader_parameter("skyline",load("res://textures/env/city_refl.jpg"))
+	m.set_shader_parameter("frozen",sim.mode in [14,15])
+	m.set_shader_parameter("paint",D.CARS[sim.vehicle][7])
+	m.set_shader_parameter("car_length",sim.length_m)
+	return m
+
+func _storm(water:bool) -> void:
+	rig=node()
+	storm=ShaderMaterial.new()
+	storm.shader=preload("res://lab/storm.gdshader")
+	storm.set_shader_parameter("grain",load("res://assets/tex/track_grain.png"))
+	storm.set_shader_parameter("wave",water)
+	if water:
+		var front:=PlaneMesh.new()
+		front.orientation=PlaneMesh.FACE_X
+		front.size=Vector2(63,12.5)
+		front.subdivide_width=124
+		front.subdivide_depth=28
+		var wave:=piece(front,Vector3(0,5,0),storm,rig)
+		wave.extra_cull_margin=6
+		wave.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		box(Vector3(-21,2.9,0),Vector3(34,5.85,63),mat("1c5768",0.22,0.16),rig)
+	else:
+		var funnel:=CylinderMesh.new()
+		funnel.bottom_radius=2.5
+		funnel.top_radius=14.7
+		funnel.height=57
+		funnel.rings=66
+		funnel.cap_bottom=false
+		funnel.cap_top=false
+		var vortex:=piece(funnel,Vector3(0,27,0),storm,rig)
+		vortex.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	foam=fx.plume(Color("7aafbc") if water else Color("504743"),Color("e4f5f6") if water else Color("b9afa1"))
+	foam.set_shader_parameter("alpha_scale",0.88)
+	dust_rng.seed=4172
+	var quad:=QuadMesh.new()
+	for j in 78:
+		var spray:=piece(quad,Vector3.ZERO,foam,rig)
+		spray.scale=Vector3.ONE*dust_rng.randf_range(1.4,4.6)
+		spray.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dust.append(spray)
 
 func build(s:D) -> void:
 	sim=s
@@ -181,16 +210,18 @@ func build(s:D) -> void:
 	var mode:=s.mode
 	var steel:=mat("344855",0.6,0.32)
 	var bright:=mat("abb6b9",0.78,0.24)
-	var orange:=mat("ec6528",0.25,0.37)
+	var orange:=mat("d96c2d",0.25,0.37)
 	var red:=mat("e73419",0.18,0.48)
-	var yellow:=mat("ffbe32",0.18,0.55)
-	var white:=mat("ece9d9")
+	var yellow:=mat("e39c24",0.18,0.55)
+	var white:=mat("b0b7bd")
 	var rubber:=mat("171b20",0.03,0.93)
 	var concrete:=surface("ph_pave","9097a0",4.5)
-	var road:=surface("ph_asphalt","81848a",6.5)
-	ice=surface("ph_asphalt","95c6da",23.0,0.13)
-	ice.normal_scale=0.13
-	ice.metallic=0.24
+	track=pavement()
+	var road:=track
+	var ice:=track
+	fx=FX.new()
+	add_child(fx)
+	fx.build(sim)
 	var ground_y:float=-42.0 if mode==5 else 0.0
 	box(Vector3(600,ground_y-0.53,0),Vector3(2200,1,1700),surface("asphalt","746d5d",19.0))
 	if mode==5:
@@ -219,20 +250,25 @@ func build(s:D) -> void:
 				box(Vector3(x,0.009,side*3.1),Vector3(4,0.014,0.11),white)
 				box(Vector3(x,0.015,side*5.52),Vector3(0.14,0.02,0.64),white)
 				box(Vector3(x,0.39,side*7.5),Vector3(9.98,0.78,0.5),concrete)
-				box(Vector3(x,0.81,side*7.5),Vector3(9.9,0.08,0.52),orange if i%2==0 else white)
+				box(Vector3(x,0.81,side*7.5),Vector3(9.9,0.08,0.52),steel)
 				box(Vector3(x,1.0,side*7.5),Vector3(0.10,0.36,0.14),steel)
+				if i<50:
+					box(Vector3(x+4.85,0.58,side*7.23),Vector3(0.18,0.31,0.08),orange if i%2==0 else white)
+					for k in 4:
+						box(Vector3(x-4.0+2.3*k,0.29,side*7.24),Vector3(0.095,0.095,0.035),steel)
 		for x in [0,12,240]:
 			for i in 20:
 				box(Vector3(x+0.32*(i%2),0.022,(i-10)*0.56),Vector3(0.32,0.012,0.55),white)
+	Site.new().build(self,ground_y)
 	var sheds:=[surface("lf1","b0a8a2",10.0),surface("bk0","c0c3c8",10.0),surface("lf0","adaaa3",12.0)]
 	var shutters:=surface("f2","939998",7.0,0.38)
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=171
 	for side in [-1,1]:
 		for i in range(-2,26):
-			var x:=float(i*60)
-			var z:float=side*rng.randf_range(38,85)
-			var h:=rng.randf_range(7.0,17.0)
+			var x:=float(i*60+8)
+			var z:float=side*rng.randf_range(50,83)
+			var h:=rng.randf_range(6.0,13.8)
 			var facade:StandardMaterial3D=sheds[rng.randi()%3]
 			box(Vector3(x,h*0.5+ground_y,z),Vector3(40,h,16),facade)
 			box(Vector3(x,h+ground_y,z),Vector3(41,0.5,17.2),steel)
@@ -266,6 +302,19 @@ func build(s:D) -> void:
 			num.font_size=80
 			num.pixel_size=0.011
 			root.add_child(num)
+	if mode==1:
+		for z in [-5.1,-3.9,3.9,5.1]:
+			for n in 6:
+				box(Vector3(D.WALL_X-0.54,0.23+0.46*n,z),Vector3(0.06,0.44,1.11),yellow if n%2 else rubber)
+		for x in [17.0,22.0,27.0]:
+			for z in [-4.5,4.5]:
+				box(Vector3(x,0.06,z),Vector3(0.52,0.11,0.52),rubber)
+				var cone:=CylinderMesh.new()
+				cone.top_radius=0.05
+				cone.bottom_radius=0.21
+				cone.height=0.71
+				piece(cone,Vector3(x,0.45,z),orange)
+				drum(Vector3(x,0.49,z),0.14,0.12,white)
 	if mode==2:
 		box(Vector3(0,0.08,0),Vector3(8,0.16,3.0),rubber)
 		for side in [-1,1]:
@@ -280,13 +329,22 @@ func build(s:D) -> void:
 			for z in [-2.4,2.4]:
 				drum(Vector3(x,tall/2,z),0.17,tall,bright)
 				drum(Vector3(x,0.32,z),0.36,0.64,steel)
+				for k in 6:
+					drum(Vector3(x,0.67+k*0.12,z),0.19,0.093,orange if k%2 else rubber)
+				for k in 8:
+					drum(Vector3(x+cos(k*PI/4)*0.295,0.67,z+sin(k*PI/4)*0.295),0.041,0.10,bright)
 		box(Vector3(0,tall,0),Vector3(7.9,0.8,5.7),steel)
 		caption(Vector3(0,tall,2.86),"QIROL    /    "+("PRESS  04" if mode==3 else "MAGNET  12"),0.43)
 		rig=node()
 		if mode==3:
 			box(Vector3(0,0.28,0),Vector3(6.55,0.56,4.48),yellow,rig)
+			for z in [-2.23,2.23]:
+				box(Vector3(0,0.04,z),Vector3(6.57,0.095,0.10),steel,rig)
+				box(Vector3(0,0.535,z),Vector3(6.57,0.073,0.10),steel,rig)
+				for k in 14:
+					drum(Vector3(-3.23+k*0.495,0.044,z*1.023),0.031,0.039,bright,rig,PI/2)
 			for j in 13:
-				box(Vector3(-3.0+j*0.5,0.28,2.25),Vector3(0.22,0.58,0.04),rubber,rig,-0.36)
+				box(Vector3(-3.0+j*0.5,0.28,2.25),Vector3(0.22,0.49,0.04),rubber,rig,-0.36)
 			for x in [-1.6,1.6]:
 				drum(Vector3(x,2.5,0),0.52,4.1,bright,rig)
 				drum(Vector3(x,tall-1,0),0.7,1.52,orange)
@@ -342,31 +400,14 @@ func build(s:D) -> void:
 			drum(Vector3(0,-3.0,0),0.14,6,bright,pend)
 			drum(Vector3(0,-6.25,0),1.03,2.75,steel,pend,PI/2)
 			for z in [-1.1,1.1]: drum(Vector3(0,-6.25,z),1.08,0.24,yellow,pend,PI/2)
-	if mode in [10,18]:
-		rig=node()
-		for i in 28:
-			var water:=mode==10
-			var y:=i*(0.38 if water else 1.9)
-			var radius:float=3.1+0.34*i
-			var m:=mat(("d6eff4" if i>22 else "207d99") if water else ("696964" if i%3==0 else "777874"),0.15,0.42)
-			if water:
-				drum(Vector3(-3.2*sin(i*0.13),y,0),1.8,52,m,rig,PI/2)
-			else:
-				drum(Vector3(sin(i*0.33)*1.17,y,0),radius,2.4,m,rig)
-		for j in 140:
-			var foam:=SphereMesh.new()
-			foam.radial_segments=8
-			foam.rings=4
-			var mist:=piece(foam,Vector3.ZERO,white if mode==10 else concrete,rig)
-			mist.scale=Vector3.ONE*rng.randf_range(0.22,1.65)
-			dust.append(mist)
+	if mode in [10,18]:_storm(mode==10)
 	if mode==12:
 		for i in 108:
 			var theta:float=(i+0.5)*TAU/108.0
 			var center:=Vector3(D.LOOP_START,D.RADIUS,0)+Vector3(sin(theta),-cos(theta),0)*(D.RADIUS+0.21)
 			box(center,Vector3(0.82,0.42,8.0),road,null,theta)
 			for side in [-1,1]:
-				box(center+Vector3(0,0,side*4.1),Vector3(0.84,0.63,0.28),orange if i%6 else white,null,theta)
+				box(center+Vector3(0,0,side*4.1),Vector3(0.84,0.38,0.26),orange if i%6 else white,null,theta)
 	if mode in [13,14,17]:
 		var run:=210.0 if mode==14 else 20.0
 		var rise:=run*(D.SLOPE if mode==14 else D.RAMP)
@@ -392,6 +433,7 @@ func build(s:D) -> void:
 	actor=Auto.new()
 	add_child(actor)
 	actor.build(s.vehicle)
+	if mode==1:actor.wall_face=D.WALL_X-0.5
 	blast=node(Vector3(-s.length_m*0.5,0.4,0),actor)
 	if mode==13:
 		for z in [-0.56,0.56]:
@@ -401,10 +443,6 @@ func build(s:D) -> void:
 			cone.height=2.6
 			var flame:=piece(cone,Vector3(-1.3,0,z),mat("ff993e",0.0,0.5,3.0),blast)
 			flame.rotation.z=-PI/2
-	for i in 112:
-		var frag:=box(Vector3.ZERO,Vector3.ONE,concrete if i%3==0 else (bright if i%3==1 else mat("ff9c37",0.0,0.3,3.0)),self)
-		frag.visible=false
-		chips.append(frag)
 	var shade:=StandardMaterial3D.new()
 	shade.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	shade.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -426,6 +464,8 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	var p:Vector3=s.p
 	var lift:=0.16 if mode==2 else (0.16 if mode==7 else 0.0)
 	actor.pose(s,Vector3.UP*lift)
+	track.set_shader_parameter("car_center",p+Vector3.UP*lift)
+	track.set_shader_parameter("car_length",sim.length_m-s.d.x)
 	shadow.position=Vector3(p.x,s.ground+0.037+lift,p.z)
 	shadow.visible=absf(p.y-s.ground)<0.2
 	shadow.rotation.y=s.a.y
@@ -453,42 +493,21 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	if mode==16:
 		rig.position=Vector3(s.mover-3.4,5.33,0)
 		rig.rotation.z=-s.mover/5.33
+	if mode in [10,18]:
+		storm.set_shader_parameter("clock",t)
+		foam.set_shader_parameter("phase",t)
 	if mode==10:
 		rig.position.x=s.mover
 		for i in dust.size():
-			dust[i].position=Vector3(sin(i*3.2+t*2.0)*1.3,9.5+1.8*cos(i*1.84+t*2.7),i*0.36-25)
+			dust[i].position=Vector3(sin(i*3.2+t*2.0)*1.3,10.65+1.39*cos(i*1.84+t*2.7),i*0.73-28)
 	if mode==18:
 		rig.position.x=44
 		rig.rotation.y=1.7*t
 		for i in dust.size():
 			var h:=fposmod(i*3.5+7*t,51.0)
-			var r:=5+h*0.21+sin(3*i+t)*2.1
+			var r:=3+h*0.22+sin(3*i+t)*1.4
 			dust[i].position=Vector3(r*cos(i*2.4+t),h,r*sin(i*2.4+t))
-	var used:=0
-	var impact_age:=10.0
-	for idx in range(sim.events.size()-1,-1,-1):
-		var event:Array=sim.events[idx]
-		var a:float=t-event[0]
-		if a<0: continue
-		if a>1.25 or used>=chips.size(): break
-		impact_age=minf(impact_age,a)
-		for j in (21 if event[3]=="panel" else 56):
-			if used>=chips.size(): break
-			var n:MeshInstance3D=chips[used]
-			used+=1
-			var k:=float(idx*13+j)
-			var speed:float=clampf(event[2]*0.25,3.0,16.0)
-			var off:=Vector3(sin(9.2*k)*speed+2.0,2.0+fmod(k*2.15,6.0),cos(k*2.4)*(4+speed*0.53))
-			n.visible=true
-			if mode==1:
-				off.x=-absf(off.x)-0.6
-				off.z*=1.7
-			n.position=event[1]+off*a-Vector3.UP*4.905*a*a
-			if mode==1: n.position+=Vector3(-0.09,0.17*sin(k),0.95*cos(k*1.04))
-			n.position.y=maxf(n.position.y,s.ground+0.04)
-			n.rotation=Vector3(a*8+k,a*14+k,4*a+k)
-			n.scale=(Vector3(0.13,0.33,0.65) if j%3==0 and event[3]=="panel" else (Vector3(0.018,0.017,0.37) if j%3==2 else Vector3(0.13,0.055,0.16)))*(1.0-smoothstep(0.78,1.25,a))
-	for j in range(used,chips.size()): chips[j].visible=false
+	var impact_age:=fx.update_at(s)
 	var look:=p+Vector3(0,sim.roof*0.48+lift,0)
 	var view:=Vector3(-5.9,2.2,5.8)
 	var wide:=1.0
@@ -504,7 +523,7 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 				view=Vector3(-5.45,2.1,4.9).lerp(Vector3(-1.3,1.38,7.0),smoothstep(0.08,0.86,s.real_t))
 			if mode in [10,16,18]: view=Vector3(7.4,1.8,4.7)
 			if mode==10:
-				view=Vector3(6,2.2,7.9)
+				view=Vector3(9,2.6,5.5)
 				look.x-=1.2
 			if mode==2: view=Vector3(5.2,1.33,6.3).rotated(Vector3.UP,-0.08*t)
 			if mode==4:
@@ -520,7 +539,9 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 			if mode==6: view=Vector3(-3.6,6.9,6.5)
 			if mode==3:
 				look.y=sim.roof*0.45
-				view=Vector3(1.5,0.38,7.35)
+				var slide:=smoothstep(0.0,4.68,s.real_t)
+				view=Vector3(2.34-3.25*slide,0.50-0.78*slide,7.62-0.78*slide)
+				look.y=lerpf(0.99,0.53,slide)
 			if mode==5:
 				look.x-=3.0
 				view=Vector3(8.4,5.6,10.3)
@@ -547,6 +568,14 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		look.x-=s.d.x*0.43
 		view=Vector3(-5.6,2.1,4.9).lerp(Vector3(-1.95,1.17,7.0),smoothstep(0.1,1.25,s.real_t))
 	cam.fov=54.0 if portrait else 43.0
-	var shake:=0.075*exp(-impact_age*6.2)
+	if mode==1 and camera_mode==0 and not preview:
+		var pull:=smoothstep(1.45,3.18,s.real_t)
+		view+=Vector3(2.46,-0.43,0.82)*pull
+		look.y+=0.054*pull
+	if mode==10 and not preview and camera_mode==0:
+		look.x-=2.2
+		wide*=1.23
+	if mode==18 and not preview and camera_mode==0:look.y+=2.5
+	var shake:float=(0.017 if mode==3 else 0.049)*exp(-impact_age*7.1)
 	cam.position=look+view*wide*zoom+Vector3(sin(82*t),cos(74*t),0)*shake
 	cam.look_at(look)

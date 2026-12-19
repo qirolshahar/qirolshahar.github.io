@@ -43,6 +43,10 @@ var speed_title:Label
 var hint:Label
 var report:Label
 var notice:Label
+var telemetry:CanvasLayer
+var highlight:ColorRect
+var gauge:ColorRect
+var gauge_bg:ColorRect
 var vignette:TextureRect
 var badge:Label
 var metric:Label
@@ -183,7 +187,7 @@ func _ui() -> void:
 	start.add_theme_color_override("font_color",GOLD)
 	button(config,"●   Boshlash va 9:16 yozish",_capture)
 	button(config,"Shaharga qaytish   ·   F8",_quit)
-	var note:=label(config,"W / S  Gaz va tormoz     A / D  Burilish\nC  Kamera     Space  Sekinlashtirish\nNatijalar taxminiy. Zavod sinovi emas.",13,DIM)
+	var note:=label(config,"W / S  Gaz va tormoz     A / D  Burilish\nC  Kamera   H  Yozuvlar   Space  Sekinlatish\nNatijalar taxminiy. Zavod sinovi emas.",13,DIM)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	footer=HBoxContainer.new()
 	root.add_child(footer)
@@ -195,6 +199,7 @@ func _ui() -> void:
 	replay_btn=button(footer,"Takror  T",_replay)
 	movie_btn=button(footer,"Video  V",_capture)
 	csv_btn=button(footer,"CSV",_csv)
+	button(footer,"HUD  H",_toggle_hud)
 	button(footer,"F8  Shahar",_quit)
 	banner=label(root,"",15,DIM)
 	report=label(root,"",17,LIGHT)
@@ -203,7 +208,8 @@ func _ui() -> void:
 	notice=label(root,"",15,GOLD)
 	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var overlay:=CanvasLayer.new()
+	telemetry=CanvasLayer.new()
+	var overlay:=telemetry
 	view.add_child(overlay)
 	vignette=TextureRect.new()
 	var grad:=GradientTexture2D.new()
@@ -212,14 +218,23 @@ func _ui() -> void:
 	grad.fill_to=Vector2(0,1)
 	grad.gradient=Gradient.new()
 	grad.gradient.offsets=PackedFloat32Array([0,0.10,0.24,0.71,0.91,1])
-	grad.gradient.colors=PackedColorArray([Color("030b16ea"),Color("030b1680"),Color("030b1600"),Color("030b1600"),Color("030b16b8"),Color("030b16f2")])
+	grad.gradient.colors=PackedColorArray([Color("040b13bc"),Color("03102160"),Color("030b1600"),Color("030b1600"),Color("07101999"),Color("060c14df")])
 	vignette.texture=grad
 	vignette.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	overlay.add_child(vignette)
-	badge=label(overlay,"",22,GOLD)
+	highlight=ColorRect.new()
+	highlight.color=GOLD
+	overlay.add_child(highlight)
+	gauge_bg=ColorRect.new()
+	gauge_bg.color=Color("f4f8ff55")
+	overlay.add_child(gauge_bg)
+	gauge=ColorRect.new()
+	gauge.color=GOLD
+	overlay.add_child(gauge)
+	badge=label(overlay,"",18,GOLD)
 	metric=label(overlay,"",35,LIGHT)
-	vehicle_text=label(overlay,"",18,CYAN)
-	readout=label(overlay,"",20,LIGHT)
+	vehicle_text=label(overlay,"",20,LIGHT)
+	readout=label(overlay,"",17,LIGHT)
 	hint=label(overlay,"",18,GOLD)
 	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 
@@ -244,14 +259,24 @@ func _layout() -> void:
 	var dim:=Vector2(view.size)
 	vignette.size=dim
 	for lbl in [badge,vehicle_text,metric,readout,hint]:
-		lbl.add_theme_constant_override("outline_size",5)
-		lbl.add_theme_color_override("font_outline_color",Color("070c15c0"))
-	badge.position=Vector2(26,22 if not vertical else 88)
-	vehicle_text.position=badge.position+Vector2(0,35)
-	metric.position=Vector2(26,dim.y-(184 if vertical else 99))
-	readout.position=metric.position+Vector2(0,48)
+		lbl.add_theme_constant_override("outline_size",3)
+		lbl.add_theme_color_override("font_outline_color",Color("070c1590"))
+	badge.add_theme_font_size_override("font_size",23 if vertical else 16)
+	vehicle_text.add_theme_font_size_override("font_size",26 if vertical else 21)
+	metric.add_theme_font_size_override("font_size",49 if vertical else 37)
+	readout.add_theme_font_size_override("font_size",22 if vertical else 17)
+	hint.add_theme_font_size_override("font_size",22 if vertical else 16)
+	badge.position=Vector2(46,100 if vertical else 24)
+	highlight.position=badge.position+Vector2(-15,5)
+	highlight.size=Vector2(4,61 if vertical else 45)
+	vehicle_text.position=badge.position+Vector2(0,34 if vertical else 23)
+	metric.position=Vector2(30,dim.y-(245 if vertical else 120))
+	gauge_bg.position=metric.position+Vector2(1,70 if vertical else 56)
+	gauge_bg.size=Vector2(510 if vertical else 322,3)
+	gauge.position=gauge_bg.position
+	readout.position=gauge.position+Vector2(0,11)
 	hint.size=Vector2(265,28)
-	hint.position=Vector2(dim.x-291,dim.y-(170 if vertical else 87))
+	hint.position=Vector2(dim.x-291,dim.y-(218 if vertical else 96))
 	footer.visible=not menu_on and not exporting
 	var scale_k:=minf(1.0,(size.x-12)/maxf(footer.get_combined_minimum_size().x,1.0))
 	footer.scale=Vector2.ONE*scale_k
@@ -305,6 +330,7 @@ func _reset_sim() -> void:
 func _setup() -> void:
 	if exporting:return
 	state=State.SETUP
+	telemetry.visible=true
 	panel.visible=true
 	report.text=""
 	notice.text=""
@@ -379,11 +405,17 @@ func _finish() -> void:
 
 func _draw_frame(s:Dictionary, preview:=false) -> void:
 	yard.show_sample(s,preview)
-	badge.text="QIROL TEST    /    %02d" % (selected+1)
+	badge.text="QIROL   /   TEST     %02d" % (selected+1)
+	var level:float=s.speed/maxf(speed,1)
+	if selected==3:level=s.d.y/(d.roof*0.77)
+	if selected==7:level=s.mover_v*3.6/maxf(1,speed)
+	if selected in [4,11]:level=s.speed/300.0
+	gauge.size=Vector2(gauge_bg.size.x*clampf(level,0,1),gauge_bg.size.y)
+	gauge.color=Color("ff7247") if s.slow>0 else GOLD
 	vehicle_text.text=D.CARS[car][0]+"    ·    "+D.NAMES[selected]
 	metric.text="%03d  km/h" % roundi(s.speed)
 	readout.text="%.2f s    /    %.1f %s    /    %.0f kJ" % [s.t,s.result,s.unit,s.energy*0.001]
-	hint.text="0.22×     SLOW" if s.slow>0 else ("TAKROR" if state==State.REPLAY else "")
+	hint.text="0.22×     SEKIN" if s.slow>0 else ("TAKROR" if state==State.REPLAY else "")
 	if selected==2:readout.text="%.2f s    /    %.0f ayl/min    /    %.1f kN" % [s.t,s.rpm,s.force/1000.0]
 	if selected==1 and s.hits>0:readout.text="Zarba  %.1f km/h    /    %.0f mm    /    %.0f kJ"%[s.result,s.d.x*1000.0,s.work/1000.0]
 	if selected==3:metric.text="%.1f  kN" % (s.max_force/1000.0)
@@ -400,6 +432,14 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 		last_hits=s.hits
 		audio.volume_db=-16.0
 		audio.pitch_scale=(0.65+minf(1.0,s.speed/170.0))*(0.58 if s.slow>0 else 1.0)
+
+func _toggle_hud() -> void:
+	if exporting:return
+	telemetry.visible=not telemetry.visible
+	if not telemetry.visible:
+		banner.text="H   Yozuvlarni ko‘rsatish"
+	else:
+		banner.text="C   Kamera      P   Format      H   Yozuvlar"
 
 func _camera() -> void:
 	if exporting:return
@@ -474,6 +514,7 @@ func _input(e:InputEvent) -> void:
 		KEY_ENTER,KEY_KP_ENTER,KEY_R:_run()
 		KEY_SPACE: manual_slow=not manual_slow
 		KEY_C:_camera()
+		KEY_H:_toggle_hud()
 		KEY_P:_frame()
 		KEY_T:_replay()
 		KEY_V:_capture()
