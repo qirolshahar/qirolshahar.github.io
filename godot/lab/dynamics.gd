@@ -68,6 +68,10 @@ var finish_time := -1.0
 var grounded := true
 var ring := -1.0
 var machine := 0.0
+# Each entry stores contact position, permanent crush and elapsed stroke.
+var capture_x:=PackedFloat64Array()
+var capture_limit:=PackedFloat64Array()
+var capture_depth:=PackedFloat64Array()
 var mover := 0.0
 var mover_v := 0.0
 var air_start := -1.0
@@ -261,15 +265,33 @@ func _rig(dt: float) -> void:
 		7:
 			# Inelastic capture of each parked car. No engine thrust after contact.
 			mover += mover_v*dt
-			while broken < count and mover >= -length_m*0.5 + broken*(6.5-length_m*0.63):
-				var total := TRAIN_M + broken * mass
-				var u := mover_v
-				mover_v *= total/(total+mass)
-				impact(mover_v,0.5*total*mass/(total+mass)*u*u,0,Vector3(broken*6.5,0.8,0))
-				broken += 1
-			if broken > 0:
-				pos.x = mover + length_m*0.36
-				v.x = mover_v
+			# Cars face the locomotive. The packed length determines where
+			# the next contact occurs, independently of the camera and FPS.
+			var edge:=mover
+			for i in broken:
+				var progress:=maxf(0.0,edge-capture_x[i])
+				capture_depth[i]=minf(capture_limit[i],progress)
+				edge+=length_m-capture_depth[i]
+			while broken<count and edge>=6.5*broken-length_m*0.5:
+				var contact:=6.5*broken-length_m*0.5
+				var total:=TRAIN_M+broken*mass
+				var u:=mover_v
+				mover_v*=total/(total+mass)
+				var lost:=0.5*total*mass/(total+mass)*u*u
+				var work0:=absorbed
+				crush.x=0
+				impact(mover_v,lost,0,Vector3(contact,0.81,0))
+				unmodelled_j+=maxf(0.0,lost-(absorbed-work0))
+				capture_x.append(contact)
+				capture_limit.append(crush.x)
+				capture_depth.append(minf(crush.x,edge-contact))
+				edge+=length_m-capture_depth[broken]
+				broken+=1
+			if broken>0:
+				crush.x=capture_depth[0]
+				pos.x=mover+length_m*0.5-crush.x
+				v.x=mover_v
+				wheel=maxf(0.0,pos.x)/0.32
 			if broken >= count: _end("Tarkib bilan to‘qnashuv",0.85)
 		11:
 			var h := maxf(0.75,10.0-pos.y-roof)
@@ -498,7 +520,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 			_loop(dt)
 		else:
 			_drive(dt,gas,turn,brake)
-		if _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
+		if mode!=7 and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
 			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
 		frame_peak=maxf(frame_peak,last_g)
 		frame_force=maxf(frame_force,absf(force))
@@ -532,7 +554,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		_: result=clampf(pos.x,0.0,FINISH)
 
 func sample() -> Dictionary:
-	return {"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits}

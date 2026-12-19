@@ -4,6 +4,7 @@ const Auto=preload("res://lab/vehicle.gd")
 var rig: Node3D
 var actor: Node3D
 var cam: Camera3D
+var speed_readout:Label3D
 var train := []
 var slabs := []
 var panels := []
@@ -154,7 +155,7 @@ func _world() -> void:
 	env.tonemap_exposure=0.84
 	env.fog_enabled=true
 	env.fog_light_color=Color("a6bac9")
-	env.fog_density=0.0021
+	env.fog_density=0.00151
 	env.fog_sky_affect=0.11
 	env.fog_sun_scatter=0.17
 	env.adjustment_enabled=true
@@ -283,7 +284,7 @@ func build(s:D) -> void:
 				box(Vector3(x,0.015,side*5.52),Vector3(0.14,0.02,0.64),white)
 				# Keep the low camera and the vehicle on one unobstructed
 				# apron, including the wider standoff for vertical video.
-				if (mode in [2,3,11] and abs(i)<2) or (mode==7 and i<85):continue
+				if (side==-1 and i>=-1 and i<22) or (mode in [2,3,11] and abs(i)<2) or (mode==7 and i<85):continue
 				box(Vector3(x,0.39,side*7.5),Vector3(9.98,0.78,0.5),concrete)
 				box(Vector3(x,0.81,side*7.5),Vector3(9.9,0.08,0.52),steel)
 				box(Vector3(x,1.0,side*7.5),Vector3(0.10,0.36,0.14),steel)
@@ -565,6 +566,7 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	var p:Vector3=s.p
 	var lift:=0.16 if mode==2 else (0.16 if mode==7 else 0.0)
 	actor.pose(s,Vector3.UP*lift)
+	if mode==7:actor.rotation.y=PI
 	track.set_shader_parameter("car_center",p+Vector3.UP*lift)
 	track.set_shader_parameter("car_length",sim.length_m-s.d.x)
 	shadow.position=Vector3(p.x,s.ground+0.037+lift,p.z)
@@ -588,13 +590,20 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	if mode==3: rig.position.y=s.machine
 	if mode==7:
 		rig.position.x=s.mover
+		var reading:="%03d" % roundi(s.mover_v*3.6)
+		if speed_readout.text!=reading:speed_readout.text=reading
+		var packed_end:=p.x+sim.length_m*0.5
 		for i in train.size():
 			var hit:bool=s.broken>i+1
-			var x:float=maxf((i+1)*6.5,p.x+sim.length_m*0.63*(i+1))
+			var depth:float=s.rail_depth[i+1] if hit else 0.0
+			var x:float=packed_end+sim.length_m*0.5-depth if hit else (i+1)*6.5
 			var pose:=s.duplicate()
-			pose.d=s.d if hit else Vector3.ZERO
-			pose.p=Vector3(x,0.15,0)
+			pose.d=Vector3(depth,0,0)
+			pose.p=Vector3(x,0.16,0)
+			pose.a=Vector3(0,PI,0)
+			pose.w=maxf(0.0,x-(i+1)*6.5)/0.32
 			train[i].pose(pose,Vector3.ZERO,true)
+			packed_end=x+sim.length_m*0.5
 	if mode==16:
 		rig.position=Vector3(s.mover-3.4,5.33,0)
 		rig.rotation.z=-s.mover/5.33
@@ -694,4 +703,8 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	if mode==18 and not preview and camera_mode==0:look.y+=2.5
 	var shake:float=(0.017 if mode==3 else 0.049)*exp(-impact_age*7.1)
 	cam.position=look+view*wide*zoom+Vector3(sin(82*t),cos(74*t),0)*shake
+	if mode==7 and camera_mode==5:
+		cam.fov=82.0 if portrait else 67.0
+		cam.position=Vector3(s.mover-2.81,3.775,0.632)
+		look=cam.position+Vector3(1.0,-0.211+sin(82*t)*shake*0.26,-0.12)
 	cam.look_at(look)

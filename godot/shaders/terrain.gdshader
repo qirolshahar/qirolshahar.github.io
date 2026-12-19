@@ -55,8 +55,10 @@ void fragment() {
 	// bare earth on banks and steep slopes, grey rock higher up the mountains
 	col = mix(col, earth * (0.85 + 0.3 * n2), smoothstep(0.28, 0.45, slope + n2 * 0.1));
 	float high = smoothstep(90.0, 170.0, wpos.y + n * 30.0);
-	col = mix(col, rock * (0.8 + 0.4 * n2), max(high, smoothstep(0.5, 0.7, slope)));
-	col = mix(col, snow, smoothstep(210.0, 250.0, wpos.y + n * 40.0) * (1.0 - smoothstep(0.45, 0.75, slope)));
+	vec2 strata=vec2(wpos.x+wpos.z*0.46,wpos.y*4.2+0.47*wpos.x+0.28*wpos.z);
+	float beds=noise(strata*0.31+3.1*n2);
+	col = mix(col, rock * (0.56 + 0.46 * n2 + 0.39*beds), max(high, smoothstep(0.42, 0.7, slope)));
+	col = mix(col, snow, smoothstep(210.0, 250.0, wpos.y + n * 40.0 + 32.0*(beds-0.5)) * (1.0 - smoothstep(0.45, 0.75, slope)));
 	// wet dark band just above the canal
 	col *= mix(0.7, 1.0, smoothstep(-1.4, 0.3, wpos.y));
 	// moonlit fields: darker and a little bluer, so open country doesn't outshine the lit streets

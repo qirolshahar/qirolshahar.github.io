@@ -3,6 +3,7 @@ extends RefCounted
 ## trees share the city's baked crossed-card meshes. No per-frame rebuild.
 var rng:=RandomNumberGenerator.new()
 var batches: Dictionary={}
+static var ridge_meshes:Dictionary={}
 
 func emit(parent:Node3D,mesh:Mesh,material:Material,xforms:Array,cast:=false) -> void:
 	if xforms.is_empty():return
@@ -18,42 +19,51 @@ func emit(parent:Node3D,mesh:Mesh,material:Material,xforms:Array,cast:=false) ->
 	parent.add_child(obj)
 
 func mountain(parent:Node3D,side:int,noise:FastNoiseLite,rock:Material) -> void:
-	# Shared vertices: no hard normals or discontinuous ridges at tile seams.
-	var pts:=PackedVector3Array()
-	var cols:=PackedColorArray()
-	var indices:=PackedInt32Array()
-	const N=361
-	for j in 63:
-		for i in N:
-			var x:=float(i*10-1010)
-			var z:=float(side*(87+j*13))
-			var ridge:=noise.get_noise_2d(x,z)
-			var high:=smoothstep(0.0,18.0,j)
-			var y:float=-8+high*(75.0+ridge*109.0+32.0*sin(0.006*x+side*4.0))
-			y+=smoothstep(22.0,54.0,j)*(112.0+noise.get_noise_2d(x*1.4,z*1.4)*115.0)
-			var dx:=noise.get_noise_2d(x+7,z)-ridge
-			var dz:=noise.get_noise_2d(x,z+8)-ridge
-			var exposure:=clampf(0.53+3.7*dx+1.9*dz,0.0,1.0)
-			var c:=Color("374954").lerp(Color("aa9275"),exposure)
-			c=c.lerp(Color("d1d4d4"),smoothstep(148.0,243.0,y+18.0*dx))
-			c=c.lerp(Color("8f9ea6"),clampf(0.26+j*0.011,0,0.93))
-			cols.append(c)
-			pts.append(Vector3(x,y,z))
-			if i>0 and j>0:
-				var k:=j*N+i
-				indices.append_array(PackedInt32Array([k-1-N,k-1,k,k-1-N,k,k-N]))
-	var arrays: Array=[]
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX]=pts
-	arrays[Mesh.ARRAY_COLOR]=cols
-	arrays[Mesh.ARRAY_INDEX]=indices
-	var mesh:=ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	if not ridge_meshes.has(side):
+		ridge_meshes[side]=make_ridge(side,noise)
 	var geom:=MeshInstance3D.new()
-	geom.mesh=mesh
+	geom.mesh=ridge_meshes[side]
 	geom.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	geom.material_override=rock
 	parent.add_child(geom)
+
+func make_ridge(side:int,noise:FastNoiseLite) -> ArrayMesh:
+	# Ridged noise and metre-scale irregularities share the same normals.
+	var pts:=PackedVector3Array()
+	var indices:=PackedInt32Array()
+	var normals:=PackedVector3Array()
+	const N=561
+	const ROWS=102
+	for j in ROWS:
+		for i in N:
+			var x:=float(i*6.5-1010)
+			var z:=float(side*(110+j*8))
+			var range_q:=smoothstep(0.0,32.0,j)
+			var far_q:=smoothstep(27.0,90.0,j)
+			var ridge:=1.0-absf(noise.get_noise_2d(x,z))
+			var fault:=noise.get_noise_2d(x*3.65,z*2.8)
+			var y:float=-13+range_q*(19.0+ridge*ridge*101.0+27.0*sin(0.006*x+side*4.0))
+			y+=far_q*(58.0+ridge*ridge*146.0)
+			y+=range_q*(fault*21.0+noise.get_noise_2d(x*11,z*9)*6.0)
+			pts.append(Vector3(x,y,z))
+			if i>0 and j>0:
+				var k:=j*N+i
+				if side==1:indices.append_array(PackedInt32Array([k-N-1,k-N,k,k-N-1,k,k-1]))
+				else:indices.append_array(PackedInt32Array([k-N-1,k,k-N,k-N-1,k-1,k]))
+	for j in ROWS:
+		for i in N:
+			var k:=j*N+i
+			var dx:=pts[k+mini(1,N-i-1)]-pts[k-mini(i,1)]
+			var dz:=pts[k+mini(1,ROWS-j-1)*N]-pts[k-mini(j,1)*N]
+			normals.append((dz.cross(dx)*side).normalized())
+	var arrays: Array=[]
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=pts
+	arrays[Mesh.ARRAY_NORMAL]=normals
+	arrays[Mesh.ARRAY_INDEX]=indices
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return mesh
 
 func trees(yard:Node3D,h:float) -> void:
 	for species in ["linden","poplar"]:
@@ -101,13 +111,14 @@ func build(yard:Node3D,h:float) -> void:
 	noise.frequency=0.0034
 	noise.fractal_octaves=6
 	noise.fractal_gain=0.46
-	var rock:=StandardMaterial3D.new()
-	rock.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	rock.disable_fog=true
-	rock.cull_mode=BaseMaterial3D.CULL_DISABLED
-	rock.vertex_color_use_as_albedo=true
+	var rock:=ShaderMaterial.new()
+	rock.shader=preload("res://lab/ridge.gdshader")
+	rock.set_shader_parameter("scree",load("res://assets/tex/ph_asphalt_c.jpg"))
+	rock.set_shader_parameter("scrub",load("res://assets/tex/grass_c.jpg"))
+	rock.set_shader_parameter("grain",load("res://assets/tex/track_grain.png"))
 	for side in [-1,1]:mountain(yard,side,noise,rock)
 	trees(yard,h)
+	service_bays(yard,h)
 	var steel:Material=yard.industrial("35444a",0.58,0.41)
 	var alloy:Material=yard.industrial("969fa0",0.55,0.38)
 	var orange:Material=yard.industrial("b75420",0.33,0.51)
@@ -178,3 +189,35 @@ func build(yard:Node3D,h:float) -> void:
 	cylinder.height=1.0
 	cylinder.radial_segments=18
 	for mat in batches:emit(yard,cylinder,mat,batches[mat],true)
+
+# Place imported textured props in the service lane, outside the swept lane.
+# Each model keeps its own mesh surfaces and imported maps.
+func service_bays(yard:Node3D,h:float) -> void:
+	var bays:Dictionary={}
+	for i in range(-1,9):
+		var origin:=Vector3(4.8+24*i,h-0.02,-8.65-(i%3)*0.48)
+		for j in 3:
+			add_prop(bays,"concrete_road_barrier",origin+Vector3(j*1.57,0,0),0.0)
+		add_prop(bays,"utility_box_01",origin+Vector3(3.8,0,-1.15),0.18)
+		add_prop(bays,"fire_hydrant",origin+Vector3(-1.64,0,0),0.69)
+		for j in 2:
+			add_prop(bays,"barrel_03",origin+Vector3(5.8+0.73*j,0,0.1-j*0.32),2.24*j+i)
+			add_prop(bays,"wooden_crate_01",origin+Vector3(-4.2,j*0.35,0),j*0.15)
+		for j in 4:add_prop(bays,"old_tyre",origin+Vector3(-3.15,j*0.166+0.083,0.12),0.08*i+j*0.26,PI/2)
+	for key in bays:
+		var source:=load("res://assets/props/"+str(key)+".glb") as PackedScene
+		if not source:continue
+		var model:=source.instantiate() as Node3D
+		for obj in Car._meshes(model):
+			var local_xf:=Car._rel_xform(obj,model)
+			var placements:Array=[]
+			for transform in bays[key]:placements.append(transform*local_xf)
+			emit(yard,obj.mesh,null,placements,true)
+			var group:=yard.get_child(-1) as MultiMeshInstance3D
+			group.visibility_range_end=108.0
+			group.visibility_range_end_margin=10.0
+		model.free()
+
+func add_prop(bays:Dictionary,key:String,p:Vector3,yaw:float,roll:=0.0) -> void:
+	if not bays.has(key):bays[key]=[]
+	bays[key].append(Transform3D(Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,roll),p))

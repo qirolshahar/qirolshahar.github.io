@@ -35,6 +35,19 @@ func _initialize() -> void:
 	check(absf(brake.result - u2/(2.0*(brake.mu+0.014)*brake.gravity)) < 0.12,"constant deceleration")
 	var train := finish(D.new(7,0,100.0,300.0,1,10))
 	check(train.broken==10 and absf((D.TRAIN_M+10.0*train.mass)*train.mover_v - D.TRAIN_M*100.0/3.6)<0.01,"momentum")
+	var loss:=0.5*D.TRAIN_M*(100.0/3.6)**2-0.5*(D.TRAIN_M+10.0*train.mass)*train.mover_v**2
+	check(absf(loss-train.absorbed-train.unmodelled_j)<0.05,"train energy budget")
+	check(train.capture_depth.size()==10 and train.capture_depth[0]>train.capture_depth[9],"independent crush")
+	var run:=D.new(7,1,500.0,300.0,1,10)
+	var consistent:=true
+	var saved:=run.sample()
+	while not run.done:
+		run.step()
+		var edge:=run.mover
+		for j in run.broken:
+			edge+=run.length_m-run.capture_depth[j]
+		if run.broken<10 and edge>6.5*run.broken-run.length_m*0.5+0.001: consistent=false
+	check(consistent and saved.rail_depth.is_empty() and run.broken==10,"no missed contacts or replay mutation")
 	var press := finish(D.new(3))
 	var z := press.roof*0.77
 	check(absf(press.crush.y-z)<0.002 and absf(press.absorbed-(46000*z+61500*z*z)*press.mass/1350)<250,"integrated press work")

@@ -99,12 +99,22 @@ void fragment() {
 				float lum = dot(ph, vec3(0.3, 0.59, 0.11));
 				// dark parts of the photo are glass: they mirror the sky and the street
 				float glass = clamp(gloss + (1.0 - smoothstep(0.08, 0.3, lum)) * 0.5, 0.0, 1.0);
-				rough = mix(0.85, 0.12, glass);
+				// Streaks below parapets and dust gathering beneath each sill.
+				float course=fract((m.y-ground_h)/floor_h);
+				float sill_dust=1.0-smoothstep(0.0,0.35,course);
+				float runoff=noise(vec2(6.8*m.x+bid,0.29*m.y));
+				float mineral=noise(m*vec2(0.39,0.083)+bid);
+				float weathering=(sill_dust*0.22+0.16*mineral)*runoff;
+				col*=1.0-weathering*(1.0-0.56*glass);
+				rough = mix(0.85, 0.12, glass)+weathering*0.21;
 				metal = 0.15 * glass;
 				vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 				vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 				float fres = 0.15 + 0.85 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-				vec3 reflected = reflect(-wv, normalize(wn));
+				vec2 bay_id=floor(vec2(m.x/bay,(m.y-ground_h)/floor_h));
+				vec2 warp=vec2(hash(bay_id+bid),hash(bay_id+bid+8.7))-0.5;
+				vec3 glass_n=normalize(wn+vec3(warp.x,warp.y,-warp.x)*0.028);
+				vec3 reflected = reflect(-wv, glass_n);
 				vec2 pano_uv = vec2(atan(reflected.x, -reflected.z) / 6.2831853 + 0.5,
 					0.5 - asin(clamp(reflected.y, -1.0, 1.0)) / 3.1415927);
 				vec3 opposite = textureLod(panorama, pano_uv, 1.8).rgb;

@@ -40,10 +40,10 @@ func run() -> void:
 		print(path)
 		if i==7:
 			lab.telemetry.visible=false
-			for k in [0,1]:
+			for k in [0,1,5]:
 				lab.camera=k
 				lab.yard.camera_mode=k
-				lab._draw_frame(lab.history[12 if k==0 else 71])
+				lab._draw_frame(lab.history[12 if k==0 else (33 if k==5 else 71)])
 				await process_frame
 				await RenderingServer.frame_post_draw
 				lab.view.get_texture().get_image().save_jpg(dir.path_join("Freight-%d.jpg"%k),0.98)

@@ -17,6 +17,27 @@ uniform bool lamp;
 uniform bool brake_lamp;
 varying float strain;
 varying vec3 rest;
+// A stable pair of nearest crack nuclei on each pane. Rest coordinates
+// keep the damage attached to the glass throughout a replay.
+vec2 fracture(vec2 p){
+	vec2 id=floor(p);
+	vec2 q=fract(p);
+	float d1=9.0;
+	float d2=9.0;
+	float pick=0.0;
+	for(int y=-1;y<=1;y++){
+		for(int x=-1;x<=1;x++){
+			vec2 cell=vec2(float(x),float(y));
+			vec2 key=id+cell;
+			vec2 jitter=fract(sin(vec2(dot(key,vec2(27.51,86.23)),dot(key,vec2(39.23,11.1))))*13757.33);
+			vec2 delta=cell+0.12+jitter*0.76-q;
+			float d=dot(delta,delta);
+			if(d<d1){d2=d1;d1=d;pick=jitter.y;}
+			else{d2=min(d2,d);}
+		}
+	}
+	return vec2(sqrt(d2)-sqrt(d1),pick);
+}
 void vertex(){
 	vec3 p=(to_body*vec4(VERTEX,1.0)).xyz;
 	rest=p;
@@ -26,7 +47,14 @@ void vertex(){
 	float folds=sin(20.1*p.z+4.3*p.y)*cos(p.x*5.1);
 	float buckle=min(1.0,crush.x)*smoothstep(0.30,0.75,p.y);
 	float ridge=1.0-smoothstep(0.0,0.76,abs(p.x-0.61*nose+0.19*p.z*p.z));
-	float pleat=0.68-abs(sin(9.7*p.x+2.6*p.z+2.1*p.y));
+	float rib=11.3*p.x+2.7*p.z+1.4*sin(4.3*p.z+2.1*p.y);
+	float pleat=0.64-abs(sin(rib));
+	float hinge=sin(5.7*p.x-3.3*p.z+0.5*sin(13.2*p.y));
+	float lip=smoothstep(0.3,0.94,p.x/nose)*(1.0-smoothstep(0.93,1.0,p.x/nose));
+	float twist=buckle*lip;
+	p.x+=twist*(0.075*hinge+0.061*pleat);
+	p.y+=twist*(0.159*pleat+0.07*hinge+0.064*p.z);
+	p.z+=twist*0.07*hinge;
 	p.x-=crush.x*(front*0.78+band*0.22);
 	p.y+=buckle*(ridge*(0.36+0.19*pleat)+front*0.16*pleat);
 	p.z+=front*min(1.0,crush.x)*(0.14*sign(p.z)+0.11*pleat+0.04*folds);
@@ -46,13 +74,13 @@ void fragment(){
 	float scrape=smoothstep(0.40,0.95,strain)*smoothstep(0.50,0.68,texture(grain,local_uv*vec2(0.52,5.6)).r);
 	float dirt=(1.0-smoothstep(0.04,0.62,rest.y))*smoothstep(0.38,0.78,grit);
 	float split=0.0;
-	if(glazing){
-		vec2 cell=local_uv*vec2(7.0,9.0)+0.19*sin(local_uv.yx*26.0);
-		vec2 panel=fract(cell)-0.5;
-		float crack=max(abs(panel.x),abs(panel.y));
-		float seed=fract(sin(dot(floor(cell),vec2(12.23,33.04)))*391.39);
-		split=smoothstep(0.469,0.496,crack)*smoothstep(0.06,0.39,strain+0.09*crush.x);
-		if(strain>0.32+seed*0.4) discard;
+	if(glazing && strain+crush.x*0.12>0.04){
+		vec2 pane=vec2(rest.x+0.72*rest.z,rest.y-0.3*rest.z);
+		vec2 crack=fracture(pane*vec2(10.0,12.0)+0.08*sin(pane.yx*58.0));
+		float fault=1.0-smoothstep(0.011,0.048,crack.x);
+		float damage=strain+0.14*crush.x;
+		split=fault*smoothstep(0.06,0.34,damage);
+		if(damage>0.42+crack.y*0.71) discard;
 	}
 	vec3 face=cross(dFdx(VERTEX),dFdy(VERTEX));
 	face=face/max(0.00000001,length(face));
@@ -74,6 +102,11 @@ void fragment(){
 	}
 	if(glazing) base*=0.68;
 	ALBEDO=mix(mix(base,vec3(0.16,0.13,0.11),dirt*0.34),vec3(0.25,0.26,0.26),scrape*0.8);
+	float abrasion=smoothstep(0.25,0.8,strain)*smoothstep(0.35,0.78,grit);
+	if(paint){
+		ALBEDO=mix(ALBEDO,vec3(0.18,0.175,0.155),abrasion*0.62);
+		ALBEDO*=1.0-0.32*smoothstep(0.19,0.81,strain)*(1.0-abs(dot(NORMAL,VIEW)));
+	}
 	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape,0.04,1.0);
 	METALLIC=metal;
 	CLEARCOAT=paint?0.72:0.08;

@@ -350,7 +350,7 @@ func _setup() -> void:
 	block_ui=true
 	mode_box.select(selected)
 	vehicle_box.select(car)
-	info.text=D.HINT[selected]
+	info.text=D.HINT[selected]+("   B — kabina" if selected==7 else "")
 	slider.max_value=500 if selected==7 else (35 if selected==6 else 1000)
 	speed=mini(speed,int(slider.max_value))
 	slider.value=speed
@@ -437,7 +437,7 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	if selected==3:readout.text="%.2f s    /    %.0f mm    /    %.1f kJ" % [s.t,s.d.y*1000.0,s.work*0.001]
 	if selected==7:metric.text="Poyezd   %03d km/h" % roundi(s.mover_v*3.6)
 	if selected==4:readout.text="%.2f s    /    %.1f m    /    %.0f kJ" % [s.t,s.p.y,s.energy*0.001]
-	cam_btn.text=CAMS[camera]+"  C"
+	cam_btn.text=("Kabina" if camera==5 else CAMS[camera])+"  C"
 	frame_btn.text="16:9  P" if portrait else "9:16  P"
 	replay_btn.disabled=history.size()<3 or state==State.LIVE
 	csv_btn.disabled=history.size()<3
@@ -458,7 +458,7 @@ func _toggle_hud() -> void:
 
 func _camera() -> void:
 	if exporting:return
-	camera=(camera+1)%CAMS.size()
+	camera=(camera+1)%(6 if selected==7 else CAMS.size())
 	yard.camera_mode=camera
 	_layout()
 	_draw_frame(history[cursor],state==State.SETUP)
@@ -529,6 +529,12 @@ func _input(e:InputEvent) -> void:
 		KEY_ENTER,KEY_KP_ENTER,KEY_R:_run()
 		KEY_SPACE: manual_slow=not manual_slow
 		KEY_C:_camera()
+		KEY_B:
+			if selected==7:
+				camera=5 if camera!=5 else 0
+				yard.camera_mode=camera
+				_layout()
+				_draw_frame(history[cursor],state==State.SETUP)
 		KEY_H:_toggle_hud()
 		KEY_F:film.visible=not film.visible
 		KEY_P:_frame()
@@ -560,7 +566,7 @@ func _csv() -> void:
 	if not f:
 		notice.text="Fayl ochilmadi"
 		return
-	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit")
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m")
 	for s in history:
 		f.store_csv_line(PackedStringArray([
 			str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),
@@ -569,7 +575,7 @@ func _csv() -> void:
 			str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken),str(s.unmodelled),
 			str(speed) if selected not in [3,4,11] else "",str(payload),str(s.belt) if selected==2 else "",
 			str(s.rpm) if selected==2 else "",str(s.mover_v) if selected==7 else "",str(s.machine) if selected==3 else "",
-			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit]))
+			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else ""]))
 	f.close()
 	notice.text="CSV   ·   "+path
 

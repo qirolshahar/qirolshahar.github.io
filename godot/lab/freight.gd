@@ -109,7 +109,7 @@ func build(yard):
 		block(x,4.28,0,2.32,0.09,2.84,iron)
 		pipe(Vector3(x,4.3,0),Vector3(x,4.61,0),0.45,dark)
 	# Cab profile narrows towards the windscreen and overhanging brow.
-	shell(yard,[[-16.55,2.68,0.16,0.16,0.09],[-16.5,2.68,1.23,1.17,0.19],[-4.6,2.68,1.23,1.17,0.19],[-4.3,2.91,1.44,1.53,0.24],[-1.65,2.91,1.44,1.53,0.24],[-0.92,2.44,0.96,1.49,0.21],[-0.53,2.04,0.56,1.37,0.16],[-0.42,2.04,0.34,1.16,0.14],[-0.41,2.04,0.04,0.04,0.03]],paint)
+	shell(yard,[[-16.55,2.68,0.16,0.16,0.09],[-16.5,2.68,1.23,1.17,0.19],[-4.6,2.68,1.23,1.17,0.19],[-4.3,2.22,0.76,1.53,0.16],[-1.59,2.22,0.76,1.53,0.16],[-0.82,2.21,0.74,1.47,0.13],[-0.53,2.04,0.56,1.37,0.16],[-0.42,2.04,0.34,1.16,0.14],[-0.41,2.04,0.04,0.04,0.03]],paint)
 	shell(yard,[[-4.59,4.34,0.04,0.04,0.03],[-4.5,4.34,0.145,1.57,0.13],[-1.33,4.34,0.145,1.57,0.13],[-1.27,4.34,0.04,0.04,0.03]],iron)
 	block(-0.46,1.31,0,0.28,0.49,3.06,vermilion)
 	block(-0.19,0.98,0,0.38,0.43,0.53,iron)
@@ -141,14 +141,45 @@ func build(yard):
 		block(-0.27,1.25,s*0.62,0.12,0.13,0.44,rim)
 		for k in 3:block(-0.72,2.45+k*0.11,s*0.72,0.12,0.041,0.78,iron)
 	for s in [-1,1]:
-		block(-1.05,3.46,s*0.66,0.48,1.38,1.32,dark,0.53)
-		block(-0.878,3.56,s*0.67,0.137,1.14,1.16,glass,0.53)
-		pipe(Vector3(-0.449,2.99,s*0.25),Vector3(-0.866,3.68,s*0.79),0.021,iron)
-		pipe(Vector3(-0.63,3.28,s*0.88),Vector3(-1.079,4.04,s*0.72),0.028,dark)
-		block(-0.865,3.57,s*0.045,0.205,1.255,0.048,rim,0.53)
-		block(-2.7,3.54,s*1.54,1.93,1.12,0.046,dark)
-		block(-2.7,3.54,s*1.57,1.81,0.986,0.027,glass)
-		block(-3,3.54,s*1.59,0.053,1.04,0.032,rim)
+		# Single thin windshield, with real openings into the cab.
+		block(-1.13,3.55,s*0.695,0.015,1.37,1.315,glass,0.48)
+		block(-1.13,3.55,s*1.412,0.19,1.53,0.192,paint,0.48)
+		block(-1.13,3.55,s*0.027,0.13,1.48,0.056,dark,0.48)
+		block(-0.82,2.98,s*0.71,0.17,0.085,1.43,iron,0.48)
+		block(-1.425,4.135,s*0.71,0.16,0.129,1.43,iron,0.48)
+		pipe(Vector3(-0.71,2.99,s*0.21),Vector3(-0.995,3.53,s*0.87),0.016,iron)
+		pipe(Vector3(-0.79,3.12,s*0.93),Vector3(-1.19,3.89,s*0.81),0.021,dark)
+		block(-4.12,3.59,s*1.477,0.63,1.37,0.105,paint)
+		block(-2.74,3.56,s*1.491,2.1,1.15,0.013,glass)
+		block(-3.16,3.56,s*1.49,0.047,1.24,0.115,rim)
+		block(-1.61,3.55,s*1.45,0.21,1.34,0.119,paint)
+		for y in [3.0,4.13]:block(-2.75,y,s*1.495,2.43,0.095,0.108,iron)
+		# Solid quarter panel closes the wedge under the tilted pillar.
+		var cheek:=SurfaceTool.new()
+		cheek.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var corners:=[Vector3(-1.65,2.93,s*1.472),Vector3(-1.65,4.18,s*1.472),Vector3(-1.41,4.18,s*1.472),Vector3(-0.76,2.93,s*1.472)]
+		for index in [0,1,2,0,2,3,0,2,1,0,3,2]:cheek.add_vertex(corners[index])
+		cheek.generate_normals()
+		yard.piece(cheek.commit(),Vector3.ZERO,paint,root)
+		# Instrument panel and adjustable seats
+		block(-3.22,3.43,s*0.71,0.143,0.91,0.56,dark,-0.12)
+		block(-3.27,3.94,s*0.71,0.152,0.22,0.414,iron)
+		block(-2.99,3.1,s*0.71,0.52,0.125,0.56,iron)
+		block(-1.58,3.02,s*0.715,0.88,0.26,1.35,iron)
+		block(-1.74,3.19,s*0.715,0.166,0.27,1.26,dark,-0.27)
+		for n in 5:
+			var pivot:=Vector3(-1.842,3.196,s*(0.253+n*0.225))
+			pipe(pivot,pivot+Vector3.LEFT*0.027,0.099,rim)
+			pipe(pivot+Vector3.LEFT*0.028,pivot+Vector3.LEFT*0.037,0.087,dark)
+			for k in 13:
+				var angle:float=2.25+k*0.403
+				block(-1.884,3.196+0.071*cos(angle),pivot.z+0.071*sin(angle),0.009,0.009,0.006,cream)
+			var dial:=pivot+Vector3.LEFT*0.049
+			pipe(dial,dial+Vector3(0,0.061*cos(n*1.41),0.061*sin(n*1.41)),0.004,vermilion)
+		for n in 12:
+			block(-1.989,3.157,s*(0.23+0.087*n),0.042,0.025,0.046,vermilion if n%4==0 else dark)
+		pipe(Vector3(-2,3.09,s*1.265),Vector3(-2.13,3.28,s*1.265),0.019,rim)
+		pipe(Vector3(-2.13,3.28,s*1.265),Vector3(-2.19,3.361,s*1.265),0.034,dark)
 		block(-2.99,2.13,s*1.54,2.62,0.18,0.033,cream)
 		yard.caption(Vector3(-2.77,2.62,s*1.55),"UZ   084",0.29,s,root)
 		for z in [0.86,1.14]:
@@ -167,6 +198,21 @@ func build(yard):
 			block(x,2.01,s*1.46,0.035,1.09,0.035,rim)
 		block(-10.46,2.56,s*1.46,11.55,0.038,0.038,rim)
 		for j in 4:block(-0.44,0.49+j*0.122,s*0.78,0.03,0.063,1.19,iron)
+	block(-4.38,3.55,0,0.17,1.38,2.94,iron)
+	block(-4.27,3.52,0,0.069,1.34,0.75,dark)
+	block(-4.219,3.65,0,0.043,0.6,0.576,paint)
+	block(-1.78,3.19,0,0.18,0.23,0.28,iron)
+	yard.speed_readout=Label3D.new()
+	var display:Label3D=yard.speed_readout
+	display.font_size=84
+	display.pixel_size=0.00132
+	display.modulate=Color("8ef4b2")
+	display.outline_size=0
+	display.shaded=false
+	display.text="000"
+	display.rotation.y=-PI/2
+	root.add_child(display)
+	display.position=Vector3(-1.881,3.196,0)
 	for x in [-6,-10,-14]:
 		pipe(Vector3(x,3.88,0),Vector3(x,4.06,0),0.97,iron)
 		for n in 17:block(x-0.8+n*0.1,4.07,0,0.046,0.02,1.06,dark)
