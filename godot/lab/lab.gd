@@ -459,6 +459,8 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	if selected==3:metric.text="%.1f  kN" % (s.max_force/1000.0)
 	if selected==3:readout.text="%.2f s    /    %.0f mm    /    %.1f kJ" % [s.t,s.d.y*1000.0,s.work*0.001]
 	if selected==7:metric.text="Poyezd   %03d km/h" % roundi(s.mover_v*3.6)
+	if selected==4:
+		vehicle_text.text="%s  ·  %d m  ·  %s"%[D.CARS[car][0],height_m,"Tom" if s.inverted else "G‘ildirak"]
 	if selected==4 and s.hits>0:
 		metric.text="%.1f km/h"%[s.drop_speed*3.6]
 		readout.text="%s %.0f mm   /   %.0f kJ   /   %.0f kN"%["Tom" if s.inverted else "Taglik",(s.d.y+s.floor_d)*1000,s.work/1000,s.max_force/1000]

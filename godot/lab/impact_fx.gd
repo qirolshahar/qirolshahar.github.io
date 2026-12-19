@@ -102,12 +102,13 @@ func update_at(s: Dictionary) -> float:
 			plume_age=a
 			var amount:=clampf(0.36+strength*0.7,0.25,1.0)
 			if press:amount=0.34
+			if sim.mode==4:amount*=0.65
 			for j in 14:
 				var k:=float(j)+idx*7.3
 				var puff:=puffs[j]
 				var smoke:=j>=9
 				var life:=a-(0.1 if smoke else 0.0)
-				if life<0 or (smoke and (press or strength<0.45)):continue
+				if life<0 or (smoke and (press or sim.mode==4 or strength<0.45)):continue
 				var speed:=1.4+sin(k*12.3)*1.1
 				var expand:=1.0-exp(-life*2.8)
 				puff.material_override=smoke_mat if smoke else dust_mat

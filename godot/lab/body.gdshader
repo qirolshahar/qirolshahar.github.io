@@ -106,7 +106,19 @@ void vertex(){
 		float lower=1.0-smoothstep(0.11,0.74,h);
 		float rail=lower*load;
 		float arches=1.0-smoothstep(0.15,0.73,abs(abs(rest.x)-nose*0.59));
-		p.y=max(0.018,rest.y-floor_crush+rail*(0.13+0.085*hinge+0.13*arches));
+		// Map the sill, waist and roof to ordered heights. No flat clipping
+		// plane through the doors or bonnet on a saturated stroke.
+		float gap=roof-floor_crush;
+		float sill=0.13*roof;
+		float belt=0.62*roof;
+		float sill_y=mix(sill,0.053,load);
+		float waist_y=max(sill_y+0.10,belt-0.83*floor_crush);
+		float door_u=clamp((rest.y-sill)/(belt-sill),0.0,1.0);
+		float top_u=clamp((rest.y-belt)/(roof-belt),0.0,1.0);
+		float shape=rest.y<sill?rest.y*sill_y/sill:mix(sill_y,waist_y,door_u);
+		shape+=top_u*(gap-waist_y);
+		float kink=rail*(0.043*hinge+0.038*pleat+0.088*arches)*sin(3.14159*door_u);
+		p.y=max(0.035*load,shape+kink);
 		p.z+=rail*clamp(rest.z*2.5,-1.0,1.0)*(0.105+0.09*folds+0.081*arches);
 		p.x+=0.09*rail*pleat;
 		crease=rail*(0.63+0.31*hinge);
