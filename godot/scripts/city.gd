@@ -843,6 +843,9 @@ func _building_vc_mat() -> Material:
 	if not _mats.has("bld_vc"):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/building.gdshader")
+		m.set_shader_parameter("skyline",load("res://textures/env/city_refl.jpg"))
+		m.set_shader_parameter("wall_detail",load("res://assets/tex/track_grain.png"))
+		m.set_shader_parameter("rooms",load("res://assets/tex/gl1_c.jpg"))
 		_mats["bld_vc"] = m
 	return _mats["bld_vc"]
 
@@ -1278,7 +1281,7 @@ func _prop_kind(file: String) -> Array:
 	var parts: Array = []
 	# v69: a lighter copy of the model (tools/make_lite_props.gd: same look, far fewer triangles) when there is one
 	var lite := "res://props_lite/" + file.get_basename() + ".scn"
-	var sc := load(lite if ResourceLoader.exists(lite) else "res://assets/props/" + file) as PackedScene
+	var sc := load(lite if light and ResourceLoader.exists(lite) else "res://assets/props/" + file) as PackedScene
 	if sc:
 		var holder := Node3D.new()
 		holder.add_child(sc.instantiate())
@@ -1383,12 +1386,12 @@ func _chunked_mm(mesh: Mesh, xfs: Array, range_end: float) -> void:
 		mmi.multimesh = mm
 		mmi.visibility_range_end = range_end
 		mmi.visibility_range_end_margin = 15.0
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if range_end>=120.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
 
 
 func _flush_street_kit() -> void:
-	var ads := ["ad_muzbek", "ad_nonvoy", "ad_tezkor"]
+	var ads := ["samarqand_non", "ad_nonvoy", "ad_tezkor"]
 	for ai in ads.size():
 		var list: Array = []
 		for sh in _shelters:
@@ -1638,6 +1641,8 @@ func _build_street_dressing() -> void:
 
 ## night factor 0..1 lights the lamp heads
 func set_night(k: float) -> void:
+	if _mats.has("bld_vc"):
+		(_mats["bld_vc"] as ShaderMaterial).set_shader_parameter("night", k)
 	for crown in _canopies.values():
 		(crown as ShaderMaterial).set_shader_parameter("night", k)
 	for kind in _tree_parts:

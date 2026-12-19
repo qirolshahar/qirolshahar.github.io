@@ -199,6 +199,7 @@ func _apply(force: bool) -> void:
 	for stripe in ["paint", "yellow"]:
 		(main.city._mats[stripe] as StandardMaterial3D).roughness = lerpf(0.7, 0.31, wet)
 	CarGloss.set_weather(wet, cloud)
+	Hero.set_dampness(0.0 if inside else rain)
 	pave.albedo_color = (_base.pave_col as Color) * lerpf(1.0, 0.7, wet)
 	pave.roughness = lerpf(_base.pave_r, 0.45, wet)
 	# standing water: a puddle pass over the asphalt while the roads are wet

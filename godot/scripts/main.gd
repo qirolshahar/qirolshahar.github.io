@@ -34,6 +34,7 @@ var _note := ""
 var cam_yaw := 0.0
 var cam_pitch := -0.18
 var cam_dist := 4.2
+var photo_lens := 0
 var arrested := false             ## an officer has hold of the player: no driving, walking or keys
 var mouse_sens := 1.0          ## the menu's mouse sensitivity, 1 = standard
 var mouse_invert := false      ## mouse up looks down (off by default, like most games)
@@ -1470,6 +1471,13 @@ func _play(n: String, at: Vector3) -> void:
 # ---------------------------------------------------------------- loop
 var _lab: CanvasLayer
 
+# F7 cycles standard framing, a clean wide frame and a portrait lens.
+# The usual camera collision sweep remains active at all three settings.
+func _set_lens(value: int) -> void:
+	photo_lens=value
+	hud_layer.visible=value==0
+	if missions:missions.visible=value==0
+
 func _open_lab() -> void:
 	if _warming or is_instance_valid(_lab):
 		return
@@ -1488,6 +1496,9 @@ func _open_lab() -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if is_instance_valid(_lab):
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F7 and not get_tree().paused and not _warming:
+		_set_lens((photo_lens+1)%3)
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F8:
 		_open_lab()
@@ -1668,7 +1679,7 @@ func _process(dt: float) -> void:
 			look = cur.lerp(look, lerpf(0.15, 1.0, _cam_k * _cam_k))
 		if not test_cam:
 			cam.look_at(look, Vector3.UP)
-		cam.fov = lerpf(cam.fov, 62.0 + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
+		cam.fov = lerpf(cam.fov, (37.0 if photo_lens==2 else (52.0 if photo_lens==1 else 62.0)) + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
 		if not hero.model.visible:
 			hero.model.visible = true
 		hud_speed.text = "%d" % int(car.speed_kmh())
@@ -1699,7 +1710,7 @@ func _process(dt: float) -> void:
 		var hp0 := hero.global_position if boarding else hero.get_global_transform_interpolated().origin
 		var pivot := hp0 + Vector3(0, lerpf(1.55, 1.62, ak), 0)
 		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
-		var want := pivot + dir * lerpf(cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
+		var want := pivot + dir * lerpf(2.25 if photo_lens==2 else cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
 		# keep the camera out of walls: a ball swept out from the head finds how far it can go (a thin ray slips past
 		# door frames and corners and flickers on their edges, which shook the view indoors). A wall coming between
 		# pulls it in at once; the room's own size eases it in, so walking through a door no longer jerks it; it eases
@@ -1747,7 +1758,7 @@ func _process(dt: float) -> void:
 			if want.distance_squared_to(focus_point) < 0.0001:
 				focus_point = want - n
 			cam.look_at(focus_point, Vector3.UP)
-		cam.fov = lerpf(cam.fov, lerpf(62.0, 48.0, ak), 1.0 - exp(-8.0 * dt))
+		cam.fov = lerpf(cam.fov, lerpf(30.0 if photo_lens==2 else (49.0 if photo_lens==1 else 62.0), 48.0, ak), 1.0 - exp(-8.0 * dt))
 		hud_speed.text = ""
 		hud_ammo.text = arsenal.ammo_text()
 		hud_cross.visible = arsenal.kind != 0 and ak > 0.3
@@ -2302,6 +2313,7 @@ func _refresh_menu() -> void:
 
 
 func _show_menu(on: bool) -> void:
+	if on and photo_lens!=0:_set_lens(0)
 	menu.visible = on
 	get_tree().paused = on
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
@@ -4021,6 +4033,25 @@ func _wet_shots(dir: String) -> void:
 				vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+	# Capture the same camera options available in live play.
+	if quick and not dry and not storm:
+		daynight.mode=1
+		daynight.apply(true)
+		cam_yaw=0.12
+		cam_pitch=0.04
+		_set_lens(2)
+		for i in 6:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(dir + "/portrait.jpg",0.97)
+		_set_lens(1)
+		hero.global_position=spots[0][1]+Vector3(0,0.05,0)
+		hero.reset_physics_interpolation()
+		cam_yaw=2.6
+		cam_pitch=0.015
+		for i in 6:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(dir + "/avenue.jpg",0.97)
+		_set_lens(0)
 	print("WETSHOTS done")
 	tree.quit()
 

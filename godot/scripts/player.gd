@@ -88,6 +88,15 @@ func _fit_model() -> void:
 # Keep the original photographs, alpha cutouts and bone weights. Share one
 # surface per imported material across the whole pedestrian pool.
 static var _outfits := {}
+static var _damp := 0.0
+
+static func set_dampness(value: float) -> void:
+	if absf(value-_damp)<0.008 and value!=0.0:return
+	if value==_damp:return
+	_damp=value
+	for item in _outfits.values():
+		item.set_shader_parameter("damp", value)
+
 
 static func dress_surfaces(m: Node3D) -> void:
 	for mesh_node in m.find_children("*", "MeshInstance3D", true, false):
@@ -103,19 +112,14 @@ static func dress_surfaces(m: Node3D) -> void:
 			if not face and not name_lc.ends_with("_body"):
 				continue
 			if not _outfits.has(src):
-				var surface := src.duplicate() as StandardMaterial3D
-				surface.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-				surface.metallic = 0.0
-				surface.roughness = 0.58 if face else 0.86
-				surface.metallic_specular = 0.32 if face else 0.21
-				if face and RenderingServer.get_current_rendering_method() == "forward_plus":
-					surface.subsurf_scatter_enabled = true
-					surface.subsurf_scatter_skin_mode = true
-					surface.subsurf_scatter_strength = 0.085
-				if not face:
-					surface.rim_enabled = true
-					surface.rim = 0.085
-					surface.rim_tint = 0.86
+				var surface := ShaderMaterial.new()
+				surface.shader = preload("res://shaders/portrait.gdshader")
+				surface.set_shader_parameter("diffuse_map", src.albedo_texture)
+				if src.normal_texture:
+					surface.set_shader_parameter("detail_map", src.normal_texture)
+				surface.set_shader_parameter("grain", load("res://assets/tex/track_grain.png"))
+				surface.set_shader_parameter("skin", face)
+				surface.set_shader_parameter("damp", _damp)
 				_outfits[src] = surface
 			piece.layers |= ACTOR_LAYER
 			piece.set_surface_override_material(i, _outfits[src])

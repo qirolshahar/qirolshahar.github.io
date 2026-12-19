@@ -175,7 +175,21 @@ func build(yard):
 				var angle:float=2.25+k*0.403
 				block(-1.884,3.196+0.071*cos(angle),pivot.z+0.071*sin(angle),0.009,0.009,0.006,cream)
 			var dial:=pivot+Vector3.LEFT*0.049
-			pipe(dial,dial+Vector3(0,0.061*cos(n*1.41),0.061*sin(n*1.41)),0.004,vermilion)
+			if s==1 and n==1:
+				yard.speed_needle=yard.node(dial,root)
+				yard.box(Vector3(0,0.031,0),Vector3(0.006,0.065,0.005),yard.mat("ff743b",0.2,0.27,0.34),yard.speed_needle)
+				for j in 6:
+					var angle:=lerpf(-2.3,2.3,j/5.0)
+					var label:=Label3D.new()
+					label.text=str(j*100)
+					label.font_size=36
+					label.pixel_size=0.00026
+					label.outline_size=0
+					label.rotation.y=-PI/2
+					root.add_child(label)
+					label.position=dial+Vector3(0.005,0.055*cos(angle),0.055*sin(angle))
+			else:
+				pipe(dial,dial+Vector3(0,0.061*cos(n*1.41),0.061*sin(n*1.41)),0.004,vermilion)
 		for n in 12:
 			block(-1.989,3.157,s*(0.23+0.087*n),0.042,0.025,0.046,vermilion if n%4==0 else dark)
 		pipe(Vector3(-2,3.09,s*1.265),Vector3(-2.13,3.28,s*1.265),0.019,rim)
@@ -212,7 +226,16 @@ func build(yard):
 	display.text="000"
 	display.rotation.y=-PI/2
 	root.add_child(display)
-	display.position=Vector3(-1.881,3.196,0)
+	display.position=Vector3(-1.881,3.209,0)
+	var units:=Label3D.new()
+	units.text="km/h"
+	units.font_size=48
+	units.pixel_size=0.00055
+	units.modulate=Color("9cc8bc")
+	units.outline_size=0
+	units.rotation.y=-PI/2
+	root.add_child(units)
+	units.position=Vector3(-1.881,3.14,0)
 	for x in [-6,-10,-14]:
 		pipe(Vector3(x,3.88,0),Vector3(x,4.06,0),0.97,iron)
 		for n in 17:block(x-0.8+n*0.1,4.07,0,0.046,0.02,1.06,dark)

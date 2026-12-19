@@ -13,6 +13,7 @@ uniform float metal;
 uniform float rough;
 uniform bool glazing;
 uniform bool paint;
+uniform bool plate;
 uniform bool lamp;
 uniform bool brake_lamp;
 varying float strain;
@@ -112,6 +113,11 @@ void fragment(){
 	CLEARCOAT=paint?0.72:0.08;
 	CLEARCOAT_ROUGHNESS=0.12;
 	EMISSION=env*coat*(1.0-0.85*strain-0.12*dirt)+vec3(0.49,0.60,0.63)*split;
+	if(plate){
+		float screw=min(distance(UV*vec2(4.56,1.0),vec2(0.12,0.5)),distance(UV*vec2(4.56,1.0),vec2(4.44,0.5)));
+		ALBEDO=mix(vec3(0.1),base*0.8,smoothstep(0.023,0.041,screw));
+		EMISSION=base*0.075*(1.0-strain);
+	}
 	if(lamp) EMISSION=vec3(0.72,0.91,1.0)*(1.0-strain)*1.55;
 	if(brake_lamp) EMISSION=vec3(1.0,0.029,0.004)*(1.0-strain)*1.3;
 }

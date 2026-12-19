@@ -5,6 +5,7 @@ var rig: Node3D
 var actor: Node3D
 var cam: Camera3D
 var speed_readout:Label3D
+var speed_needle:Node3D
 var train := []
 var slabs := []
 var panels := []
@@ -474,7 +475,7 @@ func build(s:D) -> void:
 		for i in range(1,s.count):
 			var other:=Auto.new()
 			add_child(other)
-			other.build(s.vehicle)
+			other.build(s.vehicle,i)
 			train.append(other)
 	if mode==9:
 		for i in 6:
@@ -519,18 +520,19 @@ func build(s:D) -> void:
 			box(Vector3(mid.x+(j*4-run/2),j*4*rise/run/2,0),Vector3(0.22,j*4*rise/run,11),steel)
 	if mode==16:
 		rig=node()
-		drum(Vector3.ZERO,5.2,5.5,rubber,rig,PI/2)
-		drum(Vector3.ZERO,3.2,5.6,bright,rig,PI/2)
-		drum(Vector3.ZERO,2.7,5.68,steel,rig,PI/2)
-		for i in 36:
-			var tread:=node(Vector3.ZERO,rig)
-			tread.rotation.z=i*TAU/36
-			box(Vector3(5.2,0,0),Vector3(0.22,0.54,5.45),rubber,tread)
-			for side in [-1,1]:
-				box(Vector3(5.31,0,side*1.32),Vector3(0.055,0.27,2.45),rubber,tread,side*0.34)
-				if i%3==0:
-					drum(Vector3(2.26,0,2.85*side),0.31,0.04,rubber,tread,PI/2)
-			if i%3==0: drum(Vector3(1.8,0,0),0.16,5.76,yellow,tread,PI/2)
+		var tyre:Node3D=preload("res://assets/props/old_tyre.glb").instantiate()
+		rig.add_child(tyre)
+		tyre.scale=Vector3(17.76,17.76,32.76)
+		drum(Vector3.ZERO,3.04,4.48,steel,rig,PI/2)
+		for side in [-1,1]:
+			drum(Vector3(0,0,side*2.23),3.13,0.16,bright,rig,PI/2)
+			drum(Vector3(0,0,side*2.33),2.89,0.07,steel,rig,PI/2)
+			drum(Vector3(0,0,side*2.39),1.41,0.18,orange,rig,PI/2)
+			drum(Vector3(0,0,side*2.5),0.72,0.31,steel,rig,PI/2)
+			for j in 12:
+				var along:=Vector3(cos(j*PI/6),sin(j*PI/6),0)
+				drum(along*2.17+Vector3(0,0,side*2.38),0.37,0.045,rubber,rig,PI/2)
+				drum(along*1.103+Vector3(0,0,side*2.51),0.111,0.119,bright,rig,PI/2)
 	flush()
 	actor=Auto.new()
 	add_child(actor)
@@ -590,6 +592,7 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	if mode==3: rig.position.y=s.machine
 	if mode==7:
 		rig.position.x=s.mover
+		speed_needle.rotation.x=lerpf(-2.3,2.3,clampf(s.mover_v*3.6/500.0,0,1))
 		var reading:="%03d" % roundi(s.mover_v*3.6)
 		if speed_readout.text!=reading:speed_readout.text=reading
 		var packed_end:=p.x+sim.length_m*0.5

@@ -12,7 +12,44 @@ var wall_face := INF
 var panorama: Texture2D = load("res://textures/env/city_refl.jpg")
 var grain: Texture2D = load("res://assets/tex/track_grain.png")
 
-func build(id: int) -> void:
+# Each bumper has its own measured mounting point. A subdivided plate
+# uses exactly the same body-space deformation as the metal behind it.
+const MOUNTS := [
+	[2.26,0.399,2.12,0.826], [2.24,0.437,2.18,0.823],
+	[2.24,0.40,2.24,0.585], [2.46,0.466,2.39,0.846],
+	[2.56,0.595,2.50,0.956], [2.35,0.612,2.16,0.500],
+	[2.17,0.402,2.14,0.722]]
+func _plates(id:int,serial:int) -> void:
+	var tex:=load("res://textures/plates/plate_%02d.png"%((id+serial)%14))
+	for side in [1,-1]:
+		var mount:Array=MOUNTS[id]
+		var i:=0 if side==1 else 2
+		var panel:=MeshInstance3D.new()
+		var sheet:=PlaneMesh.new()
+		sheet.orientation=PlaneMesh.FACE_Z
+		sheet.size=Vector2(0.516,0.113)
+		sheet.subdivide_width=15
+		sheet.subdivide_depth=3
+		panel.mesh=sheet
+		panel.position=Vector3(side*(mount[i]+0.012),mount[i+1],0)
+		panel.rotation.y=side*PI/2
+		panel.extra_cull_margin=3.0
+		pivot.add_child(panel)
+		var mat:=ShaderMaterial.new()
+		mat.shader=Shell
+		mat.set_shader_parameter("to_body",panel.transform)
+		mat.set_shader_parameter("from_body",panel.transform.affine_inverse())
+		mat.set_shader_parameter("roof",roof)
+		mat.set_shader_parameter("nose",length_m*0.5)
+		mat.set_shader_parameter("rough",0.42)
+		mat.set_shader_parameter("original",tex)
+		mat.set_shader_parameter("panorama",panorama)
+		mat.set_shader_parameter("grain",grain)
+		mat.set_shader_parameter("plate",true)
+		panel.material_override=mat
+		materials.append(mat)
+
+func build(id: int,serial:=0) -> void:
 	var spec: Array = D.CARS[id]
 	length_m=spec[4]
 	roof=spec[5]
@@ -69,6 +106,7 @@ func build(id: int) -> void:
 				mat.set_shader_parameter("lamp",key=="Lamp_White")
 				m.set_surface_override_material(i,mat)
 				materials.append(mat)
+	_plates(id,serial)
 
 func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void:
 	var d: Vector3 = s.d
