@@ -71,7 +71,11 @@ func build(yard):
 	dark=yard.mat("191e20",0.28,0.64)
 	paint=yard.industrial("155456",0.37,0.31)
 	cream=yard.industrial("d6c7a1",0.2,0.4)
-	glass=yard.mat("14262d",0.51,0.09)
+	var pane:=ShaderMaterial.new()
+	pane.shader=preload("res://lab/rail_glass.gdshader")
+	pane.set_shader_parameter("panorama",load("res://textures/env/city_refl.jpg"))
+	pane.set_shader_parameter("grain",load("res://assets/tex/track_grain.png"))
+	glass=pane
 	var vermilion:Material=yard.industrial("b74821",0.33,0.47)
 	var lamp:Material=yard.mat("fff1c7",0.1,0.15,3.0)
 	for z in [-0.76,0.76]:
@@ -110,11 +114,38 @@ func build(yard):
 	block(-0.46,1.31,0,0.28,0.49,3.06,vermilion)
 	block(-0.19,0.98,0,0.38,0.43,0.53,iron)
 	block(-0.62,0.66,0,0.16,0.73,2.91,dark,-0.26)
-	block(-0.46,2.12,0,0.07,0.18,2.52,cream)
+	block(-0.405,2.12,0,0.067,0.12,2.26,cream)
+	block(-0.41,2.14,0,0.104,0.32,1.04,rim)
+	block(-0.352,2.14,0,0.024,0.283,0.998,dark)
+	var plate:=Label3D.new()
+	plate.text="UZ – 084"
+	plate.font_size=64
+	plate.outline_size=0
+	plate.pixel_size=0.00285
+	plate.rotation.y=PI/2
+	root.add_child(plate)
+	plate.position=Vector3(-0.333,2.14,0)
+	pipe(Vector3(-1.58,4.37,0),Vector3(-1.08,4.37,0),0.215,iron)
+	pipe(Vector3(-1.09,4.37,0),Vector3(-1.054,4.37,0),0.165,rim)
+	pipe(Vector3(-1.055,4.37,0),Vector3(-1.032,4.37,0),0.127,lamp)
+	for n in 4:block(-0.38,1.64+n*0.064,0,0.087,0.03,0.88,iron)
+	for s in [-1,1]:
+		pipe(Vector3(-2.43,4.56,s*0.72),Vector3(-1.87,4.56,s*0.72),0.074,iron)
+		pipe(Vector3(-1.89,4.56,s*0.72),Vector3(-1.76,4.56,s*0.72),0.11,dark)
+		block(-1.72,3.56,s*1.78,0.19,0.48,0.12,iron)
+		pipe(Vector3(-1.86,3.83,s*1.48),Vector3(-1.75,3.71,s*1.8),0.022,rim)
+		for i in 10:
+			var a:=i*PI/10
+			var b:=(i+1)*PI/10
+			pipe(Vector3(-0.22+0.10*sin(a),1.23-0.63*sin(a),s*(0.62+0.17*cos(a))),Vector3(-0.22+0.10*sin(b),1.23-0.63*sin(b),s*(0.62+0.17*cos(b))),0.039,dark)
+		block(-0.27,1.25,s*0.62,0.12,0.13,0.44,rim)
+		for k in 3:block(-0.72,2.45+k*0.11,s*0.72,0.12,0.041,0.78,iron)
 	for s in [-1,1]:
 		block(-1.05,3.46,s*0.66,0.48,1.38,1.32,dark,0.53)
 		block(-0.878,3.56,s*0.67,0.137,1.14,1.16,glass,0.53)
-		pipe(Vector3(-0.63,3.11,s*0.25),Vector3(-1.0,3.7,s*0.98),0.025,dark)
+		pipe(Vector3(-0.449,2.99,s*0.25),Vector3(-0.866,3.68,s*0.79),0.021,iron)
+		pipe(Vector3(-0.63,3.28,s*0.88),Vector3(-1.079,4.04,s*0.72),0.028,dark)
+		block(-0.865,3.57,s*0.045,0.205,1.255,0.048,rim,0.53)
 		block(-2.7,3.54,s*1.54,1.93,1.12,0.046,dark)
 		block(-2.7,3.54,s*1.57,1.81,0.986,0.027,glass)
 		block(-3,3.54,s*1.59,0.053,1.04,0.032,rim)

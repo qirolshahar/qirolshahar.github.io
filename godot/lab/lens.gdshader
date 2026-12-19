@@ -9,7 +9,7 @@ void fragment(){
 	vec2 uv=SCREEN_UV;
 	vec2 q=uv-vec2(0.5,0.51);
 	float edge=smoothstep(0.08,0.34,dot(q*vec2(0.82,1.55),q));
-	float softness=focus*1.38*smoothstep(0.13,0.49,abs(q.y));
+	float softness=focus*0.55*smoothstep(0.13,0.49,abs(q.y));
 	vec3 c=textureLod(scene_color,uv,softness).rgb;
 	vec2 d=(smear+q*length(smear)*0.31)*edge;
 	if(dot(d,d)>0.0000004){
@@ -26,6 +26,6 @@ void fragment(){
 	c=c*(0.93+0.12*smoothstep(0.06,0.52,luma));
 	c=mix(c,c*vec3(0.86,0.99,1.05)+vec3(0.008,0.012,0.014),1.0-smoothstep(0.0,0.48,luma));
 	c=mix(c,c*vec3(0.98,0.94,0.86),smoothstep(0.5,1.0,luma));
-	c*=1.0-0.26*smoothstep(0.06,0.52,dot(q,q));
+	c*=1.0-0.145*smoothstep(0.06,0.52,dot(q,q));
 	COLOR=vec4(clamp(c,vec3(0.0),vec3(1.0)),1.0);
 }

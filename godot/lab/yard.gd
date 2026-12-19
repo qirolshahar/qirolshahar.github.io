@@ -17,6 +17,7 @@ var barrier:ShaderMaterial
 var rollers: Array[Node3D]=[]
 var storm:ShaderMaterial
 var foam:ShaderMaterial
+var surge:ShaderMaterial
 var dust_rng:=RandomNumberGenerator.new()
 var rotor := []
 var stripes := []
@@ -138,6 +139,13 @@ func _world() -> void:
 	sm.panorama=load("res://assets/tex/sky_env.jpg")
 	sky.sky_material=sm
 	env.sky=sky
+	if RenderingServer.get_current_rendering_method()=="forward_plus":
+		env.ssao_enabled=true
+		env.ssao_radius=0.87
+		env.ssao_intensity=1.36
+		env.ssr_enabled=true
+		env.ssr_max_steps=48
+		env.ssr_depth_tolerance=0.21
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color=Color("ccd7e2")
 	env.ambient_light_energy=0.56
@@ -199,7 +207,15 @@ func _storm(water:bool) -> void:
 		var wave:=piece(front,Vector3(0,5,0),storm,rig)
 		wave.extra_cull_margin=6
 		wave.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		box(Vector3(-21,2.9,0),Vector3(34,5.85,63),mat("1c5768",0.22,0.16),rig)
+		surge=storm.duplicate() as ShaderMaterial
+		surge.set_shader_parameter("trailing",true)
+		var sheet:=PlaneMesh.new()
+		sheet.size=Vector2(68,63)
+		sheet.subdivide_width=92
+		sheet.subdivide_depth=84
+		var wake:=piece(sheet,Vector3(-36.35,5.74,0),surge,rig)
+		wake.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wake.extra_cull_margin=2.0
 	else:
 		var funnel:=CylinderMesh.new()
 		funnel.bottom_radius=2.5
@@ -409,12 +425,34 @@ func build(s:D) -> void:
 				drum(Vector3(x,2.5,0),0.52,4.1,bright,rig)
 				drum(Vector3(x,tall-1,0),0.7,1.52,orange)
 		else:
+			drum(Vector3(0,11.44,0),0.39,1.12,bright)
+			for n in 6:drum(Vector3(0,10.13+n*0.154,0),2.04,0.082,steel)
+			for n in 24:
+				var a:=n*TAU/24.0
+				drum(Vector3(1.92*cos(a),9.95,1.92*sin(a)),0.065,0.09,bright)
 			drum(Vector3(0,10.5,0),2.0,1.0,red)
 			drum(Vector3(0,10.03,0),2.14,0.12,steel)
 	if mode==4:
-		box(Vector3(-9,s.height*0.5,0),Vector3(5.0,s.height,5),steel)
-		for i in 100:
-			box(Vector3(-9,s.height*(i+1)/100.0,0),Vector3(5.4,0.14,5.4),white if i%10 else orange)
+		var levels:=maxi(4,roundi(s.height/4.0))
+		var lift_h:=s.height/levels
+		for sx in [-1,1]:
+			for sz in [-1,1]:
+				box(Vector3(-9+sx*2.42,s.height*0.5,sz*2.42),Vector3(0.28,s.height,0.28),steel)
+		for i in levels:
+			var y:float=(i+0.5)*lift_h
+			for side in [-1,1]:
+				box(Vector3(-9,y+lift_h*0.5,side*2.42),Vector3(5.24,0.21,0.28),orange if i%5==0 else bright)
+				box(Vector3(-9+side*2.42,y+lift_h*0.5,0),Vector3(0.28,0.21,5.24),steel)
+				var pitch:=atan(lift_h/4.84)*(1.0 if i%2==0 else -1.0)
+				var span:=Vector2(4.84,lift_h).length()
+				box(Vector3(-9,y,side*2.42),Vector3(span,0.19,0.14),steel,null,pitch)
+				if not batches.has(steel):batches[steel]=[]
+				var brace:=Basis(Vector3.RIGHT,pitch)*Basis.from_scale(Vector3(0.14,0.19,span))
+				batches[steel].append(Transform3D(brace,Vector3(-9+side*2.42,y,0)))
+			if i%5==0:
+				box(Vector3(-9,y+lift_h*0.5,0),Vector3(5.5,0.13,5.5),steel)
+		for x in [-11.4,-6.6]:box(Vector3(x,s.height+1.74,0),Vector3(0.3,3.5,0.33),steel)
+		for z in [-0.63,0.63]:box(Vector3(0,s.height+2.25,z),Vector3(0.039,2.3,0.039),rubber)
 		box(Vector3(-4,s.height+3.5,0),Vector3(14.0,0.65,1.7),orange)
 		for i in 7:
 			box(Vector3.ZERO+Vector3.UP*(0.011+i*0.002),Vector3(10.0-i*1.4,0.002,10.0-i*1.4),white if i%2 else red)
@@ -446,12 +484,24 @@ func build(s:D) -> void:
 			hammers.append(pend)
 			drum(Vector3(0,-3.0,0),0.14,6,bright,pend)
 			drum(Vector3(0,-6.25,0),1.03,2.75,steel,pend,PI/2)
+			for side in [-1,1]:
+				drum(Vector3(0,-6.25,1.41*side),0.73,0.12,rubber,pend,PI/2)
+				drum(Vector3(0,-6.25,1.49*side),0.32,0.11,bright,pend,PI/2)
+				for n in 8:
+					drum(Vector3(0.56*cos(n*PI/4),-6.25+0.56*sin(n*PI/4),1.5*side),0.054,0.11,bright,pend,PI/2)
 			for z in [-1.1,1.1]: drum(Vector3(0,-6.25,z),1.08,0.24,yellow,pend,PI/2)
 	if mode in [10,18]:_storm(mode==10)
 	if mode==12:
 		for i in 108:
 			var theta:float=(i+0.5)*TAU/108.0
 			var center:=Vector3(D.LOOP_START,D.RADIUS,0)+Vector3(sin(theta),-cos(theta),0)*(D.RADIUS+0.21)
+			if i%4==0:
+				for side in [-1,1]:
+					var truss:=center+Vector3(0,0,4.37*side)
+					box(truss,Vector3(3.18,0.33,0.32),steel,null,theta)
+					box(truss,Vector3(0.19,0.78,0.66),bright,null,theta)
+					if i in [12,96]:
+						box(Vector3(truss.x,truss.y/2,truss.z),Vector3(0.48,truss.y,0.51),steel)
 			box(center,Vector3(0.82,0.42,8.0),road,null,theta)
 			for side in [-1,1]:
 				box(center+Vector3(0,0,side*4.1),Vector3(0.84,0.38,0.26),orange if i%6 else white,null,theta)
@@ -475,6 +525,10 @@ func build(s:D) -> void:
 			var tread:=node(Vector3.ZERO,rig)
 			tread.rotation.z=i*TAU/36
 			box(Vector3(5.2,0,0),Vector3(0.22,0.54,5.45),rubber,tread)
+			for side in [-1,1]:
+				box(Vector3(5.31,0,side*1.32),Vector3(0.055,0.27,2.45),rubber,tread,side*0.34)
+				if i%3==0:
+					drum(Vector3(2.26,0,2.85*side),0.31,0.04,rubber,tread,PI/2)
 			if i%3==0: drum(Vector3(1.8,0,0),0.16,5.76,yellow,tread,PI/2)
 	flush()
 	actor=Auto.new()
@@ -548,6 +602,7 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		storm.set_shader_parameter("clock",t)
 		foam.set_shader_parameter("phase",t)
 	if mode==10:
+		surge.set_shader_parameter("clock",t)
 		rig.position.x=s.mover
 		for i in dust.size():
 			dust[i].position=Vector3(sin(i*3.2+t*2.0)*1.3,10.65+1.39*cos(i*1.84+t*2.7),i*0.73-28)
@@ -573,6 +628,9 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 			if mode in [0,1]:
 				view=Vector3(-5.45,2.1,4.9).lerp(Vector3(-1.3,1.38,7.0),smoothstep(0.08,0.86,s.real_t))
 			if mode in [10,16,18]: view=Vector3(7.4,1.8,4.7)
+			if mode==16:
+				look+=Vector3(-1.4,1.72,0)
+				view=Vector3(8.4,0.67,11.4)
 			if mode==10:
 				view=Vector3(9,2.6,5.5)
 				look.x-=1.2

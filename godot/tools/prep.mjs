@@ -14,7 +14,7 @@ const list=d=>fs.readdirSync(path.join(R,d)).filter(f=>!f.startsWith('.'));
 for(const f of list('assets/models/modern-city'))if(f.endsWith('.glb'))add('assets/models/modern-city/'+f,'buildings/'+f);
 for(const f of list('assets/vehicles/openx'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/vehicles/openx',f),path.join(OUT,'vehicles',f)]);
 for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+f,'people/'+f);
-/* pedestrians: the standard-resolution people (the HD 2048 px skins are kept for the hero) */
+/* pedestrians: standard-resolution crowd for Compatibility, HD for Forward+ */
 for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
 for(const f of list('assets/weapons'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/weapons',f),path.join(OUT,'weapons',f)]);
 for(const f of list('assets/props'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/props',f),path.join(OUT,'props',f)]);

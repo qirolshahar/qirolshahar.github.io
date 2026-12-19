@@ -25,11 +25,11 @@ func setup(m: Node) -> void:
 	_marble = _tex_mat(_marble_img(), 0.12, 0.0, 0.35)
 	_wood = _tex_mat(_wood_img(), 0.45, 0.0, 0.5)
 	for n in ["rb_f02", "rb_m03", "rb_f05", "rb_m10", "rb_f07"]:
-		var sc := load("res://assets/people_sd/%s.glb" % n) as PackedScene
+		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if main._light() else "people", n]) as PackedScene
 		if sc:
 			_staff.append(sc)
 	for n in ["rb_m02", "rb_f09", "rb_m14", "rb_f11", "rb_m05", "rb_f06"]:
-		var sc2 := load("res://assets/people_sd/%s.glb" % n) as PackedScene
+		var sc2 := load("res://assets/%s/%s.glb" % ["people_sd" if main._light() else "people", n]) as PackedScene
 		if sc2:
 			_people.append(sc2)
 
@@ -2125,7 +2125,7 @@ func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> vo
 		K.box(b.st(true, "paint"), Vector3.ZERO, Vector3(0.56, 0.3, 0.01), K.lin("f5efe2"), 0.0, Transform3D(eb, ep + Vector3(0, 0.88, 0) + eb * Vector3(0, 0, 0.014)))
 		var lb := _label(b.root, tag, ep + Vector3(0, 0.88, 0) + eb * Vector3(0, 0, 0.022), 12, Color(0.1, 0.08, 0.06), yaw)
 		lb.rotation = eb.get_euler()
-		var sc := load("res://assets/people_sd/%s.glb" % o[0]) as PackedScene
+		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if main._light() else "people", o[0]]) as PackedScene
 		if sc:
 			var n := _npc(b.root, sc, sp + Vector3(0, 0.2, 0), yaw)
 			looks.append([n, o[0], o[1], int(o[2]), sp + fwd * 0.9])

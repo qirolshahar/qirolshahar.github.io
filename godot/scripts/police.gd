@@ -99,7 +99,7 @@ func setup(m: Node) -> void:
 	_red = _glow(Color(1.0, 0.06, 0.04))
 	_blue = _glow(Color(0.1, 0.3, 1.0))
 	for n in OFFICERS:
-		var sc := load("res://assets/people_sd/%s.glb" % n) as PackedScene
+		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if main._light() else "people", n]) as PackedScene
 		if sc:
 			_officer_scenes.append(sc)
 

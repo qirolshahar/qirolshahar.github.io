@@ -271,6 +271,20 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 	city.add_child(oc)
 	if sname in ["p_gl0", "p_gl1", "p_gd0"]:
 		_curtain_frame(sname, chunk, base, W, D, gh, H, fh, floors, 0.0, bay, nx, nz)
+	else:
+		# Masonry reveals, parapet coping and projecting slab edges follow whole courses.
+		var course := Color(trim_col.r, trim_col.g, trim_col.b, 0.5)
+		var shadow_band := Color(0.087, 0.083, 0.072, 0.72)
+		var overhang := 0.34 if sname in ["p_uz0","p_uz1","p_rs1"] else 0.19
+		for level in range(0,floors+1,fpt):
+			var edge := base + Vector3.UP * (gh + level * fh)
+			_wall(sname,chunk,edge,Vector3(W+overhang,0.145,D+overhang),course)
+			if not light or level==0:
+				_wall(sname,chunk,edge-Vector3.UP*0.106,Vector3(W+overhang*0.65,0.062,D+overhang*0.65),shadow_band)
+		for sx in [-1,1]:
+			for sz in [-1,1]:
+				var corner := base+Vector3(sx*(W*0.5-0.08),gh,sz*(D*0.5-0.08))
+				_wall(sname,chunk,corner,Vector3(0.36,H-gh,0.36),course)
 	# shopfronts along every side
 	var mchunk := _chunk(base, 1)
 	var faces := [

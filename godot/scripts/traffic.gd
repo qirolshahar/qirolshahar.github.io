@@ -39,7 +39,7 @@ func setup(is_light: bool) -> void:
 	_build_signals()
 	var names: Array = PEOPLE.slice(0, 8 if light else PEOPLE.size())
 	for n in names:
-		var sc := load("res://assets/people_sd/" + n + ".glb") as PackedScene
+		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if is_light else "people", n]) as PackedScene
 		if sc:
 			_people.append(sc)
 	# everything is created now, while loading, instead of in the middle of play (that is what made frames hitch)
