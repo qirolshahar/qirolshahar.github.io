@@ -12,6 +12,8 @@ uniform float roof;
 uniform float metal;
 uniform float rough;
 uniform bool glazing;
+uniform bool platen;
+varying float crease;
 uniform bool paint;
 uniform bool plate;
 uniform bool lamp;
@@ -60,12 +62,41 @@ void vertex(){
 	p.y+=buckle*(ridge*(0.36+0.19*pleat)+front*0.16*pleat);
 	p.z+=front*min(1.0,crush.x)*(0.14*sign(p.z)+0.11*pleat+0.04*folds);
 	float h=clamp(p.y/roof,0.0,1.0);
-	p.y-=crush.y*pow(h,1.12);
-	p.z+=min(1.0,crush.y)*(0.19*sign(p.z)+0.075*folds)*sin(h*3.14159);
-	p.x+=crush.y*(0.15*sin(p.x*1.8)+0.05*folds)*h;
+	crease=0.0;
+	if(platen && crush.y>0.0){
+		// Layered crush zones. First shorten the roof rails and pillars,
+		// then buckle the doors. Preserve the sill during early contact.
+		float gap=roof-crush.y;
+		float q=crush.y/roof;
+		float sill=roof*0.17;
+		float belt=roof*0.595;
+		float floor_y=min(sill,gap*0.47);
+		float ledge=min(belt,floor_y+(gap-floor_y)*0.86);
+		float lower=clamp((rest.y-sill)/(belt-sill),0.0,1.0);
+		float upper=clamp((rest.y-belt)/(roof-belt),0.0,1.0);
+		float y=rest.y<sill?rest.y*floor_y/sill:mix(floor_y,ledge,lower);
+		y+=upper*(gap-ledge);
+		float hinge_a=1.0-abs(upper*2.0-1.0);
+		float hinge_b=1.0-abs(lower*2.0-1.0);
+		float lateral=clamp(rest.z*3.0,-1.0,1.0);
+		float pillar=hinge_a*smoothstep(0.0,0.41,q);
+		float door=hinge_b*smoothstep(0.32,0.75,q);
+		float wave=abs(sin(rest.x*6.1+rest.y*5.4+rest.z*1.6));
+		float kink=0.55-wave;
+		p.z+=lateral*(pillar*(0.18+0.21*kink)+door*(0.23+0.17*hinge));
+		p.x+=0.15*pillar*sin(3.4*rest.x+rest.z)+0.115*door*hinge;
+		float crown=smoothstep(0.77,0.995,h)*smoothstep(0.0,0.23,q);
+		float crimp=0.066*abs(pleat)*crown+0.085*kink*(pillar+door);
+		p.y=clamp(y-crimp,0.0,gap);
+		crease=clamp(pillar+door+0.31*crown,0.0,1.0)*wave;
+	}else{
+		p.y-=crush.y*pow(h,1.12);
+		p.z+=min(1.0,crush.y)*(0.19*sign(p.z)+0.075*folds)*sin(h*3.14159);
+		p.x+=crush.y*(0.15*sin(p.x*1.8)+0.05*folds)*h;
+	}
 	p.z-=crush.z*side*(1.0+0.16*folds);
 	p.y+=crush.z*side*(0.12+0.07*pleat);
-	strain=clamp((front+0.22*ridge)*crush.x+h*crush.y+side*crush.z,0.0,1.0);
+	strain=clamp(crease*0.52+(front+0.22*ridge)*crush.x+h*crush.y+side*crush.z,0.0,1.0);
 	VERTEX=(from_body*vec4(p,1.0)).xyz;
 }
 void fragment(){
@@ -80,6 +111,7 @@ void fragment(){
 		vec2 crack=fracture(pane*vec2(10.0,12.0)+0.08*sin(pane.yx*58.0));
 		float fault=1.0-smoothstep(0.011,0.048,crack.x);
 		float damage=strain+0.14*crush.x;
+		if(platen)damage+=0.28*smoothstep(0.10,0.31,crush.y/roof);
 		split=fault*smoothstep(0.06,0.34,damage);
 		if(damage>0.42+crack.y*0.71) discard;
 	}
@@ -106,6 +138,7 @@ void fragment(){
 	float abrasion=smoothstep(0.25,0.8,strain)*smoothstep(0.35,0.78,grit);
 	if(paint){
 		ALBEDO=mix(ALBEDO,vec3(0.18,0.175,0.155),abrasion*0.62);
+		ALBEDO*=1.0-0.53*crease;
 		ALBEDO*=1.0-0.32*smoothstep(0.19,0.81,strain)*(1.0-abs(dot(NORMAL,VIEW)));
 	}
 	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape,0.04,1.0);

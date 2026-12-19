@@ -319,8 +319,32 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	K.box(glow, fp + Vector3(0, 2.7, 0.022), Vector3(0.36, 0.36, 0.005), K.lin("ffffff"))
 	K.box(glow, fp + Vector3(0, 2.7, 0.026), Vector3(0.24, 0.26, 0.005), K.lin("1d63b8"))
 	K.box(paint, fp + Vector3(0, 2.25, 0), Vector3(0.5, 0.3, 0.04), K.lin("f2c94c"))
-	# a bin by the shelter
-	K.tube(steel, Vector3(L / 2 + 0.45, 0, 0.3), Vector3(L / 2 + 0.45, 0.85, 0.3), 0.22, 0.24, 10, K.lin("4a555f"))
+	# Move the bin beside the rear corner so that it clears the ad on the pavement.
+	var foot:=Vector3(2.92,0,-0.96)
+	var alloy:=K.lin("98a1a5")
+	K.tube(matte,foot,foot+Vector3.UP*0.094,0.222,0.212,20,frame)
+	K.tube(paint,foot+Vector3.UP*0.078,foot+Vector3.UP*0.76,0.188,0.216,24,K.lin("28363a"))
+	for j in 18:
+		var axis:=Vector3(cos(j*TAU/18),0,sin(j*TAU/18))
+		K.tube(paint,foot+axis*0.193+Vector3.UP*0.103,foot+axis*0.218+Vector3.UP*0.755,0.028,0.032,6,K.lin(["a57952","936943","805736"][j%3]))
+	for y in [0.114,0.741,0.804]:
+		var radius:=0.233 if y<0.3 else 0.253
+		K.tube(steel,foot+Vector3.UP*y,foot+Vector3.UP*(y+0.043),radius,radius,24,alloy)
+	K.tube(matte,foot+Vector3.UP*0.845,foot+Vector3.UP*0.851,0.202,0.202,24,K.lin("090d10"))
+	for s in [-1,1]:
+		var pole:Vector3=foot+Vector3.RIGHT*0.217*s
+		K.tube(paint,pole+Vector3.UP*0.75,pole+Vector3.UP*0.995,0.016,0.016,8,frame)
+	K.tube(paint,foot+Vector3.UP*0.982,foot+Vector3.UP*1.043,0.277,0.18,24,frame)
+	# Where the poles meet the concrete add anchors, base plates and washers.
+	K.tube(paint,fp,fp+Vector3.UP*0.14,0.104,0.064,14,frame)
+	for j in 4:
+		var bolt:=fp+Vector3(0.105*cos(j*PI/2),0.02,0.105*sin(j*PI/2))
+		K.tube(steel,bolt,bolt+Vector3.UP*0.038,0.022,0.022,6,alloy)
+	# Pictogram: windscreen, running lights and tyres.
+	K.box(glow,fp+Vector3(0,2.734,0.031),Vector3(0.191,0.101,0.006),K.lin("ffffff"))
+	for s in [-1,1]:
+		K.box(glow,fp+Vector3(0.079*s,2.554,0.032),Vector3(0.032,0.048,0.009),frame)
+		K.disc(glow,fp+Vector3(0.077*s,2.611,0.033),Vector3.BACK,0.016,9,K.lin("fffac2"))
 	return finish(parts, {"ad": ad})
 
 
@@ -331,8 +355,8 @@ static func ad_material(tex: Texture2D) -> Material:
 	m.emission_enabled = true
 	m.emission_texture = tex
 	m.emission = Color(1, 1, 1)
-	m.emission_energy_multiplier = 0.55
-	m.roughness = 0.23
+	m.emission_energy_multiplier = 0.36
+	m.roughness = 0.41
 	m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 

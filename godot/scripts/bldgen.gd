@@ -383,6 +383,8 @@ func _wall_material(sname: String) -> ShaderMaterial:
 	var st := _photo_style(sname)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/bld_wall.gdshader")
+	m.set_shader_parameter("stone",load("res://assets/tex/ph_pave_c.jpg"))
+	m.set_shader_parameter("wall_grain",load("res://assets/tex/track_grain.png"))
 	m.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
 	if PHOTO.has(sname):
 		var ph: Dictionary = PHOTO[sname]

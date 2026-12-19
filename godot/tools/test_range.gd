@@ -21,6 +21,9 @@ func _initialize() -> void:
 	for i in D.NAMES.size():
 		for id in D.CARS.size():
 			var d := finish(D.new(i,id,float(D.DEFAULT[i])))
+			if i == 3:
+				check(d.sample().detach.is_empty(),"press must not eject a wheel %d"%id)
+				check(absf(d.machine-(d.roof-d.crush.y))<0.002,"ram contact %d"%id)
 			if id == 0:
 				print(i+1," ",d.status," ",d.result," ",d.unit)
 				check(d.sample()==finish(D.new(i,id,float(D.DEFAULT[i]))).sample(),"repeatability %d"%i)

@@ -136,7 +136,13 @@ func update_at(s: Dictionary) -> float:
 			var velocity:=Vector3(-absf(cos(k*5.2)),0.42+0.46*cos(k*2.1),speed_z)*speed
 			if not wall:velocity.x=sin(3.5*k)*speed
 			var start:=origin+Vector3(0,0.21*sin(2.4*k),0.92*cos(k*2.3))
-			if press:start.x+=sin(k)*1.25
+			if press:
+				# Side windows release fragments from beneath the ram.
+				life-=sim.roof*(0.08+0.19*absf(sin(k)))/0.62
+				if life<0.0:continue
+				var side:=1.0 if int(j/4)%2==0 else -1.0
+				start=Vector3(sin(k)*1.12,sim.roof*0.64,side*0.79)
+				velocity=Vector3(cos(k*1.83),-0.28-absf(sin(k)),side*(0.95+1.65*absf(cos(k))))
 			var airborne:=start+velocity*life-Vector3.UP*4.905*life*life
 			n.position=airborne
 			n.position.y=maxf(s.ground+0.015,airborne.y)

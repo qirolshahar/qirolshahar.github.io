@@ -113,7 +113,10 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	position=s.p+offset
 	rotation=s.a
 	pivot.position.y=s.spring
-	for mat in materials: mat.set_shader_parameter("crush",d)
+	var press:bool=s.get("press",false)
+	for mat in materials:
+		mat.set_shader_parameter("crush",d)
+		mat.set_shader_parameter("platen",press)
 	# Separation is timestamped in simulation time. Seeking and exporting
 	# a replay must not change the trajectory of loose parts.
 	var event:Dictionary=s.detach
@@ -127,7 +130,17 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		var base:Vector3=item[1]
 		hub.position=base
 		hub.position.y-=s.spring
-		hub.scale=Vector3(1,maxf(0.39,1.0-d.y/roof),1)
+		# The ram first reaches the cabin, then the arches. Keep the wheels
+		# round until the remaining gap is near their actual diameter.
+		if press:
+			var gap:=roof-d.y
+			var diameter:=maxf(0.40,2.0*base.y)
+			var flatten:=minf(1.0,maxf(0.1,gap-0.032)/diameter)
+			var spread:=1.0-flatten
+			hub.scale=Vector3(1.0+0.09*spread,flatten,1.0+0.27*spread)
+			hub.position.z+=signf(base.z)*0.095*spread
+		else:
+			hub.scale=Vector3(1,maxf(0.39,1.0-d.y/roof),1)
 		hub.position.y*=hub.scale.y
 		if item[2]: hub.position.x-=d.x*0.61
 		hub.position.z-=d.z*smoothstep(-0.8,0.8,base.z)

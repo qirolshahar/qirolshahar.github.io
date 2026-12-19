@@ -35,6 +35,8 @@ var cam_yaw := 0.0
 var cam_pitch := -0.18
 var cam_dist := 4.2
 var photo_lens := 0
+var _focus_plane: MeshInstance3D
+var _focus_mat: ShaderMaterial
 var arrested := false             ## an officer has hold of the player: no driving, walking or keys
 var mouse_sens := 1.0          ## the menu's mouse sensitivity, 1 = standard
 var mouse_invert := false      ## mouse up looks down (off by default, like most games)
@@ -1497,6 +1499,20 @@ func _restore_people() -> void:
 func _set_lens(value: int) -> void:
 	_restore_people()
 	photo_lens=value
+	if value==2 and not _focus_plane:
+		var screen := QuadMesh.new()
+		screen.size=Vector2(2,2)
+		_focus_mat=ShaderMaterial.new()
+		_focus_mat.shader=preload("res://shaders/focus.gdshader")
+		_focus_mat.render_priority=-100
+		_focus_plane=MeshInstance3D.new()
+		_focus_plane.mesh=screen
+		_focus_plane.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_focus_plane.material_override=_focus_mat
+		_focus_plane.extra_cull_margin=4.0
+		_focus_plane.position.z=-1
+		cam.add_child(_focus_plane)
+	if _focus_plane:_focus_plane.visible=value==2
 	hud_layer.visible=value==0
 	if missions:missions.visible=value==0
 
@@ -1702,6 +1718,8 @@ func _process(dt: float) -> void:
 			look = cur.lerp(look, lerpf(0.15, 1.0, _cam_k * _cam_k))
 		if not test_cam:
 			cam.look_at(look, Vector3.UP)
+		if photo_lens==2:
+			_focus_mat.set_shader_parameter("subject_m",cam.global_position.distance_to(car.global_position)+1.05)
 		cam.fov = lerpf(cam.fov, (37.0 if photo_lens==2 else (52.0 if photo_lens==1 else 62.0)) + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
 		if not hero.model.visible:
 			hero.model.visible = true
@@ -1782,7 +1800,9 @@ func _process(dt: float) -> void:
 				focus_point = want - n
 			cam.look_at(focus_point, Vector3.UP)
 		cam.fov = lerpf(cam.fov, lerpf(30.0 if photo_lens==2 else (49.0 if photo_lens==1 else 62.0), 48.0, ak), 1.0 - exp(-8.0 * dt))
-		if photo_lens == 2: _portrait_clearance()
+		if photo_lens == 2:
+			_portrait_clearance()
+			_focus_mat.set_shader_parameter("subject_m",maxf(0.55,cam.global_position.distance_to(pivot)))
 		hud_speed.text = ""
 		hud_ammo.text = arsenal.ammo_text()
 		hud_cross.visible = arsenal.kind != 0 and ak > 0.3

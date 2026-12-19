@@ -6,6 +6,8 @@ shader_type spatial;
 render_mode cull_back;
 
 uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_grain : filter_linear_mipmap, repeat_enable;
 uniform float kind = 0.0;
 uniform float floor_h = 3.1;
 uniform float ground_h = 4.6;
@@ -204,6 +206,33 @@ void fragment() {
 			col = cust.rgb;
 			rough = 0.6;
 			metal = 0.4;
+		}
+	}
+	// Material in metres on blind walls, plinths and window reveals.
+	if(is_roof<0.5 && cust.a<0.64 && dist<125.0){
+		float lod=1.0-smoothstep(55.0,125.0,dist);
+		float substrate=(photo_wall && m.y>ground_h)?0.18:1.0;
+		vec2 local=m+vec2(bid*0.93,0.0);
+		float dust=texture(wall_grain,local*vec2(0.44,0.065)).r;
+		vec3 aggregate=texture(stone,local*vec2(0.18,0.23)).rgb;
+		float grain=texture(wall_grain,local*0.84).r;
+		float course_h=m.y<ground_h?0.59:floor_h/4.0;
+		vec2 size_m=vec2(1.22,course_h);
+		vec2 cell=m/size_m;
+		vec2 edge_m=abs(fract(cell+0.5)-0.5)*size_m;
+		float px=max(0.002,max(fwidth(m.x),fwidth(m.y)));
+		float seam=(1.0-smoothstep(0.002,0.009+px,min(edge_m.x,edge_m.y)))*min(1.0,0.012/px);
+		float block=hash(floor(cell)+bid);
+		float facing=kind<0.2 || m.y<ground_h?1.0:0.0;
+		float panel=0.83+0.11*block+0.16*dust-0.42*seam*facing;
+		float foot=1.0-smoothstep(0.0,0.83,m.y);
+		float grit=0.76+0.32*grain+0.38*aggregate.r;
+		col*=mix(1.0,panel*grit*(1.0-0.31*foot),lod*substrate);
+		rough=clamp(rough+(grain-0.5)*0.28*substrate,0.11,0.98);
+		if(!photo_wall && cust.a<0.3 && m.y<ground_h){
+			vec3 r=reflect(normalize(wpos-CAMERA_POSITION_WORLD),normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz));
+			vec2 env_uv=vec2(atan(r.x,-r.z)/6.283185+0.5,0.5-asin(clamp(r.y,-1.0,1.0))/3.14159);
+			emis+=textureLod(panorama,env_uv,3.0).rgb*0.035*lod*(1.0-night);
 		}
 	}
 	// Dust at pavement level and subtle mineral colour differences between blocks.
