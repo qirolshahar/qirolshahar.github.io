@@ -8,15 +8,16 @@ void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
 }
 
-vec3 position_at(vec2 uv, mat4 inv_proj) {
-	float depth = textureLod(depth_tex, uv, 0.0).r;
+// Godot 4.4 GL declares the depth sampler after helper functions.
+// Sample in fragment() and pass the value into the reconstruction.
+vec3 position_at(vec2 uv, float depth, mat4 inv_proj) {
 	// GL clip space is -1 to 1, including with reversed Z.
 	vec4 pos = inv_proj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
 	return pos.xyz / max(pos.w, 0.00001);
 }
 
 void fragment() {
-	vec3 p = position_at(SCREEN_UV, INV_PROJECTION_MATRIX);
+	vec3 p = position_at(SCREEN_UV, textureLod(depth_tex, SCREEN_UV, 0.0).r, INV_PROJECTION_MATRIX);
 	vec3 n = cross(dFdx(p), dFdy(p));
 	n *= inversesqrt(max(dot(n,n), 1e-14));
 	if (dot(n,p) > 0.0) n = -n;
@@ -33,7 +34,7 @@ void fragment() {
 		vec2 offset = round(axis * (1.0 + projected * scale * scale)) * px;
 		for (int j = 0; j < 2; j++) {
 			vec2 uv = clamp(SCREEN_UV + (j == 0 ? offset : -offset), px*0.5, vec2(1.0) - px*0.5);
-			vec3 v = position_at(uv, INV_PROJECTION_MATRIX) - p;
+			vec3 v = position_at(uv, textureLod(depth_tex, uv, 0.0).r, INV_PROJECTION_MATRIX) - p;
 			float d2 = dot(v,v);
 			float weight = max(0.0, 1.0 - d2 / (radius * radius));
 			occ += max(0.0, (dot(n,v) - 0.0015) * inversesqrt(d2 + 1e-6) - 0.075) * weight;

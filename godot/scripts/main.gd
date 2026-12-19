@@ -3967,7 +3967,7 @@ func _wet_shots(dir: String) -> void:
 			hero.reset_physics_interpolation()
 			cam_yaw = s[2]
 			cam_pitch = s[3]
-			for i in (8 if quick else 90):
+			for i in (5 if quick else 90):
 				await tree.process_frame
 			weather._apply(true)
 			if storm and "fx" in weather and weather.fx and OS.get_environment("RAIN_OLD") != "1":
@@ -3975,7 +3975,7 @@ func _wet_shots(dir: String) -> void:
 				f.y = 0.0
 				weather.fx.strike(f.normalized().rotated(Vector3.UP, 0.35) * 330.0)
 				weather.fx.hold = true
-			for i in 5:
+			for i in (3 if quick else 5):
 				await tree.process_frame
 			vp.get_texture().get_image().save_jpg(dir + "/" + s[0] + "_" + t[0] + ".jpg", 0.85)
 			if storm and "fx" in weather and weather.fx:
