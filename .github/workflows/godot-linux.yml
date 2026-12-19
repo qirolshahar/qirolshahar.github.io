@@ -1,0 +1,76 @@
+name: Qirol Shahar Godot (Linux / Chromebook)
+
+# Builds the Linux x86_64 version (Chromebook's Linux, light OpenGL renderer only) and puts it on the
+# rolling "godot-latest" release next to the Windows zip:
+# https://github.com/qirolshahar/qirolshahar.github.io/releases/download/godot-latest/QirolShahar-Godot-Linux.tar.gz
+# Its own concurrency group, so a pull request's test run in the Windows workflow can't cancel this release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['godot/**', 'assets/**', 'hd/**', 'vox/**', '.github/workflows/godot-linux.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: godot-linux
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.4.1
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Godot editor and Linux export templates
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSLo godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          curl -sSLo tpl.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          unzip -q tpl.tpz 'templates/linux_release.x86_64' 'templates/linux_debug.x86_64' 'templates/version.txt'
+          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          echo "GODOT=$RUNNER_TEMP/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Build for Linux
+        run: |
+          set -eo pipefail
+          cd godot
+          (cd tools && npm ci --no-audit --no-fund >/dev/null 2>&1 || npm i --no-audit --no-fund >/dev/null)
+          node tools/prep.mjs
+          mkdir -p build
+          "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
+          "$GODOT" --headless --path . -- --selftest | grep SELFTEST
+          "$GODOT" --headless --path . --export-release "Linux" build/QirolShahar.x86_64 2>&1 | tail -5
+          chmod +x build/QirolShahar.x86_64
+          cd build
+          tar -czf QirolShahar-Godot-Linux.tar.gz QirolShahar.x86_64
+          ls -la
+      - name: Check the exported Linux game starts and passes its self-test
+        timeout-minutes: 15
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -eo pipefail
+          mkdir -p "$RUNNER_TEMP/linux"
+          tar -xzf godot/build/QirolShahar-Godot-Linux.tar.gz -C "$RUNNER_TEMP/linux"
+          cd "$RUNNER_TEMP/linux"
+          test -x QirolShahar.x86_64
+          ./QirolShahar.x86_64 --headless -- --selftest 2>&1 | tee selftest.log
+          grep -q 'RENDERTEST ok=true' selftest.log
+          grep -q 'SELFTEST walked' selftest.log
+          timeout 300 xvfb-run -a ./QirolShahar.x86_64 --audio-driver Dummy --windowed --resolution 1280x720 --quit-after 240 2>&1 | tee start.log
+          grep -q 'gl_compatibility\|OpenGL' start.log
+          ! grep -Ei 'SHADER ERROR|SCRIPT ERROR|shader compilation failed|forward_plus' start.log
+      - name: Publish to the godot-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload godot-latest godot/build/QirolShahar-Godot-Linux.tar.gz --clobber
