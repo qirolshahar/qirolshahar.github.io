@@ -2,6 +2,8 @@ name: Qirol Shahar Godot (Windows)
 
 # Builds the new Godot 4 desktop version and puts it on the rolling "godot-latest" release:
 # https://github.com/qirolshahar/qirolshahar.github.io/releases/download/godot-latest/QirolShahar-Godot-Windows.zip
+# and the same game for Linux x86_64 (Chromebook's Linux, light OpenGL renderer only):
+# https://github.com/qirolshahar/qirolshahar.github.io/releases/download/godot-latest/QirolShahar-Godot-Linux.tar.gz
 on:
   workflow_dispatch:
   pull_request:
@@ -23,7 +25,7 @@ env:
 jobs:
   export:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,11 +38,37 @@ jobs:
           unzip -q godot.zip
           curl -sSLo tpl.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
           mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          unzip -q tpl.tpz 'templates/windows_release_x86_64.exe' 'templates/windows_debug_x86_64.exe' 'templates/version.txt'
+          unzip -q tpl.tpz 'templates/windows_release_x86_64.exe' 'templates/windows_debug_x86_64.exe' 'templates/linux_release.x86_64' 'templates/linux_debug.x86_64' 'templates/version.txt'
           mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
           echo "GODOT=$RUNNER_TEMP/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
       - name: Build
         run: godot/tools/build-windows.sh
+      - name: Export for Linux (Chromebook)
+        run: |
+          set -eo pipefail
+          "$GODOT" --headless --path godot --export-release "Linux" build/QirolShahar.x86_64 2>&1 | tail -5
+          chmod +x godot/build/QirolShahar.x86_64
+          cd godot/build
+          tar -czf QirolShahar-Godot-Linux.tar.gz QirolShahar.x86_64
+          ls -la
+      - name: Check the exported Linux game starts and passes its self-test
+        timeout-minutes: 15
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -eo pipefail
+          # unpack the archive people download, so the check runs what they get (executable bit included)
+          mkdir -p "$RUNNER_TEMP/linux"
+          tar -xzf godot/build/QirolShahar-Godot-Linux.tar.gz -C "$RUNNER_TEMP/linux"
+          cd "$RUNNER_TEMP/linux"
+          test -x QirolShahar.x86_64
+          ./QirolShahar.x86_64 --headless -- --selftest 2>&1 | tee selftest.log
+          grep -q 'RENDERTEST ok=true' selftest.log
+          grep -q 'SELFTEST walked' selftest.log
+          # a first start as on a Chromebook: a window, software OpenGL, the start-up checks of the shipped game
+          timeout 300 xvfb-run -a ./QirolShahar.x86_64 --audio-driver Dummy --windowed --resolution 1280x720 --quit-after 240 2>&1 | tee start.log
+          grep -q 'gl_compatibility\|OpenGL' start.log
+          ! grep -Ei 'SHADER ERROR|SCRIPT ERROR|shader compilation failed|forward_plus' start.log
       - name: Check motion and imported materials on pull requests
         if: github.event_name == 'pull_request'
         run: |
@@ -127,5 +155,5 @@ jobs:
           if ! gh release view godot-latest >/dev/null 2>&1; then
             gh release create godot-latest --title "Qirol Shahar - Godot (Windows)" --notes "Yangi Godot 4 kompyuter versiyasi." --prerelease
           fi
-          gh release upload godot-latest QirolShahar-Godot-Windows.zip --clobber
-          gh release edit godot-latest --notes "Yangi Godot 4 kompyuter versiyasi (Windows 10/11, 64-bit). ZIP ni oching va QirolShahar.exe ni ishga tushiring. Versiya ${{ github.run_number }}, commit ${GITHUB_SHA::7}."
+          gh release upload godot-latest QirolShahar-Godot-Windows.zip QirolShahar-Godot-Linux.tar.gz --clobber
+          gh release edit godot-latest --notes "Yangi Godot 4 kompyuter versiyasi. Windows 10/11 (64-bit): QirolShahar-Godot-Windows.zip ni oching va QirolShahar.exe ni ishga tushiring. Chromebook va Linux (x86_64): QirolShahar-Godot-Linux.tar.gz ni Linux fayllariga qo'ying, Terminalda: tar xzf QirolShahar-Godot-Linux.tar.gz && ./QirolShahar.x86_64 . Versiya ${{ github.run_number }}, commit ${GITHUB_SHA::7}."
