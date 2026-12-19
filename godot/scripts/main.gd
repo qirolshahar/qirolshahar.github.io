@@ -128,6 +128,9 @@ func _ready() -> void:
 	city = City.new()
 	city.light = _light()
 	add_child(city)
+	traffic = Traffic.new()
+	if not city.light:
+		traffic.prefetch_people()
 	city.build()
 	city.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hero = Hero.new()
@@ -142,7 +145,6 @@ func _ready() -> void:
 	dealer.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(dealer)
 	dealer.setup(self)
-	traffic = Traffic.new()
 	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(traffic)
 	traffic.setup(_light())
@@ -1473,7 +1475,27 @@ var _lab: CanvasLayer
 
 # F7 cycles standard framing, a clean wide frame and a portrait lens.
 # The usual camera collision sweep remains active at all three settings.
+var _lens_hidden: Array[Node3D] = []
+
+func _portrait_clearance() -> void:
+	var a := cam.global_position
+	var b := hero.global_position + Vector3.UP * 1.45
+	for ped in traffic.peds:
+		var centre := ped.global_position + Vector3.UP * 1.36
+		var near := Geometry3D.get_closest_point_to_segment(centre, a, b)
+		if centre.distance_squared_to(near) < 0.62 and ped.model.visible:
+			_lens_hidden.append(ped.model)
+			ped.model.hide()
+
+
+func _restore_people() -> void:
+	for model in _lens_hidden:
+		if is_instance_valid(model): model.show()
+	_lens_hidden.clear()
+
+
 func _set_lens(value: int) -> void:
+	_restore_people()
 	photo_lens=value
 	hud_layer.visible=value==0
 	if missions:missions.visible=value==0
@@ -1624,6 +1646,7 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
+	if not _lens_hidden.is_empty(): _restore_people()
 	_beat += 1
 	_phase = "process"
 	call_deferred("_mark_render")
@@ -1759,6 +1782,7 @@ func _process(dt: float) -> void:
 				focus_point = want - n
 			cam.look_at(focus_point, Vector3.UP)
 		cam.fov = lerpf(cam.fov, lerpf(30.0 if photo_lens==2 else (49.0 if photo_lens==1 else 62.0), 48.0, ak), 1.0 - exp(-8.0 * dt))
+		if photo_lens == 2: _portrait_clearance()
 		hud_speed.text = ""
 		hud_ammo.text = arsenal.ammo_text()
 		hud_cross.visible = arsenal.kind != 0 and ak > 0.3
@@ -4035,14 +4059,19 @@ func _wet_shots(dir: String) -> void:
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	# Capture the same camera options available in live play.
 	if quick and not dry and not storm:
+		# Keep the four baseline weather comparisons separate from lens checks.
+		var lenses := dir.path_join("lenses")
+		if DirAccess.make_dir_recursive_absolute(lenses) != OK:
+			tree.quit(1)
+			return
 		daynight.mode=1
 		daynight.apply(true)
-		cam_yaw=0.12
+		cam_yaw=-0.64
 		cam_pitch=0.04
 		_set_lens(2)
 		for i in 6:await tree.process_frame
 		await RenderingServer.frame_post_draw
-		vp.get_texture().get_image().save_jpg(dir + "/portrait.jpg",0.97)
+		vp.get_texture().get_image().save_jpg(lenses + "/portrait.jpg",0.97)
 		_set_lens(1)
 		hero.global_position=spots[0][1]+Vector3(0,0.05,0)
 		hero.reset_physics_interpolation()
@@ -4050,7 +4079,34 @@ func _wet_shots(dir: String) -> void:
 		cam_pitch=0.015
 		for i in 6:await tree.process_frame
 		await RenderingServer.frame_post_draw
-		vp.get_texture().get_image().save_jpg(dir + "/avenue.jpg",0.97)
+		vp.get_texture().get_image().save_jpg(lenses + "/avenue.jpg",0.97)
+		if city.bakery_stops.is_empty():
+			push_error("Missing shelter with bread poster")
+			tree.quit(1)
+			return
+		var stop:Transform3D = city.bakery_stops[0]
+		for item in city.bakery_stops:
+			if item.origin.length_squared() < stop.origin.length_squared():
+				stop = item
+		weather.set_mode(1)
+		weather._snap()
+		test_cam = true
+		hero.global_position = stop * Vector3(-0.8,0.24,0.91)
+		hero.reset_physics_interpolation()
+		cam.global_position = stop * Vector3(6.28,1.47,3.75)
+		cam.look_at(stop * Vector3(0.9,1.37,0.18))
+		cam.reset_physics_interpolation()
+		for i in 6:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(lenses + "/shelter.jpg",0.97)
+		var seen := {}
+		for shot in ["portrait","avenue","shelter"]:
+			var hash_value := FileAccess.get_sha256(lenses.path_join(shot+".jpg"))
+			if hash_value.is_empty() or seen.has(hash_value):
+				push_error("Missing or duplicate photo: "+shot)
+				tree.quit(1)
+				return
+			seen[hash_value] = true
 		_set_lens(0)
 	print("WETSHOTS done")
 	tree.quit()

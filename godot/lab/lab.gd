@@ -443,7 +443,7 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	csv_btn.disabled=history.size()<3
 	movie_btn.text="●  REC" if auto_record else "Video  V"
 	if not exporting:
-		if s.hits>last_hits:bang.play()
+		if not shot_mode and s.hits>last_hits:bang.play()
 		last_hits=s.hits
 		audio.volume_db=-16.0
 		audio.pitch_scale=(0.65+minf(1.0,s.speed/170.0))*(0.58 if s.slow>0 else 1.0)
@@ -614,6 +614,8 @@ func _export() -> void:
 			cancel=true
 			break
 	var ok:=writer.finish() and not cancel
+	writer=null
+	last_hits=history.back().hits
 	if not ok:DirAccess.remove_absolute(path)
 	exporting=false
 	state=State.FINISHED

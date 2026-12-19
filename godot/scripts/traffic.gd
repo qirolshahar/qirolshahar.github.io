@@ -30,6 +30,16 @@ var _rng := RandomNumberGenerator.new()
 var _refill := 2.0
 
 
+# Overlap high resolution scene loading with city construction. Instantiate on the main thread.
+var _requested_people := {}
+
+func prefetch_people() -> void:
+	for n in PEOPLE:
+		var path := "res://assets/people/%s.glb" % n
+		if ResourceLoader.load_threaded_request(path, "PackedScene") == OK:
+			_requested_people[path] = true
+
+
 func setup(is_light: bool) -> void:
 	light = is_light
 	# a busier street: more cars and people, kept closer to the player so the cost stays about the same
@@ -39,7 +49,12 @@ func setup(is_light: bool) -> void:
 	_build_signals()
 	var names: Array = PEOPLE.slice(0, 8 if light else PEOPLE.size())
 	for n in names:
-		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if is_light else "people", n]) as PackedScene
+		var path := "res://assets/%s/%s.glb" % ["people_sd" if is_light else "people", n]
+		var sc: PackedScene
+		if _requested_people.erase(path):
+			sc = ResourceLoader.load_threaded_get(path) as PackedScene
+		if sc == null:
+			sc = load(path) as PackedScene
 		if sc:
 			_people.append(sc)
 	# everything is created now, while loading, instead of in the middle of play (that is what made frames hitch)

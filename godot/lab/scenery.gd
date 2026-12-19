@@ -85,7 +85,7 @@ func trees(yard:Node3D,h:float) -> void:
 		var base:="res://props_lite/tree_"+str(species)+"_"
 		var distant:=load(base+"imp.res") as Mesh
 		var card:=distant.surface_get_material(0).duplicate() as ShaderMaterial
-		card.set_shader_parameter("brightness",0.29)
+		card.set_shader_parameter("brightness",0.56)
 		emit(yard,distant,card,placements)
 		for part in ["bark","leaf"]:
 			var mat:=StandardMaterial3D.new()

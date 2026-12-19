@@ -1361,6 +1361,7 @@ func _lamp_mesh() -> Mesh:
 	return StreetKit.street_light_mesh(_mats["lamp"])
 
 
+var bakery_stops: Array[Transform3D] = []
 var _shelters: Array = []     ## [Transform3D, ad index]
 var bus_stops: Array = []     ## Transform3D of every shelter (+Z faces the road)
 var cafes: Array = []         ## [table position, pavement direction] of each pavement cafe
@@ -1397,6 +1398,7 @@ func _flush_street_kit() -> void:
 		for sh in _shelters:
 			if sh[1] == ai:
 				list.append(sh[0])
+				if ai == 0: bakery_stops.append(sh[0])
 		if list.is_empty():
 			continue
 		var tex := load("res://assets/decals/%s.webp" % ads[ai]) as Texture2D

@@ -77,7 +77,28 @@ func build(yard):
 	pane.set_shader_parameter("grain",load("res://assets/tex/track_grain.png"))
 	glass=pane
 	var vermilion:Material=yard.industrial("b74821",0.33,0.47)
-	var lamp:Material=yard.mat("fff1c7",0.1,0.15,3.0)
+	var lamp:=ShaderMaterial.new()
+	lamp.shader=preload("res://lab/reflector.gdshader")
+	var gravel:Material=yard.surface("ph_asphalt","b6a79b",1.24,0.93)
+	yard.box(Vector3(385,-0.014,0),Vector3(950,0.058,3.18),gravel)
+	# Irregular ballast shoulders. Keep the tops below the rails and wheels.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=7341
+	var chip:=PrismMesh.new()
+	chip.size=Vector3.ONE
+	var stones:=MultiMesh.new()
+	stones.transform_format=MultiMesh.TRANSFORM_3D
+	stones.mesh=chip
+	stones.instance_count=6200
+	for k in stones.instance_count:
+		var z:=rng.randf_range(1.19,1.73)*(-1 if k%2 else 1)
+		var size:=rng.randf_range(0.036,0.104)
+		var rot:=Basis(Vector3.UP,rng.randf_range(-PI,PI))*Basis(Vector3.RIGHT,rng.randf_range(-0.7,0.7))
+		stones.set_instance_transform(k,Transform3D(rot*Basis.from_scale(Vector3(size,0.054,size*0.84)),Vector3(rng.randf_range(-18,46),0.014,z)))
+	var shoulder:=MultiMeshInstance3D.new()
+	shoulder.multimesh=stones
+	shoulder.material_override=gravel
+	yard.add_child(shoulder)
 	for z in [-0.76,0.76]:
 		for row in [[0.056,0.04,0.17,iron],[0.101,0.065,0.033,iron],[0.145,0.03,0.077,rim]]:
 			yard.box(Vector3(385,row[0],z),Vector3(950,row[1],row[2]),row[3])
@@ -130,6 +151,23 @@ func build(yard):
 	pipe(Vector3(-1.055,4.37,0),Vector3(-1.032,4.37,0),0.127,lamp)
 	for n in 4:block(-0.38,1.64+n*0.064,0,0.087,0.03,0.88,iron)
 	for s in [-1,1]:
+		# Grab irons follow the sloping hood, with welded mounting feet.
+		for z in [0.24,1.18]:
+			pipe(Vector3(-0.79,2.57,s*z),Vector3(-0.456,2.57,s*z),0.028,iron)
+			pipe(Vector3(-0.471,2.57,s*z),Vector3(-0.441,2.57,s*z),0.038,rim)
+		pipe(Vector3(-0.456,2.57,s*0.24),Vector3(-0.456,2.57,s*1.18),0.022,cream)
+		pipe(Vector3(-0.909,2.35,s*1.54),Vector3(-0.53,2.35,s*1.35),0.022,rim)
+		pipe(Vector3(-0.53,2.35,s*1.35),Vector3(-0.51,1.97,s*1.35),0.022,rim)
+		pipe(Vector3(-0.51,1.97,s*1.35),Vector3(-0.73,1.97,s*1.35),0.022,rim)
+		for k in 8:
+			var bolt_z:float=s*(0.34+0.151*k)
+			for h in [1.105,1.49]:
+				pipe(Vector3(-0.33,h,bolt_z),Vector3(-0.292,h,bolt_z),0.024,iron)
+		for h in [2.04,2.24]:
+			pipe(Vector3(-0.35,h,s*0.461),Vector3(-0.326,h,s*0.461),0.014,rim)
+		for k in 4:
+			var a:float=s*(0.85+k*0.106)
+			block(-0.293,1.475,a,0.022,0.055,0.094,cream)
 		pipe(Vector3(-2.43,4.56,s*0.72),Vector3(-1.87,4.56,s*0.72),0.074,iron)
 		pipe(Vector3(-1.89,4.56,s*0.72),Vector3(-1.76,4.56,s*0.72),0.11,dark)
 		block(-1.72,3.56,s*1.78,0.19,0.48,0.12,iron)
@@ -198,9 +236,15 @@ func build(yard):
 		yard.caption(Vector3(-2.77,2.62,s*1.55),"UZ   084",0.29,s,root)
 		for z in [0.86,1.14]:
 			pipe(Vector3(-0.62,1.78,s*z),Vector3(-0.32,1.78,s*z),0.139,dark)
-			pipe(Vector3(-0.33,1.78,s*z),Vector3(-0.309,1.78,s*z),0.093,lamp)
+			pipe(Vector3(-0.338,1.78,s*z),Vector3(-0.303,1.78,s*z),0.119,rim)
+			pipe(Vector3(-0.312,1.78,s*z),Vector3(-0.299,1.78,s*z),0.106,iron)
+			pipe(Vector3(-0.31,1.78,s*z),Vector3(-0.296,1.78,s*z),0.094,lamp)
 		pipe(Vector3(-0.43,1.22,s*0.98),Vector3(-0.08,1.22,s*0.98),0.2,iron)
+		pipe(Vector3(-0.105,1.22,s*0.98),Vector3(-0.061,1.22,s*0.98),0.245,dark)
+		pipe(Vector3(-0.067,1.22,s*0.98),Vector3(-0.059,1.22,s*0.98),0.182,iron)
 		for x in [-3.91,-1.58]:
+			for h in [1.56,2.91]:
+				pipe(Vector3(x,h,s*1.50),Vector3(x,h,s*1.62),0.023,rim)
 			block(x,2.24,s*1.615,0.046,1.38,0.042,rim)
 		for k in 4:block(-2.62,0.46+k*0.255,s*1.52,0.89,0.058,0.25,iron)
 		for n in 10:
