@@ -1468,7 +1468,30 @@ func _play(n: String, at: Vector3) -> void:
 
 
 # ---------------------------------------------------------------- loop
+var _lab: CanvasLayer
+
+func _open_lab() -> void:
+	if _warming or is_instance_valid(_lab):
+		return
+	var session := preload("res://lab/lab.gd").new()
+	_lab = session
+	_show_menu(true)
+	menu.visible = false
+	hud_layer.visible = false
+	visible = false
+	session.leave.connect(func():
+		visible = true
+		hud_layer.visible = true
+		_lab = null
+		_show_menu(false))
+	add_child(session)
+
 func _unhandled_input(e: InputEvent) -> void:
+	if is_instance_valid(_lab):
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F8:
+		_open_lab()
+		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		# mouse right turns right, mouse down looks down (unless the player chose inverted in the menu)
 		var sx := 0.0026 * mouse_sens
@@ -2125,7 +2148,16 @@ func _hud() -> void:
 	var resume := Button.new()
 	resume.text = "Davom etish"
 	resume.pressed.connect(func(): _show_menu(false))
-	box.add_child(resume)
+	var actions := HBoxContainer.new()
+	box.add_child(actions)
+	resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(resume)
+	var lab_button := Button.new()
+	lab_button.text = "QIROL TEST   F8"
+	lab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lab_button.add_theme_color_override("font_color", Color("ffc25e"))
+	lab_button.pressed.connect(_open_lab)
+	actions.add_child(lab_button)
 	var ql := Label.new()
 	ql.name = "QL"
 	box.add_child(ql)

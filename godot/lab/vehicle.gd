@@ -1,0 +1,113 @@
+extends Node3D
+const D = preload("res://lab/dynamics.gd")
+const Shell = preload("res://lab/body.gdshader")
+var body: Node3D
+var materials: Array[ShaderMaterial] = []
+var wheels := []
+var doors := []
+var roof := 1.0
+var length_m := 4.5
+var separated := -1.0
+var wheel_origin := Transform3D()
+var door_origin := Transform3D()
+var flight_v := Vector3.ZERO
+var floor_level := 0.0
+var pivot: Node3D
+
+func build(id: int) -> void:
+	var spec: Array = D.CARS[id]
+	length_m=spec[4]
+	roof=spec[5]
+	pivot=Node3D.new()
+	add_child(pivot)
+	body=(load("res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
+	pivot.add_child(body)
+	var box := AABB()
+	var first := true
+	for m in Car._meshes(body):
+		var a: AABB=Car._rel_xform(m,pivot)*m.get_aabb()
+		box=a if first else box.merge(a)
+		first=false
+	body.scale=Vector3(length_m/box.size.x,roof/box.size.y,length_m/box.size.x)
+	body.position=-Vector3(box.get_center().x,box.position.y,box.get_center().z)*body.scale
+	for part in body.get_children():
+		if not part is Node3D: continue
+		var part_name:=String(part.name)
+		if part_name.begins_with("W_"):
+			var original: Transform3D=Car._rel_xform(part,pivot)
+			var hub:=Node3D.new()
+			pivot.add_child(hub)
+			hub.position=original.origin
+			part.reparent(hub,false)
+			part.transform=Transform3D(original.basis,Vector3.ZERO)
+			wheels.append([hub,hub.position,hub.position.x>0])
+			continue
+		if part_name=="D_L": doors.append([part,part.transform])
+		for obj in Car._meshes(part):
+			var m:=obj as MeshInstance3D
+			var xf:=Car._rel_xform(m,pivot)
+			m.extra_cull_margin=3.0
+			for i in m.mesh.get_surface_count():
+				var src:=m.mesh.surface_get_material(i) as StandardMaterial3D
+				if not src: continue
+				var key:=src.resource_name
+				var paint:=key in ["Body","Body_Alt","Body_Black"]
+				var glass: bool=("Glass" in key or key=="Tint_Black") and not "Mirror" in key
+				var mat:=ShaderMaterial.new()
+				mat.shader=Shell
+				mat.set_shader_parameter("to_body",xf)
+				mat.set_shader_parameter("from_body",xf.affine_inverse())
+				mat.set_shader_parameter("roof",roof)
+				mat.set_shader_parameter("nose",length_m*0.5)
+				mat.set_shader_parameter("tint",Color("182b36") if glass else (spec[7] if paint else src.albedo_color))
+				if src.albedo_texture and not glass: mat.set_shader_parameter("original",src.albedo_texture)
+				mat.set_shader_parameter("metal",0.58 if paint else (0.47 if glass else src.metallic))
+				mat.set_shader_parameter("rough",0.15 if paint else (0.065 if glass else src.roughness))
+				mat.set_shader_parameter("paint",paint)
+				mat.set_shader_parameter("glazing",glass)
+				mat.set_shader_parameter("lamp",key=="Lamp_White")
+				m.set_surface_override_material(i,mat)
+				materials.append(mat)
+
+func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void:
+	var d: Vector3 = s.d
+	position=s.p+offset
+	rotation=s.a
+	pivot.position.y=s.spring
+	for mat in materials: mat.set_shader_parameter("crush",d)
+	var severe:=d.x>1.22 or d.z>0.56 or d.y>roof*0.65
+	if not severe: separated=-1.0
+	var loose:=severe and not duplicate_car
+	var detached:=false
+	for item in wheels:
+		var hub:Node3D=item[0]
+		var base:Vector3=item[1]
+		hub.position=base
+		hub.position.y-=s.spring
+		hub.scale=Vector3(1,maxf(0.39,1.0-d.y/roof),1)
+		hub.position.y*=hub.scale.y
+		if item[2]: hub.position.x-=d.x*0.61
+		hub.position.z-=d.z*smoothstep(-0.8,0.8,base.z)
+		hub.rotation=Vector3((d.z*0.7+d.x*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
+		if loose and item[2] and not detached:
+			detached=true
+			if separated<0.0:
+				separated=s.t
+				wheel_origin=hub.global_transform
+				flight_v=Vector3(s.v.x*0.42-2.3,4.8,3.8)
+				floor_level=s.ground
+			var age:float=maxf(0,s.t-separated)
+			hub.global_position=wheel_origin.origin+flight_v*age
+			hub.global_position.y=maxf(floor_level+0.22,hub.global_position.y-4.905*age*age)
+			hub.rotation.x+=age*4.0
+	for item in doors:
+		var door:Node3D=item[0]
+		door.transform=item[1]
+		if loose and separated>=0:
+			var age:float=maxf(0,s.t-separated)
+			if age<0.025 or door_origin==Transform3D(): door_origin=door.global_transform
+			door.global_transform=door_origin
+			door.global_position+=Vector3(-1.4*age,maxf(-0.08,3.7*age-4.905*age*age),-4.3*age)
+			door.rotate_y(age*4.4)
+			door.rotate_x(-minf(1.4,age*2.6))
+		else: door_origin=Transform3D()

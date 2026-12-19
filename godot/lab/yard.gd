@@ -1,0 +1,512 @@
+extends Node3D
+const D=preload("res://lab/dynamics.gd")
+const Auto=preload("res://lab/vehicle.gd")
+var rig: Node3D
+var actor: Node3D
+var cam: Camera3D
+var train := []
+var slabs := []
+var panels := []
+var hammers := []
+var chips := []
+var rotor := []
+var stripes := []
+var dust := []
+var mats := {}
+var batches := {}
+var sim: D
+var shadow: MeshInstance3D
+var camera_mode := 0
+var portrait := false
+var orbit := 0.0
+var zoom := 1.0
+var blast: Node3D
+var contact: Vector3
+var ice: StandardMaterial3D
+
+func mat(hex: String, metal:=0.0, rough:=0.76, glow:=0.0) -> StandardMaterial3D:
+	var key:=str([hex,metal,rough,glow])
+	if mats.has(key): return mats[key]
+	var m:=StandardMaterial3D.new()
+	m.albedo_color=Color(hex)
+	m.metallic=metal
+	m.roughness=rough
+	if glow>0:
+		m.emission_enabled=true
+		m.emission=Color(hex)
+		m.emission_energy_multiplier=glow
+	mats[key]=m
+	return m
+
+func surface(tex: String, tint: String, size_m: float, gloss:=0.8) -> StandardMaterial3D:
+	var m:=mat(tint,0.0,gloss).duplicate() as StandardMaterial3D
+	m.albedo_texture=load("res://assets/tex/"+tex+"_c.jpg")
+	m.normal_enabled=true
+	m.normal_texture=load("res://assets/tex/"+tex+"_n.jpg")
+	m.uv1_triplanar=true
+	m.uv1_world_triplanar=true
+	m.uv1_scale=Vector3.ONE/size_m
+	m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+func node(p:=Vector3.ZERO, parent:Node=null) -> Node3D:
+	var n:=Node3D.new()
+	(parent if parent else self).add_child(n)
+	n.position=p
+	return n
+
+func piece(mesh:Mesh,p:Vector3,m:Material,parent:Node=null) -> MeshInstance3D:
+	var inst:=MeshInstance3D.new()
+	inst.mesh=mesh
+	inst.material_override=m
+	(parent if parent else self).add_child(inst)
+	inst.position=p
+	return inst
+
+func box(p:Vector3,size:Vector3,m:Material,parent:Node=null,tilt:=0.0) -> MeshInstance3D:
+	if parent==null:
+		if not batches.has(m): batches[m]=[]
+		batches[m].append(Transform3D(Basis(Vector3.BACK,tilt)*Basis.from_scale(size),p))
+		return null
+	var b:=BoxMesh.new()
+	b.size=size
+	var inst:=piece(b,p,m,parent)
+	inst.rotation.z=tilt
+	return inst
+
+func flush() -> void:
+	for m in batches:
+		var mm:=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.mesh=BoxMesh.new()
+		mm.instance_count=batches[m].size()
+		for i in mm.instance_count: mm.set_instance_transform(i,batches[m][i])
+		var inst:=MultiMeshInstance3D.new()
+		inst.multimesh=mm
+		inst.material_override=m
+		add_child(inst)
+	batches.clear()
+
+func drum(p:Vector3,r:float,h:float,m:Material,parent:Node=null,rot:=0.0) -> MeshInstance3D:
+	var c:=CylinderMesh.new()
+	c.top_radius=r
+	c.bottom_radius=r
+	c.height=h
+	c.radial_segments=36
+	var inst:=piece(c,p,m,parent)
+	inst.rotation.x=rot
+	return inst
+
+func caption(p:Vector3,txt:String,sz:float,side:float=1.0,parent:Node=null) -> void:
+	var l:=Label3D.new()
+	l.text=txt
+	l.font_size=72
+	l.outline_size=3
+	l.pixel_size=sz/72
+	l.modulate=Color("f6f4dc")
+	l.rotation.y=0 if side>0 else PI
+	(parent if parent else self).add_child(l)
+	l.position=p
+
+func _world() -> void:
+	var env:=Environment.new()
+	env.background_mode=Environment.BG_SKY
+	var sky:=Sky.new()
+	var sm:=PanoramaSkyMaterial.new()
+	sm.panorama=load("res://assets/tex/sky_env.jpg")
+	sky.sky_material=sm
+	env.sky=sky
+	env.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_color=Color("ccd7e2")
+	env.ambient_light_energy=0.84
+	env.ambient_light_sky_contribution=0.68
+	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure=1.08
+	env.fog_enabled=true
+	env.fog_light_color=Color("abbfd2")
+	env.fog_density=0.0015
+	env.fog_sky_affect=0.07
+	var world:=WorldEnvironment.new()
+	world.environment=env
+	add_child(world)
+	var sun:=DirectionalLight3D.new()
+	sun.rotation_degrees=Vector3(-32,38,0)
+	sun.light_color=Color("ffebc9")
+	sun.light_energy=2.05
+	sun.shadow_enabled=true
+	sun.directional_shadow_max_distance=92.0
+	sun.shadow_bias=0.035
+	sun.shadow_normal_bias=0.85
+	add_child(sun)
+	cam=Camera3D.new()
+	cam.far=3200.0
+	cam.near=0.09
+	add_child(cam)
+	cam.make_current()
+	var hills:=SurfaceTool.new()
+	hills.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var noise:=FastNoiseLite.new()
+	noise.seed=83
+	noise.frequency=0.005
+	for side in [-1,1]:
+		var last: Array=[]
+		for j in 28:
+			var row: Array=[]
+			for i in 111:
+				var x:=float(i*34-1120)
+				var z:=float(side*(100+j*32))
+				var y:=maxf(-5,(noise.get_noise_2d(x,z)+0.5)*225.0*smoothstep(0,15,j))-6.0
+				row.append(Vector3(x,y,z))
+				if j>0 and i>0:
+					for pt in [last[i-1],row[i-1],row[i],last[i-1],row[i],last[i]]:
+						hills.set_color(Color("8f8873").lerp(Color("e8e7dc"),smoothstep(114,170,pt.y)))
+						hills.add_vertex(pt)
+			last=row
+	hills.generate_normals()
+	var rock:=mat("f2f2f2")
+	rock.cull_mode=BaseMaterial3D.CULL_DISABLED
+	rock.vertex_color_use_as_albedo=true
+	piece(hills.commit(),Vector3.ZERO,rock)
+
+func build(s:D) -> void:
+	sim=s
+	_world()
+	var mode:=s.mode
+	var steel:=mat("344855",0.6,0.32)
+	var bright:=mat("abb6b9",0.78,0.24)
+	var orange:=mat("ec6528",0.25,0.37)
+	var red:=mat("e73419",0.18,0.48)
+	var yellow:=mat("ffbe32",0.18,0.55)
+	var white:=mat("ece9d9")
+	var rubber:=mat("171b20",0.03,0.93)
+	var concrete:=surface("ph_pave","acb1b5",3.4)
+	var road:=surface("ph_asphalt","9a9da0",5.4)
+	ice=surface("ph_asphalt","b7e5ee",14.0,0.11)
+	ice.normal_scale=0.13
+	ice.metallic=0.24
+	var ground_y:float=-42.0 if mode==5 else 0.0
+	box(Vector3(600,ground_y-0.53,0),Vector3(2200,1,1700),surface("asphalt","ac9478",16.0))
+	if mode==5:
+		box(Vector3(-17,-0.35,0),Vector3(46,0.7,14),road)
+		box(Vector3(900,-0.35,0),Vector3(1320,0.7,14),road)
+		for i in 39:
+			var slab:=node(Vector3(9+i*6,-0.33,0))
+			slabs.append(slab)
+			box(Vector3.ZERO,Vector3(5.98,0.66,14),road,slab)
+			for side in [-1,1]:
+				box(Vector3(0,0.67,side*6.7),Vector3(5.98,0.68,0.5),yellow,slab)
+				box(Vector3(0,-0.98,side*4.8),Vector3(6,1.45,0.55),red,slab)
+				if i%5==0: drum(Vector3(i*6+8,-23,side*4.7),1.2,42.0,concrete)
+	elif mode==8:
+		box(Vector3(-14,90,0),Vector3(44,180,14),concrete)
+		for i in 1000:
+			var y:float=(999-i)*D.STEP_H
+			box(Vector3(8+(i+0.5)*D.STEP_X,y-0.4,0),Vector3(D.STEP_X,0.8,14),concrete)
+			if i%10==0: box(Vector3(8+(i+0.5)*D.STEP_X,y+0.005,0),Vector3(0.1,0.012,14),yellow)
+	else:
+		box(Vector3(750,-0.31,0),Vector3(1700,0.62,16),ice if mode in [14,15] else road)
+		for side in [-1,1]:
+			box(Vector3(750,0.01,side*5.92),Vector3(1700,0.016,0.14),yellow)
+			for i in range(-4,154):
+				var x:=i*10.0
+				box(Vector3(x,0.009,side*3.1),Vector3(4,0.014,0.11),white)
+				box(Vector3(x,0.015,side*5.52),Vector3(0.14,0.02,0.64),white)
+				box(Vector3(x,0.39,side*7.5),Vector3(9.98,0.78,0.5),concrete)
+				box(Vector3(x,0.81,side*7.5),Vector3(9.9,0.08,0.52),orange if i%2==0 else white)
+				box(Vector3(x,1.0,side*7.5),Vector3(0.10,0.36,0.14),steel)
+		for x in [0,12,240]:
+			for i in 20:
+				box(Vector3(x+0.32*(i%2),0.022,(i-10)*0.56),Vector3(0.32,0.012,0.55),white)
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=171
+	for side in [-1,1]:
+		for i in range(-2,26):
+			var x:=float(i*60)
+			var z:float=side*rng.randf_range(38,85)
+			var h:=rng.randf_range(7.0,17.0)
+			var facade:=mat(["435462","788793","bcb6a5","455967"][rng.randi()%4],0.25,0.61)
+			box(Vector3(x,h*0.5+ground_y,z),Vector3(40,h,16),facade)
+			box(Vector3(x,h+ground_y,z),Vector3(41,0.5,17.2),steel)
+			box(Vector3(x,h*0.72+ground_y,z-side*8.1),Vector3(39,2.55,0.12),mat("243744",0.46,0.18))
+			for j in 11:
+				box(Vector3(x-19+j*3.8,h*0.5+ground_y,z-side*8.28),Vector3(0.23,h,0.38),bright)
+			for j in 3:
+				box(Vector3(x-12+j*12,2.55+ground_y,z-side*8.46),Vector3(6.9,5.1,0.28),steel)
+			if i<8:caption(Vector3(x,h-1.0+ground_y,z-side*8.55),"QIROL   /   %02d" % (i+3),0.98,-side)
+			var mast:=Vector3(x+20,ground_y,side*13)
+			drum(mast+Vector3.UP*7.5,0.14,15,bright)
+			box(mast+Vector3.UP*15,Vector3(4.4,1.7,0.32),steel)
+			for j in 5:
+				box(mast+Vector3(-1.65+j*0.83,15,-side*0.2),Vector3(0.71,1.29,0.12),mat("ffefcb",0.05,0.4,1.2))
+	if mode in [0,1]:
+		for i in (100 if mode==0 else 1):
+			var root:=node(Vector3(D.WALL_X+i*D.SPACING,0,0))
+			panels.append(root)
+			var thick:=0.11 if mode==0 else 1.0
+			box(Vector3(0,1.45,0),Vector3(thick,2.9,12.6),concrete,root)
+			for j in 9:
+				box(Vector3(-thick*0.5-0.02,1.45,j*1.4-5.6),Vector3(0.035,2.86,0.18),steel,root)
+			for side in [-1,1]:
+				box(Vector3(0,1.45,side*6.25),Vector3(thick+0.085,2.9,0.15),orange,root)
+			box(Vector3(0,2.84,0),Vector3(thick+0.09,0.17,12.6),yellow,root)
+			var num:=Label3D.new()
+			num.text="%03d" % (i+1)
+			num.position=Vector3(-thick*0.5-0.06,1.48,0)
+			num.rotation.y=-PI/2
+			num.font_size=80
+			num.pixel_size=0.017
+			root.add_child(num)
+	if mode==2:
+		box(Vector3(0,0.08,0),Vector3(8,0.16,3.0),rubber)
+		for side in [-1,1]:
+			box(Vector3(0,0.21,side*1.62),Vector3(8,0.42,0.25),orange)
+			for j in 14:
+				drum(Vector3(j*0.55-3.6,0.1,side*1.81),0.18,0.22,bright,null,PI/2)
+		for j in 18:
+			stripes.append(box(Vector3.ZERO,Vector3(0.06,0.018,2.99),bright,self))
+	if mode in [3,11]:
+		var tall:=5.6 if mode==3 else 12.0
+		for x in [-3.4,3.4]:
+			for z in [-2.4,2.4]:
+				drum(Vector3(x,tall/2,z),0.17,tall,bright)
+				drum(Vector3(x,0.32,z),0.36,0.64,steel)
+		box(Vector3(0,tall,0),Vector3(7.9,0.8,5.7),steel)
+		caption(Vector3(0,tall,2.86),"QIROL    /    "+("PRESS  03" if mode==3 else "MAGNET  11"),0.43)
+		rig=node()
+		if mode==3:
+			box(Vector3(0,0.28,0),Vector3(6.55,0.56,4.48),yellow,rig)
+			for j in 13:
+				box(Vector3(-3.0+j*0.5,0.28,2.25),Vector3(0.22,0.58,0.04),rubber,rig,-0.36)
+			for x in [-1.6,1.6]:
+				drum(Vector3(x,2.5,0),0.52,4.1,bright,rig)
+				drum(Vector3(x,tall-1,0),0.7,1.52,orange)
+		else:
+			drum(Vector3(0,10.5,0),2.0,1.0,red)
+			drum(Vector3(0,10.03,0),2.14,0.12,steel)
+	if mode==4:
+		box(Vector3(-9,s.height*0.5,0),Vector3(5.0,s.height,5),steel)
+		for i in 100:
+			box(Vector3(-9,s.height*(i+1)/100.0,0),Vector3(5.4,0.14,5.4),white if i%10 else orange)
+		box(Vector3(-4,s.height+3.5,0),Vector3(14.0,0.65,1.7),orange)
+		for i in 7:
+			box(Vector3.ZERO+Vector3.UP*(0.011+i*0.002),Vector3(10.0-i*1.4,0.002,10.0-i*1.4),white if i%2 else red)
+	if mode==6:
+		for side in [-1,1]:
+			var r:=node(Vector3(17.8,1.25,side*2.22))
+			rotor.append(r)
+			drum(Vector3.ZERO,1.87,2.8,steel,r)
+			drum(Vector3(0,1.48,0),1.28,0.2,orange,r)
+			for j in 18:
+				var arm:=node(Vector3.ZERO,r)
+				arm.rotation.y=j*TAU/18.0
+				box(Vector3(1.91,0,0),Vector3(0.49,2.55,0.28),bright,arm)
+				drum(Vector3(0.98,1.63,0),0.082,0.12,rubber,arm)
+	if mode==7:
+		for z in [-0.72,0.72]: box(Vector3(350,0.085,z),Vector3(1100,0.15,0.13),bright)
+		rig=node()
+		for i in 3:
+			var loc:=node(Vector3(-8.2-i*16.8,0,0),rig)
+			box(Vector3(0,1.05,0),Vector3(16,0.64,3.1),rubber,loc)
+			box(Vector3(0,2.61,0),Vector3(15.7,2.64,3.05),red if i==0 else steel,loc)
+			box(Vector3(0,4.0,0),Vector3(15.6,0.35,2.96),bright,loc)
+			box(Vector3(0,2.14,0),Vector3(15.84,0.42,3.09),white,loc)
+			for j in 9:
+				box(Vector3(6.5-j*1.65,3.16,0),Vector3(1.27,0.95,3.1),mat("1d323e",0.56,0.15),loc)
+			for x in [-6,-4.6,4.6,6]:
+				drum(Vector3(x,0.59,0),0.51,2.66,steel,loc,PI/2)
+			caption(Vector3(0,1.7,1.55),"SAMARQAND     /     0"+str(i+1),0.42,1,loc)
+		box(Vector3(-0.29,3.03,0),Vector3(0.34,1.12,2.7),mat("132336",0.4,0.18),rig)
+		for z in [-1.1,1.1]: box(Vector3(-0.11,1.65,z),Vector3(0.26,0.35,0.44),mat("fff1cd",0.0,0.4,3),rig)
+		for i in range(1,s.count):
+			var other:=Auto.new()
+			add_child(other)
+			other.build(s.vehicle)
+			train.append(other)
+	if mode==9:
+		for i in 6:
+			var x:=24.0+i*20
+			for z in [-6.6,6.6]:box(Vector3(x,3.75,z),Vector3(0.42,7.5,0.42),steel)
+			box(Vector3(x,7.45,0),Vector3(0.52,0.62,14.0),orange)
+			var pend:=node(Vector3(x,7.2,0))
+			hammers.append(pend)
+			drum(Vector3(0,-3.0,0),0.14,6,bright,pend)
+			drum(Vector3(0,-6.25,0),1.03,2.75,steel,pend,PI/2)
+			for z in [-1.1,1.1]: drum(Vector3(0,-6.25,z),1.08,0.24,yellow,pend,PI/2)
+	if mode in [10,18]:
+		rig=node()
+		for i in 28:
+			var water:=mode==10
+			var y:=i*(0.38 if water else 1.9)
+			var radius:float=3.1+0.34*i
+			var m:=mat(("d6eff4" if i>22 else "207d99") if water else ("696964" if i%3==0 else "777874"),0.15,0.42)
+			if water:
+				drum(Vector3(-3.2*sin(i*0.13),y,0),1.8,52,m,rig,PI/2)
+			else:
+				drum(Vector3(sin(i*0.33)*1.17,y,0),radius,2.4,m,rig)
+		for j in 140:
+			var foam:=SphereMesh.new()
+			foam.radial_segments=8
+			foam.rings=4
+			var mist:=piece(foam,Vector3.ZERO,white if mode==10 else concrete,rig)
+			mist.scale=Vector3.ONE*rng.randf_range(0.22,1.65)
+			dust.append(mist)
+	if mode==12:
+		for i in 108:
+			var theta:float=(i+0.5)*TAU/108.0
+			var center:=Vector3(D.LOOP_START,D.RADIUS,0)+Vector3(sin(theta),-cos(theta),0)*(D.RADIUS+0.21)
+			box(center,Vector3(0.82,0.42,8.0),road,null,theta)
+			for side in [-1,1]:
+				box(center+Vector3(0,0,side*4.1),Vector3(0.84,0.63,0.28),orange if i%6 else white,null,theta)
+	if mode in [13,14,17]:
+		var run:=210.0 if mode==14 else 20.0
+		var rise:=run*(D.SLOPE if mode==14 else D.RAMP)
+		var mid:=Vector3((12 if mode==14 else 10)+run/2,rise/2-0.23,0)
+		var pitch:=atan(rise/run)
+		box(mid,Vector3(Vector2(run,rise).length(),0.42,13.0),ice if mode==14 else road,null,pitch)
+		for z in [-6.35,6.35]:
+			box(mid+Vector3(0,0.2,z),Vector3(Vector2(run,rise).length(),0.63,0.32),yellow,null,pitch)
+		if mode==14:box(Vector3(960,rise-0.3,0),Vector3(1476,0.6,13),ice)
+		for j in range(1,int(run/4)):
+			box(Vector3(mid.x+(j*4-run/2),j*4*rise/run/2,0),Vector3(0.22,j*4*rise/run,11),steel)
+	if mode==16:
+		rig=node()
+		drum(Vector3.ZERO,5.2,5.5,rubber,rig,PI/2)
+		drum(Vector3.ZERO,3.2,5.6,bright,rig,PI/2)
+		drum(Vector3.ZERO,2.7,5.68,steel,rig,PI/2)
+		for i in 36:
+			var tread:=node(Vector3.ZERO,rig)
+			tread.rotation.z=i*TAU/36
+			box(Vector3(5.2,0,0),Vector3(0.22,0.54,5.45),rubber,tread)
+			if i%3==0: drum(Vector3(1.8,0,0),0.16,5.76,yellow,tread,PI/2)
+	flush()
+	actor=Auto.new()
+	add_child(actor)
+	actor.build(s.vehicle)
+	blast=node(Vector3(-s.length_m*0.5,0.4,0),actor)
+	if mode==13:
+		for z in [-0.56,0.56]:
+			var cone:=CylinderMesh.new()
+			cone.top_radius=0.19
+			cone.bottom_radius=0.0
+			cone.height=2.6
+			var flame:=piece(cone,Vector3(-1.3,0,z),mat("ff993e",0.0,0.5,3.0),blast)
+			flame.rotation.z=-PI/2
+	for i in 84:
+		var frag:=box(Vector3.ZERO,Vector3.ONE,concrete if i%3==0 else (bright if i%3==1 else mat("ff9c37",0.0,0.3,3.0)),self)
+		frag.visible=false
+		chips.append(frag)
+	var shade:=StandardMaterial3D.new()
+	shade.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	shade.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	var grad:=GradientTexture2D.new()
+	grad.fill=GradientTexture2D.FILL_RADIAL
+	grad.fill_from=Vector2(0.5,0.5)
+	grad.fill_to=Vector2(1.0,0.5)
+	grad.gradient=Gradient.new()
+	grad.gradient.colors=PackedColorArray([Color(0.01,0.015,0.02,0.84),Color(0,0,0,0)])
+	shade.albedo_texture=grad
+	var plane:=PlaneMesh.new()
+	plane.size=Vector2(s.length_m*1.6,3.9)
+	shadow=piece(plane,Vector3.ZERO,shade)
+	shadow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func show_sample(s:Dictionary, preview:=false) -> void:
+	var mode:=sim.mode
+	var t:float=s.t
+	var p:Vector3=s.p
+	var lift:=0.16 if mode==2 else (0.16 if mode==7 else 0.0)
+	actor.pose(s,Vector3.UP*lift)
+	shadow.position=Vector3(p.x,s.ground+0.037+lift,p.z)
+	shadow.visible=absf(p.y-s.ground)<0.2
+	shadow.rotation.y=s.a.y
+	blast.visible=mode==13 and p.x<30.0 and not preview
+	blast.scale.x=1.1+0.25*sin(t*74.1)
+	for i in panels.size(): panels[i].visible=i>=s.broken
+	for i in slabs.size():
+		var a:=maxf(0.0,t-1.1-i*0.21)
+		slabs[i].position.y=-0.33-maxf(0.0,4.905*a*a)
+		slabs[i].rotation.z=-a*0.52
+	for i in stripes.size():
+		stripes[i].position=Vector3(fposmod(i*0.44-s.machine,7.92)-3.96,0.175,0)
+	for i in hammers.size(): hammers[i].rotation.x=-1.02*sin(2.45*t+i*1.92)
+	for i in rotor.size(): rotor[i].rotation.y=(1 if i==0 else -1)*minf(4.0,t)*3.4
+	if mode==3: rig.position.y=s.machine
+	if mode==7:
+		rig.position.x=s.mover
+		for i in train.size():
+			var hit:bool=s.broken>i+1
+			var x:float=maxf((i+1)*6.5,p.x+sim.length_m*0.63*(i+1))
+			var pose:=s.duplicate()
+			pose.d=s.d if hit else Vector3.ZERO
+			pose.p=Vector3(x,0.15,0)
+			train[i].pose(pose,Vector3.ZERO,true)
+	if mode==16:
+		rig.position=Vector3(s.mover-3.4,5.33,0)
+		rig.rotation.z=-s.mover/5.33
+	if mode==10:
+		rig.position.x=s.mover
+		for i in dust.size():
+			dust[i].position=Vector3(sin(i*3.2+t*2.0)*1.3,9.5+1.8*cos(i*1.84+t*2.7),i*0.36-25)
+	if mode==18:
+		rig.position.x=44
+		rig.rotation.y=1.7*t
+		for i in dust.size():
+			var h:=fposmod(i*3.5+7*t,51.0)
+			var r:=5+h*0.21+sin(3*i+t)*2.1
+			dust[i].position=Vector3(r*cos(i*2.4+t),h,r*sin(i*2.4+t))
+	var used:=0
+	var impact_age:=10.0
+	for idx in range(sim.events.size()-1,-1,-1):
+		var event:Array=sim.events[idx]
+		var a:float=t-event[0]
+		if a<0: continue
+		if a>1.25 or used>=chips.size(): break
+		impact_age=minf(impact_age,a)
+		for j in 21:
+			var n:MeshInstance3D=chips[used]
+			used+=1
+			var k:=float(idx*13+j)
+			var speed:float=clampf(event[2]*0.25,3.0,16.0)
+			var off:=Vector3(sin(9.2*k)*speed+2.0,2.0+fmod(k*2.15,6.0),cos(k*2.4)*(4+speed*0.53))
+			n.visible=true
+			n.position=event[1]+off*a-Vector3.UP*4.905*a*a
+			n.position.y=maxf(n.position.y,s.ground+0.04)
+			n.rotation=Vector3(a*8+k,a*14+k,4*a+k)
+			n.scale=(Vector3(0.13,0.33,0.65) if j%3==0 and event[3]=="panel" else (Vector3(0.014,0.013,0.31) if j%3==2 else Vector3(0.13,0.055,0.16)))*(1.0-smoothstep(0.78,1.25,a))
+	for j in range(used,chips.size()): chips[j].visible=false
+	var look:=p+Vector3(0,sim.roof*0.48+lift,0)
+	var view:=Vector3(-5.9,2.2,5.8)
+	var wide:=1.0
+	if camera_mode==0:
+		if preview:
+			view=Vector3(5.4,1.8,6.2)
+			if mode in [0,1,5,6,9,12,13,14,15,17,18]:
+				view=Vector3(-5.9,2.25,4.9)
+				look.x+=1.1
+		else:
+			view=Vector3(-6.3,2.1,5.0).lerp(Vector3(-2.15,1.36,7.2),smoothstep(0.0,1.3,s.real_t))
+			if mode in [0,1]:
+				view=Vector3(-5.45,2.1,4.9).lerp(Vector3(-1.3,1.38,7.0),smoothstep(0.08,0.86,s.real_t))
+			if mode in [10,16,18]: view=Vector3(7.4,1.8,4.7)
+			if mode in [3,2,11]: view=Vector3(3.8,1.33,7.1).rotated(Vector3.UP,-0.22*t)
+			if mode==4:
+				view=Vector3(6.5,3.8,5.7)
+				look.y-=minf(1.4,p.y*0.12)
+			if mode==7:
+				view=Vector3(6.7,3.6,10.1)
+				look.x-=1.3
+			if mode in [12,13,17] and p.y>0.1:
+				wide=1.48
+				view=Vector3(-1.0,2.3,8.2)
+			if mode==8: view=Vector3(4.0,1.6,7.4)
+			if mode==6: view=Vector3(-3.6,6.9,6.5)
+			if mode==3: look.y+=0.75
+	elif camera_mode==1: view=Vector3(-7.5,2.0,0.38)
+	elif camera_mode==2: view=Vector3(0.5,1.16,8.3)
+	elif camera_mode==3: view=Vector3(-2.5,12.7,0.05)
+	else: view=Vector3(5.4,1.9,5.4).rotated(Vector3.UP,orbit)
+	if portrait: wide*=1.52
+	cam.fov=54.0 if portrait else 43.0
+	var shake:=0.075*exp(-impact_age*6.2)
+	cam.position=look+view*wide*zoom+Vector3(sin(82*t),cos(74*t),0)*shake
+	cam.look_at(look)

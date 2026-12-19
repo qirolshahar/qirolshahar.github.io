@@ -1,0 +1,40 @@
+extends SceneTree
+const Lab = preload("res://lab/lab.gd")
+const TIMES := [0.59,1.51,3.5,4.02,7.5,4.1,3.8,1.9,3.0,2.44,1.8,2.52,2.52,1.15,2.2,1.7,5.22,1.81,1.85]
+const CARS := [6,0,3,1,2,5,3,1,2,6,4,3,6,6,1,0,3,5,6]
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func run() -> void:
+	var lab := Lab.new()
+	lab.shot_mode=true
+	root.add_child(lab)
+	var dir := OS.get_cmdline_user_args()[0]
+	lab.export_dir=dir
+	for i in TIMES.size():
+		lab.car=CARS[i]
+		lab._select(i)
+		if i==0:
+			for n in 4: await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_jpg(dir.path_join("Qirol-Test.jpg"),0.96)
+		lab.state=Lab.State.LIVE
+		lab.panel.visible=false
+		lab._layout()
+		while not lab.d.done:
+			lab.d.step()
+			lab.history.append(lab.d.sample())
+		lab._csv()
+		lab._draw_frame(lab.history[mini(lab.history.size()-1,roundi(TIMES[i]*60))])
+		for n in 2: await process_frame
+		await RenderingServer.frame_post_draw
+		var path := dir.path_join("Test-%02d.jpg"%(i+1))
+		lab.view.get_texture().get_image().save_jpg(path,0.96)
+		print(path)
+		if i==1:
+			await lab._export()
+			print(lab.notice.text)
+	lab._quit()
+	for n in 4: await process_frame
+	quit()

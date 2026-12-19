@@ -1,0 +1,536 @@
+extends CanvasLayer
+signal leave
+const D=preload("res://lab/dynamics.gd")
+const Yard=preload("res://lab/yard.gd")
+const Movie=preload("res://lab/reel.gd")
+const CAMS:=["Kino","Orqadan","Yon tomondan","Yuqoridan","Erkin"]
+const GOLD:=Color("ffc25e")
+const LIGHT:=Color("f3f6fa")
+const CYAN:=Color("71ded2")
+const DIM:=Color("b1becd")
+const SAVE:="user://qirol_test.cfg"
+enum State { SETUP, LIVE, FINISHED, REPLAY, EXPORT }
+var state:=State.SETUP
+var view:SubViewport
+var root:Control
+var picture:TextureRect
+var yard:Yard
+var d:D
+var history:Array=[]
+var cursor:=0
+var carry:=0.0
+var camera:=0
+var portrait:=false
+var manual_slow:=false
+var selected:=0
+var car:=0
+var speed:=300
+var height_m:=300
+var world:=1
+var number:=5
+var payload:=0
+var grip:=105
+var board:=ConfigFile.new()
+var panel:PanelContainer
+var config:VBoxContainer
+var mode_box:OptionButton
+var vehicle_box:OptionButton
+var extra:OptionButton
+var info:Label
+var record:Label
+var slider:HSlider
+var speed_title:Label
+var hint:Label
+var report:Label
+var notice:Label
+var badge:Label
+var metric:Label
+var vehicle_text:Label
+var readout:Label
+var footer:HBoxContainer
+var banner:Label
+var cam_btn:Button
+var frame_btn:Button
+var replay_btn:Button
+var csv_btn:Button
+var movie_btn:Button
+var setup_btn:Button
+var audio:AudioStreamPlayer
+var bang:AudioStreamPlayer
+var last_hits:=0
+var writer:Movie
+var exporting:=false
+var cancel:=false
+var auto_record:=false
+var shot_mode:=false
+var export_dir:=""
+var block_ui:=false
+var last_key:=""
+
+func _ready() -> void:
+	layer=110
+	process_mode=Node.PROCESS_MODE_ALWAYS
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	board.load(SAVE)
+	selected=clampi(int(board.get_value("setup","test",0)),0,D.NAMES.size()-1)
+	car=clampi(int(board.get_value("setup","car",0)),0,D.CARS.size()-1)
+	speed=D.DEFAULT[selected]
+	root=Control.new()
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var back:=ColorRect.new()
+	back.color=Color("080e17")
+	root.add_child(back)
+	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view=SubViewport.new()
+	view.own_world_3d=true
+	view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	view.msaa_3d=Viewport.MSAA_2X
+	view.physics_interpolation_mode=Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(view)
+	picture=TextureRect.new()
+	root.add_child(picture)
+	picture.texture=view.get_texture()
+	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	audio=AudioStreamPlayer.new()
+	audio.stream=load("res://sfx/engines/b-i6r/engine_on_3500.wav")
+	audio.finished.connect(func():
+		if state==State.LIVE or state==State.REPLAY: audio.play())
+	add_child(audio)
+	bang=AudioStreamPlayer.new()
+	bang.stream=load("res://sfx/crash_heavy_0.wav")
+	add_child(bang)
+	_ui()
+	root.resized.connect(_layout)
+	_setup()
+
+func label(parent:Node,txt:String,sz:int,col:Color) -> Label:
+	var l:=Hud.label(sz,col,2)
+	l.text=txt
+	parent.add_child(l)
+	return l
+
+func button(parent:Node,txt:String,action:Callable) -> Button:
+	var b:=Button.new()
+	b.text=txt
+	b.focus_mode=Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size",15)
+	b.pressed.connect(action)
+	parent.add_child(b)
+	return b
+
+func choices(parent:Node,items:Array) -> OptionButton:
+	var o:=OptionButton.new()
+	for item in items:o.add_item(str(item))
+	o.fit_to_longest_item=false
+	o.focus_mode=Control.FOCUS_NONE
+	o.add_theme_font_size_override("font_size",17)
+	o.get_popup().max_size=Vector2i(580,430)
+	parent.add_child(o)
+	return o
+
+func _ui() -> void:
+	root.theme=Hud.theme()
+	panel=PanelContainer.new()
+	root.add_child(panel)
+	var sb:=Hud.panel_box(14,18)
+	sb.bg_color=Color("101c2af8")
+	sb.set_border_width_all(1)
+	sb.border_color=Color("395363")
+	panel.add_theme_stylebox_override("panel",sb)
+	var sc:=ScrollContainer.new()
+	sc.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(sc)
+	config=VBoxContainer.new()
+	config.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	config.add_theme_constant_override("separation",6)
+	sc.add_child(config)
+	label(config,"QIROL TEST",28,GOLD)
+	label(config,"SAMARQAND   /   AVTOPOLIGON",12,CYAN)
+	var modes: Array=[]
+	for i in D.NAMES.size():modes.append("%02d   %s" % [i+1,D.NAMES[i]])
+	mode_box=choices(config,modes)
+	mode_box.item_selected.connect(_select)
+	var cars: Array=[]
+	for row in D.CARS:cars.append(row[0]+"   ·   "+str(int(row[2]))+" kg")
+	vehicle_box=choices(config,cars)
+	vehicle_box.item_selected.connect(func(i:int):car=i;_setup())
+	info=label(config,"",14,DIM)
+	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	speed_title=label(config,"",17,LIGHT)
+	slider=HSlider.new()
+	slider.min_value=20
+	slider.max_value=1000
+	slider.step=5
+	slider.focus_mode=Control.FOCUS_NONE
+	config.add_child(slider)
+	slider.value_changed.connect(func(v:float):
+		if not block_ui:
+			speed=int(v)
+			_speed_label()
+			if selected not in [2,7]:metric.text="%03d  km/h" % speed
+			_record_label())
+	extra=choices(config,[])
+	extra.item_selected.connect(_extra)
+	var masses:=choices(config,["Qo‘shimcha yuk   0 kg","Qo‘shimcha yuk   100 kg","Qo‘shimcha yuk   250 kg","Qo‘shimcha yuk   500 kg"])
+	masses.item_selected.connect(func(i:int):payload=[0,100,250,500][i];_record_label())
+	record=label(config,"",14,CYAN)
+	record.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var start:=button(config,"▶   BOSHLASH     ·     ENTER",_run)
+	start.add_theme_color_override("font_color",GOLD)
+	button(config,"●   Boshlash va 9:16 yozish",_capture)
+	button(config,"Shaharga qaytish   ·   F8",_quit)
+	var note:=label(config,"W / S  Gaz va tormoz     A / D  Burilish\nC  Kamera     Space  Sekinlashtirish\nNatijalar taxminiy. Zavod sinovi emas.",13,DIM)
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	footer=HBoxContainer.new()
+	root.add_child(footer)
+	footer.add_theme_constant_override("separation",5)
+	setup_btn=button(footer,"Sinovlar  Esc",_setup)
+	button(footer,"Qayta  R",_run)
+	cam_btn=button(footer,"Kamera  C",_camera)
+	frame_btn=button(footer,"9:16  P",_frame)
+	replay_btn=button(footer,"Takror  T",_replay)
+	movie_btn=button(footer,"Video  V",_capture)
+	csv_btn=button(footer,"CSV",_csv)
+	button(footer,"F8  Shahar",_quit)
+	banner=label(root,"",15,DIM)
+	report=label(root,"",17,LIGHT)
+	report.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	report.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	notice=label(root,"",15,GOLD)
+	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var overlay:=CanvasLayer.new()
+	view.add_child(overlay)
+	badge=label(overlay,"",22,GOLD)
+	metric=label(overlay,"",35,LIGHT)
+	vehicle_text=label(overlay,"",18,CYAN)
+	readout=label(overlay,"",20,LIGHT)
+	hint=label(overlay,"",18,GOLD)
+	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+
+func _layout() -> void:
+	if not panel:return
+	var size:=root.size
+	var menu_on:=state==State.SETUP
+	var vertical:=portrait or exporting
+	var small:=size.x<800
+	var margin:=12.0
+	var width:=minf(350.0,size.x-margin*2)
+	panel.position=Vector2(margin,margin)
+	panel.size=Vector2(width,minf(594,size.y-margin*2))
+	var left:=width+margin*2 if menu_on and not small else 0.0
+	picture.position=Vector2(left,0)
+	picture.size=Vector2(maxf(size.x-left,2),maxf(size.y-(0 if menu_on else 60),2))
+	var w:=clampi(int(picture.size.x),720,1920)
+	var h:=clampi(int(picture.size.y),405,1080)
+	view.size=Vector2i(720,1280) if vertical else Vector2i(w,h)
+	if shot_mode and not vertical and not menu_on: view.size=Vector2i(1152,648)
+	if yard:yard.portrait=vertical
+	var dim:=Vector2(view.size)
+	badge.position=Vector2(26,22 if not vertical else 88)
+	vehicle_text.position=badge.position+Vector2(0,35)
+	metric.position=Vector2(26,dim.y-(170 if vertical else 90))
+	readout.position=metric.position+Vector2(0,48)
+	hint.size=Vector2(265,28)
+	hint.position=Vector2(dim.x-291,dim.y-(152 if vertical else 74))
+	footer.visible=not menu_on and not exporting
+	var scale_k:=minf(1.0,(size.x-12)/maxf(footer.get_combined_minimum_size().x,1.0))
+	footer.scale=Vector2.ONE*scale_k
+	footer.position=Vector2(maxf(5,(size.x-footer.get_combined_minimum_size().x*scale_k)*0.5),size.y-46)
+	report.position=Vector2(8,size.y*0.22)
+	report.size=Vector2(size.x-16,84)
+	banner.position=Vector2(13,size.y-85)
+	notice.position=Vector2(6,size.y-136)
+	notice.size=Vector2(size.x-12,60)
+
+func _select(i:int) -> void:
+	selected=i
+	speed=D.DEFAULT[i]
+	_setup()
+
+func _extra(i:int) -> void:
+	match selected:
+		4: height_m=[20,50,100,200,300,500][i]
+		7: number=i+1
+		17: world=i
+		14,15: grip=[50,105,180,300][i]
+	_setup()
+
+func _speed_label() -> void:
+	speed_title.text=("Lenta" if selected==2 else ("Poyezd" if selected==7 else "Boshlang‘ich tezlik"))+"   %d km/soat" % speed
+
+func _record_label() -> void:
+	last_key="%d_%d_%d_%d_%d_%d_%d_%d" % [selected,car,speed,payload,height_m if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,grip if selected in [14,15] else 0]
+	var value:String=str(board.get_value("records",last_key,"—"))
+	record.text="Shaxsiy rekord    "+value
+
+func _reset_sim() -> void:
+	d=D.new(selected,car,speed,height_m,world,number)
+	d.mass+=payload
+	if selected in [14,15]:d.mu=grip/1000.0
+	if yard:yard.free()
+	yard=Yard.new()
+	view.add_child(yard)
+	yard.build(d)
+	yard.camera_mode=camera
+	yard.portrait=portrait
+	history.clear()
+	history.append(d.sample())
+	cursor=0
+	carry=0
+	last_hits=0
+	manual_slow=false
+	audio.stop()
+	bang.stop()
+
+func _setup() -> void:
+	if exporting:return
+	state=State.SETUP
+	panel.visible=true
+	report.text=""
+	notice.text=""
+	banner.text=""
+	auto_record=false
+	camera=0
+	portrait=false
+	block_ui=true
+	mode_box.select(selected)
+	vehicle_box.select(car)
+	info.text=D.HINT[selected]
+	slider.max_value=500 if selected==7 else (35 if selected==6 else 1000)
+	speed=mini(speed,int(slider.max_value))
+	slider.value=speed
+	slider.visible=selected not in [3,4,11]
+	speed_title.visible=slider.visible
+	_speed_label()
+	extra.clear()
+	extra.visible=selected in [4,7,14,15,17]
+	if selected==4:
+		for v in [20,50,100,200,300,500]:extra.add_item("Balandlik   %d m"%v)
+		extra.select([20,50,100,200,300,500].find(height_m))
+	if selected==7:
+		for i in 10:extra.add_item("Mashinalar   %d"%(i+1))
+		extra.select(number-1)
+	if selected==17:
+		for name_ in D.WORLDS:extra.add_item(name_)
+		extra.select(world)
+	if selected in [14,15]:
+		for value in [50,105,180,300]:extra.add_item("Ilashish koeffitsiyenti   %.3f"%(value/1000.0))
+		extra.select([50,105,180,300].find(grip))
+	block_ui=false
+	_record_label()
+	_reset_sim()
+	_layout()
+	_draw_frame(history[0],true)
+
+func _run() -> void:
+	if exporting:return
+	state=State.LIVE
+	panel.visible=false
+	notice.text=""
+	report.text=""
+	banner.text="W / S   Gaz va tormoz      A / D   Burilish      Space   Sekinlashtirish"
+	_record_label()
+	board.set_value("setup","test",selected)
+	board.set_value("setup","car",car)
+	board.save(SAVE)
+	_reset_sim()
+	_layout()
+	_draw_frame(history[0])
+	audio.play()
+
+func _finish() -> void:
+	state=State.FINISHED
+	audio.stop()
+	var high:float=float(board.get_value("values",last_key,-1.0))
+	var lower:=selected==15
+	var eligible:=not lower or d.status=="To‘xtadi"
+	if eligible and (high<0 or (d.result<high if lower else d.result>high)):
+		board.set_value("values",last_key,d.result)
+		board.set_value("records",last_key,"%.1f %s" % [d.result,d.unit])
+		board.save(SAVE)
+	_record_label()
+	report.text="%s   ·   %.1f %s   ·   %s\nEng katta kuch %.1f kN   /   Ezilish energiyasi %.1f kJ" % [d.status,d.result,d.unit,record.text,d.max_force/1000.0,d.absorbed/1000.0]
+	banner.text="T   Qayta ko‘rish      C   Rakurs      V   9:16 video      R   Qayta sinash"
+	if auto_record:
+		auto_record=false
+		_export.call_deferred()
+
+func _draw_frame(s:Dictionary, preview:=false) -> void:
+	yard.show_sample(s,preview)
+	badge.text="QIROL TEST    /    %02d" % (selected+1)
+	vehicle_text.text=D.CARS[car][0]+"    ·    "+D.NAMES[selected]
+	metric.text="%03d  km/h" % roundi(s.speed)
+	readout.text="%.2f s    /    %.1f %s    /    %.0f kJ" % [s.t,s.result,s.unit,s.energy*0.001]
+	hint.text="0.22×     SLOW" if s.slow>0 else ("TAKROR" if state==State.REPLAY else "")
+	cam_btn.text=CAMS[camera]+"  C"
+	frame_btn.text="16:9  P" if portrait else "9:16  P"
+	replay_btn.disabled=history.size()<3 or state==State.LIVE
+	csv_btn.disabled=history.size()<3
+	movie_btn.text="●  REC" if auto_record else "Video  V"
+	if not exporting:
+		if s.hits>last_hits:bang.play()
+		last_hits=s.hits
+		audio.volume_db=-16.0
+		audio.pitch_scale=(0.65+minf(1.0,s.speed/170.0))*(0.58 if s.slow>0 else 1.0)
+
+func _camera() -> void:
+	if exporting:return
+	camera=(camera+1)%CAMS.size()
+	yard.camera_mode=camera
+	_layout()
+	_draw_frame(history[cursor],state==State.SETUP)
+
+func _frame() -> void:
+	if exporting:return
+	portrait=not portrait
+	_layout()
+	_draw_frame(history[cursor],state==State.SETUP)
+
+func _replay() -> void:
+	if history.size()<3 or state==State.LIVE or exporting:return
+	state=State.REPLAY
+	cursor=0
+	carry=0
+	report.text=""
+	notice.text=""
+	last_hits=0
+	audio.play()
+	_draw_frame(history[0])
+
+func _process(dt:float) -> void:
+	if shot_mode or exporting or not yard or state==State.SETUP:return
+	if state==State.FINISHED:return
+	carry+=minf(dt,0.2)*60*(0.25 if manual_slow else 1.0)
+	var gas:=float(Input.is_physical_key_pressed(KEY_W))
+	var turn:=float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A))
+	var brake:=Input.is_physical_key_pressed(KEY_S)
+	while carry>=1.0:
+		carry-=1.0
+		if state==State.LIVE:
+			d.step(gas,turn,brake)
+			history.append(d.sample())
+			cursor=history.size()-1
+			if d.done:
+				_finish()
+				break
+		else:
+			cursor+=1
+			if cursor>=history.size()-1:
+				state=State.FINISHED
+				audio.stop()
+				break
+	_draw_frame(history[cursor])
+
+func _input(e:InputEvent) -> void:
+	if shot_mode or not yard:return
+	if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_RIGHT and not exporting:
+		camera=4
+		yard.camera_mode=4
+		yard.orbit+=e.relative.x*0.009
+		_draw_frame(history[cursor],state==State.SETUP)
+	if e is InputEventMouseButton and e.pressed and state!=State.SETUP and not exporting:
+		if e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			yard.zoom=clampf(yard.zoom+(0.09 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -0.09),0.6,2.7)
+			_draw_frame(history[cursor])
+	if not e is InputEventKey or not e.pressed or e.echo:return
+	get_viewport().set_input_as_handled()
+	var key:int=e.keycode
+	if exporting:
+		if key==KEY_ESCAPE:cancel=true
+		return
+	match key:
+		KEY_F8:_quit()
+		KEY_ESCAPE:
+			if state==State.SETUP:_quit()
+			else:_setup()
+		KEY_ENTER,KEY_KP_ENTER,KEY_R:_run()
+		KEY_SPACE: manual_slow=not manual_slow
+		KEY_C:_camera()
+		KEY_P:_frame()
+		KEY_T:_replay()
+		KEY_V:_capture()
+		KEY_LEFT,KEY_RIGHT:
+			if state in [State.FINISHED,State.REPLAY]:
+				state=State.FINISHED
+				audio.stop()
+				cursor=clampi(cursor+(1 if key==KEY_RIGHT else -1),0,history.size()-1)
+				report.text=""
+				_draw_frame(history[cursor])
+
+func _directory() -> String:
+	var dir:=OS.get_system_dir(OS.SYSTEM_DIR_MOVIES).path_join("Qirol Test")
+	if not export_dir.is_empty(): dir=export_dir
+	if DirAccess.make_dir_recursive_absolute(dir)!=OK:
+		dir=ProjectSettings.globalize_path("user://Qirol Test")
+		DirAccess.make_dir_recursive_absolute(dir)
+	return dir
+
+func _path(ext:String) -> String:
+	return _directory().path_join("Qirol-%02d-%s-%d.%s"%[selected+1,Time.get_datetime_string_from_system().replace(":","-"),Time.get_ticks_msec(),ext])
+
+func _csv() -> void:
+	if exporting:return
+	var path:=_path("csv")
+	var f:=FileAccess.open(path,FileAccess.WRITE)
+	if not f:
+		notice.text="Fayl ochilmadi"
+		return
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken")
+	for s in history:
+		f.store_csv_line(PackedStringArray([str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),str(s.t),str(s.real_t),str(s.p.x),str(s.p.y),str(s.p.z),str(s.v.x),str(s.v.y),str(s.v.z),str(s.speed),str(s.energy),str(s.work),str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken)]))
+	f.close()
+	notice.text="CSV   ·   "+path
+
+func _capture() -> void:
+	if exporting:return
+	if state==State.SETUP:
+		portrait=true
+		auto_record=true
+		_run()
+	elif state==State.LIVE:
+		auto_record=not auto_record
+		if auto_record and not portrait:_frame()
+		notice.text="Sinov tugagach video saqlanadi" if auto_record else ""
+	else:_export()
+
+func _export() -> void:
+	if exporting or history.size()<3:return
+	writer=Movie.new()
+	var path:=_path("avi")
+	if not writer.start(path,720,1280):
+		notice.text="Videoni yozib bo‘lmadi"
+		return
+	exporting=true
+	cancel=false
+	state=State.EXPORT
+	audio.stop()
+	bang.stop()
+	report.text=""
+	banner.text=""
+	_layout()
+	for i in range(0,history.size(),2):
+		_draw_frame(history[i])
+		notice.text="Video   %d%%    /    Esc  Bekor qilish" % int(100.0*i/history.size())
+		await RenderingServer.frame_post_draw
+		if cancel or not writer.append(view.get_texture().get_image(),history[i]):
+			cancel=true
+			break
+	var ok:=writer.finish() and not cancel
+	if not ok:DirAccess.remove_absolute(path)
+	exporting=false
+	state=State.FINISHED
+	_layout()
+	cursor=history.size()-1
+	_draw_frame(history[cursor])
+	notice.text=("Video saqlandi   ·   "+path) if ok else "Video saqlanmadi"
+
+func _quit() -> void:
+	if exporting:return
+	audio.stop()
+	bang.stop()
+	leave.emit()
+	queue_free()

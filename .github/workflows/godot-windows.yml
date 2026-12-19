@@ -54,6 +54,28 @@ jobs:
           path: godot/build/QirolShahar.exe
           if-no-files-found: error
           retention-days: 7
+      - name: Check test range physics and render game footage
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 12
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -eo pipefail
+          mkdir -p "$RUNNER_TEMP/range"
+          "$GODOT" --headless --path godot --script res://tools/test_range.gd 2>&1 | tee "$RUNNER_TEMP/range/physics.log"
+          grep -q 'checks, 0 errors' "$RUNNER_TEMP/range/physics.log"
+          xvfb-run -a "$GODOT" --path godot --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 30 --windowed --resolution 1152x648 --script res://tools/range_shots.gd -- "$RUNNER_TEMP/range" 2>&1 | tee "$RUNNER_TEMP/range/render.log"
+          test "$(find "$RUNNER_TEMP/range" -name 'Test-*.jpg' | wc -l)" -eq 19
+          test "$(find "$RUNNER_TEMP/range" -name '*.csv' | wc -l)" -eq 19
+          test -s "$RUNNER_TEMP"/range/*.avi
+          ! grep -Ei 'SHADER ERROR|SCRIPT ERROR|shader compilation failed' "$RUNNER_TEMP"/range/*.log
+      - name: Keep the test range video, telemetry and screenshots
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qirol-Test-lab
+          path: ${{ runner.temp }}/range
+          retention-days: 7
       - name: Render the boulevard and crossing by day and night
         if: github.event_name == 'pull_request'
         timeout-minutes: 12

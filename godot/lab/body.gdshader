@@ -1,0 +1,51 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform sampler2D original : source_color, hint_default_white, filter_linear_mipmap_anisotropic;
+uniform mat4 to_body;
+uniform mat4 from_body;
+uniform vec3 crush;
+uniform float nose;
+uniform float roof;
+uniform float metal;
+uniform float rough;
+uniform bool glazing;
+uniform bool paint;
+uniform bool lamp;
+varying float strain;
+varying vec3 rest;
+void vertex(){
+	vec3 p=(to_body*vec4(VERTEX,1.0)).xyz;
+	rest=p;
+	float front=smoothstep(0.02,nose,p.x);
+	float band=smoothstep(-0.48,nose-0.25,p.x);
+	float side=smoothstep(-1.2,0.65,p.z);
+	float waves=sin(17.3*p.x+2.4*p.z)*cos(7.1*p.y+1.8*p.z);
+	float folds=sin(20.1*p.z+4.3*p.y)*cos(p.x*5.1);
+	float bonnet=front*smoothstep(0.35,0.83,p.y);
+	p.x-=crush.x*(front*0.84+band*0.16);
+	p.y+=min(1.0,crush.x)*(bonnet*(0.21+0.16*waves)+front*0.07*waves);
+	p.z+=front*min(1.0,crush.x)*(0.10*sign(p.z)+0.075*waves);
+	float h=clamp(p.y/roof,0.0,1.0);
+	p.y-=crush.y*pow(h,1.12);
+	p.z+=min(1.0,crush.y)*(0.19*sign(p.z)+0.06*folds)*sin(h*3.14159);
+	p.x+=crush.y*(0.15*sin(p.x*1.8)+0.05*folds)*h;
+	p.z-=crush.z*side*(1.0+0.16*waves);
+	p.y+=crush.z*side*(0.12+0.07*folds);
+	strain=clamp(front*crush.x+h*crush.y+side*crush.z,0.0,1.0);
+	VERTEX=(from_body*vec4(p,1.0)).xyz;
+}
+void fragment(){
+	vec3 base=texture(original,UV).rgb*tint.rgb;
+	float scuff=smoothstep(0.52,0.95,strain)*smoothstep(0.2,0.93,sin(rest.y*74.0+rest.z*23.0)*sin(rest.x*54.0));
+	if(glazing && strain>0.36 && (abs(rest.z)>0.49 || strain>0.68)) discard;
+	vec3 n=normalize(cross(dFdx(VERTEX),dFdy(VERTEX)));
+	if(dot(n,NORMAL)<0.0)n=-n;
+	NORMAL=normalize(mix(NORMAL,n,strain*0.8));
+	ALBEDO=mix(base,vec3(0.22,0.20,0.18),scuff*0.66);
+	ROUGHNESS=clamp(rough+0.32*strain,0.04,1.0);
+	METALLIC=metal;
+	CLEARCOAT=paint?0.86:0.08;
+	CLEARCOAT_ROUGHNESS=0.13;
+	if(lamp) EMISSION=base*(1.0-strain)*1.6;
+}
