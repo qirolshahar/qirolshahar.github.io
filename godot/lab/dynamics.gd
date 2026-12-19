@@ -36,6 +36,7 @@ var gravity := 9.80665
 var planet := 1
 var count := 5
 var mass := 1300.0
+var tare := 1300.0 # cargo changes inertia, not sheet metal stiffness
 var length_m := 4.52
 var roof := 1.41
 var wheelbase := 2.61
@@ -83,9 +84,18 @@ var _max_y := 0.0
 var _landing := false
 var _pressed := false
 var contact_speed := -1.0
+var contact_time := -1.0
+var unmodelled_j := 0.0
+var _folding := false
+var _nose0 := 0.0
+var _work0 := 0.0
+var _face := 0.0
+var _rebound := 0.0
+var _detachment := {}
 var _auto_slow := true
 
 var _last_spin := 0.0
+var belt_speed := 0.0
 var frame_peak := 0.0
 var frame_force := 0.0
 
@@ -97,6 +107,7 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	count = cars
 	height = drop
 	mass = CARS[car][2]
+	tare = mass
 	wheelbase = CARS[car][3]
 	length_m = CARS[car][4]
 	roof = CARS[car][5]
@@ -128,6 +139,7 @@ func speed_mps() -> float:
 	return absf(_last_spin) if mode == 2 else v.length()
 
 func energy() -> float:
+	if mode == 2: return 0.5 * 62.0 * _last_spin**2
 	return 0.5 * mass * v.length_squared()
 
 func ground(x: float) -> float:
@@ -155,8 +167,8 @@ func deform(work: float, axis: int) -> void:
 	var yield_n := [155000.0,46000.0,79000.0][axis] as float
 	var rate := [390000.0,123000.0,215000.0][axis] as float
 	var limit := [length_m * 0.44,roof * 0.79,0.78][axis] as float
-	yield_n *= mass / 1350.0
-	rate *= mass / 1350.0
+	yield_n *= tare / 1350.0
+	rate *= tare / 1350.0
 	var f := yield_n + rate * before
 	var d := minf(limit - before, (sqrt(f*f + 2.0 * rate * maxf(work,0.0)) - f) / rate)
 	d = maxf(0.0,d)
@@ -183,25 +195,56 @@ func impact(dv: float, work: float, axis: int, at: Vector3, kind := "metal") -> 
 		slow = 1.25
 
 func _front_stop() -> void:
-	var speed := maxf(0.0,v.x)
-	contact_speed = speed
-	var e := minf(0.1,8.0/maxf(speed,0.01))
-	impact((1.0+e)*speed,0.5*mass*speed*speed*(1.0-e*e),0,pos+Vector3(length_m*0.5,0.63,0))
-	# Stop the folded nose at the near face, including substep overshoot.
-	pos.x = WALL_X + broken*SPACING - (0.5 if mode==1 else 0.055) - length_m*0.5 + crush.x
-	v.x = -speed*e
-	omega.z = -minf(1.0,speed*0.02)
+	contact_speed = maxf(0.0,v.x)
+	contact_time = t
+	_folding = true
+	_nose0 = crush.x
+	_work0 = absorbed
+	_rebound = minf(0.1*contact_speed,8.0)
+	_face = WALL_X + broken*SPACING - (0.5 if mode==1 else 0.055)
+	pos.x = _face - length_m*0.5 + crush.x
+	if first_speed < 0: first_speed = contact_speed
+	hits += 1
+	events.append([t,Vector3(_face,0.65,pos.z),contact_speed,"metal",real_t])
+	if hits==1 and _auto_slow: slow=1.25
 	_end("Zarba qayd etildi")
+
+func _compress() -> void:
+	# Exact solution of m*x'' = -(Fy+k*x)/(1-e²), from first contact to
+	# zero velocity. Stop at available stroke and report the energy deficit.
+	var f := 155000.0*tare/1350.0
+	var k := 390000.0*tare/1350.0
+	var e := _rebound/maxf(0.0001,contact_speed)
+	var w := sqrt(k/(mass*(1.0-e*e)))
+	var a := f/k+_nose0
+	var b := contact_speed/w
+	var end_phase := atan2(b,a)
+	var phase := minf((t-contact_time)*w,end_phase)
+	var stroke := length_m*0.44
+	var x := clampf(a*cos(phase)+b*sin(phase)-f/k,_nose0,stroke)
+	absorbed = _work0+(f+0.5*k*(x+_nose0))*(x-_nose0)
+	crush.x = x
+	pos.x = _face-length_m*0.5+x
+	v.x = w*(b*cos(phase)-a*sin(phase))
+	force = (f+k*x)/(1.0-e*e)
+	last_g = force/(mass*G[1])
+	peak_g = maxf(peak_g,last_g)
+	spring = -0.065*sin(PI*phase/maxf(end_phase,0.0001))
+	if phase>=end_phase or x>=stroke:
+		_folding=false
+		unmodelled_j=maxf(0.0,0.5*mass*(contact_speed**2-_rebound**2)-(absorbed-_work0))
+		v.x=-_rebound
+		spring=0.0
 
 func _rig(dt: float) -> void:
 	match mode:
 		2:
 			# Servo-driven rollers with finite torque and effective wheel inertia.
-			var belt := target / 3.6 * smoothstep(0.0,4.0,t)
-			var traction := clampf((belt-_last_spin)*2200.0,-mu*mass*gravity,mu*mass*gravity)
+			belt_speed = target / 3.6 * smoothstep(0.0,4.0,t)
+			var traction := clampf((belt_speed-_last_spin)*2200.0,-mu*mass*gravity,mu*mass*gravity)
 			_last_spin += traction / 62.0 * dt
 			wheel -= _last_spin * dt / 0.32
-			machine += belt * dt
+			machine += belt_speed * dt
 			force = traction
 			if t >= 7.0: _end("Lenta sinovi tugadi",0.0)
 		3:
@@ -211,8 +254,9 @@ func _rig(dt: float) -> void:
 				if not _pressed:
 					impact(0.62,0.0,1,pos+Vector3.UP*roof)
 					_pressed = true
-				force = (46000.0+123000.0*depth)*mass/1350.0
-				deform((depth-crush.y)*force,1)
+				force = (46000.0+123000.0*depth)*tare/1350.0
+				var delta := maxf(0.0,depth-crush.y)
+				deform(delta*(force-61500.0*delta*tare/1350.0),1)
 			if machine <= roof*0.23: _end("Press to‘xtadi")
 		7:
 			# Inelastic capture of each parked car. No engine thrust after contact.
@@ -448,10 +492,14 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		last_g=0.0
 		if mode in [2,3,7,11]:
 			_rig(dt)
+		elif _folding:
+			_compress()
 		elif ring>=0.0:
 			_loop(dt)
 		else:
 			_drive(dt,gas,turn,brake)
+		if _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
+			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
 		frame_peak=maxf(frame_peak,last_g)
 		frame_force=maxf(frame_force,absf(force))
 		max_force=maxf(max_force,frame_force)
@@ -484,7 +532,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		_: result=clampf(pos.x,0.0,FINISH)
 
 func sample() -> Dictionary:
-	return {"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
-		"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
+		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits}

@@ -67,7 +67,7 @@ jobs:
           xvfb-run -a "$GODOT" --path godot --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 30 --windowed --resolution 1152x648 --script res://tools/range_shots.gd -- "$RUNNER_TEMP/range" 2>&1 | tee "$RUNNER_TEMP/range/render.log"
           test "$(find "$RUNNER_TEMP/range" -name 'Test-*.jpg' | wc -l)" -eq 19
           test "$(find "$RUNNER_TEMP/range" -name '*.csv' | wc -l)" -eq 19
-          test -s "$RUNNER_TEMP"/range/*.avi
+          test "$(find "$RUNNER_TEMP/range" -name '*.avi' -size +1M | wc -l)" -eq 2
           ! grep -Ei 'SHADER ERROR|SCRIPT ERROR|shader compilation failed' "$RUNNER_TEMP"/range/*.log
       - name: Keep the test range video, telemetry and screenshots
         if: always() && github.event_name == 'pull_request'

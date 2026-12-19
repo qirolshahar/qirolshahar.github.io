@@ -43,6 +43,7 @@ var speed_title:Label
 var hint:Label
 var report:Label
 var notice:Label
+var vignette:TextureRect
 var badge:Label
 var metric:Label
 var vehicle_text:Label
@@ -204,6 +205,17 @@ func _ui() -> void:
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var overlay:=CanvasLayer.new()
 	view.add_child(overlay)
+	vignette=TextureRect.new()
+	var grad:=GradientTexture2D.new()
+	grad.width=4
+	grad.height=256
+	grad.fill_to=Vector2(0,1)
+	grad.gradient=Gradient.new()
+	grad.gradient.offsets=PackedFloat32Array([0,0.10,0.24,0.71,0.91,1])
+	grad.gradient.colors=PackedColorArray([Color("030b16ea"),Color("030b1680"),Color("030b1600"),Color("030b1600"),Color("030b16b8"),Color("030b16f2")])
+	vignette.texture=grad
+	vignette.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	overlay.add_child(vignette)
 	badge=label(overlay,"",22,GOLD)
 	metric=label(overlay,"",35,LIGHT)
 	vehicle_text=label(overlay,"",18,CYAN)
@@ -230,12 +242,16 @@ func _layout() -> void:
 	if shot_mode and not vertical and not menu_on: view.size=Vector2i(1152,648)
 	if yard:yard.portrait=vertical
 	var dim:=Vector2(view.size)
+	vignette.size=dim
+	for lbl in [badge,vehicle_text,metric,readout,hint]:
+		lbl.add_theme_constant_override("outline_size",5)
+		lbl.add_theme_color_override("font_outline_color",Color("070c15c0"))
 	badge.position=Vector2(26,22 if not vertical else 88)
 	vehicle_text.position=badge.position+Vector2(0,35)
-	metric.position=Vector2(26,dim.y-(170 if vertical else 90))
+	metric.position=Vector2(26,dim.y-(184 if vertical else 99))
 	readout.position=metric.position+Vector2(0,48)
 	hint.size=Vector2(265,28)
-	hint.position=Vector2(dim.x-291,dim.y-(152 if vertical else 74))
+	hint.position=Vector2(dim.x-291,dim.y-(170 if vertical else 87))
 	footer.visible=not menu_on and not exporting
 	var scale_k:=minf(1.0,(size.x-12)/maxf(footer.get_combined_minimum_size().x,1.0))
 	footer.scale=Vector2.ONE*scale_k
@@ -355,6 +371,8 @@ func _finish() -> void:
 	_record_label()
 	report.text="%s   ·   %.1f %s   ·   %s\nEng katta kuch %.1f kN   /   Ezilish energiyasi %.1f kJ" % [d.status,d.result,d.unit,record.text,d.max_force/1000.0,d.absorbed/1000.0]
 	banner.text="T   Qayta ko‘rish      C   Rakurs      V   9:16 video      R   Qayta sinash"
+	if d.unmodelled_j>1.0:
+		notice.text="Ezilish chegarasi oshdi. Modelga sig‘magan energiya   %.1f kJ"%(d.unmodelled_j/1000.0)
 	if auto_record:
 		auto_record=false
 		_export.call_deferred()
@@ -366,6 +384,12 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	metric.text="%03d  km/h" % roundi(s.speed)
 	readout.text="%.2f s    /    %.1f %s    /    %.0f kJ" % [s.t,s.result,s.unit,s.energy*0.001]
 	hint.text="0.22×     SLOW" if s.slow>0 else ("TAKROR" if state==State.REPLAY else "")
+	if selected==2:readout.text="%.2f s    /    %.0f ayl/min    /    %.1f kN" % [s.t,s.rpm,s.force/1000.0]
+	if selected==1 and s.hits>0:readout.text="Zarba  %.1f km/h    /    %.0f mm    /    %.0f kJ"%[s.result,s.d.x*1000.0,s.work/1000.0]
+	if selected==3:metric.text="%.1f  kN" % (s.max_force/1000.0)
+	if selected==3:readout.text="%.2f s    /    %.0f mm    /    %.1f kJ" % [s.t,s.d.y*1000.0,s.work*0.001]
+	if selected==7:metric.text="Poyezd   %03d km/h" % roundi(s.mover_v*3.6)
+	if selected==4:readout.text="%.2f s    /    %.1f m    /    %.0f kJ" % [s.t,s.p.y,s.energy*0.001]
 	cam_btn.text=CAMS[camera]+"  C"
 	frame_btn.text="16:9  P" if portrait else "9:16  P"
 	replay_btn.disabled=history.size()<3 or state==State.LIVE
@@ -479,9 +503,16 @@ func _csv() -> void:
 	if not f:
 		notice.text="Fayl ochilmadi"
 		return
-	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken")
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit")
 	for s in history:
-		f.store_csv_line(PackedStringArray([str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),str(s.t),str(s.real_t),str(s.p.x),str(s.p.y),str(s.p.z),str(s.v.x),str(s.v.y),str(s.v.z),str(s.speed),str(s.energy),str(s.work),str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken)]))
+		f.store_csv_line(PackedStringArray([
+			str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),
+			str(s.t),str(s.real_t),str(s.p.x),str(s.p.y),str(s.p.z),
+			str(s.v.x),str(s.v.y),str(s.v.z),str(s.speed),str(s.energy),str(s.work),
+			str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken),str(s.unmodelled),
+			str(speed) if selected not in [3,4,11] else "",str(payload),str(s.belt) if selected==2 else "",
+			str(s.rpm) if selected==2 else "",str(s.mover_v) if selected==7 else "",str(s.machine) if selected==3 else "",
+			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit]))
 	f.close()
 	notice.text="CSV   ·   "+path
 

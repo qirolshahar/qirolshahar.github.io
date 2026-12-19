@@ -1,6 +1,6 @@
 extends SceneTree
 const Lab = preload("res://lab/lab.gd")
-const TIMES := [0.59,1.51,3.5,4.02,7.5,4.1,3.8,1.9,3.0,2.44,1.8,2.52,2.52,1.15,2.2,1.7,5.22,1.81,1.85]
+const TIMES := [0.51,1.58,3.5,3.27,7.5,6.8,3.8,1.9,3.0,2.44,1.8,1.0,2.45,1.15,2.2,1.7,5.22,1.81,1.31]
 const CARS := [6,0,3,1,2,5,3,1,2,6,4,3,6,6,1,0,3,5,6]
 
 func _initialize() -> void:
@@ -32,7 +32,7 @@ func run() -> void:
 		var path := dir.path_join("Test-%02d.jpg"%(i+1))
 		lab.view.get_texture().get_image().save_jpg(path,0.96)
 		print(path)
-		if i==1:
+		if i in [1,3]:
 			await lab._export()
 			print(lab.notice.text)
 	lab._quit()

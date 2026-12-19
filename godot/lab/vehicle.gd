@@ -7,11 +7,6 @@ var wheels := []
 var doors := []
 var roof := 1.0
 var length_m := 4.5
-var separated := -1.0
-var wheel_origin := Transform3D()
-var door_origin := Transform3D()
-var flight_v := Vector3.ZERO
-var floor_level := 0.0
 var pivot: Node3D
 
 func build(id: int) -> void:
@@ -75,9 +70,13 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	rotation=s.a
 	pivot.position.y=s.spring
 	for mat in materials: mat.set_shader_parameter("crush",d)
-	var severe:=d.x>1.22 or d.z>0.56 or d.y>roof*0.65
-	if not severe: separated=-1.0
-	var loose:=severe and not duplicate_car
+	# Separation is timestamped in simulation time. Seeking and exporting
+	# a replay must not change the trajectory of loose parts.
+	var event:Dictionary=s.detach
+	var loose:=not event.is_empty() and not duplicate_car
+	var age:float=s.t-event.time if loose else 0.0
+	var origin:=Transform3D()
+	if loose: origin=Transform3D(Basis.from_euler(event.a),event.p+offset)
 	var detached:=false
 	for item in wheels:
 		var hub:Node3D=item[0]
@@ -91,23 +90,16 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		hub.rotation=Vector3((d.z*0.7+d.x*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
 		if loose and item[2] and not detached:
 			detached=true
-			if separated<0.0:
-				separated=s.t
-				wheel_origin=hub.global_transform
-				flight_v=Vector3(s.v.x*0.42-2.3,4.8,3.8)
-				floor_level=s.ground
-			var age:float=maxf(0,s.t-separated)
-			hub.global_position=wheel_origin.origin+flight_v*age
-			hub.global_position.y=maxf(floor_level+0.22,hub.global_position.y-4.905*age*age)
+			var attach:=base-Vector3(event.d.x*0.61,base.y*minf(0.61,event.d.y/roof),0)
+			var velocity:=Vector3(clampf(event.v.x*0.42,-10,14)-2.3,4.8,3.8)
+			hub.global_position=origin*attach+velocity*age
+			hub.global_position.y=maxf(event.ground+0.22,hub.global_position.y-4.905*age*age)
 			hub.rotation.x+=age*4.0
 	for item in doors:
 		var door:Node3D=item[0]
 		door.transform=item[1]
-		if loose and separated>=0:
-			var age:float=maxf(0,s.t-separated)
-			if age<0.025 or door_origin==Transform3D(): door_origin=door.global_transform
-			door.global_transform=door_origin
+		if loose:
+			door.global_transform=origin*body.transform*door.transform
 			door.global_position+=Vector3(-1.4*age,maxf(-0.08,3.7*age-4.905*age*age),-4.3*age)
 			door.rotate_y(age*4.4)
 			door.rotate_x(-minf(1.4,age*2.6))
-		else: door_origin=Transform3D()

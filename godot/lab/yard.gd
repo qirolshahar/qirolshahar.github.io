@@ -111,6 +111,7 @@ func caption(p:Vector3,txt:String,sz:float,side:float=1.0,parent:Node=null) -> v
 func _world() -> void:
 	var env:=Environment.new()
 	env.background_mode=Environment.BG_SKY
+	env.background_energy_multiplier=0.81
 	var sky:=Sky.new()
 	var sm:=PanoramaSkyMaterial.new()
 	sm.panorama=load("res://assets/tex/sky_env.jpg")
@@ -118,21 +119,21 @@ func _world() -> void:
 	env.sky=sky
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color=Color("ccd7e2")
-	env.ambient_light_energy=0.84
+	env.ambient_light_energy=0.69
 	env.ambient_light_sky_contribution=0.68
 	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure=1.08
+	env.tonemap_exposure=0.96
 	env.fog_enabled=true
 	env.fog_light_color=Color("abbfd2")
-	env.fog_density=0.0015
+	env.fog_density=0.0008
 	env.fog_sky_affect=0.07
 	var world:=WorldEnvironment.new()
 	world.environment=env
 	add_child(world)
 	var sun:=DirectionalLight3D.new()
-	sun.rotation_degrees=Vector3(-32,38,0)
-	sun.light_color=Color("ffebc9")
-	sun.light_energy=2.05
+	sun.rotation_degrees=Vector3(-26,-28,0)
+	sun.light_color=Color("ffe2b8")
+	sun.light_energy=1.26
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=92.0
 	sun.shadow_bias=0.035
@@ -158,12 +159,18 @@ func _world() -> void:
 				var y:=maxf(-5,(noise.get_noise_2d(x,z)+0.5)*225.0*smoothstep(0,15,j))-6.0
 				row.append(Vector3(x,y,z))
 				if j>0 and i>0:
+					var normal:Vector3=(row[i]-row[i-1]).cross(row[i-1]-last[i-1]).normalized()
+					var shade:=absf(normal.dot(Vector3(-0.57,0.75,0.31)))
 					for pt in [last[i-1],row[i-1],row[i],last[i-1],row[i],last[i]]:
-						hills.set_color(Color("8f8873").lerp(Color("e8e7dc"),smoothstep(114,170,pt.y)))
+						var snow:=smoothstep(135,215,pt.y)
+						var rock_color:=Color("444951").lerp(Color("998374"),shade).lerp(Color("c5c8d0"),snow)
+						hills.set_color(rock_color.lerp(Color("9aafc1"),clampf(0.10+j*0.021,0.0,0.78)))
 						hills.add_vertex(pt)
 			last=row
 	hills.generate_normals()
-	var rock:=mat("f2f2f2")
+	var rock:=mat("ffffff")
+	rock.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	rock.disable_fog=true
 	rock.cull_mode=BaseMaterial3D.CULL_DISABLED
 	rock.vertex_color_use_as_albedo=true
 	piece(hills.commit(),Vector3.ZERO,rock)
@@ -179,13 +186,13 @@ func build(s:D) -> void:
 	var yellow:=mat("ffbe32",0.18,0.55)
 	var white:=mat("ece9d9")
 	var rubber:=mat("171b20",0.03,0.93)
-	var concrete:=surface("ph_pave","acb1b5",3.4)
-	var road:=surface("ph_asphalt","9a9da0",5.4)
-	ice=surface("ph_asphalt","b7e5ee",14.0,0.11)
+	var concrete:=surface("ph_pave","9097a0",4.5)
+	var road:=surface("ph_asphalt","81848a",6.5)
+	ice=surface("ph_asphalt","95c6da",23.0,0.13)
 	ice.normal_scale=0.13
 	ice.metallic=0.24
 	var ground_y:float=-42.0 if mode==5 else 0.0
-	box(Vector3(600,ground_y-0.53,0),Vector3(2200,1,1700),surface("asphalt","ac9478",16.0))
+	box(Vector3(600,ground_y-0.53,0),Vector3(2200,1,1700),surface("asphalt","746d5d",19.0))
 	if mode==5:
 		box(Vector3(-17,-0.35,0),Vector3(46,0.7,14),road)
 		box(Vector3(900,-0.35,0),Vector3(1320,0.7,14),road)
@@ -217,6 +224,8 @@ func build(s:D) -> void:
 		for x in [0,12,240]:
 			for i in 20:
 				box(Vector3(x+0.32*(i%2),0.022,(i-10)*0.56),Vector3(0.32,0.012,0.55),white)
+	var sheds:=[surface("lf1","b0a8a2",10.0),surface("bk0","c0c3c8",10.0),surface("lf0","adaaa3",12.0)]
+	var shutters:=surface("f2","939998",7.0,0.38)
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=171
 	for side in [-1,1]:
@@ -224,14 +233,15 @@ func build(s:D) -> void:
 			var x:=float(i*60)
 			var z:float=side*rng.randf_range(38,85)
 			var h:=rng.randf_range(7.0,17.0)
-			var facade:=mat(["435462","788793","bcb6a5","455967"][rng.randi()%4],0.25,0.61)
+			var facade:StandardMaterial3D=sheds[rng.randi()%3]
 			box(Vector3(x,h*0.5+ground_y,z),Vector3(40,h,16),facade)
 			box(Vector3(x,h+ground_y,z),Vector3(41,0.5,17.2),steel)
-			box(Vector3(x,h*0.72+ground_y,z-side*8.1),Vector3(39,2.55,0.12),mat("243744",0.46,0.18))
+			box(Vector3(x,h*0.72+ground_y,z-side*8.1),Vector3(39,0.36,0.12),steel)
 			for j in 11:
 				box(Vector3(x-19+j*3.8,h*0.5+ground_y,z-side*8.28),Vector3(0.23,h,0.38),bright)
 			for j in 3:
-				box(Vector3(x-12+j*12,2.55+ground_y,z-side*8.46),Vector3(6.9,5.1,0.28),steel)
+				box(Vector3(x-12+j*12,2.55+ground_y,z-side*8.46),Vector3(6.9,5.1,0.28),shutters)
+			for j in 4: box(Vector3(x-12+j*8,h+0.88+ground_y,z),Vector3(3.1,1.40,3.4),steel)
 			if i<8:caption(Vector3(x,h-1.0+ground_y,z-side*8.55),"QIROL   /   %02d" % (i+3),0.98,-side)
 			var mast:=Vector3(x+20,ground_y,side*13)
 			drum(mast+Vector3.UP*7.5,0.14,15,bright)
@@ -254,7 +264,7 @@ func build(s:D) -> void:
 			num.position=Vector3(-thick*0.5-0.06,1.48,0)
 			num.rotation.y=-PI/2
 			num.font_size=80
-			num.pixel_size=0.017
+			num.pixel_size=0.011
 			root.add_child(num)
 	if mode==2:
 		box(Vector3(0,0.08,0),Vector3(8,0.16,3.0),rubber)
@@ -271,7 +281,7 @@ func build(s:D) -> void:
 				drum(Vector3(x,tall/2,z),0.17,tall,bright)
 				drum(Vector3(x,0.32,z),0.36,0.64,steel)
 		box(Vector3(0,tall,0),Vector3(7.9,0.8,5.7),steel)
-		caption(Vector3(0,tall,2.86),"QIROL    /    "+("PRESS  03" if mode==3 else "MAGNET  11"),0.43)
+		caption(Vector3(0,tall,2.86),"QIROL    /    "+("PRESS  04" if mode==3 else "MAGNET  12"),0.43)
 		rig=node()
 		if mode==3:
 			box(Vector3(0,0.28,0),Vector3(6.55,0.56,4.48),yellow,rig)
@@ -391,7 +401,7 @@ func build(s:D) -> void:
 			cone.height=2.6
 			var flame:=piece(cone,Vector3(-1.3,0,z),mat("ff993e",0.0,0.5,3.0),blast)
 			flame.rotation.z=-PI/2
-	for i in 84:
+	for i in 112:
 		var frag:=box(Vector3.ZERO,Vector3.ONE,concrete if i%3==0 else (bright if i%3==1 else mat("ff9c37",0.0,0.3,3.0)),self)
 		frag.visible=false
 		chips.append(frag)
@@ -462,17 +472,22 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		if a<0: continue
 		if a>1.25 or used>=chips.size(): break
 		impact_age=minf(impact_age,a)
-		for j in 21:
+		for j in (21 if event[3]=="panel" else 56):
+			if used>=chips.size(): break
 			var n:MeshInstance3D=chips[used]
 			used+=1
 			var k:=float(idx*13+j)
 			var speed:float=clampf(event[2]*0.25,3.0,16.0)
 			var off:=Vector3(sin(9.2*k)*speed+2.0,2.0+fmod(k*2.15,6.0),cos(k*2.4)*(4+speed*0.53))
 			n.visible=true
+			if mode==1:
+				off.x=-absf(off.x)-0.6
+				off.z*=1.7
 			n.position=event[1]+off*a-Vector3.UP*4.905*a*a
+			if mode==1: n.position+=Vector3(-0.09,0.17*sin(k),0.95*cos(k*1.04))
 			n.position.y=maxf(n.position.y,s.ground+0.04)
 			n.rotation=Vector3(a*8+k,a*14+k,4*a+k)
-			n.scale=(Vector3(0.13,0.33,0.65) if j%3==0 and event[3]=="panel" else (Vector3(0.014,0.013,0.31) if j%3==2 else Vector3(0.13,0.055,0.16)))*(1.0-smoothstep(0.78,1.25,a))
+			n.scale=(Vector3(0.13,0.33,0.65) if j%3==0 and event[3]=="panel" else (Vector3(0.018,0.017,0.37) if j%3==2 else Vector3(0.13,0.055,0.16)))*(1.0-smoothstep(0.78,1.25,a))
 	for j in range(used,chips.size()): chips[j].visible=false
 	var look:=p+Vector3(0,sim.roof*0.48+lift,0)
 	var view:=Vector3(-5.9,2.2,5.8)
@@ -488,7 +503,10 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 			if mode in [0,1]:
 				view=Vector3(-5.45,2.1,4.9).lerp(Vector3(-1.3,1.38,7.0),smoothstep(0.08,0.86,s.real_t))
 			if mode in [10,16,18]: view=Vector3(7.4,1.8,4.7)
-			if mode in [3,2,11]: view=Vector3(3.8,1.33,7.1).rotated(Vector3.UP,-0.22*t)
+			if mode==10:
+				view=Vector3(6,2.2,7.9)
+				look.x-=1.2
+			if mode==2: view=Vector3(5.2,1.33,6.3).rotated(Vector3.UP,-0.08*t)
 			if mode==4:
 				view=Vector3(6.5,3.8,5.7)
 				look.y-=minf(1.4,p.y*0.12)
@@ -500,12 +518,34 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 				view=Vector3(-1.0,2.3,8.2)
 			if mode==8: view=Vector3(4.0,1.6,7.4)
 			if mode==6: view=Vector3(-3.6,6.9,6.5)
-			if mode==3: look.y+=0.75
+			if mode==3:
+				look.y=sim.roof*0.45
+				view=Vector3(1.5,0.38,7.35)
+			if mode==5:
+				look.x-=3.0
+				view=Vector3(8.4,5.6,10.3)
+			if mode==12:
+				# Look inward, parallel to the track width. An overhead
+				# camera at the apex would see the underside of the road.
+				look=p+Vector3.UP.rotated(Vector3.BACK,s.a.z)*sim.roof*0.55
+				view=Vector3(0,0.0,10.2)
+				wide=1.0
+			if mode==18:
+				look.x=lerpf(44.0,p.x,0.7)
+				view=Vector3(4,4,23)
+			if mode==11:
+				look.y=maxf(look.y,4.6)
+				view=Vector3(2.8,0.0,14.8)
 	elif camera_mode==1: view=Vector3(-7.5,2.0,0.38)
 	elif camera_mode==2: view=Vector3(0.5,1.16,8.3)
 	elif camera_mode==3: view=Vector3(-2.5,12.7,0.05)
 	else: view=Vector3(5.4,1.9,5.4).rotated(Vector3.UP,orbit)
-	if portrait: wide*=1.52
+	if portrait: wide*=1.38
+	if mode==1 and camera_mode==0 and not preview:
+		var close:=smoothstep(0.62,1.12,s.real_t)
+		wide*=lerpf(1.0,0.84 if portrait else 0.77,close)
+		look.x-=s.d.x*0.43
+		view=Vector3(-5.6,2.1,4.9).lerp(Vector3(-1.95,1.17,7.0),smoothstep(0.1,1.25,s.real_t))
 	cam.fov=54.0 if portrait else 43.0
 	var shake:=0.075*exp(-impact_age*6.2)
 	cam.position=look+view*wide*zoom+Vector3(sin(82*t),cos(74*t),0)*shake

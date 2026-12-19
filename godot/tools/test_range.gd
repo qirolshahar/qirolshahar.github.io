@@ -41,6 +41,21 @@ func _initialize() -> void:
 	check(finish(D.new(0,0,1000.0)).broken==100,"tunnelling")
 	check(finish(D.new(8,0,80.0)).result==1000,"stairs")
 	check(finish(D.new(12,0,130.0)).result==360 and finish(D.new(12,0,40.0)).result<360,"loop")
+	var laden := D.new(1,0,100.0)
+	laden.mass += 500
+	finish(laden)
+	check(laden.crush.x > stop.crush.x+0.1, "cargo response")
+	var extreme := finish(D.new(1,0,1000.0))
+	check(extreme.unmodelled_j>1e6 and absf(extreme.unmodelled_j+extreme.absorbed-0.5*extreme.mass*(extreme.contact_speed**2-64))<1.0,"saturation balance")
+	var progressive := D.new(1,0,110.0)
+	var samples := 0
+	while not progressive.done:
+		progressive.step()
+		if progressive.crush.x>0.01 and progressive.crush.x<1.2:samples+=1
+	check(samples>5,"front stroke duration")
+	for path in ["res://sfx/engines/b-i6r/engine_on_3500.wav","res://sfx/crash_heavy_0.wav"]:
+		var wav:=load(path) as AudioStreamWAV
+		check(wav.format==AudioStreamWAV.FORMAT_16_BITS and not wav.stereo and wav.mix_rate==32000,"PCM input format")
 	var last := INF
 	for planet in 3:
 		var jump := finish(D.new(17,0,90.0,300.0,planet))
