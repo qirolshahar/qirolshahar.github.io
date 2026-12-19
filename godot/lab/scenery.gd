@@ -36,7 +36,7 @@ func mountain(parent:Node3D,side:int,noise:FastNoiseLite,rock:Material) -> void:
 			var exposure:=clampf(0.53+3.7*dx+1.9*dz,0.0,1.0)
 			var c:=Color("374954").lerp(Color("aa9275"),exposure)
 			c=c.lerp(Color("d1d4d4"),smoothstep(148.0,243.0,y+18.0*dx))
-			c=c.lerp(Color("97aab8"),clampf(0.26+j*0.011,0,0.93))
+			c=c.lerp(Color("8f9ea6"),clampf(0.26+j*0.011,0,0.93))
 			cols.append(c)
 			pts.append(Vector3(x,y,z))
 			if i>0 and j>0:
@@ -73,12 +73,15 @@ func trees(yard:Node3D,h:float) -> void:
 				if j>=-1 and j<=3:near.append(Transform3D(rot,Vector3(x,h-0.59,z)))
 				else:placements.append(Transform3D(rot,Vector3(x,h-0.59,z)))
 		var base:="res://props_lite/tree_"+str(species)+"_"
-		emit(yard,load(base+"imp.res"),null,placements)
+		var distant:=load(base+"imp.res") as Mesh
+		var card:=distant.surface_get_material(0).duplicate() as ShaderMaterial
+		card.set_shader_parameter("brightness",0.29)
+		emit(yard,distant,card,placements)
 		for part in ["bark","leaf"]:
 			var mat:=StandardMaterial3D.new()
 			mat.albedo_texture=load("res://assets/trees/"+str(species)+"_"+str(part)+(".webp" if part=="leaf" else ".jpg"))
 			if part=="leaf":
-				mat.albedo_color=Color("859359")
+				mat.albedo_color=Color("7b874f")
 				mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 				mat.alpha_scissor_threshold=0.53
 				mat.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -107,8 +110,8 @@ func build(yard:Node3D,h:float) -> void:
 	trees(yard,h)
 	var steel:Material=yard.mat("35444a",0.58,0.41)
 	var alloy:Material=yard.mat("969fa0",0.55,0.38)
-	var orange:Material=yard.mat("c9662a",0.22,0.50)
-	var ivory:Material=yard.mat("a7aba4",0.24,0.59)
+	var orange:Material=yard.industrial("b75420",0.33,0.51)
+	var ivory:Material=yard.industrial("888d8b",0.29,0.53)
 	var red:Material=yard.mat("aa3722",0.16,0.58)
 	var led:Material=yard.mat("ff4821",0.08,0.42,2.2)
 	var warm:Material=yard.mat("ffca7c",0.0,0.44,1.4)
@@ -129,9 +132,18 @@ func build(yard:Node3D,h:float) -> void:
 					tube(p+Vector3.UP*height/2,2.94,height,ivory)
 					for level in [0.45,height*0.65,height*0.85,height-0.17]:
 						tube(p+Vector3.UP*level,3.02,0.22,steel)
+					for k in 6:
+						tube(p+Vector3.UP*(height*(k+1)/7.0),2.963,0.052,alloy)
+					for k in 12:
+						var radial:=Vector3(2.59*cos(k*PI/6),0,2.59*sin(k*PI/6))
+						tube(p+radial+Vector3.UP*(height+0.55),0.039,1.1,steel)
+						var pos:=p+radial+Vector3.UP*(height+1.03)
+						yard.beam(pos,Vector3(0.075,0.065,1.396),steel,-k*PI/6)
 					tube(p+Vector3.UP*(height-2.8),2.99,1.15,orange)
 					tube(p+Vector3.UP*(height+0.85),0.29,1.7,alloy)
 					yard.box(p+Vector3(0,height/2,-side*3.0),Vector3(0.60,height,0.14),steel)
+					for k in 12:
+						yard.box(p+Vector3(0,0.47+k*0.37,-side*3.17),Vector3(0.55,0.055,0.18),alloy)
 				var stack:=Vector3(x+20,h,side*48)
 				tube(stack+Vector3.UP*13,1.28,26,alloy)
 				for k in 6:tube(stack+Vector3.UP*(26.8+k*1.6),1.20,1.6,red if k%2 else ivory)

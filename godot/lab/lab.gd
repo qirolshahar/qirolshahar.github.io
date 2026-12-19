@@ -43,6 +43,8 @@ var speed_title:Label
 var hint:Label
 var report:Label
 var notice:Label
+var film:ColorRect
+var lens:ShaderMaterial
 var telemetry:CanvasLayer
 var highlight:ColorRect
 var gauge:ColorRect
@@ -208,6 +210,12 @@ func _ui() -> void:
 	notice=label(root,"",15,GOLD)
 	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	film=ColorRect.new()
+	lens=ShaderMaterial.new()
+	lens.shader=preload("res://lab/lens.gdshader")
+	film.material=lens
+	film.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	view.add_child(film)
 	telemetry=CanvasLayer.new()
 	var overlay:=telemetry
 	view.add_child(overlay)
@@ -258,6 +266,7 @@ func _layout() -> void:
 	if yard:yard.portrait=vertical
 	var dim:=Vector2(view.size)
 	vignette.size=dim
+	film.size=dim
 	for lbl in [badge,vehicle_text,metric,readout,hint]:
 		lbl.add_theme_constant_override("outline_size",3)
 		lbl.add_theme_color_override("font_outline_color",Color("070c1590"))
@@ -405,6 +414,12 @@ func _finish() -> void:
 
 func _draw_frame(s:Dictionary, preview:=false) -> void:
 	yard.show_sample(s,preview)
+	var travel:=Vector2.ZERO
+	if camera==0 and not preview and s.slow<=0 and state!=State.FINISHED:
+		var motion:Vector3=yard.cam.global_transform.basis.inverse()*s.v
+		travel=Vector2(motion.x,-motion.y).limit_length(84.0)*0.00022
+	lens.set_shader_parameter("smear",travel)
+	lens.set_shader_parameter("focus",1.0 if camera==0 else 0.0)
 	badge.text="QIROL   /   TEST     %02d" % (selected+1)
 	var level:float=s.speed/maxf(speed,1)
 	if selected==3:level=s.d.y/(d.roof*0.77)
@@ -515,6 +530,7 @@ func _input(e:InputEvent) -> void:
 		KEY_SPACE: manual_slow=not manual_slow
 		KEY_C:_camera()
 		KEY_H:_toggle_hud()
+		KEY_F:film.visible=not film.visible
 		KEY_P:_frame()
 		KEY_T:_replay()
 		KEY_V:_capture()

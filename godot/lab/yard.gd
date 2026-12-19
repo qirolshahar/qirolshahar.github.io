@@ -13,6 +13,8 @@ const Site=preload("res://lab/scenery.gd")
 const Track=preload("res://lab/pavement.gdshader")
 var fx:FX
 var track:ShaderMaterial
+var barrier:ShaderMaterial
+var rollers: Array[Node3D]=[]
 var storm:ShaderMaterial
 var foam:ShaderMaterial
 var dust_rng:=RandomNumberGenerator.new()
@@ -43,6 +45,19 @@ func mat(hex: String, metal:=0.0, rough:=0.76, glow:=0.0) -> StandardMaterial3D:
 		m.emission_energy_multiplier=glow
 	mats[key]=m
 	return m
+
+func industrial(hex:String,metal:float,rough:float) -> ShaderMaterial:
+	var m:=ShaderMaterial.new()
+	m.shader=preload("res://lab/metal.gdshader")
+	m.set_shader_parameter("grain",load("res://assets/tex/track_grain.png"))
+	m.set_shader_parameter("finish",Color(hex))
+	m.set_shader_parameter("metallicity",metal)
+	m.set_shader_parameter("satin",rough)
+	return m
+
+func beam(p:Vector3,extent:Vector3,m:Material,yaw:float) -> void:
+	if not batches.has(m):batches[m]=[]
+	batches[m].append(Transform3D(Basis(Vector3.UP,yaw)*Basis.from_scale(extent),p))
 
 func surface(tex: String, tint: String, size_m: float, gloss:=0.8) -> StandardMaterial3D:
 	var m:=mat(tint,0.0,gloss).duplicate() as StandardMaterial3D
@@ -125,13 +140,13 @@ func _world() -> void:
 	env.sky=sky
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color=Color("ccd7e2")
-	env.ambient_light_energy=0.59
+	env.ambient_light_energy=0.56
 	env.ambient_light_sky_contribution=0.68
 	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure=0.96
 	env.fog_enabled=true
 	env.fog_light_color=Color("a6bac9")
-	env.fog_density=0.0024
+	env.fog_density=0.0021
 	env.fog_sky_affect=0.11
 	env.fog_sun_scatter=0.17
 	env.adjustment_enabled=true
@@ -209,10 +224,10 @@ func build(s:D) -> void:
 	_world()
 	var mode:=s.mode
 	var steel:=mat("344855",0.6,0.32)
-	var bright:=mat("abb6b9",0.78,0.24)
-	var orange:=mat("d96c2d",0.25,0.37)
+	var bright:=mat("9ba6ab",0.81,0.26)
+	var orange:=industrial("d65c1b",0.33,0.42)
 	var red:=mat("e73419",0.18,0.48)
-	var yellow:=mat("e39c24",0.18,0.55)
+	var yellow:=industrial("ce8b18",0.22,0.46)
 	var white:=mat("b0b7bd")
 	var rubber:=mat("171b20",0.03,0.93)
 	var concrete:=surface("ph_pave","9097a0",4.5)
@@ -285,22 +300,27 @@ func build(s:D) -> void:
 			for j in 5:
 				box(mast+Vector3(-1.65+j*0.83,15,-side*0.2),Vector3(0.71,1.29,0.12),mat("ffefcb",0.05,0.4,1.2))
 	if mode in [0,1]:
+		barrier=industrial("787774",0.0,0.83)
+		barrier.set_shader_parameter("wall",true)
 		for i in (100 if mode==0 else 1):
 			var root:=node(Vector3(D.WALL_X+i*D.SPACING,0,0))
 			panels.append(root)
 			var thick:=0.11 if mode==0 else 1.0
-			box(Vector3(0,1.45,0),Vector3(thick,2.9,12.6),concrete,root)
+			box(Vector3(0,1.45,0),Vector3(thick,2.9,12.6),barrier,root)
 			for j in 9:
+				if mode==1 and j in [3,4,5]:continue
 				box(Vector3(-thick*0.5-0.02,1.45,j*1.4-5.6),Vector3(0.035,2.86,0.18),steel,root)
 			for side in [-1,1]:
 				box(Vector3(0,1.45,side*6.25),Vector3(thick+0.085,2.9,0.15),orange,root)
 			box(Vector3(0,2.84,0),Vector3(thick+0.09,0.17,12.6),yellow,root)
 			var num:=Label3D.new()
-			num.text="%03d" % (i+1)
-			num.position=Vector3(-thick*0.5-0.06,1.48,0)
+			num.text="IMPACT    /    02" if mode==1 else "%03d" % (i+1)
+			num.position=Vector3(-thick*0.5-0.06,2.29 if mode==1 else 1.48,0)
 			num.rotation.y=-PI/2
 			num.font_size=80
-			num.pixel_size=0.011
+			num.pixel_size=0.0048 if mode==1 else 0.011
+			num.modulate=Color("dad7c5")
+			num.outline_size=0 if mode==1 else 3
 			root.add_child(num)
 	if mode==1:
 		for z in [-5.1,-3.9,3.9,5.1]:
@@ -316,15 +336,34 @@ func build(s:D) -> void:
 				piece(cone,Vector3(x,0.45,z),orange)
 				drum(Vector3(x,0.49,z),0.14,0.12,white)
 	if mode==2:
-		box(Vector3(0,0.08,0),Vector3(8,0.16,3.0),rubber)
+		box(Vector3(0,0.026,0),Vector3(8.48,0.06,4.46),steel)
+		box(Vector3(0,0.09,0),Vector3(8,0.14,3.0),rubber)
+		var machined:=industrial("637482",0.74,0.31)
+		var signal_lamp:=mat("ffa536",0.04,0.15,1.4)
 		for side in [-1,1]:
-			box(Vector3(0,0.21,side*1.62),Vector3(8,0.42,0.25),orange)
+			box(Vector3(0,0.23,side*1.65),Vector3(8.1,0.38,0.29),steel)
+			box(Vector3(0,0.41,side*1.65),Vector3(8.19,0.077,0.36),orange)
+			box(Vector3(0,0.086,side*2.13),Vector3(8.38,0.09,0.11),orange)
+			for x in [-4,4]:
+				box(Vector3(x,0.30,side*1.82),Vector3(0.39,0.52,0.61),machined)
+				box(Vector3(x,0.41,side*2.14),Vector3(0.17,0.068,0.047),signal_lamp)
 			for j in 14:
-				drum(Vector3(j*0.55-3.6,0.1,side*1.81),0.18,0.22,bright,null,PI/2)
+				var center:=Vector3(j*0.55-3.575,0.244,side*1.87)
+				var hub:=node(center)
+				rollers.append(hub)
+				drum(Vector3.ZERO,0.18,0.25,machined,hub,PI/2)
+				drum(Vector3(0,0,side*0.136),0.145,0.036,rubber,hub,PI/2)
+				drum(Vector3(0,0,side*0.155),0.077,0.05,bright,hub,PI/2)
+				box(Vector3(0,0,side*0.182),Vector3(0.10,0.022,0.013),steel,hub)
+				for k in 4:
+					box(center+Vector3(0.111*cos(PI*0.5*k),0.111*sin(PI*0.5*k),side*0.16),Vector3(0.029,0.029,0.02),bright)
 		for j in 18:
-			stripes.append(box(Vector3.ZERO,Vector3(0.06,0.018,2.99),bright,self))
+			stripes.append(box(Vector3.ZERO,Vector3(0.045,0.014,2.96),machined,self))
 	if mode in [3,11]:
 		var tall:=5.6 if mode==3 else 12.0
+		for side in [-1,1]:
+			box(Vector3(0,0.065,side*2.5),Vector3(7.5,0.13,0.79),steel)
+			box(Vector3(0,0.14,side*2.68),Vector3(7.42,0.02,0.1),orange)
 		for x in [-3.4,3.4]:
 			for z in [-2.4,2.4]:
 				drum(Vector3(x,tall/2,z),0.17,tall,bright)
@@ -338,6 +377,9 @@ func build(s:D) -> void:
 		rig=node()
 		if mode==3:
 			box(Vector3(0,0.28,0),Vector3(6.55,0.56,4.48),yellow,rig)
+			box(Vector3(0,0.031,0),Vector3(6.58,0.057,4.53),steel,rig)
+			for n in 23:
+				box(Vector3(-3.08+n*0.28,0.002,0),Vector3(0.057,0.01,4.2),bright,rig)
 			for z in [-2.23,2.23]:
 				box(Vector3(0,0.04,z),Vector3(6.57,0.095,0.10),steel,rig)
 				box(Vector3(0,0.535,z),Vector3(6.57,0.073,0.10),steel,rig)
@@ -472,6 +514,10 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	blast.visible=mode==13 and p.x<30.0 and not preview
 	blast.scale.x=1.1+0.25*sin(t*74.1)
 	for i in panels.size(): panels[i].visible=i>=s.broken
+	if mode==1:
+		barrier.set_shader_parameter("dent",clampf(s.d.x,0.0,1.0))
+		barrier.set_shader_parameter("locus",float(sim.events.back()[1].z) if s.hits>0 and not sim.events.is_empty() else 0.0)
+	for hub in rollers:hub.rotation.z=-s.machine/0.18
 	for i in slabs.size():
 		var a:=maxf(0.0,t-1.1-i*0.21)
 		slabs[i].position.y=-0.33-maxf(0.0,4.905*a*a)
