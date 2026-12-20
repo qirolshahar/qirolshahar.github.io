@@ -1,6 +1,8 @@
 extends RefCounted
 ## Same deterministic mix controls for native players and PCM export.
 const BANK:=["dd","dd","dd","tsp","ct-v8","b-v8","b-i6r"]
+const RPM_BANDS:=[800,1500,2500,3500,4800,6200]
+const TRACKS:=16 # six loaded + six coasting bands, surface, wind, skid and pass-by
 var hits:=0
 var loops:=[]
 var shots:=[]
@@ -21,16 +23,16 @@ const Parts=preload("res://lab/part_audio.gd")
 
 func wav(name:String) -> AudioStreamWAV:
 	if not cache.has(name):
-		var stream:AudioStreamWAV=Parts.make(name) if name in ["glass","air","snap","pump"] else load("res://sfx/"+name+".wav") as AudioStreamWAV
+		var stream:AudioStreamWAV=Parts.CLIPS[name] if Parts.CLIPS.has(name) else load("res://sfx/"+name+".wav") as AudioStreamWAV
 		cache[name]=[stream,stream.data]
 	return cache[name][0]
 
 func setup(parent:Node) -> void:
-	for key in ["glass","air","snap","pump"]:wav(key)
-	for i in 13:
+	for key in Parts.CLIPS: wav(key)
+	for i in range(TRACKS+8):
 		var player:=AudioStreamPlayer.new()
 		parent.add_child(player)
-		if i<5:loops.append(player)
+		if i<TRACKS:loops.append(player)
 		else:shots.append(player)
 
 func stop() -> void:
@@ -54,15 +56,33 @@ func layers(s:Dictionary) -> Array:
 	var slow:=0.71 if s.slow>0 else 1.0
 	var load_ratio:=clampf(s.force/92000.0,0,1)
 	var rolling:=clampf(speed/95.0,0,1) if s.mode not in [3,4,7,11] else 0.0
-	var throttle:=0.0 if s.braking or (s.hits>0 and s.mode==1) else clampf(speed/30.0,0,1)
-	var rpm:=clampf(850+speed*33,850,5300)
-	var engine:=0.0 if s.mode in [3,4,7,11] else 1.0
-	return [
-		["engines/"+bank+"/engine_off_1500",(0.035 if s.mode==1 and s.hits>0 else 0.095)*(1.0-throttle)*engine,clampf(rpm/1500,0.57,1.3)*slow],
-		["engines/"+bank+"/engine_on_3500",0.18*throttle*engine,clampf(rpm/3500,0.44,1.52)*slow],
-		["pump",0.084+0.079*load_ratio if s.machine>D.CARS[s.car][5]*0.23+0.0001 else 0.0,1.01-0.09*load_ratio] if s.mode==3 else ["road",0.057*rolling,(0.74+rolling*0.38)*slow],
-		["wind",0.032*rolling*rolling,slow],
-		["skid",0.16*rolling if s.braking else 0.0,slow]]
+	var rpm:float=s.engine_rpm
+	var thrust:float=s.engine_load
+	var available:=0.0 if s.mode in [3,4,7,11] else 1.0
+	var jam:float=maxf(s.hub_bind.x,s.hub_bind.y)
+	var hit:bool=s.mode==1 and s.hits>0
+	# An immobilized front drivetrain winds down instead of revving in reverse.
+	if hit:available*=1.0-smoothstep(0.18,0.8,s.d.x)
+	var tracks:=[]
+	var band:=0
+	while band<RPM_BANDS.size()-2 and rpm>RPM_BANDS[band+1]:band+=1
+	var blend:=clampf(inverse_lerp(RPM_BANDS[band],RPM_BANDS[band+1],rpm),0.0,1.0)
+	for j in RPM_BANDS.size():
+		var weight:=0.0
+		if j==band:weight=cos(PI*0.5*blend)
+		elif j==band+1:weight=sin(PI*0.5*blend)
+		var pitch:=clampf(rpm/RPM_BANDS[j],0.58,1.65)*slow
+		var volume:=weight*available*(0.16+0.11*thrust)
+		for side in ["on","off"]:
+			var drive:=sqrt(thrust) if side=="on" else sqrt(1.0-thrust)*0.74
+			tracks.append(["engines/%s/engine_%s_%d"%[bank,side,RPM_BANDS[j]],volume*drive,pitch])
+	var scrape:=jam*smoothstep(0.2,8.0,s.speed) if hit else 0.0
+	tracks.append(["pump",0.105+0.043*load_ratio if s.machine>D.CARS[s.car][5]*0.23+0.0001 else 0.0,0.93-0.045*load_ratio] if s.mode==3 else ["road",0.067*rolling,(0.74+rolling*0.38)*slow])
+	tracks.append(["wind",0.041*rolling*rolling,slow])
+	tracks.append(["skid",maxf(0.16*rolling if s.braking else 0.0,0.049*scrape),slow*(1.0-0.38*jam)])
+	var approach:=smoothstep(35.0,120.0,speed) if not hit and rolling>0.0 else 0.0
+	tracks.append(["approach",(0.10+0.12*smoothstep(0.0,0.98,s.real_t))*approach,(0.72+0.28*rolling)*slow])
+	return tracks
 
 func impact(s:Dictionary) -> Array:
 	var out:=_main_hit(s)
@@ -72,21 +92,24 @@ func impact(s:Dictionary) -> Array:
 	var pitch:=0.84 if s.slow>0 else 1.0
 	if not punctured and maxf(maxf(pressure.x,pressure.y),maxf(pressure.z,pressure.w))>=0.52:
 		punctured=true
-		out.append(["air",0.49,pitch])
+		out.append(["air",0.055,pitch])
 	if not cracked and glass.x>=0.12:
 		cracked=true
-		out.append(["glass",0.21,0.78*pitch])
+		out.append(["crack",0.062,0.92*pitch])
 	if not shattered and maxf(glass.y,glass.z)>=0.64:
 		shattered=true
-		out.append(["glass",0.47,1.04*pitch])
+		out.append(["glass",0.086,0.98*pitch])
 	if broken>broken_count and s.t-last_snap>0.08 and s.force>0:
 		last_snap=s.t
 		out.append(["snap",minf(0.36,0.14+0.034*(broken-broken_count)),(0.77+0.064*(broken%5))*pitch])
 	if s.mode==3 and s.d.y>0.0:
 		var progress:float=s.d.y/D.CARS[s.car][5]
 		var steps:=[0.035,0.137,0.180,0.318,0.457,0.494,0.508,0.665,0.735]
-		if fold_stage<steps.size() and progress>=steps[fold_stage]:
-			out.append(["snap",0.12+0.14*clampf(s.force/90000.0,0,1),0.44+0.07*(fold_stage%4)])
+		if s.hits>0 and fold_stage<steps.size() and progress>=steps[fold_stage]:
+			if s.t-last_snap>0.12:
+				last_snap=s.t
+				var fold:String=["crease","snap","lock","crease","snap"][fold_stage%5]
+				out.append([fold,0.15+0.17*clampf(s.force/90000.0,0,1),0.68+0.085*(fold_stage%4)])
 			fold_stage+=1
 	broken_count=broken
 	return out
@@ -95,18 +118,21 @@ func _main_hit(s:Dictionary) -> Array:
 	if s.hits<=hits:
 		if s.hits>0 and not bent and ((s.mode==1 and s.d.x>0.29) or (s.mode==3 and s.d.y>0.4)):
 			bent=true
-			return [["body_hit_"+str((s.car+s.post)%3),0.19+0.24*clampf(s.force/450000.0,0,1),0.68+0.25*clampf(s.force/450000.0,0,1)]]
+			return [["snap",0.22+0.19*clampf(s.force/450000.0,0,1),0.76+0.18*clampf(s.force/450000.0,0,1)]]
 		return []
 	hits=s.hits
-	if s.mode==3:return [["body_hit_1",0.18,0.69]]
+	if s.mode==3:return [["lock",0.29,0.71]]
 	var variant:int=(hits+s.car+s.post)%3
 	var velocity:float=s.impact_v if s.impact_v>=0 else maxf(s.speed/3.6,sqrt(maxf(0,s.work/700.0)))
 	var intensity:=clampf(velocity/24.0,0.12,1.0)
 	var gain:float=(0.21+0.32*sqrt(intensity))*(0.7 if s.padded else 1.0)
 	var pitch:=1.01-0.21*intensity+0.028*variant
-	var out:=[[("crumple_" if velocity>12 else "crash_light_")+str(variant),gain,pitch]]
+	# The recorded cabin hit has no glass. Add pane damage only at its own threshold.
+	var out:=[["collision",gain*2.05,0.97+0.023*variant]]
+	if velocity>5.0:
+		out.append(["crease",gain*1.04,pitch])
 	if s.mode in [0,7]:
-		out.append(["body_hit_"+str((variant+1)%3),gain*0.49,1.24 if s.post>0 else 0.81])
+		out.append(["lock",gain*0.49,1.14 if s.post>0 else 0.81])
 	if s.post in [1,2,3] or s.mode==7:out.append(["snap",0.26*intensity,0.81+intensity*0.14])
 	return out
 

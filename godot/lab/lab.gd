@@ -9,6 +9,9 @@ const LIGHT:=Color("f3f6fa")
 const CYAN:=Color("71ded2")
 const DIM:=Color("b1becd")
 const SAVE:="user://qirol_test.cfg"
+const PART_NAMES:={"cover":"bamper yorildi","cover_off":"bamper qisqichlari uzildi","lamp_L":"chap fara sindi","lamp_R":"o‘ng fara sindi",
+	"condenser":"konditsioner radiatori yorildi","radiator":"radiator teshildi, antifriz oqyapti","airbag":"xavfsizlik yostiqlari ochildi",
+	"tyre_L":"chap ballon diskdan chiqdi","tyre_R":"o‘ng ballon diskdan chiqdi"}
 enum State { SETUP, LIVE, FINISHED, REPLAY, EXPORT }
 var state:=State.SETUP
 var view:SubViewport
@@ -188,6 +191,8 @@ func _ui() -> void:
 	button(config,"Shaharga qaytish   ·   F8",_quit)
 	var note:=label(config,"W / S  Gaz va tormoz     A / D  Burilish\nC  Kamera   H  Yozuvlar   Space  Sekinlatish\nNatijalar taxminiy. Zavod sinovi emas.",13,DIM)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var credit:=label(config,"Automotive Two Post Lift · j_soundeffects\nfreesound.org/s/863975 · CC BY 4.0\ncreativecommons.org/licenses/by/4.0/\nOvoz qisqartirildi va qayta ishlandi.",12,DIM)
+	credit.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	footer=HBoxContainer.new()
 	root.add_child(footer)
 	footer.add_theme_constant_override("separation",5)
@@ -443,7 +448,7 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	lens.set_shader_parameter("focus",1.0 if camera==0 else 0.0)
 	badge.text="QIROL   /   TEST     %02d" % (selected+1)
 	var level:float=s.speed/maxf(speed,1)
-	if selected==3:level=s.d.y/(d.roof*0.77)
+	if selected==3:level=(s.d.y-s.spring)/(d.roof*0.77)
 	if selected==7:level=s.mover_v*3.6/maxf(1,speed)
 	if selected in [4,11]:level=s.speed/300.0
 	gauge.size=Vector2(gauge_bg.size.x*clampf(level,0,1),gauge_bg.size.y)
@@ -452,6 +457,19 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	metric.text="%03d  km/h" % roundi(s.speed)
 	readout.text="%.2f s    /    %.1f %s    /    %.0f kJ" % [s.t,s.result,s.unit,s.energy*0.001]
 	hint.text="0.22×     SEKIN" if s.slow>0 else ("TAKROR" if state==State.REPLAY else "")
+	if selected==1 and s.get("contact_t",-1.0)>=0.0:
+		# High-speed camera style time code from first contact, and the
+		# parts that have failed so far, in the order they went.
+		var since:float=s.t-s.contact_t
+		var lines:=[]
+		var order:=[]
+		var parts:Dictionary=s.get("parts",{})
+		for key in parts:order.append([float(parts[key].time),key])
+		order.sort()
+		for item in order:
+			if item[0]>s.t:continue
+			lines.append("%3.0f ms   %s"%[(item[0]-s.contact_t)*1000.0,PART_NAMES.get(item[1],item[1])])
+		hint.text="T + %.3f s%s\n%s"%[since,"     0.22× sekin" if s.slow>0 else "","\n".join(lines.slice(maxi(0,lines.size()-4)))]
 	if selected==2:readout.text="%.2f s    /    %.0f ayl/min    /    %.1f kN" % [s.t,s.rpm,s.force/1000.0]
 	if selected==1 and s.hits>0:readout.text="Zarba  %.1f km/h    /    %.0f mm    /    %.0f kJ"%[s.result,s.d.x*1000.0,s.work/1000.0]
 	if selected==1 and s.post>0:
@@ -459,8 +477,8 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	if selected==1 and (s.padded or s.post==4):
 		if s.padded:vehicle_text.text=D.CARS[car][0]+"   ·   Zarba yutuvchi to‘siq"
 		readout.text="To‘siq %.0f mm   /   Kuzov %.0f mm   /   %.1f kJ"%[s.pad_x*1000.0,s.d.x*1000.0,(s.work+s.pad_j)*0.001]
-	if selected==3:metric.text="%.1f  kN" % (s.max_force/1000.0)
-	if selected==3:readout.text="%.2f s    /    %.0f mm    /    %.1f kJ" % [s.t,s.d.y*1000.0,s.work*0.001]
+	if selected==3:metric.text="%.1f  kN" % (s.force/1000.0)
+	if selected==3:readout.text="Osma %.0f mm   /   Kuzov %.0f mm   /   %.1f kJ" % [-s.spring*1000.0,s.d.y*1000.0,(s.work+s.spring_J+s.damper_J)*0.001]
 	if selected==7:metric.text="Poyezd   %03d km/h" % roundi(s.mover_v*3.6)
 	if selected==4:
 		vehicle_text.text="%s  ·  %d m  ·  %s"%[D.CARS[car][0],height_m,"Tom" if s.inverted else "G‘ildirak"]
@@ -594,7 +612,7 @@ func _csv() -> void:
 	if not f:
 		notice.text="Fayl ochilmadi"
 		return
-	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J,post_z_m,front_z_minus90_to_plus90_m,loading_s,equilibrium_residual_N")
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J,post_z_m,front_z_minus90_to_plus90_m,loading_s,equilibrium_residual_N,suspension_m,damper_N,spring_J,damper_J")
 	for s in history:
 		f.store_csv_line(PackedStringArray([
 			str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),
@@ -603,7 +621,7 @@ func _csv() -> void:
 			str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken),str(s.unmodelled),
 			str(speed) if selected not in [3,4,11] else "",str(payload),str(s.belt) if selected==2 else "",
 			str(s.rpm) if selected==2 else "",str(s.mover_v) if selected==7 else "",str(s.machine) if selected==3 else "",
-			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else "",str(s.load_s),str(s.eq_N)]))
+			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else "",str(s.load_s),str(s.eq_N),str(-s.spring) if selected==3 else "",str(s.damper_N),str(s.spring_J),str(s.damper_J)]))
 	f.close()
 	notice.text="CSV   ·   "+path
 	if selected==1 and d.contact_ticks>0 and not shot_mode:

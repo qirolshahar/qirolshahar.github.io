@@ -51,10 +51,15 @@ void fragment(){
 	float value=dot(source,vec3(0.2126,0.7152,0.0722));
 	ALBEDO=mix(ALBEDO,vec3(value),0.15*complexion);
 	ALBEDO*=1.0+(skin?0.0:0.26)*(thread+lint)*proximity;
-	float wrap=pow(1.0-facing,3.0);
+	// Preserve the scan's occluded folds. Avoid glowing black garments at night.
+	float cavity=1.0-smoothstep(0.018,0.26,value);
+	float weave=clamp(0.5+thread+lint,0.0,1.0);
+	float fabric=skin?0.0:proximity*(1.0-rain);
+	ALBEDO*=1.0-0.13*cavity*(1.0-iris);
+	float wrap=pow(1.0-facing,3.0)*(1.0-0.71*cavity);
 	EMISSION=ALBEDO*(0.024+0.096*wrap)*vec3(1.0,0.90,0.79);
 	ROUGHNESS=clamp((skin?0.69-shine*0.25:0.83)+0.18*pore+0.09*relief-rain*0.21,0.28,0.98);
-	ROUGHNESS=mix(ROUGHNESS,0.19,iris);
+	ROUGHNESS=mix(clamp(ROUGHNESS+fabric*(weave-0.5)*0.18,0.24,0.99),0.19,iris);
 	SPECULAR=skin?0.22+shine*0.09:0.18;
 	SPECULAR+=0.18*iris;
 	BACKLIGHT=source*vec3(0.26,0.075,0.033)*complexion;
@@ -62,7 +67,7 @@ void fragment(){
 	float fibre_edge=pow(clamp(1.0-facing,0.0,1.0),4.0);
 	EMISSION+=source*fibre_edge*(skin?0.055:0.092)*vec3(0.72,0.84,1.0);
 	SPECULAR+=rain*(skin?0.055:0.10);
-	RIM=skin?0.022:0.063;
+	RIM=(skin?0.018:0.035+0.038*fabric*weave)*(1.0-0.67*cavity);
 	RIM_TINT=0.84;
 	SSS_STRENGTH=0.085*complexion;
 }

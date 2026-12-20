@@ -60,7 +60,13 @@ void sky() {
 		vec3 cc = mix(cloud_shade, cloud_color, smoothstep(0.35, 0.8, thick));
 		// the sun's side of each cloud is brighter
 		if (LIGHT0_ENABLED) {
-			cc += LIGHT0_COLOR * 0.15 * pow(max(dot(d, LIGHT0_DIRECTION), 0.0), 6.0);
+			// Forward scattering through thin edges, softer under a thick cloud deck.
+			float sunward=clamp(dot(d,LIGHT0_DIRECTION),0.0,1.0);
+			float silver=(1.0-cov)*pow(sunward,12.0);
+			float low_sun=1.0-smoothstep(0.04,0.48,LIGHT0_DIRECTION.y);
+			cc*=1.0-0.17*cov*(1.0-thick);
+			cc+=LIGHT0_COLOR*(0.16*pow(sunward,6.0)+0.78*silver)*(1.0-night);
+			cc=mix(cc,cc*LIGHT0_COLOR,low_sun*(0.32+0.42*sunward)*(1.0-night));
 		}
 		cc = mix(cc, col * 0.6, night * 0.85);
 		if (storm > 0.0) {
@@ -101,6 +107,9 @@ void sky() {
 			float snowline = r1 - (0.018 + 0.01 * noise(vec2(az * 60.0, 1.0))) * north;
 			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.05, 0.09, r1) * smoothstep(0.5, 0.9, north);
 			far_col = mix(far_col, mix(vec3(0.93, 0.95, 1.0), haze, 0.65 * storm), sn * 0.9 * (1.0 - 0.75 * night));
+			// Break the snow line into ridges and shaded gullies.
+			float gully=noise(vec2(az*98.0+d.y*34.0,d.y*28.0));
+			far_col*=1.0+(gully-0.5)*0.31*north*(1.0-storm);
 			col = mix(far_col, col * 0.45, night * 0.96);
 		}
 		if (d.y < r2) {

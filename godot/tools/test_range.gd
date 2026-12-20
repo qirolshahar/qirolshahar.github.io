@@ -17,6 +17,26 @@ func finish(d: D) -> D:
 
 func _initialize() -> void:
 	var mix:=preload("res://lab/acoustics.gd").new()
+	var guided:=D.new(1,0,110)
+	guided.padded=true
+	guided.configure_post(0)
+	var locked:=false
+	var lock_angle:=Vector2.ZERO
+	var rear_at_lock:=0.0
+	while not guided.done:
+		guided.step()
+		if guided.hub_bind==Vector2.ONE and not locked:
+			locked=true
+			lock_angle=guided.front_angle
+			rear_at_lock=guided.wheel
+	check(locked and lock_angle==guided.front_angle and rear_at_lock!=guided.wheel,"independent front seizure")
+	check(guided.skid_work>0 and guided.speed_mps()<0.01 and guided.engine_load<0.01,"rebound settles")
+	var pull:=D.new(17,0,0.0)
+	var upshift:=false
+	for i in 180:
+		pull.step(1.0)
+		if pull.gear>0 and pull.shift_left>0:upshift=true
+	check(upshift and pull.engine_rpm>1500.0,"loaded upshift")
 	for car in D.CARS.size():
 		var sound_test:=D.new(1,car,72.0)
 		sound_test.configure_post(3)
@@ -30,7 +50,9 @@ func _initialize() -> void:
 			var clip:=mix.wav(track[0])
 			check(clip.format==AudioStreamWAV.FORMAT_16_BITS and not clip.stereo,"export layer "+track[0])
 		var bang:=mix.pcm(contact,800,24000)
-		check(bang!=quiet and mix.voices.size()==2,"post audio")
+		var names:=[]
+		for voice in mix.voices:names.append(voice[0])
+		check(bang!=quiet and names==["collision","crease","snap"],"post contact layers "+str(names))
 		mix.stop()
 		var model:=sound_test.solver
 		var last:=0.0
@@ -71,7 +93,7 @@ func _initialize() -> void:
 			var d := finish(D.new(i,id,float(D.DEFAULT[i])))
 			if i == 3:
 				check(d.sample().detach.is_empty(),"press must not eject a wheel %d"%id)
-				check(absf(d.machine-(d.roof-d.crush.y))<0.002,"ram contact %d"%id)
+				check(absf(d.machine-(d.roof+d.spring-d.crush.y))<0.002,"ram contact %d"%id)
 			if id == 0:
 				print(i+1," ",d.status," ",d.result," ",d.unit)
 				check(d.sample()==finish(D.new(i,id,float(D.DEFAULT[i]))).sample(),"repeatability %d"%i)
@@ -99,11 +121,29 @@ func _initialize() -> void:
 			edge+=run.length_m-run.capture_depth[j]
 		if run.broken<10 and edge>6.5*run.broken-run.length_m*0.5+0.001: consistent=false
 	check(consistent and saved.rail_depth.is_empty() and run.broken==10,"no missed contacts or replay mutation")
+	var stroke:=D.new(3,0)
+	var weighted:=D.new(3,0)
+	weighted.mass+=250
+	check(weighted.bump_travel()<stroke.bump_travel(),"payload uses travel")
+	var early:=false
+	while not stroke.done:
+		var prior_j:=stroke.damper_j
+		stroke.step()
+		if stroke.spring<0 and -stroke.spring<stroke.bump_travel():
+			early=true
+			check(stroke.crush.y==0 and stroke.damper_force>0 and stroke.damper_j>prior_j,"ram preloads suspension")
+		if stroke.crush.y>0:
+			check(is_equal_approx(-stroke.spring,stroke.bump_travel()) and stroke.damper_force==0,"bump stop")
+	check(early and stroke.spring_j>0 and stroke.damper_j>0,"spring and damper work")
 	var baseline:=D.new(3)
 	baseline.cage=null
 	var press := finish(baseline)
-	var z := press.roof*0.77
-	check(absf(press.crush.y-z)<0.002 and absf(press.absorbed-(46000*z+61500*z*z)*press.mass/1350)<250,"integrated press work")
+	var z := press.roof*0.77-press.bump_travel()
+	check(is_equal_approx(press.roof_load(0.092)/(press.tare*D.G[1]),5.07),"compact sedan peak")
+	check(press.roof_load(0.205)<press.roof_load(0.092) and press.roof_load(0.59)>press.roof_load(0.205),"pillar collapse then doors")
+	var integral:=0.0
+	for k in 1024:integral+=press.roof_load(z*(k+0.5)/1024.0)*z/1024.0
+	check(absf(press.crush.y-z)<0.002 and absf(press.absorbed-integral)<10,"integrated press work")
 	var stop := finish(D.new(1,0,100.0))
 	check(absf(stop.absorbed-0.495*stop.mass*stop.contact_speed**2)<1.0,"barrier energy")
 	check(finish(D.new(0,0,1000.0)).broken==100,"tunnelling")

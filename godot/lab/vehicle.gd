@@ -3,6 +3,9 @@ const D = preload("res://lab/dynamics.gd")
 const Parts=preload("res://lab/gentra_parts.gd")
 const Shell = preload("res://lab/body.gdshader")
 const Cage = preload("res://lab/cage.gd")
+const Soft = preload("res://lab/softbody.gd")
+var soft_image: Image
+var soft_texture: ImageTexture
 var car_id := 0
 var caged := false
 var cage_image: Image
@@ -153,6 +156,7 @@ func build(id: int,serial:=0) -> void:
 				mat.set_shader_parameter("metal",0.34 if paint else (0.16 if glass else src.metallic))
 				mat.set_shader_parameter("rough",0.20 if paint else (0.065 if glass else src.roughness))
 				mat.set_shader_parameter("paint",paint)
+				mat.set_shader_parameter("targets",paint and id==0)
 				mat.set_shader_parameter("glazing",glass)
 				mat.set_shader_parameter("gentra_lens",id==0 and key=="Body_Glass")
 				mat.set_shader_parameter("side_window",part_name in ["D_L","D_R"])
@@ -160,6 +164,7 @@ func build(id: int,serial:=0) -> void:
 				m.set_surface_override_material(i,mat)
 				materials.append(mat)
 	_plates(id,serial)
+	if id==0:_airbags()
 	car_id=id
 	caged=Cage.uses(id)
 	if caged:
@@ -172,11 +177,50 @@ func build(id: int,serial:=0) -> void:
 		for i in Cage.N*4: blank[i]=0.0
 		cage_image=Image.create_from_data(Cage.N,2,false,Image.FORMAT_RGBAF,blank.to_byte_array())
 		cage_texture=ImageTexture.create_from_image(cage_image)
+		var zero:=PackedFloat32Array()
+		zero.resize(Soft.N*4)
+		zero.fill(0.0)
+		soft_image=Image.create_from_data(Soft.N,1,false,Image.FORMAT_RGBAF,zero.to_byte_array())
+		soft_texture=ImageTexture.create_from_image(soft_image)
+		var net:Array=Soft.box(length_m,Cage.WIDTH[id])
+		for mat in materials:
+			mat.set_shader_parameter("soft_field",soft_texture)
+			mat.set_shader_parameter("soft_origin",net[0])
+			mat.set_shader_parameter("soft_step",net[1])
+			mat.set_shader_parameter("soft_on",false)
 		for mat in materials:
 			mat.set_shader_parameter("caged",true)
 			mat.set_shader_parameter("cage_field",cage_texture)
 			mat.set_shader_parameter("cage_origin",cage_from)
 			mat.set_shader_parameter("cage_step",cage_step)
+
+# Driver bag (about 60 L) out of the steering wheel and passenger bag
+# (about 115 L) out of the dash top, in body space.
+var airbags:=[]
+func _airbags() -> void:
+	var nylon:=StandardMaterial3D.new()
+	nylon.albedo_color=Color("e9e6df")
+	nylon.roughness=0.78
+	nylon.metallic_specular=0.2
+	for spec in [[Vector3(0.31,0.99,-0.37),Vector3(0.18,0.30,0.30)],[Vector3(0.47,1.01,0.37),Vector3(0.28,0.30,0.33)]]:
+		var bag:=MeshInstance3D.new()
+		var ball:=SphereMesh.new()
+		ball.radius=1.0
+		ball.height=2.0
+		ball.radial_segments=18
+		ball.rings=9
+		bag.mesh=ball
+		bag.material_override=nylon
+		bag.position=spec[0]
+		bag.visible=false
+		pivot.add_child(bag)
+		airbags.append([bag,spec[0],spec[1]])
+
+func _inflate(age:float) -> float:
+	# Fill in 30 ms, hold, then vent through the rear holes to a slack bag.
+	if age<0.0:return 0.0
+	var fill:=smoothstep(0.0,0.030,age)
+	return fill*(1.0-0.42*smoothstep(0.08,0.35,age))
 
 # Closed-form flight segments keep replay seeks deterministic. Each bounce
 # loses normal velocity and ground friction damps the horizontal speed.
@@ -225,6 +269,13 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		if field.size()==Cage.N*8:
 			cage_image.set_data(Cage.N,2,false,Image.FORMAT_RGBAF,field.to_byte_array())
 			cage_texture.update(cage_image)
+	if caged:
+		var net:PackedFloat32Array=s.get("soft",PackedFloat32Array()) if use_cage and not duplicate_car else PackedFloat32Array()
+		var on:=net.size()==Soft.N*4
+		if on:
+			soft_image.set_data(Soft.N,1,false,Image.FORMAT_RGBAF,net.to_byte_array())
+			soft_texture.update(soft_image)
+		for mat in materials: mat.set_shader_parameter("soft_on",on)
 	var shade_d:=Vector3.ZERO if use_cage else d
 	var shade_sides:=Vector2.ZERO if use_cage else sides
 	var shade_floor:=0.0 if use_cage else underside
@@ -238,6 +289,20 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		mat.set_shader_parameter("panes",s.get("panes",Vector3.ZERO) if not duplicate_car else Vector3.ZERO)
 		mat.set_shader_parameter("braking",s.get("braking",false))
 		mat.set_shader_parameter("platen",press)
+		if s.mode==3:
+			mat.set_shader_parameter("press_bounds",Vector2(-s.spring,s.machine-s.spring))
+	if not airbags.is_empty():
+		var parts:Dictionary=s.get("parts",{})
+		var age:=-1.0
+		if parts.has("airbag") and not duplicate_car:age=s.t-float(parts.airbag.time)
+		var k:=_inflate(age)
+		for bag in airbags:
+			var m:MeshInstance3D=bag[0]
+			m.visible=k>0.01
+			if m.visible:
+				var size:Vector3=bag[2]
+				m.scale=Vector3(size.x*k,size.y*(0.6+0.4*k),size.z*(0.6+0.4*k))
+				m.position=bag[1]+Vector3(-size.x*(k-1.0)*0.5,0.0,0.0)
 	# Separation is timestamped in simulation time. Seeking and exporting
 	# a replay must not change the trajectory of loose parts.
 	var event:Dictionary=s.detach
@@ -257,7 +322,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			hub.scale=Vector3(1.0+0.08*squash,1.0-0.48*squash,1.0+0.23*squash)
 			hub.position.z+=signf(base.z)*squash*0.17
 		elif press:
-			var gap:=roof-d.y
+			var gap:float=s.machine if s.mode==3 else roof-d.y
 			var diameter:=maxf(0.40,2.0*base.y)
 			var flatten:=minf(1.0,maxf(0.1,gap-0.032)/diameter)
 			var spread:=1.0-flatten
@@ -268,7 +333,9 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		var tyre_id:=(0 if item[2] else 2)+(1 if base.z>0 else 0)
 		var loss:float=s.get("pressure_loss",Vector4.ZERO)[tyre_id] if not duplicate_car else 0.0
 		var rolling:Node3D=item[3]
-		rolling.rotation.z=s.w if car_id==0 else s.w*0.32/maxf(0.23,base.y)
+		var bind:float=s.get("hub_bind",Vector2.ZERO)[tyre_id] if tyre_id<2 and not duplicate_car else 0.0
+		var rotation_angle:float=s.get("front_angle",Vector2(s.w,s.w))[tyre_id] if tyre_id<2 and not duplicate_car else s.w
+		rolling.rotation.z=rotation_angle if car_id==0 else rotation_angle*0.32/maxf(0.23,base.y)
 		var released:bool=loose and item[2] and not detached and (not event.has("side") or event.side==tyre_id)
 		var flat:=0.0 if inverted or released else 1.0-smoothstep(0.02,0.21,absf(s.p.y-s.ground))
 		if s.mode in [2,7]:flat=0.0
@@ -299,14 +366,26 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 				hub.position.x=minf(hub.position.x,face-maxf(0.3,base.y*0.95))
 			hub.rotation.x+=clampf(knuckle.z*0.45+signf(base.z)*knuckle.w*0.06,-0.16,0.16)
 			hub.rotation.y+=clampf(-knuckle.x*0.15*signf(base.z),-0.2,0.2)
+		if bind>0.0 and not released:
+			# Fold the trapped wheel outward and back, relative to its own arch.
+			var outward:=signf(base.z)
+			hub.position.z+=outward*bind*0.19
+			hub.position.x=minf(hub.position.x,base.x-local_depth*0.63)
+			hub.rotation.x=outward*bind*0.52
+			hub.rotation.y=outward*bind*0.46
+			hub.scale.x*=1.0-0.19*bind
 		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
 		if released:
 			detached=true
-			var attach:=base-Vector3(event.d.x*0.61,base.y*minf(0.61,event.d.y/roof),0)
+			var depth:float=event.get("depth",event.d.x)
+			var attach:=base-Vector3(depth*0.63,base.y*minf(0.61,event.d.y/roof),-signf(base.z)*0.19)
 			var velocity:=Vector3(clampf(event.v.x*0.24,-6,8)-1.4,1.85,signf(base.z)*2.35)
 			var radius:=maxf(base.y,0.27)
 			hub.global_position=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
-			hub.rotation.x+=minf(age,1.55)*4.0
+			hub.rotation=Vector3(signf(base.z)*(0.52+minf(age,1.55)*4.0),signf(base.z)*0.46,0.0)
+			if event.has("spin"):
+				rolling.rotation.z=event.spin-velocity.x*(1.0-exp(-3.0*age))/(3.0*radius)
+				for tyre in item[4]:tyre.set_shader_parameter("spin",rolling.rotation.z)
 	for item in doors:
 		var door:Node3D=item[0]
 		door.transform=item[1]
