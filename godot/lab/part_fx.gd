@@ -46,6 +46,23 @@ func _bits(list:Array,count:int,mesh:Mesh,mat:Material) -> void:
 		add_child(b)
 		list.append(b)
 
+# Low-poly torn edges with a shallow bend, in metres.
+static func fragment_mesh(seed_index:int,span:float)->ArrayMesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ring:=PackedVector3Array()
+	var count:=5+seed_index%4
+	for j in count:
+		var a:=TAU*j/count
+		var r:=span*(0.52+0.48*h(13.0*seed_index+j))
+		ring.append(Vector3(r*cos(a),0.47*r*sin(a),0.12*r*cos(2*a)))
+	for j in count:
+		st.add_vertex(Vector3.ZERO)
+		st.add_vertex(ring[j])
+		st.add_vertex(ring[(j+1)%count])
+	st.generate_normals()
+	return st.commit()
+
 func build() -> void:
 	for i in 9:
 		var m:=plume(Color("8d949a"),Color("f2f4f5"))
@@ -80,15 +97,13 @@ func build() -> void:
 	lens.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	lens.roughness=0.03
 	lens.metallic_specular=1.0
-	var shard:=PrismMesh.new()
-	shard.size=Vector3(0.05,0.035,0.004)
-	_bits(shards,SHARDS*2,shard,lens)
+	lens.cull_mode=BaseMaterial3D.CULL_DISABLED
+	for i in 5:_bits(shards,6 if i<4 else 4,fragment_mesh(i,0.009+0.004*i),lens)
 	var plastic:=StandardMaterial3D.new()
 	plastic.albedo_color=Color("111213")
 	plastic.roughness=0.42
-	var chunk:=BoxMesh.new()
-	chunk.size=Vector3(0.16,0.07,0.012)
-	_bits(chunks,8,chunk,plastic)
+	plastic.cull_mode=BaseMaterial3D.CULL_DISABLED
+	for i in 6:_bits(chunks,1,fragment_mesh(i+9,0.038+0.012*i),plastic)
 	puddle=MeshInstance3D.new()
 	var disc:=CylinderMesh.new()
 	disc.top_radius=0.5
@@ -198,9 +213,10 @@ func update_at(s:Dictionary,offset:=Vector3.ZERO) -> void:
 			n+=1
 			if age<0.0:continue
 			var k:=float(i)+side*31.0
-			var v:=car.basis*Vector3(-0.4+1.4*h(k),0.4+1.6*h(k+1.0),side*(0.6+1.8*h(k+2.0)))
+			var severity:=clampf(float(e.get("extra",15.0))/22.0,0.18,1.0)
+			var v:=Vector3(-0.12-0.86*h(k),0.13+0.88*h(k+1.0),side*(0.31+1.08*h(k+2.0)))*severity
 			b.position=fly(e.at+offset,v,age,floor_y)
-			b.rotation=Vector3(k+age*9.0*h(k+4.0),k*2.0+age*6.0,age*7.0)*(1.0 if b.position.y>floor_y+0.002 else 0.0)
+			b.rotation=Vector3(k+age*9.0*h(k+4.0),k*2.0+age*6.0,age*7.0) if b.position.y>floor_y+0.002 else Vector3(PI/2,k,0)
 			b.visible=true
 	if parts.has("cover_off"):
 		var e:Dictionary=parts.cover_off
@@ -208,10 +224,11 @@ func update_at(s:Dictionary,offset:=Vector3.ZERO) -> void:
 		if age>=0.0:
 			for i in chunks.size():
 				var k:=float(i)
-				var v:=car.basis*Vector3(-0.3+1.1*h(k+5.0),0.3+1.0*h(k+6.0),(h(k+8.0)-0.5)*3.2)
-				var start:Vector3=e.at+offset+car.basis*Vector3(0.0,(h(k+9.0)-0.5)*0.2,(h(k)-0.5)*1.2)
+				# Torn-off cover pieces mostly drop at the nose.
+				var v:=Vector3(-0.1-0.52*h(k+5.0),0.1+0.5*h(k+6.0),(h(k+8.0)-0.5)*1.6)
+				var start:Vector3=e.at+offset+Vector3(0.0,(h(k+9.0)-0.5)*0.2,(h(k)-0.5)*1.2)
 				chunks[i].position=fly(start,v,age,floor_y)
-				chunks[i].rotation=Vector3(k,k*1.7,k*0.6)+Vector3(age*5.0,age*3.0,0.0)*(1.0 if chunks[i].position.y>floor_y+0.002 else 0.0)
+				chunks[i].rotation=Vector3(k,k*1.7,k*0.6)+Vector3(age*5.0,age*3.0,0.0) if chunks[i].position.y>floor_y+0.002 else Vector3(PI/2,k,0)
 				chunks[i].visible=true
 	for key in ["tyre_L","tyre_R"]:
 		if not parts.has(key):continue

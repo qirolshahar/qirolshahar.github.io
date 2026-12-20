@@ -80,7 +80,7 @@ func _coords(i: int) -> Vector3i:
 func _engine(c: Vector3i) -> bool:
 	return c.x in [3, 4, 5] and c.y in [1, 2] and c.z in [1, 2, 3]
 
-func _init(length := 4.515, w := 1.725) -> void:
+func _init(length := 4.515, w := 1.725, tare:=1265.0) -> void:
 	length_m = length
 	width = w
 	nose = length * 0.5
@@ -120,7 +120,7 @@ func _init(length := 4.515, w := 1.725) -> void:
 	for i in N:
 		var m: float = weights[i] * per
 		if _engine(_coords(i)): m = ENGINE_MASS / engine_nodes
-		inv_mass.append(1.0 / m)
+		inv_mass.append(1265.0 / (m*tare))
 	for a in N:
 		var ca := _coords(a)
 		for b2 in range(a + 1, N):

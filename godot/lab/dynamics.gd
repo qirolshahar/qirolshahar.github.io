@@ -10,7 +10,45 @@ const CARS := [
 	["Malibu 2","chevrolet_malibu_2022",1530.0,2.83,4.93,1.45,0.62,Color("3a5267")],
 	["Tahoe","chevrolet_tahoe_2007",2470.0,2.95,5.13,2.0,1.13,Color("f3f1ea")],
 	["G-Class","mercedes_g_class_2008",2520.0,2.85,4.7,1.95,1.22,Color("515b4b")],
-	["350Z","nissan_350z_2003",1470.0,2.65,4.35,1.30,0.63,Color("de6329")]]
+	["350Z","nissan_350z_2003",1470.0,2.65,4.35,1.30,0.63,Color("de6329")],
+	# Additional GLB envelopes and axle spacing. Tare and drag are gameplay estimates.
+	["Corolla","toyota_corolla_2014",1290.0,2.7,4.606,1.463,0.656,Color("afb7be")],
+	["Tucson","hyundai_tucson_2015",1580.0,2.673,4.535,1.659,0.951,Color("204657")],
+	["Duster","dacia_duster_2010",1290.0,2.675,4.325,1.682,0.949,Color("d7d4c6")],
+	["MINI Countryman","mini_countryman_2017",1490.0,2.676,4.31,1.587,0.895,Color("174743")],
+	["BMW X4","bmw_x4_2014",1820.0,2.86,4.749,1.642,0.957,Color("31383f")],
+	["Audi Q7","audi_q7_2015",2130.0,2.993,5.037,1.747,1.067,Color("69757b")],
+	["Audi TT Roadster","audi_tt_2014_roadster",1410.0,2.508,4.176,1.328,0.612,Color("a02920")],
+	["SL 65 AMG","mercedes_sl65amg_2008_black",1880.0,2.56,4.644,1.293,0.639,Color("191a1c")],
+	["V60 Polestar","volvo_v60_polestar_2013",1810.0,2.785,4.676,1.494,0.7,Color("29558b")],
+	["Honda Prelude","honda_prelude_1983",1050.0,2.45,4.323,1.265,0.539,Color("98401b")],
+	["Skyline GT-R","nissan_skyline_gtr_1989",1430.0,2.615,4.524,1.327,0.589,Color("414957")],
+	["Tesla Model 3","tesla_model3_2017",1780.0,2.954,4.692,1.455,0.53,Color("e4e7ea")],
+	["IONIQ 5","hyundai_ioniq_5_2022",2020.0,3.022,4.657,1.628,0.606,Color("607780")],
+	["Volvo EX30","volvo_ex30_2024",1810.0,2.65,4.239,1.582,0.573,Color("768b95")],
+	["Hummer EV","gmc_hummer_2021",4100.0,3.448,5.519,1.94,0.841,Color("383e42")],
+	["Sprinter","mercedes_sprinter_2006",2250.0,3.665,6.079,2.593,2.683,Color("deddd5")],
+	["Ducato","fiat_ducato_2014",2020.0,3.003,4.996,2.245,2.393,Color("deddd5")],
+	["Iveco Daily 1982","iveco_daily_1982",2200.0,3.31,5.868,2.516,2.617,Color("deddd5")],
+	["Iveco Daily 2019","iveco_daily_2019",2400.0,3.52,5.566,2.09,2.217,Color("deddd5")],
+	["Mazda Titan","mazda_titan_1992",2140.0,2.598,5.0,2.01,1.777,Color("deddd5")],
+	["Delica","mitsubishi_delica_1986",1630.0,2.235,4.32,1.836,0.962,Color("deddd5")],
+	["Shacman X6000","shacman_x6000_2019",8400.0,3.554,5.767,3.548,4.668,Color("deddd5")],
+	["Kompakt 2007","generic_compact_2007",840.0,1.861,2.696,1.528,0.601,Color("191a1c")],
+	["Xetchbek 2007","generic_hatchback_2007",1240.0,2.558,4.326,1.378,0.594,Color("29558b")],
+	["Xetchbek 2011","generic_hatchback_2011",1070.0,2.405,3.843,1.445,0.615,Color("98401b")],
+	["Sedan 1990","generic_sedan_1990",1760.0,2.855,5.158,1.426,0.683,Color("414957")],
+	["Sedan 1991","generic_sedan_1991",980.0,2.386,3.983,1.258,0.514,Color("e4e7ea")],
+	["Sedan 1994","generic_sedan_1994",1200.0,2.596,4.539,1.417,0.607,Color("607780")],
+	["Sedan 1995","generic_sedan_1995",1090.0,2.529,4.22,1.314,0.556,Color("768b95")],
+	["Sedan 1998","generic_sedan_1998",1640.0,2.807,5.03,1.421,0.67,Color("383e42")],
+	["Sedan 1999","generic_sedan_1999",1220.0,2.589,4.421,1.356,0.591,Color("afb7be")],
+	["Sedan 2003","generic_sedan_2003",1280.0,2.643,4.443,1.315,0.583,Color("204657")],
+	["Yo‘ltanlamas 1965","generic_suv_1965",1660.0,2.656,3.982,1.718,0.889,Color("d7d4c6")],
+	["Furgon 1992","generic_van_1992",1900.0,3.135,4.931,1.919,1.196,Color("174743")],
+	["Universal 1980","generic_wagon_1980",1630.0,2.652,4.999,1.396,0.626,Color("31383f")]]
+const RADII := [0.29775, 0.341, 0.288, 0.333, 0.405, 0.388, 0.353, 0.328, 0.357, 0.339, 0.341, 0.37, 0.393, 0.33, 0.343, 0.319, 0.307, 0.33, 0.366, 0.376, 0.361, 0.437, 0.372, 0.35, 0.336, 0.36, 0.353, 0.346, 0.541, 0.282, 0.322, 0.298, 0.322, 0.284, 0.298, 0.277, 0.334, 0.303, 0.303, 0.339, 0.35, 0.303]
+const ENGINES := ["dd", "dd", "dd", "tsp", "ct-v8", "b-v8", "b-i6r", "dd", "tsu", "dd", "tsp", "b-i6r", "b-v8", "tsp", "v12d", "b-i6r", "su-low", "b-i6r", "ev", "ev", "ev", "ev", "ds8", "ds8", "ds8", "ds8", "ds8", "ds8", "ds8", "su-low", "su-mid", "dd", "ct-v8", "su-low", "dd", "su-mid", "dd", "dd", "dd", "gv8", "ds8", "ct-v8"]
 const NAMES := ["100 ta devor","Beton to‘siq","Tezlik lentasi","Gidravlik press","100 qavat","Qulayotgan ko‘prik","Maydalagich","Poyezd va avtomobillar","1 000 ta zina","Tebranma bolg‘alar","Sunami","Elektromagnit","360° halqa","Raketa sakrashi","Muzli dovon","Muzda tormoz","Gigant g‘ildirak","Sayyora gravitatsiyasi","Tornado"]
 const HINT := ["Yengil panellarni yorib o‘ting","Zarba oldidagi tezlikni o‘lchang","G‘ildirak tezligi va yuklanish","Tomni bosqichma-bosqich ezing","Tushish balandligini tanlang","Plitalar qulashidan oldin o‘ting","Aylanma vallar orasidagi bosim","Poyezd nechta mashinani suradi?","Pastga tushib, kuzovni asrang","Bolg‘alardan chetlab o‘ting","To‘lqindan oldin marraga yeting","Magnit qo‘yib yuborganda nima bo‘ladi?","Halqaning tepasida tezlikni saqlang","Tezlatgich va 24° tramplin","Muzda eng yuqori nuqtaga chiqing","Chiziqdan so‘ng avtomatik tormoz","Ulkan shinadan qoching","Bir xil tramplin, uch xil tortishish","Girdob markazidan qoching"]
 const DEFAULT := [300,110,300,100,100,120,30,80,80,100,110,60,130,180,55,65,100,90,90]
@@ -73,11 +111,18 @@ const FINAL_DRIVE := 3.42
 
 func _powertrain(dt:float,gas:float)->void:
 	var axle:=speed_mps()*60.0/(TAU*rolling_radius)
-	var coupled:=axle*FINAL_DRIVE
+	var electric:bool=ENGINES[vehicle]=="ev"
+	var diesel:bool=ENGINES[vehicle]=="ds8"
+	var coupled:=axle*FINAL_DRIVE*(0.83 if diesel else 1.0)
 	var cut:=mode==1 and contact_time>=0.0
 	var pedal:=0.0 if braking or cut else clampf(gas,0.0,1.0)
 	var demand:=clampf(pedal+0.28*minf(1.0,speed_mps()/30.0),0.0,1.0) if not braking and not cut else 0.0
-	var up:=3300.0+2300.0*pedal
+	if electric:
+		gear=0
+		engine_rpm=clampf(axle*9.0,0.0,16500.0) if not cut else 0.0
+		engine_load=lerpf(engine_load,demand,1.0-exp(-dt*18.0)) if dt>0 else demand
+		return
+	var up:=(2100.0+1300.0*pedal) if diesel else 3300.0+2300.0*pedal
 	if engine_rpm==0.0:
 		while gear<5 and coupled*RATIOS[gear]>up:gear+=1
 	elif not cut and shift_left<=0:
@@ -89,15 +134,16 @@ func _powertrain(dt:float,gas:float)->void:
 			shift_left=0.14
 	shift_left=maxf(0.0,shift_left-dt)
 	var wanted:=clampf(coupled*RATIOS[gear],820.0+pedal*1200.0,6200.0)
+	if diesel:wanted=clampf(wanted,720.0,3600.0)
 	if cut:wanted=820.0
 	if shift_left>0.0:demand*=0.18
 	engine_rpm=wanted if engine_rpm==0.0 else lerpf(engine_rpm,wanted,1.0-exp(-dt*10.0))
 	engine_load=lerpf(engine_load,demand,1.0-exp(-dt*14.0)) if dt>0 else demand
 
-func _front_hubs(dt:float,was_folding:bool)->void:
+func _front_hubs(distance:float,was_folding:bool)->void:
 	# During crush the chassis moves even though normal driving is suspended.
-	if was_folding:wheel-=maxf(v.x,0.0)*dt/rolling_radius
-	var travel:=v.x*dt/rolling_radius
+	if was_folding:wheel-=distance/rolling_radius
+	var travel:=distance/rolling_radius
 	for side in 2:
 		var depth:float=solver.depth[1+6*side] if solver else crush.x
 		var clearance:=0.5*(length_m-wheelbase)-rolling_radius
@@ -221,7 +267,7 @@ var frame_force := 0.0
 func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars := 5):
 	mode = test
 	vehicle = car
-	rolling_radius=TYRE_RADIUS if car==0 else 0.32
+	rolling_radius=RADII[car]
 	target = speed
 	planet = world
 	count = cars
@@ -256,9 +302,9 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	peak_speed = speed_mps()
 	_powertrain(0.0,0.0)
 	if Cage.uses(car):
-		cage = Cage.new(car, length_m, roof)
+		cage = Cage.new(car, length_m, roof, tare)
 		cage.select_section(mode==3,pole)
-		if mode==1:front_body=Soft.new(length_m,Cage.WIDTH[car])
+		if mode==1:front_body=Soft.new(length_m,Cage.WIDTH[car],tare)
 
 func speed_mps() -> float:
 	return absf(_last_spin) if mode == 2 else v.length()
@@ -343,6 +389,34 @@ func _front_stop() -> void:
 	events.append([t,Vector3(_face,0.65,pos.z+pole_z()),contact_speed,"metal",real_t])
 	if hits==1 and _auto_slow: slow=1.25
 	_end("Zarba qayd etildi")
+
+# Analytic unloading of an elastic spring using the reserved energy.
+# The unloading force begins at or below the last compressive force.
+var _unload_rate:=0.0
+var _unload_phase:=0.0
+var _peak_x:=0.0
+var recovery:=0.0
+func _begin_release()->void:
+	if _rebound<=0.00001:return
+	_peak_x=pos.x
+	_unload_rate=minf(130.0,force/(mass*_rebound))
+	_unload_phase=0.0
+	_folding=true
+	v.x=0.0
+	spring_v=0.0
+
+func _elastic_return(dt:float)->void:
+	_unload_phase=minf(PI*0.5,_unload_phase+dt*_unload_rate)
+	recovery=_rebound*(1.0-cos(_unload_phase))/_unload_rate
+	pos.x=_peak_x-recovery
+	v.x=-_rebound*sin(_unload_phase)
+	force=mass*_rebound*_unload_rate*cos(_unload_phase)
+	last_g=force/(mass*G[1])
+	_suspension(dt,-force/mass,0.0)
+	if _unload_phase>=PI*0.5:
+		_folding=false
+		return_energy=0.5*mass*_rebound**2
+		spring_v=minf(0.49,_rebound*0.15)
 
 func _compress(dt:float) -> void:
 	# Exact solution of m*x'' = -(Fy+k*x)/(1-e²), from first contact to
@@ -441,7 +515,7 @@ var spring_j:=0.0
 var damper_force:=0.0
 
 func bump_travel()->float:
-	var stroke:=0.092 if vehicle not in [4,5] else 0.122
+	var stroke:=0.092 if roof<1.8 else 0.122
 	var extra:=maxf(0.0,mass-tare)*gravity/(95000.0*tare/1265.0)
 	return maxf(0.032,stroke-extra)
 
@@ -496,7 +570,7 @@ func _press_step(dt:float)->void:
 	if machine<=limit:
 		force=load
 		return
-	var budget:=(29000.0 if vehicle==0 else 52000.0)*dt
+	var budget:=(29000.0 if vehicle==0 else 52000.0*maxf(1.0,tare*roof/3800.0))*dt
 	var delta:=minf(0.62*dt,machine-limit)
 	var end_load:=roof_load(crush.y+delta)
 	if 0.5*(load+end_load)*delta>budget:
@@ -893,6 +967,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 	frame_force=0.0
 	for sub in ticks:
 		var was_folding:=_folding
+		var previous_x:=pos.x
 		_motion_tick+=1
 		# Switch the remaining substeps to slow motion on first drop contact.
 		if mode==4 and slow>0:dt=0.22/float(HZ*SUB)
@@ -906,7 +981,11 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		elif _folding:
 			if mode==1:
 				var incoming:=v.x
-				_compress(dt)
+				if _unload_rate>0.0:
+					_elastic_return(dt)
+				else:
+					_compress(dt)
+					if not _folding and _rebound>0.00001:_begin_release()
 				contact_ticks+=1
 				contact_impulse+=mass*(incoming-v.x)
 				# Store the complete load trace, independent of video sampling.
@@ -921,7 +1000,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 			var stride:=2 if mode==1 else SUB
 			if _motion_tick%stride==0 and hits>0:_update_cage(stride)
 			_damage_parts()
-			if mode==1:_front_hubs(dt,was_folding)
+			if mode==1:_front_hubs(pos.x-previous_x,was_folding)
 		_powertrain(dt,gas)
 		if pole==0 and not (mode==1 and cage!=null) and mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
 			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
@@ -985,16 +1064,18 @@ func _update_cage(ticks:=SUB) -> void:
 		_soft_v=v.x
 		var grid:Array=Cage.lattice(vehicle,length_m,roof)
 		var t0:=Time.get_ticks_usec()
+		# Cage publishes mirrored world-side data. Feed the dense mesh the original lane order.
+		if pole==3:lanes.reverse()
 		front_body.advance(front,lanes,cage.data,grid[0],grid[1],decel,elapsed)
 		soft_ms+=(Time.get_ticks_usec()-t0)/1000.0
-	if mode in [1,3]: section_factor=cage.resistance()*(Cage.FRONT_CALIBRATION if mode==1 else 1.0)
+	if mode in [1,3]: section_factor=cage.resistance()*(Cage.FRONT_CALIBRATION if mode==1 and vehicle==0 else 1.0)
 	# Require rupture in the suspension bay to release a front wheel.
 	if mode==1 and cage.broken>=2 and _detachment.is_empty():
 		for side in 2:
 			var depth:float=solver.depth[1+6*side] if solver else crush.x
 			var column:=(1-side if pole==3 else side)*(Cage.NZ-1)
 			if depth>0.5*(length_m-wheelbase) and cage.mount_failed(column):
-				_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x),"side":side,"depth":depth,"spin":front_angle[side]}
+				_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x),"side":side,"depth":depth,"spin":front_angle[side],"field":cage.data.duplicate(),"mesh":front_body.data.duplicate() if front_body else PackedFloat32Array()}
 				break
 	if mode==1 and cage.broken>=3 and crush.x>0.0:
 		for side in 2:
@@ -1004,7 +1085,7 @@ func _update_cage(ticks:=SUB) -> void:
 				door_events[side]={"time":t,"p":pos,"a":angle,"speed":v.x,"ground":ground(pos.x)}
 
 func sample() -> Dictionary:
-	return {"front_angle":front_angle if mode==1 else Vector2(wheel,wheel),"hub_bind":hub_bind,
+	return {"recovery":recovery,"front_angle":front_angle if mode==1 else Vector2(wheel,wheel),"hub_bind":hub_bind,
 		"engine_rpm":engine_rpm,"engine_load":engine_load,"gear":gear+1,"skid_work":skid_work,
 		"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":float(contact_ticks)/(HZ*SUB) if mode==1 else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"damper_N":damper_force,"spring_J":spring_j,"damper_J":damper_j,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
@@ -1039,6 +1120,10 @@ var glass_origins:=[Vector3.ZERO,Vector3.ZERO]
 ##                (before any rebound) within 50 ms of first contact, so a
 ##                rigid-wall hit below about 15 km/h stays a no-fire; the
 ##                bags fire 10 ms after that decision and fill in 30 ms.
+##  windscreen    laminated: cracks where the passenger bag strikes it with
+##                its second stage (impacts above 32 km/h, 20 ms after
+##                firing) and as the cowl is pushed back
+##                (from 20 mm); it stays in the frame.
 const PARTS:={"lamp_L":Vector3(2.20,0.70,-0.58),"lamp_R":Vector3(2.20,0.70,0.58),
 	"condenser":Vector3(2.04,0.45,0.0),"radiator":Vector3(1.99,0.47,0.0)}
 const COVER_CRACK:=0.035
@@ -1067,6 +1152,10 @@ func _front_parts()->void:
 		if stroke>=COVER_TEAR:_part("cover_off",Vector3(nose-stroke,0.40,z),stroke)
 	for key in PARTS:
 		var at:Vector3=PARTS[key]
+		# Setback is relative to the bumper, not to a fixed sedan origin.
+		at.x+=nose-2.2575
+		at.z*=Cage.WIDTH[vehicle]/1.725
+		at.y*=minf(1.39,roof/1.445)
 		if key.begins_with("lamp"):
 			if fb.face_now(at.z)<=at.x:_part(key,at,contact_speed)
 			continue
@@ -1094,6 +1183,16 @@ func _damage_parts()->void:
 		intrusion=Vector2(solver.depth[1],solver.depth[7])
 	var front:=maxf(intrusion.x,intrusion.y)
 	panes.x=maxf(panes.x,maxf(smoothstep(0.36,1.03,maxf(front,crush.x*0.76)),smoothstep(0.045,0.32,roof_load)))
+	# Laminated windscreen: it cracks (and stays in the frame) when the
+	# passenger bag unfolds against it, about 20 ms after firing, and when
+	# the cowl under its lower edge is pushed back by the engine bay.
+	# Dual-stage inflators fire their second, harder stage only in a severe
+	# crash (here above 32 km/h); only that bag strikes hard enough.
+	if part_events.has("airbag") and contact_speed>=9.0 and t>=float(part_events.airbag.time)+0.02:
+		panes.x=maxf(panes.x,0.42)
+	if cage and mode==1:
+		var cowl:Vector4=Cage.field(cage.data,Vector3(0.75,1.0,0.0),Cage.lattice(vehicle,length_m,roof)[0],Cage.lattice(vehicle,length_m,roof)[1])
+		panes.x=maxf(panes.x,smoothstep(0.02,0.12,Vector3(cowl.x,cowl.y,cowl.z).length()))
 	for i in 2:
 		var side:=side_left if i==0 else side_right
 		if side_left==0 and side_right==0:side=crush.z

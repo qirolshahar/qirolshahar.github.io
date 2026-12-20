@@ -101,9 +101,12 @@ func update_at(s: Dictionary) -> float:
 		if shown==0:
 			plume_age=a
 			var amount:=clampf(0.36+strength*0.7,0.25,1.0)
+			# The cooling pack already emits steam at its rupture location.
+			var detailed:=wall and sim.front_body!=null
+			if detailed:amount=0.31*strength
 			if press:amount=0.34
 			if sim.mode==4:amount*=0.65
-			for j in 14:
+			for j in (5 if detailed else 14):
 				var k:=float(j)+idx*7.3
 				var puff:=puffs[j]
 				var smoke:=j>=9
@@ -122,6 +125,7 @@ func update_at(s: Dictionary) -> float:
 			dust_mat.set_shader_parameter("alpha_scale",amount*0.61*(1.0-smoothstep(0.12,1.1,a)))
 			smoke_mat.set_shader_parameter("alpha_scale",amount*0.5*(1.0-smoothstep(0.37,1.90,a)))
 		if (a>1.24 and not press) or count>=flakes.size():break
+		if wall and sim.cage!=null and s.glass_time.x<0 and s.glass_time.y<0:continue
 		for j in (24 if panel else 92):
 			if count>=flakes.size():break
 			var index:=count
@@ -137,6 +141,10 @@ func update_at(s: Dictionary) -> float:
 			var velocity:=Vector3(-absf(cos(k*5.2)),0.42+0.46*cos(k*2.1),speed_z)*speed
 			if not wall:velocity.x=sin(3.5*k)*speed
 			var start:=origin+Vector3(0,0.21*sin(2.4*k),0.92*cos(k*2.3))
+			# A car hitting a barrier throws plastic, glass and dust, not
+			# sparks or sheet metal: the panels stay on the car. The caged
+			# car's own parts (part_fx.gd) carry that debris instead.
+			if wall and sim.cage!=null and index%4!=2:continue
 			if index%4==2 and (press or wall):
 				var pane:=int(j/4)%2
 				var fractured_at:float=s.glass_time[pane]
