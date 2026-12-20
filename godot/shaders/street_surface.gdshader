@@ -45,7 +45,11 @@ void fragment() {
 		base*=vec3(0.55,0.55,0.54)*(0.88+0.25*dust-0.13*polish);
 		rough=mix(0.93-0.12*polish,0.19,damp);
 	}
-	base*=1.0-0.31*edge-0.36*damp;
+	// Water collects in lower, rough aggregate before smoother wheel paths.
+	float film=clamp(damp*(1.26-0.55*dust),0.0,1.0);
+	rough=mix(rough,0.135+0.16*dust,film*film);
+	base*=1.0-0.34*edge-0.25*film;
+	base*=mix(vec3(0.94,0.965,1.0),vec3(1.065,1.035,0.995),dust);
 	vec3 n=(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz;
 	n+=vec3(bump.x,0.0,-bump.y)*abs(n.y)*(paved?0.93:0.67)*(1.0-0.65*damp);
 	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);

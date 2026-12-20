@@ -43,7 +43,12 @@ void fragment() {
 	float rough = 0.8;
 	float metal = 0.0;
 	vec3 emis = vec3(0.0);
-	if (code > 0.85) {
+	vec3 strip=mix(vec3(1.0,0.53,0.24),vec3(0.24,0.79,1.0),step(0.48,fract(cust.x*5.73)));
+	if(code>0.95){
+		col=strip*0.58;
+		emis=strip*(0.12+night*1.75);
+		rough=0.23;
+	} else if (code > 0.85) {
 		col = cust.yzw;
 		// canvas stripes
 		col *= 0.88 + 0.12 * step(0.5, fract(opos.x * 2.2));
@@ -62,7 +67,7 @@ void fragment() {
 		float fres = 0.08 + 0.4 * pow(1.0 - clamp(-dir.z, 0.0, 1.0), 3.0);
 		col = mix(shop, pane(reflect(dir, vec3(0.0, 0.0, 1.0)), wn), fres * (1.0 - night * 0.7));
 		rough = 0.12;
-		emis = texture(shop_e, uv).rgb * (0.26 + night * 1.25) * (1.0 - fres) * inside;
+		emis = texture(shop_e, uv).rgb * (0.29 + night * 1.55) * (1.0 - fres) * inside;
 	} else if (code > 0.4) {
 		// interior mapping: trace the view ray into a box room behind the glass
 		vec3 dir = normalize(opos - ocam);

@@ -138,15 +138,15 @@ func apply(force: bool) -> void:
 	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
 	# so grass and trees go dark instead of glowing green under a black sky
 	# daylight shade a little blue, as under a clear sky, against the warm sun
-	env.ambient_light_color = Color(0.61, 0.69, 0.82).lerp(Color(0.37, 0.42, 0.52), night)
+	env.ambient_light_color = Color(0.61, 0.69, 0.82).lerp(Color(0.38, 0.48, 0.61), night)
 	env.ambient_light_sky_contribution = lerpf(0.45, 0.15, night)
-	env.tonemap_exposure = lerpf(1.47, 1.02, day)
+	env.tonemap_exposure = lerpf(1.58, 1.04, day)
 	env.glow_intensity = lerpf(0.35, 0.9, night)
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
 	env.glow_bloom = lerpf(0.04, 0.08, night)
 	var fog_day := Color(0.84, 0.87, 0.92).lerp(Color(0.92, 0.66, 0.48), gold)
 	fog_day = fog_day.lerp(Color(0.54, 0.61, 0.69), clampf((wx.cloud + wx.fog) * 0.8, 0.0, 1.0) if wx else 0.0)
-	env.fog_light_color = fog_day.lerp(Color(0.085, 0.116, 0.165), night)
+	env.fog_light_color = fog_day.lerp(Color(0.12, 0.174, 0.245), night)
 	if wx:
 		env.fog_density = main.fog_base * wx.fog_k()
 		env.ambient_light_energy *= lerpf(1.0, 0.72, wx.storm_q)
@@ -161,7 +161,7 @@ func apply(force: bool) -> void:
 		_sky_hours = h
 		var sm := env.sky.sky_material as ShaderMaterial
 		var top: Color = (_day_sky.top as Color).lerp(Color(0.22, 0.28, 0.5), gold).lerp(Color(0.008, 0.012, 0.035), night)
-		var hor: Color = (_day_sky.hor as Color).lerp(Color(0.98, 0.56, 0.3), gold).lerp(Color(0.04, 0.05, 0.09), night)
+		var hor: Color = (_day_sky.hor as Color).lerp(Color(0.98, 0.56, 0.3), gold).lerp(Color(0.067, 0.105, 0.18), night)
 		var gh: Color = (_day_sky.gh as Color).lerp(hor * 0.8, gold).lerp(Color(0.03, 0.035, 0.05), night)
 		var gb: Color = (_day_sky.gb as Color).lerp(Color(0.01, 0.01, 0.015), night)
 		# overcast: a flat grey sky, darker at the top, in a few steps only (see Weather)
@@ -243,7 +243,8 @@ func _place_lights() -> void:
 		var l := _lamps[i]
 		if i < want.x and i < near.size():
 			l.global_position = near[i][1]
-			l.light_energy = 5.8 * night
+			l.light_color=NightGlow.lamp_tint(l.global_position)
+			l.light_energy = 7.4 * night
 			# the farthest of the pool fade out, so a light moving to another lamp does not pop
 			l.distance_fade_enabled = true
 			l.distance_fade_begin = 45.0

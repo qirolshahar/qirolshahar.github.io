@@ -1576,8 +1576,26 @@ func _open_lab() -> void:
 		_show_menu(false))
 	add_child(session)
 
+var _return_sky:=Vector2i(-1,-1)
+func _rainy_night() -> void:
+	if _return_sky.x<0:
+		_return_sky=Vector2i(time_mode,weather_mode)
+		time_mode=2
+		weather_mode=3
+	else:
+		time_mode=_return_sky.x
+		weather_mode=_return_sky.y
+		_return_sky=Vector2i(-1,-1)
+	weather.set_mode(weather_mode)
+	weather._snap()
+	daynight.set_mode(time_mode)
+	_refresh_menu()
+
 func _unhandled_input(e: InputEvent) -> void:
 	if is_instance_valid(_lab):
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_N and not get_tree().paused and not _warming:
+		_rainy_night()
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F7 and not get_tree().paused and not _warming:
 		_set_lens((photo_lens+1)%3)
@@ -1744,11 +1762,11 @@ func _process(dt: float) -> void:
 		if not free_look:
 			_car_cam_yaw = lerp_angle(_car_cam_yaw, target_yaw, 1.0 - exp(-2.4 * dt))
 		# close behind the car (about 5.5 m for a sedan, a little more at speed); the wheel zooms
-		var dist := (3.5 + car.length * 0.3 + clampf(v.length() / 30.0, 0.0, 1.0) * 0.8) * car_zoom
+		var dist := (4.15 + car.length * 0.37 + clampf(v.length() / 30.0, 0.0, 1.0) * 0.8) * car_zoom
 		var back := Vector3(sin(_car_cam_yaw), 0, cos(_car_cam_yaw))
 		var target := cxf.origin + Vector3(0, 1.15, 0)
 		# mouse down lifts the camera to look down on the car, mouse up lowers it
-		var want := target - back * dist + Vector3(0, 1.3 + clampf(cam_pitch * 1.6, -0.6, 1.0), 0)
+		var want := target - back * dist + Vector3(0, 1.12 + clampf(cam_pitch * 1.6, -0.6, 1.0), 0)
 		# the follow below eases in at rate 10/s, which leaves it v/10 behind a moving car: lead by that much so
 		# the car stays this close at speed too
 		want += Vector3(v.x, 0, v.z) * 0.1 * _cam_k
@@ -1756,13 +1774,13 @@ func _process(dt: float) -> void:
 		_cam_k = minf(_cam_k + dt / 0.9, 1.0)
 		if not test_cam:
 			cam.global_position = cam.global_position.lerp(want, 1.0 - exp(-lerpf(3.0, 10.0, _cam_k) * dt))
-		var look := target + back * 2.0
+		var look := target + back * 3.45 + Vector3.UP*0.21
 		if _cam_k < 1.0:
 			var cur := cam.global_position - cam.global_transform.basis.z * 6.0
 			look = cur.lerp(look, lerpf(0.15, 1.0, _cam_k * _cam_k))
 		if not test_cam:
 			cam.look_at(look, Vector3.UP)
-		cam.fov = lerpf(cam.fov, (37.0 if photo_lens==2 else (52.0 if photo_lens==1 else 62.0)) + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
+		cam.fov = lerpf(cam.fov, (37.0 if photo_lens==2 else (52.0 if photo_lens==1 else 56.0)) + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
 		if not hero.model.visible:
 			hero.model.visible = true
 		hud_speed.text = "%d" % int(car.speed_kmh())
@@ -1773,7 +1791,7 @@ func _process(dt: float) -> void:
 		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
 		hud_ammo.text = ""
 		hud_cross.visible = false
-		hud_hint.text = "F — mashinadan tushish   ·   Space — qo'l tormozi   ·   H — signal   ·   R — radio"
+		hud_hint.text = "F  Tushish    Space  Tormoz    N  Yomg‘irli tun    H  Signal    R  Radio"
 	else:
 		arsenal.aim_dir = -Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
@@ -1851,7 +1869,7 @@ func _process(dt: float) -> void:
 		if arrested:
 			hud_hint.text = ""
 		else:
-			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD — yurish   ·   Shift — yugurish   ·   1/2/3 — qurol   ·   Esc — menyu")
+			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD  Yurish    Shift  Yugurish    N  Yomg‘irli tun    Esc  Menyu")
 	if photo_lens==2:_sync_focus()
 	if show_fps:
 		hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
@@ -1877,6 +1895,12 @@ func _process(dt: float) -> void:
 			_contact.position = up * 0.027
 	daynight.step(dt)
 	weather.step(dt)
+	if photo_lens==0 and _sharpen:
+		var grade:=_sharpen.material as ShaderMaterial
+		grade.set_shader_parameter("dusk",daynight.night)
+		grade.set_shader_parameter("rain",weather.wet)
+		grade.set_shader_parameter("moving",smoothstep(12.0,46.0,car.linear_velocity.length()) if car else 0.0)
+		grade.set_shader_parameter("soft_lights",quality>=1)
 	sound.step(dt)
 	radio.step(dt, car != null)
 	voices.step(dt)
@@ -2084,8 +2108,9 @@ func _hud() -> void:
 	# bottom left: the round map, the health bar under it
 	minimap = Minimap.new()
 	minimap.setup(self)
+	minimap.scale=Vector2(0.76,0.76)
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	minimap.position = Vector2(24, -24 - 30 - Minimap.R * 2.0)
+	minimap.position = Vector2(22, -51 - Minimap.R * 1.52)
 	layer.add_child(minimap)
 	var hp := Hud.panel(8, 8)
 	hp.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -2285,6 +2310,7 @@ func _hud() -> void:
 		tb.toggle_mode = true
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.pressed.connect(func():
+			_return_sky=Vector2i(-1,-1)
 			time_mode = i
 			daynight.set_mode(i)
 			_save_settings()
@@ -2302,6 +2328,7 @@ func _hud() -> void:
 		wb.toggle_mode = true
 		wb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		wb.pressed.connect(func():
+			_return_sky=Vector2i(-1,-1)
 			weather_mode = i
 			weather.set_mode(i)
 			_save_settings()
@@ -4204,6 +4231,25 @@ func _wet_shots(dir: String) -> void:
 				return
 			seen[hash_value] = true
 		_set_lens(0)
+		test_cam=false
+		var coupe:=Car.create("nissan_350z_2003",-1,Color("f15a16"))
+		if coupe==null:
+			tree.quit(1)
+			return
+		add_child(coupe)
+		cars.append(coupe)
+		coupe.global_position=City.lift(Vector3(5.9,0.12,40))
+		coupe.rotation.y=PI
+		coupe.reset_physics_interpolation()
+		_seat_in(coupe)
+		_cam_k=1.0
+		cam_pitch=0.0
+		cam.global_position=coupe.global_position+Vector3(0,2.27,5.8)
+		cam.reset_physics_interpolation()
+		_rainy_night()
+		for i in 10:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_jpg(lenses+"/drive.jpg",0.98)
 	print("WETSHOTS done")
 	tree.quit()
 

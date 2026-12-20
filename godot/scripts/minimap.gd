@@ -5,10 +5,10 @@ extends Control
 ## the player. Drawn with a handful of rects per frame: no extra viewport, no render of the 3D city.
 
 const R := 96.0                 ## radius in pixels
-const PARK := Color(0.33, 0.5, 0.33)
-const BLOCK := Color(0.82, 0.78, 0.7)
-const ROAD := Color(0.2, 0.22, 0.25)
-const LAND := Color(0.5, 0.62, 0.4)
+const PARK := Color(0.12, 0.37, 0.31)
+const BLOCK := Color(0.13, 0.22, 0.27)
+const ROAD := Color(0.46, 0.64, 0.69)
+const LAND := Color(0.13, 0.28, 0.25)
 const WATER := Color(0.25, 0.55, 0.75)
 
 var main: Node

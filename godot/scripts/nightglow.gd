@@ -23,6 +23,13 @@ var _car_halos: MultiMeshInstance3D
 var _streak_mat: ShaderMaterial
 var _lamp_streaks: MultiMeshInstance3D   ## the lamps mirrored in the wet road
 var wet := 0.0
+var _tail_glints:MultiMeshInstance3D
+
+static func lamp_tint(p:Vector3) -> Color:
+	# Keep a consistent lamp family along the same block in both lighting passes.
+	var block:=floori((p.x+12)/90.0)+floori((p.z+12)/90.0)*3
+	return Color(0.56,0.84,1.0) if posmod(block,4) in [0,1] else Color(1.0,0.73,0.46)
+
 var _built := false
 var lamp_count := 0           ## tests read these
 var shop_count := 0
@@ -40,6 +47,8 @@ func setup(m: Node) -> void:
 	_streak_mat = ShaderMaterial.new()
 	_streak_mat.shader = load("res://shaders/night_streak.gdshader")
 	_streak_mat.render_priority = 1
+	_tail_glints=_mmi(_plane(),_streak_mat,MAX_CARS*2)
+	_tail_glints.extra_cull_margin=30.0
 	_car_pools = _mmi(_plane(), _pool_mat, MAX_CARS)
 	_car_halos = _mmi(_quad(), _halo_mat, MAX_CARS * 4)
 
@@ -110,12 +119,13 @@ func _build_lamps() -> void:
 			if y < h.y - 7.0:
 				gy = y
 		pools.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
-		pools.set_instance_color(i, LAMP_COL * 0.24)
+		var tint:=lamp_tint(h)
+		pools.set_instance_color(i, tint * 0.30)
 		streaks.set_instance_transform(i, Transform3D(Basis(), Vector3(h.x, gy + 0.1, h.z)))
-		streaks.set_instance_color(i, LAMP_COL * 0.62)
+		streaks.set_instance_color(i, tint * 0.97)
 		pools.set_instance_custom_data(i, Color(0, 0, 0, 0))
 		halos.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(2.6, 2.6, 2.6)), h - Vector3(0, 0.15, 0)))
-		halos.set_instance_color(i, LAMP_COL * 0.75)
+		halos.set_instance_color(i, tint * 0.89)
 		halos.set_instance_custom_data(i, Color(0, 0, 0, 0))
 	# the light of every lit shop window spilling onto the pavement in front of it
 	for j in ns:
@@ -124,7 +134,7 @@ func _build_lamps() -> void:
 		var right := sx.basis.x.normalized()
 		var c := sx.origin + out * 0.8
 		pools.set_instance_transform(n + j, Transform3D(Basis(right * 5.5, Vector3.UP, out * 5.5), Vector3(c.x, sx.origin.y + 0.05, c.z)))
-		pools.set_instance_color(n + j, SHOP_COL * 0.13)
+		pools.set_instance_color(n + j, [SHOP_COL,Color(0.4,0.87,1),Color(1,0.48,0.26)][j%3] * 0.24)
 		pools.set_instance_custom_data(n + j, Color(0, 0, 0, 0))
 	shop_count = ns
 	_lamp_pools = _mmi(_plane(), _pool_mat, 1)
@@ -162,6 +172,7 @@ func set_wet(w: float) -> void:
 func _update_streaks() -> void:
 	var k := night * wet
 	_streak_mat.set_shader_parameter("k", k)
+	if _tail_glints:_tail_glints.visible=k>0.03 and not force_off and OS.get_environment("NIGHTGLOW")!="0"
 	if _lamp_streaks:
 		_lamp_streaks.visible = k > 0.03 and night > 0.03 and not force_off and OS.get_environment("NIGHTGLOW") != "0" \
 			and OS.get_environment("WET_OLD") != "1"
@@ -198,6 +209,8 @@ func step() -> void:
 	var halos := _car_halos.multimesh
 	var np := 0
 	var nh := 0
+	var nr:=0
+	var tails:=_tail_glints.multimesh
 	for e in cand:
 		if np >= MAX_CARS:
 			break
@@ -225,9 +238,17 @@ func step() -> void:
 			halos.set_instance_custom_data(nh, Color(fwd.x, fwd.y, fwd.z, 1.0))
 			nh += 1
 			halos.set_instance_transform(nh, Transform3D(Basis().scaled(Vector3.ONE * 0.9), xf * Vector3(s * hw * 0.74, 0.85, -clen * 0.5 + 0.05)))
-			halos.set_instance_color(nh, TAIL_COL * 0.7)
+			var braking:bool=c is Car and (c.braking>0.03 or c.handbraking)
+			halos.set_instance_color(nh,TAIL_COL*(1.0 if braking else 0.61))
+			if _tail_glints.visible and nr<tails.instance_count:
+				var origin:=xf*Vector3(s*hw*0.74,0.068,-clen*0.5)
+				tails.set_instance_transform(nr,Transform3D(Basis.IDENTITY,origin))
+				tails.set_instance_custom_data(nr,Color(-fwd.x,0,-fwd.z,1.0))
+				tails.set_instance_color(nr,TAIL_COL*(0.98 if braking else 0.58))
+				nr+=1
 			halos.set_instance_custom_data(nh, Color(-fwd.x, -fwd.y, -fwd.z, 1.0))
 			nh += 1
 	pools.visible_instance_count = np
 	halos.visible_instance_count = nh
+	tails.visible_instance_count=nr
 	car_lit = np

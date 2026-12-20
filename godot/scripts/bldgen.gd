@@ -627,12 +627,15 @@ func _module(sname: String, module: String) -> Mesh:
 				var q4 := Vector3(x0, sh - 0.12, 1.31)
 				for tri in [[q0, q1, q2], [q0, q2, q3], [q0, q3, q4]]:
 					_tri2(st, tri[0], tri[1], tri[2], Vector3(0, 0, 1), Color.WHITE, 0.9)
+			# Recessed aluminium channel and narrow diffuser under the canopy.
+			_box(st,Vector3(0,sh-0.025,1.17),Vector3(hw*1.89,0.074,0.089),_lin("1f2529"),0.25)
+			_box(st,Vector3(0,sh-0.062,1.18),Vector3(hw*1.86,0.032,0.073),Color.WHITE,0.98)
 			# a double-sided blade sign at one end, standing out from the wall above the awning
 			var bx := hw - 0.35
 			_box(st, Vector3(bx, sh + 1.0, 0.06), Vector3(0.14, 0.1, 0.12), _lin("2a2d31"), 0.25, false, false)
 			_box(st, Vector3(bx, sh + 1.32, 0.42), Vector3(0.05, 0.05, 0.84), _lin("2a2d31"), 0.25, false, false)
 			_box(st, Vector3(bx, sh + 0.98, 0.5), Vector3(0.1, 0.56, 0.62), Color.WHITE, 0.9, true, true)
-			_box(st, Vector3(bx, sh + 0.98, 0.5), Vector3(0.12, 0.42, 0.48), Color(1, 1, 1), 0.0, true, true)
+			_box(st, Vector3(bx, sh + 0.98, 0.5), Vector3(0.12, 0.42, 0.48), Color(1, 1, 1), 0.98, true, true)
 	var mesh := st.commit()
 	_mesh[key] = mesh
 	return mesh

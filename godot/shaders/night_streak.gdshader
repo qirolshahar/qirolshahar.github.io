@@ -9,6 +9,7 @@ uniform float far_fade = 170.0;
 uniform float head_h = 8.6;     // the lamp head over the road
 uniform float eye_h = 1.7;
 
+varying float facing_tail;
 varying float across;
 varying float along;
 varying float mirror;
@@ -25,13 +26,16 @@ void vertex() {
 	float eh = max(cam.y - o.y, 0.3);
 	lamp_d = L;
 	// where the lamp head's mirror image meets the road, seen from the camera
-	mirror = L * head_h / (head_h + eh);
+	bool rear=INSTANCE_CUSTOM.w>0.5;
+	float height=rear?0.79:head_h;
+	facing_tail=rear?smoothstep(0.15,0.82,dot(INSTANCE_CUSTOM.xz,dir)):1.0;
+	mirror = L * height / (height + eh);
 	float len = min(mirror + 6.0, max(L - 1.0, 1.0));
 	along = UV.x * len;
 	float sx = UV.y - 0.5;
 	across = sx * 2.0;
 	// narrower toward the camera, so the band reads as a streak and not as a cone of light
-	float w = (0.3 + L * 0.006) * mix(1.0, 0.3, UV.x);
+	float w = ((rear?0.61:0.52) + L * 0.009) * mix(1.0, 0.3, UV.x);
 	VERTEX = o + vec3(dir.x * along + perp.x * sx * w, 0.0, dir.y * along + perp.y * sx * w);
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	dist = length(cam - VERTEX);
@@ -50,7 +54,8 @@ void fragment() {
 	float a = exp(-x * x * 1.6);
 	float f = 1.0 - smoothstep(far_fade * 0.5, far_fade, lamp_d);
 	// many lamps in a row line up their streaks: keep each one faint, and never let a bad value through
-	float v = side * a * k * f * 0.38;
+	float grit=0.73+0.16*sin(41.0*along+3.1*across)+0.11*sin(79.4*along-2.0*across);
+	float v = side * a * k * f * 0.56 * facing_tail * mix(grit,0.76,smoothstep(0.02,0.1,fwidth(along)));
 	if (!(v >= 0.0)) {
 		v = 0.0;
 	}

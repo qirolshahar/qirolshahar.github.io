@@ -75,5 +75,8 @@ void fragment() {
 	me = mix(me, vec3(0.24), body);
 	me = mix(me, vec3(0.55, 0.40, 0.30), head);
 	c = c * (1.0 - hit * 0.9) + me * 0.5;
+	// A second sharper reflection for the wet clear coat, faded below the sill.
+	vec3 spec=textureLod(city_refl,uv,0.65).rgb;
+	c+=spec*spec*film*(0.04+0.18*fres)*smoothstep(-0.18,0.15,r.y)*outdoor;
 	ALBEDO = c * strength * light_k;
 }
