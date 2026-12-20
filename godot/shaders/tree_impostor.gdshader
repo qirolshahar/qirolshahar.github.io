@@ -9,7 +9,7 @@ uniform float brightness = 1.0;
 
 void fragment() {
 	vec4 c = texture(tex, UV);
-	ALBEDO = c.rgb * brightness;
+	ALBEDO = mix(c.rgb,vec3(dot(c.rgb,vec3(0.26,0.62,0.12))),0.14) * brightness;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
 	ROUGHNESS = 0.9;

@@ -597,3 +597,31 @@ func set_shadow(on: bool) -> void:
 	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for mi in _mis:
 		(mi as GeometryInstance3D).cast_shadow = mode
+
+# Temporary race finish. Each car owns its materials, with the original
+# shared gloss pass last. The decal follows the actual deformed vertices.
+var club_finish:=false
+var _factory_color:Color
+func toggle_club() -> void:
+	if not club_finish:_factory_color=paint_color
+	club_finish=not club_finish
+	var tint:=Color("d4deeb") if club_finish else _factory_color
+	paint_color=tint
+	for item in _mis:
+		var mi:=item as MeshInstance3D
+		if not is_instance_valid(mi):continue
+		for i in mi.mesh.get_surface_count():
+			var source:=mi.mesh.surface_get_material(i)
+			if not source or not Livery._paint_surface(source.resource_name):continue
+			var paint:=mi.get_surface_override_material(i) as StandardMaterial3D
+			if not paint:continue
+			var copy:=paint.duplicate() as StandardMaterial3D
+			copy.albedo_color=tint
+			copy.next_pass=CarGloss.mat()
+			if club_finish:
+				var band:=ShaderMaterial.new()
+				band.shader=preload("res://shaders/club.gdshader")
+				band.set_shader_parameter("to_car",Car._rel_xform(mi,self))
+				band.next_pass=CarGloss.mat()
+				copy.next_pass=band
+			mi.set_surface_override_material(i,copy)

@@ -949,7 +949,7 @@ func _apply_quality() -> void:
 	# in place of TAA and FXAA, which both blur the whole frame; a sharpening pass then restores fine detail
 	vp.use_taa = false
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
-	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X, Viewport.MSAA_2X][quality]
+	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X, Viewport.MSAA_4X][quality]
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == 0 and not _light() else Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = (0.85 if _light() else 0.75) if quality == 0 else 1.0
 	if quality >= 4 and not _light():
@@ -958,7 +958,7 @@ func _apply_quality() -> void:
 		vp.scaling_3d_scale = clampf(2160.0 / maxf(h, 1.0), 1.0, 1.5)
 	if _sharpen:
 		_sharpen.visible = true
-		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.42, 0.26, 0.23, 0.21, 0.18][quality])
+		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.42, 0.32, 0.29, 0.25, 0.22][quality])
 	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8, 0.4][quality]
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:
@@ -1105,6 +1105,7 @@ func _toggle_car() -> void:
 ## the hero is now the driver of c: sitting in the seat, hands on the wheel (seen through the glass)
 func _seat_in(c: Car) -> void:
 	car = c
+	drive_view=0
 	car.freeze = false
 	car.sleeping = false
 	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -1576,6 +1577,7 @@ func _open_lab() -> void:
 		_show_menu(false))
 	add_child(session)
 
+var drive_view:=0
 var _return_sky:=Vector2i(-1,-1)
 func _rainy_night() -> void:
 	if _return_sky.x<0:
@@ -1594,6 +1596,13 @@ func _rainy_night() -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if is_instance_valid(_lab):
 		return
+	if car and e is InputEventKey and e.pressed and not e.echo and not get_tree().paused and not _warming:
+		if e.physical_keycode==KEY_B:
+			car.toggle_club()
+			return
+		if e.physical_keycode==KEY_C:
+			drive_view=(drive_view+1)%3
+			return
 	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_N and not get_tree().paused and not _warming:
 		_rainy_night()
 		return
@@ -1781,6 +1790,23 @@ func _process(dt: float) -> void:
 		if not test_cam:
 			cam.look_at(look, Vector3.UP)
 		cam.fov = lerpf(cam.fov, (37.0 if photo_lens==2 else (52.0 if photo_lens==1 else 56.0)) + clampf(v.length() / 40.0, 0.0, 1.0) * 7.0, 1.0 - exp(-3.0 * dt))
+		if drive_view>0 and not test_cam:
+			# Use the interpolated chassis. Let the lens retreat from a wall or
+			# overhead structure before approaching the requested framing.
+			var forward:=cxf.basis.z.slide(Vector3.UP).normalized()
+			var side:=forward.cross(Vector3.UP)
+			var aim:=cxf.origin+Vector3.UP*0.75
+			var high:=drive_view==1
+			var offset:Vector3=(forward*5.35+side*2.37+Vector3.UP*7.0) if high else (forward*6.8+side*0.84+Vector3.UP*0.042)
+			var ray:=PhysicsRayQueryParameters3D.create(aim,aim+offset*car_zoom)
+			ray.exclude=[car.get_rid(),hero.get_rid()]
+			var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+			var reach:float=car_zoom*offset.length()
+			if not hit.is_empty():reach=minf(reach,aim.distance_to(hit.position)-0.22)
+			if reach>car.length*0.64:
+				cam.global_position=aim+offset.normalized()*reach
+				cam.look_at(aim,Vector3.UP)
+				cam.fov=33.0 if high else 31.0
 		if not hero.model.visible:
 			hero.model.visible = true
 		hud_speed.text = "%d" % int(car.speed_kmh())
@@ -1791,7 +1817,7 @@ func _process(dt: float) -> void:
 		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
 		hud_ammo.text = ""
 		hud_cross.visible = false
-		hud_hint.text = "F  Tushish    Space  Tormoz    N  Yomg‘irli tun    H  Signal    R  Radio"
+		hud_hint.text = "F  Tushish    N  Tun    B  Bo‘yoq    C  Kamera    R  Radio"
 	else:
 		arsenal.aim_dir = -Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
@@ -4250,6 +4276,20 @@ func _wet_shots(dir: String) -> void:
 		for i in 10:await tree.process_frame
 		await RenderingServer.frame_post_draw
 		vp.get_texture().get_image().save_jpg(lenses+"/drive.jpg",0.98)
+		coupe.toggle_club()
+		hud_layer.hide()
+		missions.hide()
+		for view_index in [1,2]:
+			drive_view=view_index
+			for i in 4:await tree.process_frame
+			await RenderingServer.frame_post_draw
+			vp.get_texture().get_image().save_png(lenses+"/club%d.png"%view_index)
+		daynight.set_mode(1)
+		weather.set_mode(2)
+		weather._snap()
+		for i in 5:await tree.process_frame
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(lenses+"/overcast.png")
 	print("WETSHOTS done")
 	tree.quit()
 

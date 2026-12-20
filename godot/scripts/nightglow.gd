@@ -180,6 +180,7 @@ func _update_streaks() -> void:
 
 ## every frame at night: the lights of the cars nearest the camera
 func step() -> void:
+	_wet_tyres()
 	if night <= 0.03 or not _built or not _car_pools.visible:
 		car_lit = 0
 		return
@@ -252,3 +253,40 @@ func step() -> void:
 	halos.visible_instance_count = nh
 	tails.visible_instance_count=nr
 	car_lit = np
+
+# Two widening spray fans per moving car. One draw, limited to nearby tyres.
+var _mist:MultiMeshInstance3D
+func _wet_tyres() -> void:
+	if not main.weather or main.weather.wet<0.12 or not main.cam:
+		if _mist:_mist.hide()
+		return
+	if not _mist:
+		var spray:=ShaderMaterial.new()
+		spray.shader=preload("res://shaders/tyre_mist.gdshader")
+		_mist=_mmi(_plane(),spray,36)
+	var mm:=_mist.multimesh
+	var i:=0
+	var vehicles:Array=[]
+	if main.car:vehicles.append(main.car)
+	vehicles.append_array(main.traffic.cars)
+	for vehicle in vehicles:
+		if i+2>mm.instance_count:break
+		if not is_instance_valid(vehicle) or not vehicle.visible:continue
+		var c:=vehicle as Node3D
+		var dist:=c.global_position.distance_to(main.cam.global_position)
+		if dist>63:continue
+		var pose:=c.get_global_transform_interpolated()
+		var speed:float=vehicle.speed if c is TrafficCar else vehicle.linear_velocity.dot(pose.basis.z)
+		if speed<4:continue
+		var strength:float=smoothstep(4.0,21.0,speed)*main.weather.wet*(1.0-smoothstep(38.0,63.0,dist))
+		var behind:=-pose.basis.z
+		var span:=1.15+minf(speed,48.0)*0.11
+		for sign_ in [-1,1]:
+			var start:=pose.origin+pose.basis.x*float(sign_)*float(vehicle.half_width)*0.81+behind*float(vehicle.length)*0.32+pose.basis.y*0.078
+			var fan:=behind*span+pose.basis.y*(0.32+0.69*strength)+pose.basis.x*float(sign_)*0.22
+			mm.set_instance_transform(i,Transform3D(Basis(pose.basis.x*1.12,pose.basis.y,fan),start+fan*0.5))
+			mm.set_instance_color(i,Color(0.65,0.72,0.79).lerp(Color(0.33,0.38,0.49),night))
+			mm.set_instance_custom_data(i,Color(strength,0.07*i,0,0))
+			i+=1
+	mm.visible_instance_count=i
+	_mist.visible=i>0

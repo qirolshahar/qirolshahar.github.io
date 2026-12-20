@@ -33,6 +33,7 @@ void fragment() {
 	col = mix(col, leaf_b * 1.25, speck * 0.35);
 	float fl = step(1.0 - flowers * 0.12, noise(wpos * 14.0 + 3.0)) * step(0.4, hgt);
 	col = mix(col, flower, fl);
+	col=mix(col,vec3(dot(col,vec3(0.26,0.62,0.12))),0.16);
 	ALBEDO = mix(col, col * vec3(0.66, 0.72, 0.9), night);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.2;
