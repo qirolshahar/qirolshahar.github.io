@@ -1,0 +1,61 @@
+name: Qirol gameplay capture
+on:
+  push:
+    branches: ['capture/qirol-city-gentra-20']
+    paths: ['.github/workflows/gameplay-capture.yml']
+permissions:
+  contents: read
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shot: [City, Gentra]
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      MOVE_CAM: back
+      RANGE_REELS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Prepare Godot
+        run: |
+          set -eo pipefail
+          curl -fsSL https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/engine.zip
+          unzip -q /tmp/engine.zip -d /tmp
+          mv /tmp/Godot_v4.4.1-stable_linux.x86_64 /tmp/engine
+          cd godot/tools
+          npm ci --no-audit --no-fund
+          node prep.mjs
+          cd ..
+          /tmp/engine --headless --import >/tmp/import.log 2>&1 || tail /tmp/import.log
+          mkdir /tmp/film /tmp/out
+          if ! command -v ffmpeg; then sudo apt-get update -qq && sudo apt-get install -y ffmpeg; fi
+      - name: Film city
+        if: matrix.shot == 'City'
+        run: |
+          set -eo pipefail
+          xvfb-run -a /tmp/engine --path godot --rendering-method gl_compatibility --audio-driver Dummy --windowed --resolution 960x540 --write-movie /tmp/film/walk.avi --fixed-fps 24 -- --moveshots 2>&1 | tee /tmp/out/walk.log
+          ffmpeg -loglevel error -sseof -22.2 -i /tmp/film/walk.avi -c:v libx264 -pix_fmt yuv420p -crf 17 -c:a aac -movflags +faststart /tmp/out/Qirol-City.mp4
+      - name: Film Gentra
+        if: matrix.shot == 'Gentra'
+        run: |
+          set -eo pipefail
+          xvfb-run -a /tmp/engine --path godot --rendering-method gl_compatibility --audio-driver Dummy --windowed --resolution 720x405 --fixed-fps 30 --script res://tools/range_shots.gd -- /tmp/film 2>&1 | tee /tmp/out/lab.log
+          i=0
+          for clip in /tmp/film/*.avi; do
+            i=$((i+1))
+            ffmpeg -loglevel error -i "$clip" -c:v libx264 -pix_fmt yuv420p -crf 17 -c:a aac -movflags +faststart "/tmp/out/Gentra-$i.mp4"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Qirol-${{ matrix.shot }}
+          path: /tmp/out
+          retention-days: 7
