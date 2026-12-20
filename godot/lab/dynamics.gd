@@ -1,8 +1,10 @@
 extends RefCounted
 ## SI units. Reduced-order rigid-body motion + irreversible crush zones.
 ## All vehicle and barrier parameters are estimates for gameplay, not factory data.
+# Lacetti 1.5 AT-6 catalogue proxy for the Gentra. Nominal 195/55 R15.
+const TYRE_RADIUS:=0.5*15.0*0.0254+0.195*0.55
 const CARS := [
-	["Gentra","chevrolet_gentra",1300.0,2.61,4.52,1.41,0.68,Color("171c21")],
+	["Gentra","chevrolet_gentra",1265.0,2.60,4.515,1.445,0.68,Color("171c21")],
 	["Cobalt","chevrolet_cobalt_2014",1160.0,2.62,4.48,1.51,0.70,Color("e5e8e8")],
 	["Nexia 2","daewoo_nexia_2",1080.0,2.52,4.48,1.47,0.67,Color("963027")],
 	["Malibu 2","chevrolet_malibu_2022",1530.0,2.83,4.93,1.45,0.62,Color("3a5267")],
@@ -43,11 +45,12 @@ var _hop_speed := 0.0
 var gravity := 9.80665
 var planet := 1
 var count := 5
-var mass := 1300.0
-var tare := 1300.0 # cargo changes inertia, not sheet metal stiffness
-var length_m := 4.52
-var roof := 1.41
-var wheelbase := 2.61
+var mass := 1265.0
+var rolling_radius:=0.32
+var tare := 1265.0 # cargo changes inertia, not sheet metal stiffness
+var length_m := 4.515
+var roof := 1.445
+var wheelbase := 2.60
 var cda := 0.68
 var mu := 0.96
 var t := 0.0
@@ -166,6 +169,7 @@ var frame_force := 0.0
 func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars := 5):
 	mode = test
 	vehicle = car
+	rolling_radius=TYRE_RADIUS if car==0 else 0.32
 	target = speed
 	planet = world
 	count = cars
@@ -382,7 +386,7 @@ func _rig(dt: float) -> void:
 			belt_speed = target / 3.6 * smoothstep(0.0,4.0,t)
 			var traction := clampf((belt_speed-_last_spin)*2200.0,-mu*mass*gravity,mu*mass*gravity)
 			_last_spin += traction / 62.0 * dt
-			wheel -= _last_spin * dt / 0.32
+			wheel -= _last_spin * dt / rolling_radius
 			machine += belt_speed * dt
 			force = traction
 			if t >= 7.0: _end("Lenta sinovi tugadi",0.0)
@@ -431,7 +435,7 @@ func _rig(dt: float) -> void:
 				crush.x=capture_depth[0]
 				pos.x=mover+length_m*0.5-crush.x
 				v.x=mover_v
-				wheel=maxf(0.0,pos.x)/0.32
+				wheel=maxf(0.0,pos.x)/rolling_radius
 			if broken >= count: _end("Tarkib bilan to‘qnashuv",0.85)
 		11:
 			var h := maxf(0.75,10.0-pos.y-roof)
@@ -464,7 +468,7 @@ func _loop(dt: float) -> void:
 	pos = Vector3(LOOP_START+RADIUS*sin(ring), RADIUS*(1.0-cos(ring)),0)
 	angle.z = ring
 	v = Vector3(cos(ring)*u,sin(ring)*u,0)
-	wheel -= u*dt/0.32
+	wheel -= u*dt/rolling_radius
 	if ring >= TAU:
 		angle.z = 0
 		pos.y = 0.0
@@ -574,7 +578,7 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 		if brake and absf(u)<0.12: u=0.0
 		v.x = u*cos(slope)
 		v.y = u*sin(slope)
-		wheel -= u*dt/0.32
+		wheel -= u*dt/rolling_radius
 		angle.z = lerpf(angle.z,slope,dt*12.0)
 		if mode==8:
 			spring_v += (-180.0*spring - 9.0*spring_v)*dt
@@ -726,15 +730,39 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 	if pos.x>1500 or pos.x< -24 or pos.y< -50: _end("Poligon chegarasi",0.0)
 	if t>2.2 and speed_mps()<0.08 and grounded: _end("To‘xtadi",0.3)
 
+# Integer time credit, in 1/100 of a motion tick. Presentation speed
+# changes only how many whole ticks run, never the integration interval.
+var _credit:=0
+var _motion_tick:=0
+var contact_ticks:=0
+var contact_impulse:=0.0
+var contact_steps:=PackedFloat64Array()
+const TRACE_COLS:=11
+
+func write_trace(file:FileAccess)->void:
+	file.store_line("elapsed_s,end_load_N,velocity_m_s,stroke_m,barrier_m,body_J,barrier_J,capacity_ratio,delta_momentum_Ns,unresolved_J,rebound_reserve_J")
+	for row in range(0,contact_steps.size(),TRACE_COLS):
+		var line:=PackedStringArray()
+		for col in TRACE_COLS:line.append("%.9f"%contact_steps[row+col])
+		file.store_csv_line(line)
+
+
 func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 	if done: return
 	_auto_slow=auto_slow
-	var dt := (0.22 if slow>0 else 1.0)/float(HZ*SUB)
+	var fixed:=mode in [1,3]
+	var ticks:=SUB
+	if fixed:
+		_credit+=SUB*(22 if slow>0 else 100)
+		ticks=_credit/100
+		_credit%=100
+	var dt := (0.22 if slow>0 and not fixed else 1.0)/float(HZ*SUB)
 	real_t+=1.0/HZ
 	slow=maxf(0.0,slow-1.0/HZ)
 	frame_peak=0.0
 	frame_force=0.0
-	for sub in SUB:
+	for sub in ticks:
+		_motion_tick+=1
 		# Switch the remaining substeps to slow motion on first drop contact.
 		if mode==4 and slow>0:dt=0.22/float(HZ*SUB)
 		t+=dt
@@ -745,12 +773,24 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		elif mode==4:
 			_drop(dt)
 		elif _folding:
-			_compress(dt)
+			if mode==1:
+				var incoming:=v.x
+				_compress(dt)
+				contact_ticks+=1
+				contact_impulse+=mass*(incoming-v.x)
+				# Store the complete load trace, independent of video sampling.
+				contact_steps.append_array(PackedFloat64Array([t-contact_time,force,v.x,crush.x,pad_x,absorbed,pad_j,section_factor,contact_impulse,unmodelled_j,0.5*mass*_rebound**2 if not _folding else 0.0]))
+			else:
+				_compress(dt)
 		elif ring>=0.0:
 			_loop(dt)
 		else:
 			_drive(dt,0.0 if mode==1 and contact_time>=0 else gas,turn,brake)
-		if pole==0 and mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
+		if fixed:
+			var stride:=2 if mode==1 else SUB
+			if _motion_tick%stride==0 and hits>0:_update_cage(stride)
+			_damage_parts()
+		if pole==0 and not (mode==1 and cage!=null) and mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
 			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
 		frame_peak=maxf(frame_peak,last_g)
 		frame_force=maxf(frame_force,absf(force))
@@ -759,8 +799,9 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		if finish_time>=0 and t>=finish_time:
 			done=true
 			break
-	_update_cage()
-	_damage_parts()
+	if not fixed:
+		_update_cage()
+		_damage_parts()
 	if real_t>=END:
 		done=true
 		if status=="": status="Vaqt tugadi"
@@ -787,7 +828,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 
 # The beam network follows the same load case the reduced-order model
 # resolves: barrier face or post profile, platen, floor and side loads.
-func _update_cage() -> void:
+func _update_cage(ticks:=SUB) -> void:
 	if cage==null: return
 	var front:=crush.x
 	var lanes:=PackedFloat32Array()
@@ -803,8 +844,14 @@ func _update_cage() -> void:
 			right=crush.z*0.5
 		else:
 			right=crush.z
-	cage.advance(front,lanes,crush.y,left,right,mode==9)
+	cage.advance(front,lanes,crush.y,left,right,mode==9,0.0,float(ticks)/(HZ*SUB))
 	if mode in [1,3]: section_factor=cage.resistance()
+	# Require rupture in the suspension bay to release a front wheel.
+	if mode==1 and pole==0 and crush.x>1.22 and cage.broken>=2 and _detachment.is_empty():
+		for side in 2:
+			if cage.mount_failed(side*(Cage.NZ-1)):
+				_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x),"side":side}
+				break
 	if mode==1 and cage.broken>=3 and crush.x>0.0:
 		for side in 2:
 			if not door_events[side].is_empty():continue
@@ -813,9 +860,9 @@ func _update_cage() -> void:
 				door_events[side]={"time":t,"p":pos,"a":angle,"speed":v.x,"ground":ground(pos.x)}
 
 func sample() -> Dictionary:
-	return {"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":solver.duration if solver else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":float(contact_ticks)/(HZ*SUB) if mode==1 else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
-		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
+		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*rolling_radius),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits,
 		"cage":cage.data.duplicate() if cage else PackedFloat32Array(),"cage_broken":cage.broken if cage else 0,"cage_max":cage.max_disp if cage else 0.0}
 

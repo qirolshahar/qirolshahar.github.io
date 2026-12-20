@@ -333,4 +333,10 @@ void fragment(){
 		if(lamp) EMISSION=vec3(0.81,0.92,1.0)*power*2.05;
 		if(brake_lamp) EMISSION=vec3(1.0,0.022,0.005)*power*(braking?3.6:0.13);
 	}
+#ifdef CABIN_GLASS
+	// The side panes and laminated windshield transmit the cabin behind them.
+	// Keep headlight covers, mirrors and the metal shell in the opaque pass.
+	float tint_alpha=side_pane?0.70:0.52;
+	ALPHA=clamp(tint_alpha+fres*0.31+split*0.48+damage*0.16,0.0,1.0);
+#endif
 }

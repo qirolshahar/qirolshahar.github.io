@@ -425,6 +425,8 @@ func _finish() -> void:
 		report.text+="\n−45 / 0 / +45 sm     %.0f / %.0f / %.0f mm"%[profile[2]*1000,profile[4]*1000,profile[6]*1000]
 	if d.padded or d.pole==4:
 		report.text+="\nTo‘siq  %.0f mm  /  %.1f kJ     Kuzov  %.0f mm"%[d.pad_x*1000,d.pad_j/1000,d.crush.x*1000]
+	if selected==1 and d.contact_ticks>0:
+		report.text+="\nYuklanish %.1f ms    /    Impuls %.2f kN·s"%[1000.0*d.contact_ticks/(D.HZ*D.SUB),d.contact_impulse/1000.0]
 	if d.unmodelled_j>1.0:
 		notice.text="Ezilish chegarasi oshdi. Modelga sig‘magan energiya   %.1f kJ"%(d.unmodelled_j/1000.0)
 	if auto_record:
@@ -604,6 +606,13 @@ func _csv() -> void:
 			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else "",str(s.load_s),str(s.eq_N)]))
 	f.close()
 	notice.text="CSV   ·   "+path
+	if selected==1 and d.contact_ticks>0 and not shot_mode:
+		var trace:=FileAccess.open(path.get_basename()+"-360Hz.csv",FileAccess.WRITE)
+		if trace:
+			d.write_trace(trace)
+			trace.close()
+			notice.text+="   + 360 Hz"
+		else:notice.text+="   ·   360 Hz fayli yozilmadi"
 
 func _capture() -> void:
 	if exporting:return

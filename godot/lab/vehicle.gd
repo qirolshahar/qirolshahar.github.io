@@ -1,5 +1,6 @@
 extends Node3D
 const D = preload("res://lab/dynamics.gd")
+const Parts=preload("res://lab/gentra_parts.gd")
 const Shell = preload("res://lab/body.gdshader")
 const Cage = preload("res://lab/cage.gd")
 var car_id := 0
@@ -72,33 +73,48 @@ func build(id: int,serial:=0) -> void:
 		first=false
 	body.scale=Vector3(length_m/box.size.x,roof/box.size.y,length_m/box.size.x)
 	body.position=-Vector3(box.get_center().x,box.position.y,box.get_center().z)*body.scale
+	if id==0:
+		var seat:=MeshInstance3D.new()
+		seat.mesh=Parts.upholstery()
+		body.add_child(seat)
+		seat.transform=body.transform.affine_inverse()
 	for part in body.get_children():
 		if not part is Node3D: continue
 		var part_name:=String(part.name)
+		if id==0 and part_name=="Body" and part is MeshInstance3D:
+			part.mesh=Parts.omit(part.mesh,"Tire")
 		if part_name.begins_with("W_"):
 			var original: Transform3D=Car._rel_xform(part,pivot)
 			var hub:=Node3D.new()
 			add_child(hub)
 			hub.position=original.origin
+			if id==0:
+				hub.position.x=signf(hub.position.x)*D.CARS[0][3]*0.5
+				hub.position.y=D.TYRE_RADIUS
 			var spinner:=Node3D.new()
+			var tyres:Array[ShaderMaterial]=[]
 			hub.add_child(spinner)
 			part.reparent(spinner,false)
-			var tyres:Array[ShaderMaterial]=[]
 			part.transform=Transform3D(original.basis,Vector3.ZERO)
+			if id==0 and part is MeshInstance3D:
+				part.mesh=Parts.omit(part.mesh,"Tire")
+				part.scale=Vector3(0.742,0.742,0.77)
+				var rubber:=MeshInstance3D.new()
+				rubber.mesh=Parts.rubber(D.TYRE_RADIUS)
+				var finish_rubber:=ShaderMaterial.new()
+				finish_rubber.shader=preload("res://lab/tyre.gdshader")
+				finish_rubber.set_shader_parameter("grain",grain)
+				finish_rubber.set_shader_parameter("radius",D.TYRE_RADIUS)
+				finish_rubber.set_shader_parameter("half_width",0.0975)
+				rubber.material_override=finish_rubber
+				tyres.append(finish_rubber)
+				spinner.add_child(rubber)
+				Parts.brakes(spinner,signf(hub.position.z))
 			for mesh in Car._meshes(part):
 				var wheel_mesh:=mesh as MeshInstance3D
 				for surface in wheel_mesh.mesh.get_surface_count():
 					var material:=wheel_mesh.mesh.surface_get_material(surface) as StandardMaterial3D
 					if not material or material.resource_name not in ["Rim","Tire","Brake_Disc"]:continue
-					if material.resource_name=="Tire" and id==0:
-						var tyre:=ShaderMaterial.new()
-						tyre.shader=preload("res://lab/tyre.gdshader")
-						tyre.set_shader_parameter("grain",grain)
-						tyre.set_shader_parameter("radius",wheel_mesh.get_aabb().size.y*0.5)
-						tyre.set_shader_parameter("half_width",wheel_mesh.get_aabb().size.z*0.5)
-						tyres.append(tyre)
-						wheel_mesh.set_surface_override_material(surface,tyre)
-						continue
 					var finish:=material.duplicate() as StandardMaterial3D
 					if material.resource_name=="Tire":
 						finish.metallic=0.0
@@ -106,6 +122,7 @@ func build(id: int,serial:=0) -> void:
 						finish.roughness=0.86
 						finish.albedo_color=Color("262524")
 					else:
+						finish.albedo_color=Color("575b5f") if id==0 else finish.albedo_color
 						finish.metallic=0.88
 						finish.roughness=0.24 if material.resource_name=="Rim" else 0.41
 					wheel_mesh.set_surface_override_material(surface,finish)
@@ -123,7 +140,7 @@ func build(id: int,serial:=0) -> void:
 				var paint:=key in ["Body","Body_Alt","Body_Black"]
 				var glass: bool=("Glass" in key or key=="Tint_Black") and not "Mirror" in key
 				var mat:=ShaderMaterial.new()
-				mat.shader=Shell
+				mat.shader=Parts.glazing(Shell) if id==0 and key=="Tint_Black" else Shell
 				mat.set_shader_parameter("panorama",panorama)
 				mat.set_shader_parameter("grain",grain)
 				mat.set_shader_parameter("brake_lamp",key=="Lamp_Red")
@@ -251,8 +268,9 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		var tyre_id:=(0 if item[2] else 2)+(1 if base.z>0 else 0)
 		var loss:float=s.get("pressure_loss",Vector4.ZERO)[tyre_id] if not duplicate_car else 0.0
 		var rolling:Node3D=item[3]
-		rolling.rotation.z=s.w*0.32/maxf(0.23,base.y)
-		var flat:=0.0 if inverted or (loose and item[2] and not detached) else 1.0-smoothstep(0.02,0.21,absf(s.p.y-s.ground))
+		rolling.rotation.z=s.w if car_id==0 else s.w*0.32/maxf(0.23,base.y)
+		var released:bool=loose and item[2] and not detached and (not event.has("side") or event.side==tyre_id)
+		var flat:=0.0 if inverted or released else 1.0-smoothstep(0.02,0.21,absf(s.p.y-s.ground))
 		if s.mode in [2,7]:flat=0.0
 		if not item[4].is_empty():
 			hub.position.y-=flat*(0.028+loss*0.195)*base.y
@@ -282,10 +300,10 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			hub.rotation.x+=clampf(knuckle.z*0.45+signf(base.z)*knuckle.w*0.06,-0.16,0.16)
 			hub.rotation.y+=clampf(-knuckle.x*0.15*signf(base.z),-0.2,0.2)
 		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
-		if loose and item[2] and not detached:
+		if released:
 			detached=true
 			var attach:=base-Vector3(event.d.x*0.61,base.y*minf(0.61,event.d.y/roof),0)
-			var velocity:=Vector3(clampf(event.v.x*0.42,-10,14)-2.3,4.8,3.8)
+			var velocity:=Vector3(clampf(event.v.x*0.24,-6,8)-1.4,1.85,signf(base.z)*2.35)
 			var radius:=maxf(base.y,0.27)
 			hub.global_position=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
 			hub.rotation.x+=minf(age,1.55)*4.0

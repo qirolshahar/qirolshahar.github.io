@@ -672,7 +672,7 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 			pose.d=Vector3(depth,0,0)
 			pose.p=Vector3(x,0.16,0)
 			pose.a=Vector3(0,PI,0)
-			pose.w=maxf(0.0,x-(i+1)*6.5)/0.32
+			pose.w=maxf(0.0,x-(i+1)*6.5)/sim.rolling_radius
 			train[i].pose(pose,Vector3.ZERO,true)
 			packed_end=x+sim.length_m*0.5
 	if mode==16:

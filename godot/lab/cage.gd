@@ -46,8 +46,8 @@ const HZ := 60.0
 ## Furthest a contact face moves into the body per frame (m).
 const MAX_STEP := 0.12
 
-var length_m := 4.52
-var roof := 1.41
+var length_m := 4.515
+var roof := 1.445
 var width := 1.725
 var spacing := Vector3.ONE
 var origin := Vector3.ZERO
@@ -85,7 +85,7 @@ static func uses(car: int) -> bool:
 static func index(ix: int, iy: int, iz: int) -> int:
 	return (ix * NY + iy) * NZ + iz
 
-func _init(car := 0, length := 4.52, height := 1.41) -> void:
+func _init(car := 0, length := 4.515, height := 1.445) -> void:
 	length_m = length
 	roof = height
 	width = WIDTH[car]
@@ -119,7 +119,7 @@ func _init(car := 0, length := 4.52, height := 1.41) -> void:
 				total += weight
 				lock.append(0)
 	for m in masses:
-		inv_mass.append(total / (1300.0 * m))
+		inv_mass.append(total / (1265.0 * m))
 	for a in N:
 		var ai := _coords(a)
 		for b in range(a + 1, N):
@@ -200,7 +200,7 @@ func _beam(a: int, b: int, ai: Vector3i, bi: Vector3i) -> void:
 ## hammer at mid-length instead of a full-length wall; rise: the sills and
 ## floor pan driven up by the wheels on a drop (the roof holds, the car is
 ## lowered onto its collapsed floor by the caller).
-func advance(front: float, profile: PackedFloat32Array, platen: float, left: float, right: float, local_side := false, rise := 0.0) -> void:
+func advance(front: float, profile: PackedFloat32Array, platen: float, left: float, right: float, local_side := false, rise := 0.0, elapsed := 1.0/HZ) -> void:
 	var goal := PackedFloat32Array([front, platen, left, right, 1.0 if local_side else 0.0, rise])
 	goal.append_array(profile)
 	if goal == _key and not _moving:
@@ -221,8 +221,8 @@ func advance(front: float, profile: PackedFloat32Array, platen: float, left: flo
 	_key[4] = goal[4]
 	var key := _key
 	_set_anchors(key[0] > 0.0 or not profile.is_empty(), key[1] > 0.0, key[2], key[3], key[5] > 0.0)
-	var steps := clampi(ceili(jump / 0.035), SUBSTEPS, 4)
-	var h := 1.0 / (HZ * steps)
+	var steps := clampi(ceili(jump / 0.035), maxi(1,roundi(elapsed*HZ*SUBSTEPS)), 4)
+	var h := elapsed / steps
 	var travel := 0.0
 	var lanes := PackedFloat32Array()
 	lanes.resize(profile.size())
@@ -238,7 +238,7 @@ func advance(front: float, profile: PackedFloat32Array, platen: float, left: flo
 			_solve_beams(h)
 			if it==ITERATIONS-1 and max_disp>0.55:self_contact()
 			_contacts(lerpf(was[0], key[0], t), lanes, lerpf(was[1], key[1], t), lerpf(was[2], key[2], t), lerpf(was[3], key[3], t), local_side, lerpf(was[5], key[5], t))
-			_stack(key[0] > 0.0 or not profile.is_empty(), key[1] > 0.0, key[2] > 0.0, key[3] > 0.0)
+			_stack(key[0] > 0.0 or not profile.is_empty(), key[1] > 0.0, key[2] > 0.0, key[3] > 0.0, lerpf(was[2],key[2],t),lerpf(was[3],key[3],t))
 		_plastic()
 		for i in N:
 			travel = maxf(travel, pos[i].distance_squared_to(prev[i]))
@@ -355,7 +355,7 @@ func _contacts(front: float, profile: PackedFloat32Array, platen: float, left: f
 ## Crushed metal piles up in the order it was hit: a station never passes
 ## the one in front of it, a column never passes the one beside it. The
 ## beams do most of this; the pass catches what a few iterations miss.
-func _stack(front: bool, platen: bool, left: bool, right: bool) -> void:
+func _stack(front: bool, platen: bool, left: bool, right: bool, wall_l:float, wall_r:float) -> void:
 	var gx := spacing.x * 0.1
 	var gy := spacing.y * 0.1
 	var gz := spacing.z * 0.1
@@ -393,6 +393,14 @@ func _stack(front: bool, platen: bool, left: bool, right: bool) -> void:
 				var i := index(ix, 1, iz)
 				var limit := pos[index(ix, 2, iz)].y - gy
 				if pos[i].y > limit: pos[i].y = maxf(limit, pos[index(ix, 0, iz)].y + gy)
+	if left and right:
+		# Project every column into the feasible interval, reserving space
+		# for all neighbours. Outer columns can otherwise swap under shear.
+		for i in N:
+			var column:=i%NZ
+			var lo:=-width*0.5+wall_l+column*gz
+			var hi:=width*0.5-wall_r-(NZ-1-column)*gz
+			pos[i].z=clampf(pos[i].z,lo,hi)
 	if left:
 		for ix in NX:
 			for iy in NY:
@@ -611,3 +619,14 @@ func pillar_failed(column:int) -> bool:
 				count+=1
 				break
 	return count>=3
+
+func mount_failed(column:int)->bool:
+	var failed:=0
+	for j in ba.size():
+		if alive[j] or yield_strain[j]<=0:continue
+		for id in [ba[j],bb[j]]:
+			var c:=_coords(id)
+			if c.x==NX-2 and c.y<NY-1 and c.z==column:
+				failed+=1
+				break
+	return failed>=2
