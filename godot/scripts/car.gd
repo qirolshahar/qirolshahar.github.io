@@ -26,6 +26,7 @@ var _drive_force := 0.0
 var _brk_now := 0.0            ## brake pressure as it builds up and lets go
 var handbraking := false
 var _mis: Array = []
+var _far: MeshInstance3D = null      ## the one-draw copy shown from far away (attach_far)
 static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glow, headlights are on
 static var head_mats: Array = []        ## every headlight material, lit together at dusk
 static var _head_cache := {}
@@ -52,6 +53,7 @@ static func create(id: String, paint := -1, color := Color(0, 0, 0, 0), dress :=
 	c.livery = dress
 	Livery.dress(c, m, dress, id)
 	CarDamage.attach(c)
+	Car.link_far(c._far, c._mis)
 	return c
 
 
@@ -77,6 +79,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		if ch is Node3D and ch.name.begins_with("W_"):
 			wheel_nodes.append(ch)
 	tune_materials(model, color, self)
+	_far = Car.attach_far(model, model_id, color, _mis)
 	_door = model.get_node_or_null("D_L") as Node3D
 	if _door:
 		_door_rest = _door.basis
@@ -182,6 +185,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 
 static func _meshes(n: Node) -> Array:
 	var out: Array = []
+	if n.name == &"Far":
+		return out   # the far copy is not part of the car's own model
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
 		out.append(n)
 	for ch in n.get_children():
@@ -201,6 +206,72 @@ static func _rel_xform(n: Node, ancestor: Node) -> Transform3D:
 
 
 static var _mat_cache := {}
+## past this many metres a car is drawn as its one-draw far copy (cars_far/, tools/make_car_proxies.gd)
+const FAR_FROM := 32.0
+static var far_on := OS.get_environment("QS_NOFAR") == ""
+static var _far_mats := {}
+
+
+## the far copy of a car's model under its model node; the full model's parts are drawn only closer than FAR_FROM
+## (the far copy is their visibility parent, so the swap happens at one distance for the whole car)
+static func attach_far(model: Node3D, id: String, paint: Color, meshes: Array) -> MeshInstance3D:
+	if not far_on:
+		return null
+	var path := "res://cars_far/" + id.get_file() + ".res"
+	if not ResourceLoader.exists(path):
+		return null
+	var mesh := load(path) as Mesh
+	if mesh == null:
+		return null
+	var p := MeshInstance3D.new()
+	p.name = "Far"
+	p.mesh = mesh
+	p.material_override = far_mat(paint)
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_range_begin = FAR_FROM
+	p.visibility_range_begin_margin = 3.0
+	p.visibility_range_end = draw_range
+	p.visibility_range_end_margin = 20.0
+	model.add_child(p)
+	link_far(p, meshes)
+	return p
+
+
+## (again) after parts were moved under other nodes: each part's way to the far copy
+static func link_far(far: MeshInstance3D, meshes: Array) -> void:
+	if far == null or not is_instance_valid(far):
+		return
+	for mi in meshes:
+		if is_instance_valid(mi):
+			(mi as Node3D).visibility_parent = (mi as Node).get_path_to(far)
+
+
+## no far copy any more (the car is dented or burnt and must look it from everywhere)
+static func detach_far(far: MeshInstance3D, meshes: Array) -> void:
+	if far == null or not is_instance_valid(far):
+		return
+	for mi in meshes:
+		if is_instance_valid(mi):
+			(mi as Node3D).visibility_parent = NodePath()
+	far.queue_free()
+
+
+static func far_mat(paint: Color) -> ShaderMaterial:
+	var key := paint.to_html()
+	if not _far_mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/car_far.gdshader")
+		m.set_shader_parameter("paint", paint)
+		m.set_shader_parameter("night", night_k)
+		_far_mats[key] = m
+	return _far_mats[key]
+
+
+## dusk and dawn: the far copies' lamps glow with the near cars' lamps
+static func far_night(n: float) -> void:
+	for m in _far_mats.values():
+		(m as ShaderMaterial).set_shader_parameter("night", n)
+
 static var draw_range := 260.0
 static var grip_k := 1.0           ## less grip on wet roads (set by Weather)   ## how far cars are drawn (shorter on weak PCs)
 
@@ -472,6 +543,8 @@ func repair() -> void:
 ## a new colour from the workshop
 func repaint(c: Color) -> void:
 	paint_color = c
+	if _far and is_instance_valid(_far):
+		_far.material_override = Car.far_mat(c)
 	_own_mats.clear()
 	_dmg_level = 0
 	for mi in _mis:
@@ -485,6 +558,9 @@ func repaint(c: Color) -> void:
 
 
 func _damage_look() -> void:
+	if _far and damage > 0.02:
+		Car.detach_far(_far, _mis)
+		_far = null
 	# smoke from the bonnet from about half way
 	var ew := maxf(engine_wear, damage * 0.6)
 	if ew >= 0.45:
@@ -597,6 +673,8 @@ func set_shadow(on: bool) -> void:
 	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for mi in _mis:
 		(mi as GeometryInstance3D).cast_shadow = mode
+	if _far and is_instance_valid(_far):
+		_far.cast_shadow = mode
 
 # Temporary race finish. Each car owns its materials, with the original
 # shared gloss pass last. The decal follows the actual deformed vertices.
