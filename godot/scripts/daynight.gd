@@ -192,6 +192,7 @@ func apply(force: bool) -> void:
 	Car.night_k = night
 	for hm in Car.head_mats:
 		(hm as StandardMaterial3D).emission_energy_multiplier = night * 5.0
+	Car.far_night(night)
 	glow.set_night(night)
 	_place_lights()
 

@@ -117,6 +117,16 @@ var _frame_sum := 0.0
 var _hitch_q := false
 var _hp := 0.0
 var _hph := 0.0
+## --hitch: microseconds spent in each part of the loop, so a slow frame can be traced to its cause
+var prof := {}
+var _prof_on := false
+
+
+func _pt(key: String, t0: int) -> int:
+	var now := Time.get_ticks_usec()
+	if _prof_on:
+		prof[key] = int(prof.get(key, 0)) + (now - t0)
+	return now
 
 
 func _ready() -> void:
@@ -1702,22 +1712,28 @@ func _physics_process(dt: float) -> void:
 		hero.cam_yaw = cam_yaw
 		_prev_speed = 0.0
 	_phase = "physics: traffic"
+	var pt := Time.get_ticks_usec()
 	if cam and not _warming:
 		# the traffic keeps clear of police cars standing in the road as of any parked car
 		var stand: Array = cars if police.units.is_empty() else cars + police.street_cars()
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, stand)
+		pt = _pt("traffic", pt)
 		buses.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z)
+		pt = _pt("buses", pt)
 		if ring_traffic:
 			ring_traffic.step(dt, car.global_position if car else hero.global_position, car)
 		if mtn_traffic:
 			mtn_traffic.focus_body = hero
 			mtn_traffic.step(dt, car.global_position if car else hero.global_position, car)
+		pt = _pt("ring+mountain", pt)
 	_phase = "physics: police"
 	if not _warming:
 		police.step(dt)
+	pt = _pt("police", pt)
 	_phase = "physics: drivers"
 	if not _warming:
 		_step_drivers(dt)
+	pt = _pt("drivers", pt)
 	_phase = "physics: parked cars"
 	# parked cars wake up when something comes near, and freeze again once they are far and still
 	var focus := car.global_position if car else hero.global_position
@@ -1734,6 +1750,7 @@ func _physics_process(dt: float) -> void:
 		elif not c.freeze and d > 60.0 and c.linear_velocity.length() < 0.2:
 			c.idle()
 			c.freeze = true
+	_pt("parked", pt)
 
 
 func _process(dt: float) -> void:
@@ -1817,16 +1834,20 @@ func _process(dt: float) -> void:
 		var hp := int(round((1.0 - car.damage) * 100.0))
 		hud_car_hp.text = "Mashina holati: %d%%" % hp + ("   ·   Motor %d/3" % engine_level if engine_level > 0 else "")
 		hud_car_hp.modulate = Color(1, 1, 1) if hp > 60 else (Color(1.0, 0.8, 0.35) if hp > 30 else Color(1.0, 0.45, 0.4))
+		var ait := Time.get_ticks_usec()
 		arsenal.tick(dt, false)
 		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
+		_pt("arsenal+interiors", ait)
 		hud_ammo.text = ""
 		hud_cross.visible = false
 		hud_hint.text = "F  Tushish    N  Tun    B  Bo‘yoq    C  Kamera    R  Radio"
 	else:
 		arsenal.aim_dir = -Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
+		var ait := Time.get_ticks_usec()
 		arsenal.tick(dt, not menu.visible and not arsenal.stowed)
 		interiors.tick(dt, hero.global_position, arsenal.aim_from, arsenal.aim_dir if arsenal.aiming and arsenal.kind != 0 else Vector3.ZERO)
+		_pt("arsenal+interiors", ait)
 		hero.aim_lock = arsenal.aiming
 		_aim_k = move_toward(_aim_k, 1.0 if arsenal.aiming else 0.0, dt * 5.0)
 		var ak := _aim_k * _aim_k * (3.0 - 2.0 * _aim_k)
@@ -1923,15 +1944,21 @@ func _process(dt: float) -> void:
 			var facing := Vector3.FORWARD.rotated(Vector3.UP, hero.yaw)
 			_contact.basis = Basis.looking_at(facing.slide(up).normalized(), up)
 			_contact.position = up * 0.027
+	var _t_daynight := Time.get_ticks_usec()
 	daynight.step(dt)
+	_pt("daynight", _t_daynight)
+	var _t_weather := Time.get_ticks_usec()
 	weather.step(dt)
+	_pt("weather", _t_weather)
 	if photo_lens==0 and _sharpen:
 		var grade:=_sharpen.material as ShaderMaterial
 		grade.set_shader_parameter("dusk",daynight.night)
 		grade.set_shader_parameter("rain",weather.wet)
 		grade.set_shader_parameter("moving",smoothstep(12.0,46.0,car.linear_velocity.length()) if car else 0.0)
 		grade.set_shader_parameter("soft_lights",quality>=1)
+	var _t_sound := Time.get_ticks_usec()
 	sound.step(dt)
+	_pt("sound", _t_sound)
 	radio.step(dt, car != null)
 	voices.step(dt)
 	hud_clock.text = daynight.clock_text() if time_mode == 0 else ""
@@ -1954,7 +1981,9 @@ func _process(dt: float) -> void:
 		_big_t -= dt
 		if _big_t <= 0.0:
 			hud_big.text = ""
+	var _t_governor := Time.get_ticks_usec()
 	_governor(dt)
+	_pt("governor", _t_governor)
 
 
 func show_msg(t: String, secs := 5.0) -> void:
@@ -5125,7 +5154,14 @@ func _hitch() -> void:
 	var tree := get_tree()
 	for i in 60:
 		await tree.process_frame
+	if OS.get_environment("HITCH_MODE") == "census":
+		_census()
+		return
 	var shoot := OS.get_environment("HITCH_MODE") == "shoot"
+	_prof_on = true
+	prof.clear()
+	var _tc0: int = traffic.us_cars
+	var _tp0: int = traffic.us_peds
 	if OS.get_environment("HITCH_MODE") == "jack":
 		for k in 4:
 			var t: TrafficCar = null
@@ -5205,12 +5241,23 @@ func _hitch() -> void:
 			car.global_transform.basis = Basis(Vector3.UP, randf() * TAU)
 			car.reset_physics_interpolation()
 		var sky0 := DayNight.sky_updates
+		var cars0 := cars.size()
+		var drv0 := drivers.size()
+		var prof0 := prof.duplicate()
+		var tu0: int = traffic.us_cars + traffic.us_peds
 		await tree.process_frame
+		var top := ""
+		var topv := 0
+		for pk2 in prof:
+			var dv: int = int(prof[pk2]) - int(prof0.get(pk2, 0))
+			if dv > topv:
+				topv = dv
+				top = pk2
 		var now := Time.get_ticks_usec()
 		times.append((now - last) / 1000.0)
 		_hp += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 		_hph += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
-		marks.append(("sky " if DayNight.sky_updates != sky0 else "") + ("quality " if _hitch_q else ""))
+		marks.append(("sky " if DayNight.sky_updates != sky0 else "") + ("quality " if _hitch_q else "") + ("new-car " if cars.size() != cars0 else "") + ("driver " if drivers.size() != drv0 else "") + "top=%s %.1fms dmg=%.2f v=%.1f" % [top, topv / 1000.0, car.damage if car else 0.0, car.linear_velocity.length() if car else 0.0])
 		_hitch_q = false
 		last = now
 	Input.action_release("move_fwd")
@@ -5228,6 +5275,12 @@ func _hitch() -> void:
 		" pairs=", Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS), " islands=", Performance.get_monitor(Performance.PHYSICS_3D_ISLAND_COUNT))
 	if shoot:
 		print("HITCH shoot stars=", police.stars, " units=", police.units.size(), " officers=", police.officers.size(), " ammo=", arsenal.loaded, arsenal.spare)
+	prof["traffic: cars"] = traffic.us_cars - _tc0
+	prof["traffic: people"] = traffic.us_peds - _tp0
+	var pk: Array = prof.keys()
+	pk.sort_custom(func(a, b): return prof[a] > prof[b])
+	for k in pk:
+		print("HITCH part %-18s %.3f ms/frame" % [k, prof[k] / 1000.0 / n])
 	print("HITCH summary frames=", times.size(), " median_ms=", snappedf(med, 0.1), " p99_ms=", snappedf(p99, 0.1),
 		" worst_ms=", snappedf(sorted[-1], 0.1), " spikes=", spikes, " sky_updates=", DayNight.sky_updates)
 	tree.quit()
@@ -5258,6 +5311,9 @@ func _measure() -> void:
 					(hn as Node3D).visible = false
 					print("HIDDEN ", hm.resource_name, " ", hm.get_aabb().size)
 	var spots := [["corner", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12], ["avenue", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05]]
+	if OS.get_environment("MEASURE_DRAWS") != "":
+		await _measure_draws()
+		return
 	if OS.get_environment("MEASURE_SPLIT") != "":
 		await _measure_split(spots)
 		return
@@ -6437,3 +6493,116 @@ func _move_shots() -> void:
 		Input.action_release(a)
 	print("MOVESHOTS done t=%.1f anim=%s" % [t_all, "loco" if hero.loco else ("mm" if hero.mm else "none")])
 	tree.quit()
+
+
+## --hitch with HITCH_MODE=census: what the camera would draw at the start spot, grouped by owner, so the
+## heavy groups can be found without a GPU (draw = one mesh surface in view within its draw range)
+func _census() -> void:
+	var cpos := cam.global_position
+	var planes := cam.get_frustum()
+	var groups := {}
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		if not (n is GeometryInstance3D) or not (n as Node3D).is_visible_in_tree():
+			continue
+		var gi := n as GeometryInstance3D
+		var aabb := gi.global_transform * gi.get_aabb()
+		var c := aabb.get_center()
+		var r := aabb.size.length() * 0.5
+		var inside := true
+		for pl in planes:
+			if pl.distance_to(c) > r:
+				inside = false
+				break
+		if not inside:
+			continue
+		var d := cpos.distance_to(c) - r
+		if gi.visibility_range_end > 0.0 and d > gi.visibility_range_end:
+			continue
+		if gi.visibility_range_begin > 0.0 and d < gi.visibility_range_begin:
+			continue
+		var surf := 1
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+			surf = (n as MeshInstance3D).mesh.get_surface_count()
+		elif n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh and (n as MultiMeshInstance3D).multimesh.mesh:
+			surf = (n as MultiMeshInstance3D).multimesh.mesh.get_surface_count()
+		var owner_n: Node = n
+		var key := ""
+		while owner_n != null and owner_n != self:
+			if owner_n.get_script() != null:
+				key = (owner_n.get_script() as Script).resource_path.get_file()
+				break
+			owner_n = owner_n.get_parent()
+		key += " " + n.get_class() + (" shadow" if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF else "")
+		if OS.get_environment("CENSUS_MESH") != "" and n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh:
+			var mmx := (n as MultiMeshInstance3D).multimesh
+			key += " %s n=%d" % [(mmx.mesh.resource_path.get_file() + mmx.mesh.resource_name) if mmx.mesh else "-", mmx.visible_instance_count if mmx.visible_instance_count >= 0 else mmx.instance_count]
+		if not groups.has(key):
+			groups[key] = [0, 0]
+		groups[key][0] += 1
+		groups[key][1] += surf
+	var ks: Array = groups.keys()
+	ks.sort_custom(func(a, b): return groups[a][1] > groups[b][1])
+	var tot := 0
+	for k in ks:
+		tot += groups[k][1]
+		print("CENSUS %5d draws %5d nodes  %s" % [groups[k][1], groups[k][0], k])
+	print("CENSUS total draws ", tot)
+	get_tree().quit()
+
+
+## godot -- --measure with MEASURE_DRAWS=1: draw calls of the camera pass that each kind of thing costs at the
+## first spot, found by hiding one kind at a time (occlusion and draw ranges included, unlike the census)
+func _measure_draws() -> void:
+	var groups := {}
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		if not (n is GeometryInstance3D) or not (n as Node3D).visible:
+			continue
+		var key := ""
+		var o: Node = n
+		while o != null and o != self:
+			if o.get_script() != null:
+				key = (o.get_script() as Script).resource_path.get_file()
+				break
+			o = o.get_parent()
+		if n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh and (n as MultiMeshInstance3D).multimesh.mesh:
+			var mm := (n as MultiMeshInstance3D).multimesh
+			key += " MM " + (mm.mesh.resource_path.get_file() + mm.mesh.resource_name if (mm.mesh.resource_path + mm.mesh.resource_name) != "" else "surf%d" % mm.mesh.get_surface_count())
+		else:
+			key += " " + n.get_class()
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(n)
+	var vp := get_viewport()
+	var spot := City.lift(Vector3(11.0, 0.18, 24.0))
+	hero.global_position = spot
+	hero.reset_physics_interpolation()
+	cam_yaw = 0.0
+	cam_pitch = 0.12
+	quality = 0
+	shadows = OS.get_environment("MEASURE_DRAWS") == "2"
+	_apply_quality()
+	for i in 10:
+		await get_tree().process_frame
+	var base := vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	var rows := []
+	for k in groups:
+		for nd in groups[k]:
+			nd.visible = false
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var t := vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		for nd in groups[k]:
+			nd.visible = true
+		if base - t > 0:
+			rows.append([base - t, k, (groups[k] as Array).size()])
+	rows.sort_custom(func(a, b): return a[0] > b[0])
+	print("DRAWS base=", base)
+	for r in rows.slice(0, 45):
+		print("DRAWS %4d  %s  x%d" % [r[0], r[1], r[2]])
+	get_tree().quit()

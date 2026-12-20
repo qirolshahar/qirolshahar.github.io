@@ -105,6 +105,8 @@ func repair() -> void:
 	_glass.clear()
 	_glass_done = false
 	_parts.clear()
+	_building = {}
+	_parts_next = []
 	_ends.clear()
 	_lamps.clear()
 	_hits.clear()
@@ -267,19 +269,25 @@ func _process(dt: float) -> void:
 	if _state != 2:
 		_swing(dt)
 		return
-	if _work.is_empty() and not _hits.is_empty():
+	if not _parts_next.is_empty():
+		# glass, wheels, door and engine of last frame's knock: a frame later, so one crash is not all one frame's work
+		_parts_hit(_parts_next[0], _parts_next[1])
+		_parts_next = []
+	elif _work.is_empty() and not _hits.is_empty():
 		var h: Array = _hits.pop_front()
 		if float(h[1]) >= 4.5:              # a parking knock leaves no mark
 			_start_dent(h[0], h[1])
 		_tear(h[0], h[1])
-		_parts_hit(h[0], h[1])
+		_parts_next = [h[0], h[1]]
 	var budget := BUDGET
 	while budget > 0 and not _work.is_empty():
 		budget -= (_crumple_step(_work[0], budget) if (_work[0] as Array).size() > 8 else _dent_step(_work[0], budget))
 		if int(_work[0][3]) >= (_work[0][2] as PackedInt32Array).size():
 			_work.pop_front()
 	_rebuild_t -= dt
-	if _work.is_empty() and _rebuild_t <= 0.0:
+	if not _building.is_empty():
+		_rebuild_step()
+	elif _work.is_empty() and _rebuild_t <= 0.0:
 		for part in _parts:
 			if part.dirty:
 				_rebuild(part)
@@ -358,12 +366,30 @@ func _dent_step(w: Array, budget: int) -> int:
 	return maxi(end - from, 1)
 
 
+## the dented part as a new mesh. A big part (a whole body of several surfaces) is built a surface a frame and shown
+## once whole, so a crash does not freeze the game for the time it takes to build all of it at once.
+var _building := {}
+var _parts_next: Array = []
+
+
 func _rebuild(part: Dictionary) -> void:
 	part.dirty = false
+	_building = {"part": part, "am": ArrayMesh.new(), "keep": [], "si": 0}
+	_rebuild_step()
+
+
+func _rebuild_step() -> void:
+	var part: Dictionary = _building.part
 	var m: MeshInstance3D = part.mi
-	var am := ArrayMesh.new()
-	var keep: Array = []
-	for si in part.surfs.size():
+	if not is_instance_valid(m):
+		_building = {}
+		return
+	var am: ArrayMesh = _building.am
+	var keep: Array = _building.keep
+	# up to about 6000 vertices a frame, at least one surface
+	var done := 0
+	while int(_building.si) < part.surfs.size() and (done == 0 or done < 6000):
+		var si: int = _building.si
 		var sf: Dictionary = part.surfs[si]
 		var arr: Array = (sf.arrays as Array).duplicate()
 		arr[Mesh.ARRAY_VERTEX] = sf.pos
@@ -375,9 +401,14 @@ func _rebuild(part: Dictionary) -> void:
 		if sf.omat:
 			am.surface_set_material(si, sf.omat)
 		keep.append(sf.bmat if sf.has("bmat") else m.get_surface_override_material(si))
+		done += (sf.pos as PackedVector3Array).size()
+		_building.si = si + 1
+	if int(_building.si) < part.surfs.size():
+		return
 	m.mesh = am
 	for si in keep.size():
 		m.set_surface_override_material(si, keep[si])
+	_building = {}
 
 
 # ---------------------------------------------------------------- bumpers and headlights
@@ -413,30 +444,50 @@ func _tear(p: Vector3, s: float) -> void:
 
 
 ## cut the triangles that match from the body copy and give them back as a mesh of their own (car frame)
-func _cut(test: Callable) -> ArrayMesh:
+## the triangles of the outer surfaces that lie wholly inside the box lo..hi (car frame), taken out of the car
+## and returned as a mesh of their own. keep(sf) says which surfaces to look at. A plain box test in one loop:
+## a body has 100 000 or more triangles, and a call per corner froze the game for a tenth of a second.
+func _cut(keep: Callable, lo: Vector3, hi: Vector3) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	var out := ArrayMesh.new()
 	var any := false
+	var lx := lo.x
+	var ly := lo.y
+	var lz := lo.z
+	var hx := hi.x
+	var hy := hi.y
+	var hz := hi.z
 	for part in _parts:
 		for si in part.surfs.size():
 			var sf: Dictionary = part.surfs[si]
-			if not test.call(sf, null):
+			if not keep.call(sf):
 				continue
 			var idx: PackedInt32Array = sf.idx
 			var cpos: PackedVector3Array = sf.cpos
 			if idx.is_empty():
 				continue
+			# which vertices are in the box, once each
+			var inside := PackedByteArray()
+			inside.resize(cpos.size())
+			var some := false
+			for i in cpos.size():
+				var p := cpos[i]
+				if p.x > lx and p.x < hx and p.y > ly and p.y < hy and p.z > lz and p.z < hz:
+					inside[i] = 1
+					some = true
+			if not some:
+				continue
 			var tri := PackedVector3Array()
 			var keep_idx := idx
 			var n := idx.size()
 			for t in range(0, n - 2, 3):
-				var a := cpos[idx[t]]
-				var b := cpos[idx[t + 1]]
-				var c := cpos[idx[t + 2]]
-				if test.call(sf, a) and test.call(sf, b) and test.call(sf, c):
-					tri.append(a)
-					tri.append(b)
-					tri.append(c)
+				var ia := idx[t]
+				var ib := idx[t + 1]
+				var ic := idx[t + 2]
+				if inside[ia] == 1 and inside[ib] == 1 and inside[ic] == 1:
+					tri.append(cpos[ia])
+					tri.append(cpos[ib])
+					tri.append(cpos[ic])
 					keep_idx[t + 1] = keep_idx[t]
 					keep_idx[t + 2] = keep_idx[t]
 			if tri.is_empty():
@@ -458,11 +509,9 @@ func _bumper_loose(end: String, side: float, at_once: bool) -> void:
 	var y1 := car.floor_y + 0.72
 	var zf := _box.end.z - 0.34
 	var zr := _box.position.z + 0.34
-	var mesh := _cut(func(sf, v):
-		if v == null:
-			return not String(sf.name).contains("Glass") and not String(sf.name).begins_with("Lamp")
-		var vv: Vector3 = v
-		return vv.y > y0 and vv.y < y1 and (vv.z > zf if end == "f" else vv.z < zr))
+	var big := 1e6
+	var mesh := _cut(func(sf): return not String(sf.name).contains("Glass") and not String(sf.name).begins_with("Lamp"),
+		Vector3(-big, y0, zf if end == "f" else -big), Vector3(big, y1, big if end == "f" else zr))
 	var e: Dictionary = _ends[end]
 	if mesh != null:
 		e.under = _under(end, mesh.get_aabb())
@@ -495,11 +544,10 @@ func _lamp_off(side: float) -> void:
 		return
 	_lamps[side] = "off"
 	var zf := _box.end.z - 0.75
-	var mesh := _cut(func(sf, v):
-		if v == null:
-			return String(sf.name) == "Lamp_White" or String(sf.name).contains("Glass")
-		var vv: Vector3 = v
-		return vv.z > zf and vv.x * side > _box.size.x * 0.12 and vv.y < car.floor_y + 1.05)
+	var big := 1e6
+	var kx := _box.size.x * 0.12
+	var mesh := _cut(func(sf): return String(sf.name) == "Lamp_White" or String(sf.name).contains("Glass"),
+		Vector3(kx if side > 0.0 else -big, -big, zf), Vector3(big if side > 0.0 else -kx, car.floor_y + 1.05, big))
 	if mesh == null:
 		return
 	# the empty socket where the lamp was: a dark housing with its reflector bowl and a loose wire

@@ -193,9 +193,53 @@ func _build_signals() -> void:
 	_mm(StreetKit.signal_mesh(), null, poles, Vector3.ZERO)
 	var lens := StreetKit.lens_mesh()
 	var ped := StreetKit.ped_lens_mesh()
+	# all lenses of a block in two draws (car lights, walk lights) instead of ten: one shared material whose colour
+	# table changes with the lights, each lens picking its own lamp by number
+	_lens_keys = _mats.keys()
+	_lens_mat = ShaderMaterial.new()
+	_lens_mat.shader = preload("res://shaders/signal_lens.gdshader")
+	var car_l: Array = []
+	var walk_l: Array = []
 	for k in lamps:
-		_mm(ped if (k as String).begins_with("h") or (k as String).begins_with("w") else lens, _mats[k], lamps[k], Vector3.ZERO)
+		var id := float(_lens_keys.find(k))
+		for xf in lamps[k]:
+			if (k as String).begins_with("h") or (k as String).begins_with("w"):
+				walk_l.append([xf, id])
+			else:
+				car_l.append([xf, id])
+	_mm_lens(lens, car_l)
+	_mm_lens(ped, walk_l)
 	_update_lamps()
+
+
+var _lens_keys: Array = []
+var _lens_mat: ShaderMaterial
+
+
+func _mm_lens(mesh: Mesh, items: Array) -> void:
+	var by_chunk := {}
+	for it in items:
+		var k := City._chunk((it[0] as Transform3D).origin)
+		if not by_chunk.has(k):
+			by_chunk[k] = []
+		(by_chunk[k] as Array).append(it)
+	for k in by_chunk:
+		var list: Array = by_chunk[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i][0])
+			mm.set_instance_custom_data(i, Color(list[i][1], 0, 0, 0))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = _lens_mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 170.0 if light else 280.0
+		mmi.visibility_range_end_margin = 20.0
+		add_child(mmi)
 
 
 ## one MultiMesh per city block, drawn only near the camera
@@ -235,6 +279,11 @@ func _update_lamps() -> void:
 		var walk := walk_allowed(ax)
 		(_mats["h%d" % ax] as StandardMaterial3D).albedo_color = Color(0.15, 0.04, 0.02) if walk else Color(1, 0.35, 0.08)
 		(_mats["w%d" % ax] as StandardMaterial3D).albedo_color = Color(0.9, 0.95, 1.0) if walk else Color(0.06, 0.07, 0.08)
+	if _lens_mat:
+		var cols := PackedColorArray()
+		for k in _lens_keys:
+			cols.append((_mats[k] as StandardMaterial3D).albedo_color)
+		_lens_mat.set_shader_parameter("cols", cols)
 
 
 # ---------------------------------------------------------------- spawning
@@ -305,6 +354,23 @@ func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
 # ---------------------------------------------------------------- update
 ## focus: player position; look: camera forward; player_car: the car the player drives (or null);
 ## solids: other things cars must not drive into (positions)
+## off-screen cars and people sleep (tests switch it off to compare)
+var sleep_unseen := OS.get_environment("QS_NOSLEEP") == ""
+
+
+## a ball at p with radius r is at least partly inside the camera's view
+static func seen(planes: Array[Plane], p: Vector3, r: float) -> bool:
+	for pl in planes:
+		if pl.distance_to(p) > r:
+			return false
+	return true
+
+
+## microseconds spent moving cars and people (read by the --hitch check)
+var us_cars := 0
+var us_peds := 0
+
+
 func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: Vector3, parked: Array) -> void:
 	var prev_x := light_for(0)
 	var prev_z := light_for(1)
@@ -342,9 +408,25 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	for pd in peds:
 		if pd.state != "knocked":
 			obstacles.append([pd.position, 0.4, pd])
+	var t_cars := Time.get_ticks_usec()
 	var far := 230.0 if light else 290.0
+	# what the camera can see this step (a little wider than the screen, so nothing wakes up in view)
+	var vp0 := get_viewport()
+	var cam0 := vp0.get_camera_3d() if vp0 else null
+	var planes: Array[Plane] = []
+	if cam0 and sleep_unseen:
+		planes = cam0.get_frustum()
+	var cpos := cam0.global_position if cam0 else focus
 	for i in range(cars.size() - 1, -1, -1):
 		var t := cars[i]
+		if not planes.is_empty():
+			var awake := t.where.distance_squared_to(focus) < 1600.0 or seen(planes, t.where + Vector3(0, 0.8, 0), t.length * 0.5 + 4.0)
+			if awake and t.asleep:
+				t.wake()
+				t._apply(Vector3(t.where.x, 0.0, t.where.z), t._fwd)
+				t.reset_physics_interpolation()
+			elif not awake and not t.asleep:
+				t.asleep = true
 		var pos := t.where
 		var fwd := t.forward()
 		var right := Vector3(fwd.z, 0, -fwd.x)
@@ -371,12 +453,23 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		if not alive or pos.distance_to(focus) > far:
 			cars.remove_at(i)
 			_park_car(t)
+	us_cars += Time.get_ticks_usec() - t_cars
+	var t_peds := Time.get_ticks_usec()
 	var vp := get_viewport()
 	var cam := vp.get_camera_3d() if vp else null
 	for i in range(peds.size() - 1, -1, -1):
 		var pd := peds[i]
 		var d := pd.position.distance_to(focus)
-		var near_cam := cam != null and pd.position.distance_to(cam.global_position) < 45.0
+		var dc := pd.position.distance_to(cpos)
+		var near_cam := cam != null and dc < 45.0
+		if planes.is_empty():
+			pd.anim_every = 3
+		elif not seen(planes, pd.position + Vector3(0, 0.9, 0), 2.5):
+			# behind the camera or off the side: the body still walks, the bones rest until it comes into view
+			pd.anim_every = 0
+			near_cam = false
+		else:
+			pd.anim_every = 3 if dc < 90.0 else 6
 		var alive := pd.tick(dt, walk_allowed, near_cam)
 		# the player's car runs people over
 		if player_car and pd.state != "knocked":
@@ -388,6 +481,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		if not alive or d > 150.0:
 			peds.remove_at(i)
 			_park_ped(pd)
+	us_peds += Time.get_ticks_usec() - t_peds
 
 
 signal ped_hit(at: Vector3)
