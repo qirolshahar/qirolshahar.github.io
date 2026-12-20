@@ -72,13 +72,13 @@ func impact(s:Dictionary) -> Array:
 	var pitch:=0.84 if s.slow>0 else 1.0
 	if not punctured and maxf(maxf(pressure.x,pressure.y),maxf(pressure.z,pressure.w))>=0.52:
 		punctured=true
-		out.append(["air",0.097,pitch])
+		out.append(["air",0.055,pitch])
 	if not cracked and glass.x>=0.12:
 		cracked=true
-		out.append(["crack",0.21,0.92*pitch])
+		out.append(["crack",0.062,0.92*pitch])
 	if not shattered and maxf(glass.y,glass.z)>=0.64:
 		shattered=true
-		out.append(["glass",0.39,1.04*pitch])
+		out.append(["glass",0.086,0.98*pitch])
 	if broken>broken_count and s.t-last_snap>0.08 and s.force>0:
 		last_snap=s.t
 		out.append(["snap",minf(0.36,0.14+0.034*(broken-broken_count)),(0.77+0.064*(broken%5))*pitch])
@@ -98,7 +98,7 @@ func _main_hit(s:Dictionary) -> Array:
 	if s.hits<=hits:
 		if s.hits>0 and not bent and ((s.mode==1 and s.d.x>0.29) or (s.mode==3 and s.d.y>0.4)):
 			bent=true
-			return [["snap",0.19+0.17*clampf(s.force/450000.0,0,1),0.76+0.18*clampf(s.force/450000.0,0,1)]]
+			return [["snap",0.22+0.19*clampf(s.force/450000.0,0,1),0.76+0.18*clampf(s.force/450000.0,0,1)]]
 		return []
 	hits=s.hits
 	if s.mode==3:return [["lock",0.29,0.71]]
@@ -108,9 +108,9 @@ func _main_hit(s:Dictionary) -> Array:
 	var gain:float=(0.21+0.32*sqrt(intensity))*(0.7 if s.padded else 1.0)
 	var pitch:=1.01-0.21*intensity+0.028*variant
 	# The recorded cabin hit has no glass. Add pane damage only at its own threshold.
-	var out:=[["collision",gain*1.96,0.97+0.023*variant]]
+	var out:=[["collision",gain*2.05,0.97+0.023*variant]]
 	if velocity>5.0:
-		out.append(["crease",gain*0.88,pitch])
+		out.append(["crease",gain*1.04,pitch])
 	if s.mode in [0,7]:
 		out.append(["lock",gain*0.49,1.14 if s.post>0 else 0.81])
 	if s.post in [1,2,3] or s.mode==7:out.append(["snap",0.26*intensity,0.81+intensity*0.14])

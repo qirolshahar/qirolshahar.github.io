@@ -10,6 +10,5 @@ The following Freesound excerpts were trimmed, filtered, level matched and conve
 
 - [Car Crash_INT](https://freesound.org/people/PauliusI/sounds/346300/) by PauliusI, interior recording of a Peugeot 406 striking a Ford Ka, collision.wav.
 - [Car Crash](https://freesound.org/people/squareal/sounds/237375/) by squareal, foley impact excerpts for crease.wav and snap.wav.
-- [BROKEN CAR WINDOW](https://freesound.org/people/thecommondanger/sounds/587928/) by thecommondanger for crack.wav and glass.wav.
-- [Glass](https://freesound.org/people/egomassive/sounds/536763/) by egomassive from Craig Smith's G26-07 Windows Breaking, mixed into the debris tail of glass.wav.
+- [BROKEN CAR WINDOW](https://freesound.org/people/thecommondanger/sounds/587928/) by thecommondanger for brief, band-limited crack.wav and glass.wav transients without additional plate-glass debris.
 - [air_pump](https://freesound.org/people/loganzsound/sounds/774227/) by loganzsound for air.wav.
