@@ -11,10 +11,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shot: [City, Gentra]
+        shot: [City]
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
       MOVE_CAM: back
+      WETSHOT_QUICK: '1'
       RANGE_REELS: '1'
     steps:
       - uses: actions/checkout@v4
@@ -40,8 +41,8 @@ jobs:
         if: matrix.shot == 'City'
         run: |
           set -eo pipefail
-          xvfb-run -a /tmp/engine --path godot --rendering-method gl_compatibility --audio-driver Dummy --windowed --resolution 960x540 --write-movie /tmp/film/walk.avi --fixed-fps 24 -- --moveshots 2>&1 | tee /tmp/out/walk.log
-          ffmpeg -loglevel error -sseof -22.0 -i /tmp/film/walk.avi -c:v libx264 -pix_fmt yuv420p -crf 17 -c:a aac -movflags +faststart /tmp/out/Qirol-City.mp4
+          xvfb-run -a /tmp/engine --path godot --rendering-method gl_compatibility --audio-driver Dummy --windowed --resolution 768x432 --quit-after 160 --write-movie /tmp/film/walk.avi --fixed-fps 15 -- --moveshots 2>&1 | tee /tmp/out/walk.log
+          ffmpeg -loglevel error -ss 1.2 -i /tmp/film/walk.avi -c:v libx264 -pix_fmt yuv420p -crf 17 -c:a aac -movflags +faststart /tmp/out/Qirol-City.mp4
       - name: Film Gentra
         if: matrix.shot == 'Gentra'
         run: |
