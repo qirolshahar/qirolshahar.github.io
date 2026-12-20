@@ -369,6 +369,7 @@ func _setup() -> void:
 		extra.add_item("Qattiq beton")
 		extra.add_item("Zarba yutuvchi to‘siq   ·   80 sm")
 		for side in ["markaz","−45 sm","+45 sm"]:extra.add_item("Po‘lat ustun   ·   "+side)
+		extra.add_item("40% ofset to‘siq   ·   Euro NCAP / IIHS")
 		extra.select(pole+1 if pole>0 else (1 if padded else 0))
 	if selected==4:
 		for v in D.DROP_HEIGHTS:extra.add_item("Balandlik   %d m"%v)
@@ -451,7 +452,7 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	if selected==2:readout.text="%.2f s    /    %.0f ayl/min    /    %.1f kN" % [s.t,s.rpm,s.force/1000.0]
 	if selected==1 and s.hits>0:readout.text="Zarba  %.1f km/h    /    %.0f mm    /    %.0f kJ"%[s.result,s.d.x*1000.0,s.work/1000.0]
 	if selected==1 and s.post>0:
-		vehicle_text.text=D.CARS[car][0]+"   ·   Po‘lat ustun   "+["","0","−45","+45"][s.post]+" sm"
+		vehicle_text.text=D.CARS[car][0]+("   ·   40% ofset to‘siq" if s.post==4 else "   ·   Po‘lat ustun   "+["","0","−45","+45"][s.post]+" sm")
 	if selected==1 and padded:
 		vehicle_text.text=D.CARS[car][0]+"   ·   Zarba yutuvchi to‘siq"
 		readout.text="To‘siq %.0f mm   /   Kuzov %.0f mm   /   %.1f kJ"%[s.pad_x*1000.0,s.d.x*1000.0,(s.work+s.pad_j)*0.001]

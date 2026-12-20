@@ -127,14 +127,17 @@ var pole:=0
 var solver:PostSolver
 
 func pole_z() -> float:
-	return [0.0,0.0,-0.45,0.45][pole]
+	return [0.0,0.0,-0.45,0.45,-0.5625][pole]
 
 func configure_post(choice:int) -> void:
 	pole=choice
 	solver=null
 	if pole>0:
 		padded=false
-		solver=PostSolver.new([4,4,2,6][pole],tare,length_m)
+		# 4: 40% offset face over the driver's side, as in the Euro NCAP and
+		# IIHS 64 km/h frontal offset tests (rigid here, their barrier is a
+		# deformable aluminium honeycomb).
+		solver=PostSolver.new([4,4,2,6,1][pole],tare,length_m,1 if pole==4 else 0)
 
 func profile() -> PackedFloat32Array:
 	return PackedFloat32Array(Array(solver.depth)) if solver else PackedFloat32Array()

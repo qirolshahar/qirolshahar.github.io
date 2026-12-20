@@ -28,6 +28,17 @@ const NZ := 5
 const N := NX * NY * NZ
 ## Body widths in metres, same order as dynamics.gd CARS.
 const WIDTH := [1.725, 1.735, 1.662, 1.854, 2.009, 1.76, 1.815]
+## Plan-view set-back of the nose corners behind the bumper centre (m),
+## per column across the car. A flat barrier crushes the corners by that
+## much less, which gives the measured static crush profile: NHTSA NCAP
+## 56 km/h full-width test of a 2004 Chevrolet Malibu (report CAL-04-01),
+## C1..C6 = 335, 407, 484, 487, 427, 368 mm across the front, corners at
+## about 0.69 to 0.76 of the deepest point.
+const SETBACK := [0.14, 0.055, 0.0, 0.055, 0.14]
+## Engine and gearbox: the middle of the engine bay cannot be crushed
+## shorter than this share of the station spacing, so a deep frontal stroke
+## drives the block into the bulkhead and the passenger cell starts to give.
+const ENGINE := 0.66
 ## Cars that use the cage. The Gentra goes first, the others follow once
 ## it has been checked on the Intel laptop.
 const CAGED := [0]
@@ -47,6 +58,7 @@ var pos := PackedVector3Array()
 var prev := PackedVector3Array()
 var inv_mass := PackedFloat32Array()
 var roof_gap := PackedFloat32Array()
+var gap_x := PackedFloat32Array()  # solid length to the next station forward
 var lock := PackedByteArray()      # bit 0 x, bit 1 y, bit 2 z held at base
 var ba := PackedInt32Array()
 var bb := PackedInt32Array()
@@ -119,6 +131,13 @@ func _init(car := 0, length := 4.52, height := 1.41) -> void:
 			var steps := dd.x + dd.y + dd.z
 			if steps == 3: continue # body diagonals add nothing to rigidity here
 			_beam(a, b, ai, bi)
+	gap_x.resize(N)
+	gap_x.fill(0.0)
+	for j in ba.size():
+		var ca := _coords(ba[j])
+		var cb := _coords(bb[j])
+		if cb.x == ca.x + 1 and cb.y == ca.y and cb.z == ca.z:
+			gap_x[ba[j]] = min_len[j]
 	lam.resize(ba.size())
 	lam.fill(0.0)
 	alive.resize(ba.size())
@@ -161,6 +180,12 @@ func _beam(a: int, b: int, ai: Vector3i, bi: Vector3i) -> void:
 		ys = 0.0
 		stack = 0.05
 		tear = 99.0
+	# Engine bay between the bulkhead station and the radiator station,
+	# floor and belt layers: engine in the middle, wheel, strut tower and
+	# hinge pillar at the sides, all a solid block once collapsed.
+	var block := mini(ai.x, bi.x) == NX - 3 and maxi(ai.x, bi.x) == NX - 2 \
+		and ai.y == bi.y and ai.y < NY - 1 and ai.z == bi.z
+	if block: stack = ENGINE
 	var length := base[a].distance_to(base[b])
 	ba.append(a)
 	bb.append(b)
@@ -305,6 +330,7 @@ func _contacts(front: float, profile: PackedFloat32Array, platen: float, left: f
 		# The nose skin is where the barrier or the post profile says it is:
 		# pressed flat against the face, not drawn back behind it.
 		if (depth > 0.0 or not profile.is_empty()) and c.x == NX - 1:
+			if profile.is_empty(): depth = maxf(0.0, depth - SETBACK[c.z])
 			p.x = base[i].x - depth
 			p.y = lerpf(p.y, prev[i].y, 0.8)
 			p.z = lerpf(p.z, prev[i].z, 0.8)
@@ -339,8 +365,29 @@ func _stack(front: bool, platen: bool, left: bool, right: bool) -> void:
 			for iz in NZ:
 				for ix in range(NX - 2, 0, -1):
 					var i := index(ix, iy, iz)
-					var limit := pos[index(ix + 1, iy, iz)].x - gx
+					var limit := pos[index(ix + 1, iy, iz)].x - maxf(gx, gap_x[i])
 					if pos[i].x > limit: pos[i].x = limit
+	if front and not left and not right and not platen:
+		# A frontal stroke folds the bay up and out, but by much less than
+		# it shortens it: rails and the bonnet stay attached to the body.
+		for i in N:
+			var d := pos[i] - base[i]
+			var reach := absf(d.x)
+			var side := 0.12 + 0.2 * reach
+			var lift := 0.12 + 0.35 * reach
+			pos[i].z = base[i].z + clampf(d.z, -side, side)
+			pos[i].y = base[i].y + clampf(d.y, -lift, lift)
+		# Uneven nose loads (posts, offset face) shear the bay sideways; the
+		# columns still keep their order across the car.
+		for ix in NX:
+			for iy in NY:
+				for iz in range(1, NZ):
+					var a := index(ix, iy, iz - 1)
+					var b := index(ix, iy, iz)
+					var short := pos[a].z + gz - pos[b].z
+					if short > 0.0:
+						pos[a].z -= short * 0.5
+						pos[b].z += short * 0.5
 	if platen:
 		for ix in NX:
 			for iz in NZ:
