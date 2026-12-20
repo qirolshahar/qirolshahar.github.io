@@ -123,6 +123,9 @@ const PostSolver=preload("res://lab/post_solver.gd")
 const Cage=preload("res://lab/cage.gd")
 ## Node-beam body (cage.gd) for the cars that use it, null otherwise.
 var cage
+var section_factor:=1.0
+var guided:=true
+var pad_stroke:=PAD_STROKE
 var pole:=0
 var solver:PostSolver
 
@@ -131,12 +134,12 @@ func pole_z() -> float:
 
 func configure_post(choice:int) -> void:
 	pole=choice
+	pad_stroke=0.4 if choice==4 else PAD_STROKE
+	if cage: cage.select_section(false,pole)
 	solver=null
 	if pole>0:
 		padded=false
-		# 4: 40% offset face over the driver's side, as in the Euro NCAP and
-		# IIHS 64 km/h frontal offset tests (rigid here, their barrier is a
-		# deformable aluminium honeycomb).
+		# 4: 40% offset face over the driver's side, with an estimated crush cartridge.
 		solver=PostSolver.new([4,4,2,6,1][pole],tare,length_m,1 if pole==4 else 0)
 
 func profile() -> PackedFloat32Array:
@@ -152,6 +155,7 @@ var _work0 := 0.0
 var _face := 0.0
 var _rebound := 0.0
 var _detachment := {}
+var door_events:=[{},{}]
 var _auto_slow := true
 
 var _last_spin := 0.0
@@ -196,6 +200,7 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	peak_speed = speed_mps()
 	if Cage.uses(car):
 		cage = Cage.new(car, length_m, roof)
+		cage.select_section(mode==3,pole)
 
 func speed_mps() -> float:
 	return absf(_last_spin) if mode == 2 else v.length()
@@ -264,15 +269,15 @@ func _front_stop() -> void:
 	_work0 = absorbed
 	_body_time=t
 	_body_speed=contact_speed
-	if padded and mode==1:
-		var capacity:=PAD_YIELD*PAD_STROKE+0.5*PAD_RATE*PAD_STROKE**2
+	if (padded or pole==4) and mode==1:
+		var capacity:=PAD_YIELD*pad_stroke+0.5*PAD_RATE*pad_stroke**2
 		_body_speed=sqrt(maxf(0.0,contact_speed**2-2.0*capacity/mass))
 		var w:=sqrt(PAD_RATE/mass)
 		var a:=PAD_YIELD/PAD_RATE
 		var b:=contact_speed/w
 		_body_time+=maxf(0.0,atan2(b,a)-asin(clampf(_body_speed/maxf(w*sqrt(a*a+b*b),0.001),0,1)))/w
 	_rebound = minf(0.1*_body_speed,8.0)
-	if solver:solver.start(mass,contact_speed,_rebound)
+	if solver:solver.start(mass,_body_speed,_rebound)
 	_face = WALL_X + broken*SPACING - (0.5 if mode==1 else 0.055)
 	pos.x = _face - length_m*0.5 + crush.x
 	if first_speed < 0: first_speed = contact_speed
@@ -282,28 +287,13 @@ func _front_stop() -> void:
 	_end("Zarba qayd etildi")
 
 func _compress(dt:float) -> void:
-	if solver:
-		solver.advance(dt,mass,contact_speed,_rebound)
-		crush.x=solver.travel
-		pos.x=_face-length_m*0.5+crush.x
-		absorbed=solver.work
-		v.x=solver.speed
-		force=solver.force/(1.0-(_rebound/maxf(0.0001,contact_speed))**2)
-		last_g=force/(mass*G[1])
-		peak_g=maxf(peak_g,last_g)
-		_suspension(dt,-force/mass,0)
-		if solver.finished:
-			unmodelled_j=maxf(0.0,solver.budget-absorbed)
-			_folding=false
-			spring_v=0.64
-		return
 	# Exact solution of m*x'' = -(Fy+k*x)/(1-e²), from first contact to
 	# zero velocity. Stop at available stroke and report the energy deficit.
-	if padded and mode==1:
+	if (padded or pole==4) and mode==1:
 		var wp:=sqrt(PAD_RATE/mass)
 		var phi:=(minf(t,_body_time)-contact_time)*wp
 		var offset:=PAD_YIELD/PAD_RATE
-		pad_x=clampf(offset*(cos(phi)-1.0)+contact_speed*sin(phi)/wp,0,PAD_STROKE)
+		pad_x=clampf(offset*(cos(phi)-1.0)+contact_speed*sin(phi)/wp,0,pad_stroke)
 		pad_j=pad_x*(PAD_YIELD+0.5*PAD_RATE*pad_x)
 		if t<_body_time or _body_speed<=0.0:
 			pos.x=_face-length_m*0.5+pad_x
@@ -316,6 +306,49 @@ func _compress(dt:float) -> void:
 				_folding=false
 				v.x=0.0
 			return
+	if solver:
+		solver.set_scale(section_factor*tare/1350.0)
+		solver.advance(minf(dt,t-_body_time),mass,_body_speed,_rebound)
+		crush.x=solver.travel
+		pos.x=_face+pad_x-length_m*0.5+crush.x
+		absorbed=solver.work
+		v.x=solver.speed
+		force=solver.force/(1.0-(_rebound/maxf(0.0001,_body_speed))**2)
+		last_g=force/(mass*G[1])
+		peak_g=maxf(peak_g,last_g)
+		_suspension(dt,-force/mass,0)
+		if solver.finished:
+			unmodelled_j=maxf(0.0,solver.budget-absorbed)
+			_folding=false
+			spring_v=0.64
+		return
+	if cage and mode==1:
+		# Integrate a linear hardening law exactly over this substep.
+		# Recover velocity from remaining work, avoiding Vector3 rounding.
+		var ratio:=1.0-(_rebound/maxf(0.0001,_body_speed))**2
+		var budget:=0.5*mass*(_body_speed**2-_rebound**2)
+		var remaining:=maxf(0.0,budget-absorbed+_work0)
+		var speed:=sqrt(2.0*remaining/(mass*ratio))
+		var rate:=390000.0*tare/1350.0*section_factor
+		var load:=(155000.0*tare/1350.0*section_factor+rate*crush.x)
+		var freq:=sqrt(rate/(mass*ratio))
+		var stop:=atan2(speed*freq*mass*ratio,load)
+		var theta:=minf(stop,minf(dt,t-_body_time)*freq)
+		var dx:=minf(length_m*0.44-crush.x,load/rate*(cos(theta)-1.0)+speed/freq*sin(theta))
+		absorbed+=minf(remaining,dx*(load+0.5*rate*dx))
+		crush.x+=dx
+		pos.x=_face+pad_x-length_m*0.5+crush.x
+		force=(load+rate*dx)/ratio
+		last_g=force/(mass*G[1])
+		peak_g=maxf(peak_g,last_g)
+		_suspension(dt,-force/mass,0.0)
+		v.x=speed*cos(theta)-load/(mass*ratio*freq)*sin(theta)
+		if theta>=stop or crush.x>=length_m*0.44-0.000001:
+			_folding=false
+			unmodelled_j+=maxf(0.0,budget-absorbed+_work0)
+			v.x=-_rebound
+			spring_v=0.64
+		return
 	var f := 155000.0*tare/1350.0
 	var k := 390000.0*tare/1350.0
 	var e := _rebound/maxf(0.0001,_body_speed)
@@ -354,15 +387,20 @@ func _rig(dt: float) -> void:
 			force = traction
 			if t >= 7.0: _end("Lenta sinovi tugadi",0.0)
 		3:
-			machine = maxf(roof*0.23,roof+1.1-0.62*t)
+			# 52 kW pump, free travel capped at 0.62 m/s.
+			var rate:=123000.0*tare/1350.0*section_factor
+			var load:=(46000.0+123000.0*crush.y)*tare/1350.0*section_factor
+			var step_m:=minf(0.62*dt,104000.0*dt/(load+sqrt(load*load+104000.0*rate*dt)))
+			machine = maxf(roof*0.23,machine-(step_m if machine<=roof else 0.62*dt))
 			var depth := maxf(0.0,roof-machine)
 			if depth > crush.y:
 				if not _pressed:
 					impact(0.62,0.0,1,pos+Vector3.UP*roof)
 					_pressed = true
-				force = (46000.0+123000.0*depth)*tare/1350.0
+				force = load+rate*(depth-crush.y)
 				var delta := maxf(0.0,depth-crush.y)
-				deform(delta*(force-61500.0*delta*tare/1350.0),1)
+				absorbed+=delta*(load+0.5*rate*delta)
+				crush.y=depth
 			if machine <= roof*0.23: _end("Press to‘xtadi")
 		7:
 			# Inelastic capture of each parked car. No engine thrust after contact.
@@ -530,6 +568,8 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 		angle.y = lerp_angle(angle.y,-atan2(v.z,maxf(absf(v.x),1.0)),dt*5.0)
 		_suspension(dt,ax,ay)
 		var resistance := (0.0 if mode==17 else 0.6125*cda*u*absf(u)/mass) + signf(u)*minf(0.014*g,absf(u)/dt)
+		if gas!=0 or turn!=0 or brake: guided=false
+		if mode==1 and guided and contact_time<0: resistance=0.0
 		u += (ax - resistance - g*sin(slope))*dt
 		if brake and absf(u)<0.12: u=0.0
 		v.x = u*cos(slope)
@@ -752,6 +792,7 @@ func _update_cage() -> void:
 	var lanes:=PackedFloat32Array()
 	if solver:
 		lanes=profile()
+		if pole==3:lanes.reverse()
 		front=0.0
 	var left:=side_left
 	var right:=side_right
@@ -762,9 +803,16 @@ func _update_cage() -> void:
 		else:
 			right=crush.z
 	cage.advance(front,lanes,crush.y,left,right,mode==9)
+	if mode in [1,3]: section_factor=cage.resistance()
+	if mode==1 and cage.broken>=3 and crush.x>0.0:
+		for side in 2:
+			if not door_events[side].is_empty():continue
+			var column:=(1-side if pole==3 else side)*(Cage.NZ-1)
+			if cage.pillar_failed(column):
+				door_events[side]={"time":t,"p":pos,"a":angle,"speed":v.x,"ground":ground(pos.x)}
 
 func sample() -> Dictionary:
-	return {"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":solver.duration if solver else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":solver.duration if solver else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits,

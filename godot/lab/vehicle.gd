@@ -84,7 +84,7 @@ func build(id: int,serial:=0) -> void:
 			part.transform=Transform3D(original.basis,Vector3.ZERO)
 			wheels.append([hub,hub.position,hub.position.x>0])
 			continue
-		if part_name=="D_L": doors.append([part,part.transform])
+		if part_name in ["D_L","D_R"]: doors.append([part,part.transform,0 if part_name=="D_L" else 1])
 		for obj in Car._meshes(part):
 			var m:=obj as MeshInstance3D
 			var xf:=Car._rel_xform(m,pivot)
@@ -250,7 +250,20 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	for item in doors:
 		var door:Node3D=item[0]
 		door.transform=item[1]
-		if loose:
+		if caged and s.get("mode",-1)==1:
+			var releases:Array=s.get("door_events",[])
+			var side:int=item[2]
+			if duplicate_car or releases.is_empty() or releases[side].is_empty():continue
+			var release:Dictionary=releases[side]
+			var elapsed:float=maxf(0.0,s.t-release.time)
+			var direction:float=-1.0 if side==0 else 1.0
+			var drag:float=1.0-exp(-3.0*elapsed)
+			door.global_transform=Transform3D(Basis.from_euler(release.a),release.p+offset)*body.transform*door.transform
+			door.global_position+=Vector3(minf(0.5,release.speed*0.08)*drag,0.0,direction*1.55*drag)
+			door.global_position.y=maxf(release.ground+offset.y+0.14,door.global_position.y-4.905*elapsed*elapsed)
+			door.rotate_y(direction*drag)
+			door.rotate_x(direction*minf(1.48,elapsed*4.3))
+		elif loose and item[2]==0:
 			door.global_transform=origin*body.transform*door.transform
 			door.global_position+=Vector3(-1.4*age,maxf(-0.08,3.7*age-4.905*age*age),-4.3*age)
 			door.rotate_y(age*4.4)

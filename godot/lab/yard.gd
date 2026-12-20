@@ -336,7 +336,11 @@ func build(s:D) -> void:
 		if s.padded:barrier.set_shader_parameter("finish",Color("3b687d"))
 		if s.pole==4:
 			# Offset block: its face ends 40% of the way across the car.
-			box(Vector3(D.WALL_X-0.5+0.6,0.55,-0.86),Vector3(1.2,1.1,1.5),concrete)
+			box(Vector3(D.WALL_X+0.4,0.55,-0.86),Vector3(0.6,1.1,1.5),concrete)
+			bellows=node(Vector3(D.WALL_X+0.1,0.55,-0.86))
+			for layer in 10:
+				box(Vector3(-0.03-0.06*layer,0,0),Vector3(0.06,1.1,1.5),bright if layer%2 else rubber,bellows)
+			box(Vector3(-0.59,0,0),Vector3(0.02,1.11,1.51),orange,bellows)
 		elif s.pole>0:
 			var post:=(preload("res://lab/QS_Post.glb") as PackedScene).instantiate() as Node3D
 			add_child(post)
@@ -595,7 +599,10 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	var t:float=s.t
 	var p:Vector3=s.p
 	var lift:=0.16 if mode==2 else (0.16 if mode==7 else 0.0)
-	if sim.padded:
+	if mode==1 and sim.pole==4:
+		bellows.scale.x=1.0-s.pad_x/0.6
+		actor.wall_face=D.WALL_X-0.5+s.pad_x
+	elif sim.padded:
 		panels[0].position.x=D.WALL_X-0.445+s.pad_x
 		bellows.scale.x=1.0-s.pad_x/0.99
 		actor.wall_face=D.WALL_X-0.5+s.pad_x

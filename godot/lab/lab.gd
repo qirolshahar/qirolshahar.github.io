@@ -355,6 +355,7 @@ func _setup() -> void:
 	mode_box.select(selected)
 	vehicle_box.select(car)
 	info.text=D.HINT[selected]+("   B — kabina" if selected==7 else "")
+	slider.step=1 if selected==1 else 5
 	slider.max_value=500 if selected==7 else (35 if selected==6 else 1000)
 	speed=mini(speed,int(slider.max_value))
 	slider.value=speed
@@ -369,7 +370,7 @@ func _setup() -> void:
 		extra.add_item("Qattiq beton")
 		extra.add_item("Zarba yutuvchi to‘siq   ·   80 sm")
 		for side in ["markaz","−45 sm","+45 sm"]:extra.add_item("Po‘lat ustun   ·   "+side)
-		extra.add_item("40% ofset to‘siq   ·   Euro NCAP / IIHS")
+		extra.add_item("40% ofset   ·   eziluvchi to‘siq")
 		extra.select(pole+1 if pole>0 else (1 if padded else 0))
 	if selected==4:
 		for v in D.DROP_HEIGHTS:extra.add_item("Balandlik   %d m"%v)
@@ -422,7 +423,7 @@ func _finish() -> void:
 	if d.pole>0:
 		var profile:=d.profile()
 		report.text+="\n−45 / 0 / +45 sm     %.0f / %.0f / %.0f mm"%[profile[2]*1000,profile[4]*1000,profile[6]*1000]
-	if d.padded:
+	if d.padded or d.pole==4:
 		report.text+="\nTo‘siq  %.0f mm  /  %.1f kJ     Kuzov  %.0f mm"%[d.pad_x*1000,d.pad_j/1000,d.crush.x*1000]
 	if d.unmodelled_j>1.0:
 		notice.text="Ezilish chegarasi oshdi. Modelga sig‘magan energiya   %.1f kJ"%(d.unmodelled_j/1000.0)
@@ -453,8 +454,8 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	if selected==1 and s.hits>0:readout.text="Zarba  %.1f km/h    /    %.0f mm    /    %.0f kJ"%[s.result,s.d.x*1000.0,s.work/1000.0]
 	if selected==1 and s.post>0:
 		vehicle_text.text=D.CARS[car][0]+("   ·   40% ofset to‘siq" if s.post==4 else "   ·   Po‘lat ustun   "+["","0","−45","+45"][s.post]+" sm")
-	if selected==1 and padded:
-		vehicle_text.text=D.CARS[car][0]+"   ·   Zarba yutuvchi to‘siq"
+	if selected==1 and (s.padded or s.post==4):
+		if s.padded:vehicle_text.text=D.CARS[car][0]+"   ·   Zarba yutuvchi to‘siq"
 		readout.text="To‘siq %.0f mm   /   Kuzov %.0f mm   /   %.1f kJ"%[s.pad_x*1000.0,s.d.x*1000.0,(s.work+s.pad_j)*0.001]
 	if selected==3:metric.text="%.1f  kN" % (s.max_force/1000.0)
 	if selected==3:readout.text="%.2f s    /    %.0f mm    /    %.1f kJ" % [s.t,s.d.y*1000.0,s.work*0.001]
