@@ -16,6 +16,54 @@ func finish(d: D) -> D:
 	return d
 
 func _initialize() -> void:
+	var mix:=preload("res://lab/acoustics.gd").new()
+	for car in D.CARS.size():
+		var sound_test:=D.new(1,car,72.0)
+		sound_test.configure_post(3)
+		var quiet:=mix.pcm(sound_test.sample(),800,24000)
+		check(quiet.size()==1600 and quiet.count(0)<quiet.size(),"engine PCM")
+		mix.stop()
+		check(quiet==mix.pcm(sound_test.sample(),800,24000),"repeatable engine")
+		while sound_test.hits==0 and not sound_test.done:sound_test.step()
+		var contact:=sound_test.sample()
+		for track in mix.layers(contact):
+			var clip:=mix.wav(track[0])
+			check(clip.format==AudioStreamWAV.FORMAT_16_BITS and not clip.stereo,"export layer "+track[0])
+		var bang:=mix.pcm(contact,800,24000)
+		check(bang!=quiet and mix.voices.size()==2,"post audio")
+		mix.stop()
+		var model:=sound_test.solver
+		var last:=0.0
+		for x in [0.1,0.4,0.6,0.9,1.4,1.8]:
+			model.evaluate(x-0.00001)
+			var start_work:=model.work
+			model.evaluate(x+0.00001)
+			var gradient:float=(model.work-start_work)/0.00002
+			model.evaluate(x)
+			check(absf(model.force-gradient)<0.1 and model.residual<0.001 and model.work>last,"post equilibrium and work gradient")
+			last=model.work
+	for car in D.CARS.size():
+		for speed in [35,72,110,300,1000]:
+			var pair:=PackedFloat32Array()
+			for choice in [1,2,3]:
+				var rig:=D.new(1,car,float(speed))
+				rig.configure_post(choice)
+				var start:=rig.sample()
+				finish(rig)
+				var depths:=rig.profile()
+				var target:=0.5*rig.mass*(rig.contact_speed**2-minf(rig.contact_speed*0.1,8.0)**2)
+				check(rig.solver.finished and rig.solver.duration>0 and rig.solver.residual<0.001,"post equilibrium")
+				check(absf(target-rig.absorbed-rig.unmodelled_j)<0.5,"post work balance")
+				check(start.depths[4]==0 and depths[rig.solver.center]>0,"independent history")
+				check(rig.hits==1 and absf(rig.events[0][1].z-rig.pole_z())<0.001,"contact locus")
+				if choice==1:check(depths[4]>depths[0] and depths[0]==depths[8],"center")
+				if choice==2:
+					pair=depths
+					check(depths[2]>depths[6],"offset")
+				if choice==3:
+					pair.reverse()
+					check(pair==depths,"mirror")
+				if car==0 and speed==72:print("QS_POST ",choice," ",depths)
 	var detail:=load("res://assets/tex/track_grain.png") as Texture2D
 	check(detail!=null and detail.get_width()==4096 and detail.get_height()==4096,"4K surface map")
 	for i in D.NAMES.size():
@@ -121,5 +169,25 @@ func _initialize() -> void:
 		var point:Vector3=vehicle.loose_wheel(Vector3(0,0.33,0),Vector3(8,4,1),j*0.01,0.33,1.4)
 		rolled=rolled and point.y>=0.32999 and point.x<=1.40001 and point.is_finite()
 	check(rolled,"detached wheel contact")
+	for id in D.CARS.size():
+		for elevation in D.DROP_HEIGHTS:
+			for roof_down in [false,true]:
+				var drop:=D.new(4,id,0.0,float(elevation))
+				drop.inverted=roof_down
+				var history:=drop.sample()
+				var frames:=0
+				var depth:=0.0
+				var valid:=true
+				while not drop.done:
+					drop.step()
+					var now:=drop.bottom_crush+drop.crush.y
+					valid=valid and drop.pos.y>=0.0 and now>=depth and drop.pos.is_finite()
+					if now>depth:frames+=1
+					depth=now
+				var expected:=drop.drop_energy+drop.mass*drop.gravity*depth
+				var accounted:=drop.absorbed+drop.return_energy+drop.unmodelled_j
+				check(valid and frames>1 and drop.hits==1 and drop.grounded,"drop progression %d/%d"%[id,elevation])
+				check(absf(expected-accounted)<1.0,"drop energy %d/%d"%[id,elevation])
+				check(history.d.y==0 and history.floor_d==0 and ((drop.crush.y>0)==roof_down) and ((drop.bottom_crush>0)!=roof_down),"drop orientation")
 	print("RANGE ",checks," checks, ",errors," errors")
 	quit(1 if errors else 0)

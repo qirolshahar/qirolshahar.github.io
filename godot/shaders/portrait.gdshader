@@ -58,7 +58,11 @@ void fragment(){
 	SPECULAR=skin?0.22+shine*0.09:0.18;
 	SPECULAR+=0.18*iris;
 	BACKLIGHT=source*vec3(0.26,0.075,0.033)*complexion;
-	RIM=skin?0.018:0.048;
+	// Moisture raises specular contrast on exposed fabric and cheeks.
+	float fibre_edge=pow(clamp(1.0-facing,0.0,1.0),4.0);
+	EMISSION+=source*fibre_edge*(skin?0.055:0.092)*vec3(0.72,0.84,1.0);
+	SPECULAR+=rain*(skin?0.055:0.10);
+	RIM=skin?0.022:0.063;
 	RIM_TINT=0.84;
 	SSS_STRENGTH=0.085*complexion;
 }

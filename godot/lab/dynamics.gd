@@ -14,6 +14,7 @@ const HINT := ["Yengil panellarni yorib o‘ting","Zarba oldidagi tezlikni o‘l
 const DEFAULT := [300,110,300,100,100,120,30,80,80,100,110,60,130,180,55,65,100,90,90]
 const WORLDS := ["Oy","Yer","Yupiter"]
 const G := [1.62,9.80665,24.79]
+const DROP_HEIGHTS := [1,3,5,8,12,15,20,50,100,200,300,500]
 const HZ := 60
 const SUB := 6
 const END := 20.0
@@ -32,6 +33,13 @@ var mode := 0
 var vehicle := 0
 var target := 300.0
 var height := 300.0
+var inverted := false
+var bottom_crush := 0.0
+var drop_energy := 0.0
+var return_energy := 0.0
+var _touch := -1.0
+var _release := -1.0
+var _hop_speed := 0.0
 var gravity := 9.80665
 var planet := 1
 var count := 5
@@ -111,6 +119,22 @@ const PAD_STROKE := 0.80
 const PAD_YIELD := 60000.0
 const PAD_RATE := 75000.0
 var padded := false
+const PostSolver=preload("res://lab/post_solver.gd")
+var pole:=0
+var solver:PostSolver
+
+func pole_z() -> float:
+	return [0.0,0.0,-0.45,0.45][pole]
+
+func configure_post(choice:int) -> void:
+	pole=choice
+	solver=null
+	if pole>0:
+		padded=false
+		solver=PostSolver.new([4,4,2,6][pole],tare,length_m)
+
+func profile() -> PackedFloat32Array:
+	return PackedFloat32Array(Array(solver.depth)) if solver else PackedFloat32Array()
 var pad_x := 0.0
 var pad_j := 0.0
 var _body_speed := 0.0
@@ -150,7 +174,7 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	if mode == 4:
 		pos.y = height
 		grounded = false
-		omega.z = -0.04
+
 	if mode == 7:
 		mover = -28.0
 		mover_v = target / 3.6
@@ -240,15 +264,31 @@ func _front_stop() -> void:
 		var b:=contact_speed/w
 		_body_time+=maxf(0.0,atan2(b,a)-asin(clampf(_body_speed/maxf(w*sqrt(a*a+b*b),0.001),0,1)))/w
 	_rebound = minf(0.1*_body_speed,8.0)
+	if solver:solver.start(mass,contact_speed,_rebound)
 	_face = WALL_X + broken*SPACING - (0.5 if mode==1 else 0.055)
 	pos.x = _face - length_m*0.5 + crush.x
 	if first_speed < 0: first_speed = contact_speed
 	hits += 1
-	events.append([t,Vector3(_face,0.65,pos.z),contact_speed,"metal",real_t])
+	events.append([t,Vector3(_face,0.65,pos.z+pole_z()),contact_speed,"metal",real_t])
 	if hits==1 and _auto_slow: slow=1.25
 	_end("Zarba qayd etildi")
 
 func _compress(dt:float) -> void:
+	if solver:
+		solver.advance(dt,mass,contact_speed,_rebound)
+		crush.x=solver.travel
+		pos.x=_face-length_m*0.5+crush.x
+		absorbed=solver.work
+		v.x=solver.speed
+		force=solver.force/(1.0-(_rebound/maxf(0.0001,contact_speed))**2)
+		last_g=force/(mass*G[1])
+		peak_g=maxf(peak_g,last_g)
+		_suspension(dt,-force/mass,0)
+		if solver.finished:
+			unmodelled_j=maxf(0.0,solver.budget-absorbed)
+			_folding=false
+			spring_v=0.64
+		return
 	# Exact solution of m*x'' = -(Fy+k*x)/(1-e²), from first contact to
 	# zero velocity. Stop at available stroke and report the energy deficit.
 	if padded and mode==1:
@@ -391,7 +431,61 @@ func _loop(dt: float) -> void:
 		ring = -2.0
 		grounded = false
 
+# Guided vertical drop. All lengths in metres, loads in newtons. Integrate
+# air drag on approach, then solve the loaded stroke analytically including
+# weight. Stroke limits and stiffness are model assumptions, not OEM data.
+func _drop(dt:float) -> void:
+	if _release>=0.0:
+		var age:=t-_release
+		pos.y=maxf(0.0,_hop_speed*age-0.5*gravity*age*age)
+		v.y=_hop_speed-gravity*age
+		if age>=2.0*_hop_speed/gravity:
+			v.y=0.0
+			grounded=true
+		return
+	if _touch<0.0:
+		var down:float=-v.y
+		var acc:=gravity-0.6125*cda*down*down/mass
+		var travel:=dt*(down+0.5*acc*dt)
+		if pos.y>travel:
+			pos.y-=travel
+			v.y-=acc*dt
+			return
+		first_speed=sqrt(maxf(0.0,down*down+2.0*acc*pos.y))
+		_touch=t-dt+2.0*pos.y/maxf(0.001,down+first_speed)
+		drop_energy=0.5*mass*first_speed**2
+		pos.y=0
+		hits=1
+		events.append([_touch,Vector3(0,0.16,0),first_speed,"metal",real_t])
+		if _auto_slow:slow=1.25
+		_end("Tom bilan tushdi" if inverted else "G‘ildirak bilan tushdi",1.75)
+	var f:float=(46000.0 if inverted else 102000.0)*tare/1350.0
+	var k:float=(123000.0 if inverted else 510000.0)*tare/1350.0
+	var limit:=roof*(0.72 if inverted else 0.51)
+	var w:=sqrt(k/mass)
+	var a:float=(f-mass*gravity)/k
+	var b:=first_speed/w
+	var stop:=atan2(b,a)
+	var phase:=minf(stop,(t-_touch)*w)
+	var x:=clampf(a*(cos(phase)-1.0)+b*sin(phase),0.0,limit)
+	if inverted:crush.y=x
+	else:bottom_crush=x
+	v.y=-maxf(0,w*(b*cos(phase)-a*sin(phase)))
+	force=f+k*x
+	last_g=force/(mass*gravity)
+	absorbed=x*(f+0.5*k*x)
+	peak_g=maxf(peak_g,last_g)
+	if x>=limit or phase>=stop:
+		unmodelled_j=maxf(0,drop_energy+mass*gravity*x-absorbed)
+		# Only the small recoverable fraction can launch the vehicle.
+		return_energy=minf(absorbed*(0.003 if inverted else 0.014),mass*1.62)
+		absorbed-=return_energy
+		_hop_speed=sqrt(2.0*return_energy/mass)
+		v.y=_hop_speed
+		_release=t
+
 func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
+	if pole>0:turn=0.0
 	var initial := pos
 	var speed := v.length()
 	var g := gravity
@@ -480,11 +574,11 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 		pos.y=surface
 		spring_v = -minf(2.0,down*0.32)
 		if down>2.2:
-			impact(down*1.15,0.5*mass*down*down*(0.55 if mode==4 else 0.14),1,pos)
+			impact(down*1.15,0.5*mass*down*down*0.14,1,pos)
 		v.y=down*0.15
 		v.x*=0.85
 		omega*=0.4
-		if v.y < 2.0 or mode==4:
+		if v.y < 2.0:
 			grounded=true
 			v.y=0
 			omega=Vector3.ZERO
@@ -593,18 +687,22 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 	frame_peak=0.0
 	frame_force=0.0
 	for sub in SUB:
+		# Switch the remaining substeps to slow motion on first drop contact.
+		if mode==4 and slow>0:dt=0.22/float(HZ*SUB)
 		t+=dt
 		force=0.0
 		last_g=0.0
 		if mode in [2,3,7,11]:
 			_rig(dt)
+		elif mode==4:
+			_drop(dt)
 		elif _folding:
 			_compress(dt)
 		elif ring>=0.0:
 			_loop(dt)
 		else:
 			_drive(dt,0.0 if mode==1 and contact_time>=0 else gas,turn,brake)
-		if mode not in [3,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
+		if pole==0 and mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
 			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
 		frame_peak=maxf(frame_peak,last_g)
 		frame_force=maxf(frame_force,absf(force))
@@ -638,7 +736,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		_: result=clampf(pos.x,0.0,FINISH)
 
 func sample() -> Dictionary:
-	return {"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":solver.duration if solver else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits}

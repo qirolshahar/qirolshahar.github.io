@@ -74,6 +74,15 @@ jobs:
         run: |
           "$GODOT" --headless --path godot --script res://tools/test_v80.gd
           "$GODOT" --headless --path godot --script res://tools/test_v81.gd
+          "$GODOT" --headless --fixed-fps 60 --path godot --script res://tools/test_jolt.gd
+      - name: Keep a Linux test build
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: QirolShahar-Linux-test
+          path: godot/build/QirolShahar-Godot-Linux.tar.gz
+          if-no-files-found: error
+          retention-days: 7
       - name: Keep a test build separate from the public release
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
@@ -84,7 +93,7 @@ jobs:
           retention-days: 7
       - name: Check test range physics and render game footage
         if: github.event_name == 'pull_request'
-        timeout-minutes: 12
+        timeout-minutes: 21
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
@@ -94,6 +103,7 @@ jobs:
           grep -q 'checks, 0 errors' "$RUNNER_TEMP/range/physics.log"
           xvfb-run -a "$GODOT" --path godot --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 30 --windowed --resolution 1152x648 --script res://tools/range_shots.gd -- "$RUNNER_TEMP/range" 2>&1 | tee "$RUNNER_TEMP/range/render.log"
           test "$(find "$RUNNER_TEMP/range" -name 'Test-*.jpg' | wc -l)" -eq 19
+          test "$(find "$RUNNER_TEMP/range/roof" "$RUNNER_TEMP/range/wheels" -name '*.jpg' | wc -l)" -eq 126
           test "$(find "$RUNNER_TEMP/range" -name '*.csv' | wc -l)" -eq 19
           ! grep -Ei 'SHADER ERROR|SCRIPT ERROR|shader compilation failed' "$RUNNER_TEMP"/range/*.log
       - name: Keep the test range telemetry and screenshots

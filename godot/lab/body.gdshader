@@ -7,6 +7,7 @@ uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform mat4 to_body;
 uniform mat4 from_body;
 uniform vec3 crush;
+uniform float floor_crush;
 uniform float nose;
 uniform float roof;
 uniform float metal;
@@ -43,16 +44,25 @@ vec2 fracture(vec2 p){
 	}
 	return vec2(sqrt(d2)-sqrt(d1),pick);
 }
+uniform bool localized;
+uniform float post_depth[9];
+varying float depth_front;
 void vertex(){
 	vec3 p=(to_body*vec4(VERTEX,1.0)).xyz;
 	rest=p;
+	depth_front=crush.x;
+	if(localized){
+		float u=clamp(p.z/0.225+4.0,0.0,8.0);
+		int i=min(int(u),7);
+		depth_front=mix(post_depth[i],post_depth[i+1],u-float(i));
+	}
 	float front=smoothstep(0.05,nose,p.x);
 	float band=smoothstep(-0.42,nose-0.25,p.x);
 	float right_d=side_depth.y*smoothstep(-0.32,0.72,p.z);
 	float left_d=side_depth.x*smoothstep(-0.32,0.72,-p.z);
 	float dent=left_d+right_d;
 	float folds=sin(20.1*p.z+4.3*p.y)*cos(p.x*5.1);
-	float buckle=min(1.0,crush.x)*smoothstep(0.30,0.75,p.y);
+	float buckle=min(1.0,depth_front)*smoothstep(0.30,0.75,p.y);
 	float ridge=1.0-smoothstep(0.0,0.76,abs(p.x-0.61*nose+0.19*p.z*p.z));
 	float rib=11.3*p.x+2.7*p.z+1.4*sin(4.3*p.z+2.1*p.y);
 	float pleat=0.64-abs(sin(rib));
@@ -62,9 +72,9 @@ void vertex(){
 	p.x+=twist*(0.075*hinge+0.061*pleat);
 	p.y+=twist*(0.159*pleat+0.07*hinge+0.064*p.z);
 	p.z+=twist*0.07*hinge;
-	p.x-=crush.x*(front*0.78+band*0.22);
+	p.x-=depth_front*(front*0.78+band*0.22);
 	p.y+=buckle*(ridge*(0.36+0.19*pleat)+front*0.16*pleat);
-	p.z+=front*min(1.0,crush.x)*(0.14*sign(p.z)+0.11*pleat+0.04*folds);
+	p.z+=front*min(1.0,depth_front)*(0.14*sign(p.z)+0.11*pleat+0.04*folds);
 	float h=clamp(p.y/roof,0.0,1.0);
 	crease=0.0;
 	if(platen && crush.y>0.0){
@@ -98,9 +108,33 @@ void vertex(){
 		p.z+=min(1.0,crush.y)*(0.19*sign(p.z)+0.075*folds)*sin(h*3.14159);
 		p.x+=crush.y*(0.15*sin(p.x*1.8)+0.05*folds)*h;
 	}
+	// Wheel-first impact drives the rockers upward and flares the arches.
+	// Preserve the roof and glass until the lower structure bottoms out.
+	if(floor_crush>0.0){
+		float load=smoothstep(0.06,0.54,floor_crush/roof);
+		float lower=1.0-smoothstep(0.11,0.74,h);
+		float rail=lower*load;
+		float arches=1.0-smoothstep(0.15,0.73,abs(abs(rest.x)-nose*0.59));
+		// Map the sill, waist and roof to ordered heights. No flat clipping
+		// plane through the doors or bonnet on a saturated stroke.
+		float gap=roof-floor_crush;
+		float sill=0.13*roof;
+		float belt=0.62*roof;
+		float sill_y=mix(sill,0.053,load);
+		float waist_y=max(sill_y+0.10,belt-0.83*floor_crush);
+		float door_u=clamp((rest.y-sill)/(belt-sill),0.0,1.0);
+		float top_u=clamp((rest.y-belt)/(roof-belt),0.0,1.0);
+		float shape=rest.y<sill?rest.y*sill_y/sill:mix(sill_y,waist_y,door_u);
+		shape+=top_u*(gap-waist_y);
+		float kink=rail*(0.043*hinge+0.038*pleat+0.088*arches)*sin(3.14159*door_u);
+		p.y=max(0.035*load,shape+kink);
+		p.z+=rail*clamp(rest.z*2.5,-1.0,1.0)*(0.105+0.09*folds+0.081*arches);
+		p.x+=0.09*rail*pleat;
+		crease=rail*(0.63+0.31*hinge);
+	}
 	p.z-=(right_d-left_d)*(1.0+0.16*folds);
 	p.y+=dent*(0.12+0.07*pleat);
-	strain=clamp(crease*0.52+(front+0.22*ridge)*crush.x+h*crush.y+dent,0.0,1.0);
+	strain=clamp(0.43*floor_crush/roof+crease*0.52+(front+0.22*ridge)*depth_front+h*crush.y+dent,0.0,1.0);
 	VERTEX=(from_body*vec4(p,1.0)).xyz;
 }
 void fragment(){
@@ -110,11 +144,11 @@ void fragment(){
 	float scrape=smoothstep(0.40,0.95,strain)*smoothstep(0.50,0.68,texture(grain,local_uv*vec2(0.52,5.6)).r);
 	float dirt=(1.0-smoothstep(0.04,0.62,rest.y))*smoothstep(0.38,0.78,grit);
 	float split=0.0;
-	if(glazing && strain+crush.x*0.12>0.04){
+	if(glazing && strain+depth_front*0.12>0.04){
 		vec2 pane=vec2(rest.x+0.72*rest.z,rest.y-0.3*rest.z);
 		vec2 crack=fracture(pane*vec2(10.0,12.0)+0.08*sin(pane.yx*58.0));
 		float fault=1.0-smoothstep(0.011,0.048,crack.x);
-		float damage=strain+0.14*crush.x;
+		float damage=strain+0.14*depth_front;
 		if(platen)damage+=0.28*smoothstep(0.10,0.31,crush.y/roof);
 		split=fault*smoothstep(0.06,0.34,damage);
 		if(damage>0.42+crack.y*0.71) discard;

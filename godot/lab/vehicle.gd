@@ -132,12 +132,21 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	var d: Vector3 = s.d
 	position=s.p+offset
 	rotation=s.a
+	var underside:float=s.get("floor_d",0.0)
+	var inverted:bool=s.get("inverted",false)
+	if inverted:
+		rotation.x=PI
+		position.y+=roof-d.y
 	pivot.position.y=s.spring
 	var lean:Vector2=s.get("lean",Vector2.ZERO)
 	pivot.rotation=Vector3(lean.y,0,lean.x)
 	var sides:Vector2=s.get("sides",Vector2(0,d.z))
-	var press:bool=s.get("press",false)
+	var press:bool=s.get("press",false) or inverted
+	var depths:PackedFloat32Array=s.get("depths",PackedFloat32Array())
 	for mat in materials:
+		mat.set_shader_parameter("localized",not depths.is_empty())
+		if not depths.is_empty():mat.set_shader_parameter("post_depth",depths)
+		mat.set_shader_parameter("floor_crush",underside)
 		mat.set_shader_parameter("crush",d)
 		mat.set_shader_parameter("side_depth",sides)
 		mat.set_shader_parameter("braking",s.get("braking",false))
@@ -156,7 +165,11 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		hub.position=base
 		# The ram first reaches the cabin, then the arches. Keep the wheels
 		# round until the remaining gap is near their actual diameter.
-		if press:
+		if underside>0.0:
+			var squash:=clampf(underside/maxf(0.3,base.y*2.0),0,1)
+			hub.scale=Vector3(1.0+0.08*squash,1.0-0.48*squash,1.0+0.23*squash)
+			hub.position.z+=signf(base.z)*squash*0.17
+		elif press:
 			var gap:=roof-d.y
 			var diameter:=maxf(0.40,2.0*base.y)
 			var flatten:=minf(1.0,maxf(0.1,gap-0.032)/diameter)
@@ -166,9 +179,14 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		else:
 			hub.scale=Vector3(1,maxf(0.39,1.0-d.y/roof),1)
 		hub.position.y*=hub.scale.y
-		if item[2]: hub.position.x-=d.x*0.61
+		var local_depth:float=d.x
+		if not depths.is_empty():
+			var u:=clampf(base.z/0.225+4.0,0,8)
+			local_depth=lerpf(depths[int(u)],depths[mini(8,int(u)+1)],u-floorf(u))
+		if item[2]: hub.position.x-=local_depth*0.61
 		hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
-		hub.rotation=Vector3((d.z*0.7+d.x*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
+		hub.rotation=Vector3((d.z*0.7+local_depth*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
+		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
 		if loose and item[2] and not detached:
 			detached=true
 			var attach:=base-Vector3(event.d.x*0.61,base.y*minf(0.61,event.d.y/roof),0)

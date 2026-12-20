@@ -71,6 +71,65 @@ func run() -> void:
 			for n in 2:await process_frame
 			await RenderingServer.frame_post_draw
 			lab.view.get_texture().get_image().save_jpg(dir.path_join("Buffer-%d.jpg"%frame),0.97)
+		# Same vehicle, release height, lens and time axis in both takes.
+		for inverted in [false,true]:
+			lab.car=0
+			lab.height_m=5
+			lab.roof_first=inverted
+			lab._select(4)
+			lab.state=Lab.State.LIVE
+			lab.panel.visible=false
+			lab._layout()
+			var touch:=0
+			while not lab.d.done:
+				lab.d.step()
+				lab.history.append(lab.d.sample())
+				if lab.d.hits>0 and touch==0:touch=lab.history.size()-1
+			var folder:=dir.path_join("roof" if inverted else "wheels")
+			DirAccess.make_dir_recursive_absolute(folder)
+			lab.view.size=Vector2i(864,486)
+			for k in 63:
+				lab._draw_frame(lab.history[touch-34+k*2])
+				await RenderingServer.frame_post_draw
+				lab.view.get_texture().get_image().save_jpg(folder.path_join("%03d.jpg"%k),0.96)
+		lab.padded=false
+		lab.camera=0
+		for choice in [1,3]:
+			lab.pole=choice
+			lab.selected=1
+			lab.speed=72
+			lab._setup()
+			lab.state=Lab.State.LIVE
+			lab.panel.visible=false
+			lab._layout()
+			var touch:=0
+			while not lab.d.done:
+				lab.d.step()
+				lab.history.append(lab.d.sample())
+				if lab.d.hits>0 and touch==0:touch=lab.history.size()-1
+			var folder:=dir.path_join("post%d"%choice)
+			DirAccess.make_dir_recursive_absolute(folder)
+			lab.view.size=Vector2i(960,540)
+			if choice==3:
+				var film:=preload("res://lab/reel.gd").new()
+				if not film.start(dir.path_join("Post-72.avi"),960,540):
+					quit(1)
+					return
+				for k in range(0,lab.history.size(),2):
+					lab._draw_frame(lab.history[k])
+					await RenderingServer.frame_post_draw
+					if not film.append(lab.view.get_texture().get_image(),lab.history[k]):
+						quit(1)
+						return
+				if not film.finish():
+					quit(1)
+					return
+			else:
+				for k in 12:
+					lab._draw_frame(lab.history[mini(touch-8+4*k,lab.history.size()-1)])
+					await RenderingServer.frame_post_draw
+					lab.view.get_texture().get_image().save_jpg(folder.path_join("%03d.jpg"%k),0.97)
+		lab.pole=0
 	lab._quit()
 	for n in 4: await process_frame
 	if not reel_only:

@@ -30,6 +30,7 @@ var world:=1
 var number:=5
 var payload:=0
 var padded:=false
+var pole:=0
 var grip:=105
 var board:=ConfigFile.new()
 var panel:PanelContainer
@@ -37,6 +38,8 @@ var config:VBoxContainer
 var mode_box:OptionButton
 var vehicle_box:OptionButton
 var extra:OptionButton
+var drop_side:OptionButton
+var roof_first:=false
 var info:Label
 var record:Label
 var slider:HSlider
@@ -63,9 +66,7 @@ var replay_btn:Button
 var csv_btn:Button
 var movie_btn:Button
 var setup_btn:Button
-var audio:AudioStreamPlayer
-var bang:AudioStreamPlayer
-var last_hits:=0
+var audio:=preload("res://lab/acoustics.gd").new()
 var writer:Movie
 var exporting:=false
 var cancel:=false
@@ -102,14 +103,7 @@ func _ready() -> void:
 	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	audio=AudioStreamPlayer.new()
-	audio.stream=load("res://sfx/engines/b-i6r/engine_on_3500.wav")
-	audio.finished.connect(func():
-		if state==State.LIVE or state==State.REPLAY: audio.play())
-	add_child(audio)
-	bang=AudioStreamPlayer.new()
-	bang.stream=load("res://sfx/crash_heavy_0.wav")
-	add_child(bang)
+	audio.setup(self)
 	_ui()
 	root.resized.connect(_layout)
 	_setup()
@@ -182,6 +176,8 @@ func _ui() -> void:
 			_record_label())
 	extra=choices(config,[])
 	extra.item_selected.connect(_extra)
+	drop_side=choices(config,["G‘ildirak bilan tushish","Tom bilan tushish"])
+	drop_side.item_selected.connect(func(i:int):roof_first=i==1;_setup())
 	var masses:=choices(config,["Qo‘shimcha yuk   0 kg","Qo‘shimcha yuk   100 kg","Qo‘shimcha yuk   250 kg","Qo‘shimcha yuk   500 kg"])
 	masses.item_selected.connect(func(i:int):payload=[0,100,250,500][i];_record_label())
 	record=label(config,"",14,CYAN)
@@ -304,8 +300,10 @@ func _select(i:int) -> void:
 
 func _extra(i:int) -> void:
 	match selected:
-		1: padded=i==1
-		4: height_m=[20,50,100,200,300,500][i]
+		1:
+			padded=i==1
+			pole=maxi(0,i-1)
+		4: height_m=D.DROP_HEIGHTS[i]
 		7: number=i+1
 		17: world=i
 		14,15: grip=[50,105,180,300][i]
@@ -316,14 +314,18 @@ func _speed_label() -> void:
 
 func _record_label() -> void:
 	last_key="%d_%d_%d_%d_%d_%d_%d_%d" % [selected,car,speed,payload,height_m if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,grip if selected in [14,15] else 0]
+	if selected==4:last_key+="_roof" if roof_first else "_wheels"
+	if selected==1 and pole>0:last_key+="_post%d"%pole
 	if selected==1 and padded:last_key+="_pad"
 	var value:String=str(board.get_value("records",last_key,"—"))
 	record.text="Shaxsiy rekord    "+value
 
 func _reset_sim() -> void:
 	d=D.new(selected,car,speed,height_m,world,number)
+	d.inverted=selected==4 and roof_first
 	d.mass+=payload
 	d.padded=selected==1 and padded
+	if selected==1:d.configure_post(pole)
 	if selected in [14,15]:d.mu=grip/1000.0
 	if yard:yard.free()
 	yard=Yard.new()
@@ -335,10 +337,8 @@ func _reset_sim() -> void:
 	history.append(d.sample())
 	cursor=0
 	carry=0
-	last_hits=0
 	manual_slow=false
 	audio.stop()
-	bang.stop()
 
 func _setup() -> void:
 	if exporting:return
@@ -362,14 +362,17 @@ func _setup() -> void:
 	speed_title.visible=slider.visible
 	_speed_label()
 	extra.clear()
+	drop_side.visible=selected==4
+	drop_side.select(1 if roof_first else 0)
 	extra.visible=selected in [1,4,7,14,15,17]
 	if selected==1:
 		extra.add_item("Qattiq beton")
 		extra.add_item("Zarba yutuvchi to‘siq   ·   80 sm")
-		extra.select(1 if padded else 0)
+		for side in ["markaz","−45 sm","+45 sm"]:extra.add_item("Po‘lat ustun   ·   "+side)
+		extra.select(pole+1 if pole>0 else (1 if padded else 0))
 	if selected==4:
-		for v in [20,50,100,200,300,500]:extra.add_item("Balandlik   %d m"%v)
-		extra.select([20,50,100,200,300,500].find(height_m))
+		for v in D.DROP_HEIGHTS:extra.add_item("Balandlik   %d m"%v)
+		extra.select(D.DROP_HEIGHTS.find(height_m))
 	if selected==7:
 		for i in 10:extra.add_item("Mashinalar   %d"%(i+1))
 		extra.select(number-1)
@@ -399,7 +402,6 @@ func _run() -> void:
 	_reset_sim()
 	_layout()
 	_draw_frame(history[0])
-	audio.play()
 
 func _finish() -> void:
 	state=State.FINISHED
@@ -414,6 +416,11 @@ func _finish() -> void:
 	_record_label()
 	report.text="%s   ·   %.1f %s   ·   %s\nEng katta kuch %.1f kN   /   Ezilish energiyasi %.1f kJ" % [d.status,d.result,d.unit,record.text,d.max_force/1000.0,d.absorbed/1000.0]
 	banner.text="T   Qayta ko‘rish      C   Rakurs      V   9:16 video      R   Qayta sinash"
+	if selected==4:
+		report.text+="\n%s  %.0f mm    /    Qaytish %.1f kJ"%["Tom" if d.inverted else "Taglik",(d.crush.y+d.bottom_crush)*1000,d.return_energy/1000]
+	if d.pole>0:
+		var profile:=d.profile()
+		report.text+="\n−45 / 0 / +45 sm     %.0f / %.0f / %.0f mm"%[profile[2]*1000,profile[4]*1000,profile[6]*1000]
 	if d.padded:
 		report.text+="\nTo‘siq  %.0f mm  /  %.1f kJ     Kuzov  %.0f mm"%[d.pad_x*1000,d.pad_j/1000,d.crush.x*1000]
 	if d.unmodelled_j>1.0:
@@ -443,23 +450,27 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	hint.text="0.22×     SEKIN" if s.slow>0 else ("TAKROR" if state==State.REPLAY else "")
 	if selected==2:readout.text="%.2f s    /    %.0f ayl/min    /    %.1f kN" % [s.t,s.rpm,s.force/1000.0]
 	if selected==1 and s.hits>0:readout.text="Zarba  %.1f km/h    /    %.0f mm    /    %.0f kJ"%[s.result,s.d.x*1000.0,s.work/1000.0]
+	if selected==1 and s.post>0:
+		vehicle_text.text=D.CARS[car][0]+"   ·   Po‘lat ustun   "+["","0","−45","+45"][s.post]+" sm"
 	if selected==1 and padded:
 		vehicle_text.text=D.CARS[car][0]+"   ·   Zarba yutuvchi to‘siq"
 		readout.text="To‘siq %.0f mm   /   Kuzov %.0f mm   /   %.1f kJ"%[s.pad_x*1000.0,s.d.x*1000.0,(s.work+s.pad_j)*0.001]
 	if selected==3:metric.text="%.1f  kN" % (s.max_force/1000.0)
 	if selected==3:readout.text="%.2f s    /    %.0f mm    /    %.1f kJ" % [s.t,s.d.y*1000.0,s.work*0.001]
 	if selected==7:metric.text="Poyezd   %03d km/h" % roundi(s.mover_v*3.6)
-	if selected==4:readout.text="%.2f s    /    %.1f m    /    %.0f kJ" % [s.t,s.p.y,s.energy*0.001]
+	if selected==4:
+		vehicle_text.text="%s  ·  %d m  ·  %s"%[D.CARS[car][0],height_m,"Tom" if s.inverted else "G‘ildirak"]
+	if selected==4 and s.hits>0:
+		metric.text="%.1f km/h"%[s.drop_speed*3.6]
+		readout.text="%s %.0f mm   /   %.0f kJ   /   %.0f kN"%["Tom" if s.inverted else "Taglik",(s.d.y+s.floor_d)*1000,s.work/1000,s.max_force/1000]
+	elif selected==4:readout.text="%.2f s    /    %.1f m    /    %.0f kJ" % [s.t,s.p.y,s.energy*0.001]
 	cam_btn.text=("Kabina" if camera==5 else CAMS[camera])+"  C"
 	frame_btn.text="16:9  P" if portrait else "9:16  P"
 	replay_btn.disabled=history.size()<3 or state==State.LIVE
 	csv_btn.disabled=history.size()<3
 	movie_btn.text="●  REC" if auto_record else "Video  V"
 	if not exporting:
-		if not shot_mode and s.hits>last_hits:bang.play()
-		last_hits=s.hits
-		audio.volume_db=-16.0
-		audio.pitch_scale=(0.65+minf(1.0,s.speed/170.0))*(0.58 if s.slow>0 else 1.0)
+		if not shot_mode and state in [State.LIVE,State.REPLAY]:audio.live(s)
 
 func _toggle_hud() -> void:
 	if exporting:return
@@ -484,13 +495,12 @@ func _frame() -> void:
 
 func _replay() -> void:
 	if history.size()<3 or state==State.LIVE or exporting:return
+	audio.stop()
 	state=State.REPLAY
 	cursor=0
 	carry=0
 	report.text=""
 	notice.text=""
-	last_hits=0
-	audio.play()
 	_draw_frame(history[0])
 
 func _process(dt:float) -> void:
@@ -579,7 +589,7 @@ func _csv() -> void:
 	if not f:
 		notice.text="Fayl ochilmadi"
 		return
-	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J")
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J,post_z_m,front_z_minus90_to_plus90_m,loading_s,equilibrium_residual_N")
 	for s in history:
 		f.store_csv_line(PackedStringArray([
 			str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),
@@ -588,7 +598,7 @@ func _csv() -> void:
 			str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken),str(s.unmodelled),
 			str(speed) if selected not in [3,4,11] else "",str(payload),str(s.belt) if selected==2 else "",
 			str(s.rpm) if selected==2 else "",str(s.mover_v) if selected==7 else "",str(s.machine) if selected==3 else "",
-			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j)]))
+			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else "",str(s.load_s),str(s.eq_N)]))
 	f.close()
 	notice.text="CSV   ·   "+path
 
@@ -615,7 +625,6 @@ func _export() -> void:
 	cancel=false
 	state=State.EXPORT
 	audio.stop()
-	bang.stop()
 	report.text=""
 	banner.text=""
 	_layout()
@@ -628,7 +637,6 @@ func _export() -> void:
 			break
 	var ok:=writer.finish() and not cancel
 	writer=null
-	last_hits=history.back().hits
 	if not ok:DirAccess.remove_absolute(path)
 	exporting=false
 	state=State.FINISHED
@@ -640,6 +648,5 @@ func _export() -> void:
 func _quit() -> void:
 	if exporting:return
 	audio.stop()
-	bang.stop()
 	leave.emit()
 	queue_free()

@@ -125,7 +125,8 @@ void fragment() {
 		vec3 fl = acc / wsum;
 		// bright lights keep their strength in the smear, dull walls fade into the road
 		float b = dot(fl, vec3(0.333));
-		float fa = film * (0.45 + 0.55 * smoothstep(0.15, 0.7, b));
+		float fa=clamp(film*(0.56+0.78*smoothstep(0.10,0.63,b)),0.0,0.93);
+		fl*=1.0+0.28*smoothstep(0.21,0.64,b);
 		col = mix(fl, col, a / max(a + fa * (1.0 - a), 0.001));
 		a = a + fa * (1.0 - a);
 	}

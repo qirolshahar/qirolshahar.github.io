@@ -251,5 +251,11 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = metal;
-	EMISSION = emis;
+	// Local shop lighting fades above the lintel. Window rows use different
+	// colour temperatures, tied to the facade rather than camera position.
+	float tenancy=fract(sin(floor(m.y/3.1)*34.37+bid*7.57)*531.73);
+	vec3 tint_lamp=mix(vec3(1.16,0.87,0.62),vec3(0.67,0.92,1.18),smoothstep(0.39,0.82,tenancy));
+	float shop=1.0-smoothstep(2.75,4.1,m.y);
+	EMISSION=emis*mix(vec3(1.0),tint_lamp*(1.02+0.22*shop),night);
+	EMISSION+=col*night*shop*0.064*tint_lamp;
 }
