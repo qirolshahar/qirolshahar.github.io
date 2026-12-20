@@ -60,6 +60,52 @@ var v := Vector3.ZERO
 var angle := Vector3.ZERO
 var omega := Vector3.ZERO
 var wheel := 0.0
+# Front hubs are independent of the rear rolling distance in a barrier test.
+var front_angle := Vector2.ZERO
+var hub_bind := Vector2.ZERO
+var skid_work := 0.0
+var engine_rpm := 0.0
+var engine_load := 0.0
+var gear := 0
+var shift_left := 0.0
+const RATIOS := [4.45, 2.91, 1.89, 1.45, 1.0, 0.74] # illustrative six-speed transaxle
+const FINAL_DRIVE := 3.42
+
+func _powertrain(dt:float,gas:float)->void:
+	var axle:=speed_mps()*60.0/(TAU*rolling_radius)
+	var coupled:=axle*FINAL_DRIVE
+	var cut:=mode==1 and contact_time>=0.0
+	var pedal:=0.0 if braking or cut else clampf(gas,0.0,1.0)
+	var demand:=clampf(pedal+0.28*minf(1.0,speed_mps()/30.0),0.0,1.0) if not braking and not cut else 0.0
+	var up:=3300.0+2300.0*pedal
+	if engine_rpm==0.0:
+		while gear<5 and coupled*RATIOS[gear]>up:gear+=1
+	elif not cut and shift_left<=0:
+		if gear<5 and coupled*RATIOS[gear]>up:
+			gear+=1
+			shift_left=0.19
+		elif gear>0 and coupled*RATIOS[gear]<1350.0:
+			gear-=1
+			shift_left=0.14
+	shift_left=maxf(0.0,shift_left-dt)
+	var wanted:=clampf(coupled*RATIOS[gear],820.0+pedal*1200.0,6200.0)
+	if cut:wanted=820.0
+	if shift_left>0.0:demand*=0.18
+	engine_rpm=wanted if engine_rpm==0.0 else lerpf(engine_rpm,wanted,1.0-exp(-dt*10.0))
+	engine_load=lerpf(engine_load,demand,1.0-exp(-dt*14.0)) if dt>0 else demand
+
+func _front_hubs(dt:float,was_folding:bool)->void:
+	# During crush the chassis moves even though normal driving is suspended.
+	if was_folding:wheel-=maxf(v.x,0.0)*dt/rolling_radius
+	var travel:=v.x*dt/rolling_radius
+	for side in 2:
+		var depth:float=solver.depth[1+6*side] if solver else crush.x
+		var clearance:=0.5*(length_m-wheelbase)-rolling_radius
+		# Permanent intrusion past the tyre shoulder progressively clamps the rim.
+		hub_bind[side]=maxf(hub_bind[side],smoothstep(0.045,rolling_radius*1.22,depth-clearance))
+		if _detachment.get("side",-1)==side:continue
+		front_angle[side]-=travel*(1.0-hub_bind[side])
+
 var steer := 0.0
 var crush := Vector3.ZERO # permanent deformation in m, front / roof / side
 var absorbed := 0.0
@@ -202,6 +248,7 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	if mode == 8:
 		pos.y = STEP_H * 1000.0
 	peak_speed = speed_mps()
+	_powertrain(0.0,0.0)
 	if Cage.uses(car):
 		cage = Cage.new(car, length_m, roof)
 		cage.select_section(mode==3,pole)
@@ -574,6 +621,14 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 		var resistance := (0.0 if mode==17 else 0.6125*cda*u*absf(u)/mass) + signf(u)*minf(0.014*g,absf(u)/dt)
 		if gas!=0 or turn!=0 or brake: guided=false
 		if mode==1 and guided and contact_time<0: resistance=0.0
+		if mode==1 and contact_time>=0.0:
+			# ~55 percent static front load. Sliding drag can stop, never reverse the car.
+			var jam:=hub_bind.x+hub_bind.y
+			if _detachment.has("side"):jam-=hub_bind[_detachment.side]
+			var prior:=u
+			u=move_toward(u,0.0,0.275*jam*minf(0.76,mu)*g*dt)
+			skid_work+=0.5*mass*(prior*prior-u*u)
+			resistance=signf(u)*minf(absf(resistance),absf(u)/dt)
 		u += (ax - resistance - g*sin(slope))*dt
 		if brake and absf(u)<0.12: u=0.0
 		v.x = u*cos(slope)
@@ -762,6 +817,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 	frame_peak=0.0
 	frame_force=0.0
 	for sub in ticks:
+		var was_folding:=_folding
 		_motion_tick+=1
 		# Switch the remaining substeps to slow motion on first drop contact.
 		if mode==4 and slow>0:dt=0.22/float(HZ*SUB)
@@ -790,6 +846,8 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 			var stride:=2 if mode==1 else SUB
 			if _motion_tick%stride==0 and hits>0:_update_cage(stride)
 			_damage_parts()
+			if mode==1:_front_hubs(dt,was_folding)
+		_powertrain(dt,gas)
 		if pole==0 and not (mode==1 and cage!=null) and mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
 			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
 		frame_peak=maxf(frame_peak,last_g)
@@ -847,10 +905,12 @@ func _update_cage(ticks:=SUB) -> void:
 	cage.advance(front,lanes,crush.y,left,right,mode==9,0.0,float(ticks)/(HZ*SUB))
 	if mode in [1,3]: section_factor=cage.resistance()*(Cage.FRONT_CALIBRATION if mode==1 else 1.0)
 	# Require rupture in the suspension bay to release a front wheel.
-	if mode==1 and pole==0 and crush.x>1.22 and cage.broken>=2 and _detachment.is_empty():
+	if mode==1 and cage.broken>=2 and _detachment.is_empty():
 		for side in 2:
-			if cage.mount_failed(side*(Cage.NZ-1)):
-				_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x),"side":side}
+			var depth:float=solver.depth[1+6*side] if solver else crush.x
+			var column:=(1-side if pole==3 else side)*(Cage.NZ-1)
+			if depth>0.5*(length_m-wheelbase) and cage.mount_failed(column):
+				_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x),"side":side,"depth":depth,"spin":front_angle[side]}
 				break
 	if mode==1 and cage.broken>=3 and crush.x>0.0:
 		for side in 2:
@@ -860,7 +920,9 @@ func _update_cage(ticks:=SUB) -> void:
 				door_events[side]={"time":t,"p":pos,"a":angle,"speed":v.x,"ground":ground(pos.x)}
 
 func sample() -> Dictionary:
-	return {"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":float(contact_ticks)/(HZ*SUB) if mode==1 else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"front_angle":front_angle if mode==1 else Vector2(wheel,wheel),"hub_bind":hub_bind,
+		"engine_rpm":engine_rpm,"engine_load":engine_load,"gear":gear+1,"skid_work":skid_work,
+		"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":float(contact_ticks)/(HZ*SUB) if mode==1 else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*rolling_radius),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits,

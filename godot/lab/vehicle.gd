@@ -268,7 +268,9 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		var tyre_id:=(0 if item[2] else 2)+(1 if base.z>0 else 0)
 		var loss:float=s.get("pressure_loss",Vector4.ZERO)[tyre_id] if not duplicate_car else 0.0
 		var rolling:Node3D=item[3]
-		rolling.rotation.z=s.w if car_id==0 else s.w*0.32/maxf(0.23,base.y)
+		var bind:float=s.get("hub_bind",Vector2.ZERO)[tyre_id] if tyre_id<2 and not duplicate_car else 0.0
+		var rotation_angle:float=s.get("front_angle",Vector2(s.w,s.w))[tyre_id] if tyre_id<2 and not duplicate_car else s.w
+		rolling.rotation.z=rotation_angle if car_id==0 else rotation_angle*0.32/maxf(0.23,base.y)
 		var released:bool=loose and item[2] and not detached and (not event.has("side") or event.side==tyre_id)
 		var flat:=0.0 if inverted or released else 1.0-smoothstep(0.02,0.21,absf(s.p.y-s.ground))
 		if s.mode in [2,7]:flat=0.0
@@ -299,14 +301,26 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 				hub.position.x=minf(hub.position.x,face-maxf(0.3,base.y*0.95))
 			hub.rotation.x+=clampf(knuckle.z*0.45+signf(base.z)*knuckle.w*0.06,-0.16,0.16)
 			hub.rotation.y+=clampf(-knuckle.x*0.15*signf(base.z),-0.2,0.2)
+		if bind>0.0 and not released:
+			# Fold the trapped wheel outward and back, relative to its own arch.
+			var outward:=signf(base.z)
+			hub.position.z+=outward*bind*0.19
+			hub.position.x=minf(hub.position.x,base.x-local_depth*0.63)
+			hub.rotation.x=outward*bind*0.52
+			hub.rotation.y=outward*bind*0.46
+			hub.scale.x*=1.0-0.19*bind
 		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
 		if released:
 			detached=true
-			var attach:=base-Vector3(event.d.x*0.61,base.y*minf(0.61,event.d.y/roof),0)
+			var depth:float=event.get("depth",event.d.x)
+			var attach:=base-Vector3(depth*0.63,base.y*minf(0.61,event.d.y/roof),-signf(base.z)*0.19)
 			var velocity:=Vector3(clampf(event.v.x*0.24,-6,8)-1.4,1.85,signf(base.z)*2.35)
 			var radius:=maxf(base.y,0.27)
 			hub.global_position=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
-			hub.rotation.x+=minf(age,1.55)*4.0
+			hub.rotation=Vector3(signf(base.z)*(0.52+minf(age,1.55)*4.0),signf(base.z)*0.46,0.0)
+			if event.has("spin"):
+				rolling.rotation.z=event.spin-velocity.x*(1.0-exp(-3.0*age))/(3.0*radius)
+				for tyre in item[4]:tyre.set_shader_parameter("spin",rolling.rotation.z)
 	for item in doors:
 		var door:Node3D=item[0]
 		door.transform=item[1]
