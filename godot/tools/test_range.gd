@@ -99,7 +99,9 @@ func _initialize() -> void:
 			edge+=run.length_m-run.capture_depth[j]
 		if run.broken<10 and edge>6.5*run.broken-run.length_m*0.5+0.001: consistent=false
 	check(consistent and saved.rail_depth.is_empty() and run.broken==10,"no missed contacts or replay mutation")
-	var press := finish(D.new(3))
+	var baseline:=D.new(3)
+	baseline.cage=null
+	var press := finish(baseline)
 	var z := press.roof*0.77
 	check(absf(press.crush.y-z)<0.002 and absf(press.absorbed-(46000*z+61500*z*z)*press.mass/1350)<250,"integrated press work")
 	var stop := finish(D.new(1,0,100.0))

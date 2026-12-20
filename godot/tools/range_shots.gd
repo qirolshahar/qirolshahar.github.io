@@ -15,7 +15,7 @@ func run() -> void:
 	var reel_only:=OS.get_environment("RANGE_REELS")=="1"
 	for i in TIMES.size():
 		if reel_only and i not in [1,3]:continue
-		lab.car=CARS[i]
+		lab.car=0 if i==3 else CARS[i]
 		lab.padded=reel_only and i==1
 		lab._select(i)
 		if i==0:
@@ -39,6 +39,25 @@ func run() -> void:
 		var path := dir.path_join("Test-%02d.jpg"%(i+1))
 		lab.view.get_texture().get_image().save_jpg(path,0.96)
 		print(path)
+		if i==1:
+			# Full-resolution gameplay frames from the same simulation history.
+			lab.telemetry.visible=false
+			lab.view.size=Vector2i(1920,1080)
+			var first:=0
+			while first<lab.history.size()-1 and lab.history[first].hits==0:first+=1
+			for shot in [["Approach",-12],["Impact",9],["After",46]]:
+				var sample:Dictionary=lab.history[clampi(first+int(shot[1]),0,lab.history.size()-1)]
+				lab._draw_frame(sample)
+				if shot[0]=="Approach":
+					var at:Vector3=sample.p+Vector3(0,0.68,0)
+					lab.yard.cam.position=at+Vector3(4.2,1.12,4.45)
+					lab.yard.cam.look_at(at)
+					lab.yard.cam.fov=33
+				await process_frame
+				await RenderingServer.frame_post_draw
+				lab.view.get_texture().get_image().save_jpg(dir.path_join("Gentra-%s.jpg"%shot[0]),0.98)
+			lab.view.size=Vector2i(1152,648)
+			lab.telemetry.visible=true
 		if i==7:
 			lab.telemetry.visible=false
 			for k in [0,1,5]:

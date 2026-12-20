@@ -8,9 +8,7 @@ extends RefCounted
 ## and a tension strain at which it breaks. Crumple zones front and rear
 ## are soft and yield early, the passenger cell is stiff, the roof panel and
 ## pillars sit in between. Contacts come from the crash range's own load
-## cases (barrier face, post profile, press platen, side loads), so the
-## measured numbers of each test stay the same while the body shape now
-## comes from the beam network.
+## cases. Projected load capacity feeds back to the guided impact and press.
 ##
 ## The mesh follows the lattice in body.gdshader: every vertex is moved by
 ## the trilinear blend of the 8 surrounding nodes (free-form deformation),
@@ -35,10 +33,14 @@ const WIDTH := [1.725, 1.735, 1.662, 1.854, 2.009, 1.76, 1.815]
 ## C1..C6 = 335, 407, 484, 487, 427, 368 mm across the front, corners at
 ## about 0.69 to 0.76 of the deepest point.
 const SETBACK := [0.14, 0.055, 0.0, 0.055, 0.14]
+## Frontal section capacity of the Gentra relative to the generic range
+## law. Set so the coupled 56 km/h full-width stroke matches the 585 mm
+## NHTSA NCAP static crush of the reference sedan above.
+const FRONT_CALIBRATION := 1.07
 ## Engine and gearbox: the middle of the engine bay cannot be crushed
 ## shorter than this share of the station spacing, so a deep frontal stroke
 ## drives the block into the bulkhead and the passenger cell starts to give.
-const ENGINE := 0.66
+const ENGINE := 0.70
 ## Cars that use the cage. The Gentra goes first, the others follow once
 ## it has been checked on the Intel laptop.
 const CAGED := [0]
@@ -48,8 +50,8 @@ const HZ := 60.0
 ## Furthest a contact face moves into the body per frame (m).
 const MAX_STEP := 0.12
 
-var length_m := 4.52
-var roof := 1.41
+var length_m := 4.515
+var roof := 1.445
 var width := 1.725
 var spacing := Vector3.ONE
 var origin := Vector3.ZERO
@@ -87,7 +89,7 @@ static func uses(car: int) -> bool:
 static func index(ix: int, iy: int, iz: int) -> int:
 	return (ix * NY + iy) * NZ + iz
 
-func _init(car := 0, length := 4.52, height := 1.41) -> void:
+func _init(car := 0, length := 4.515, height := 1.445) -> void:
 	length_m = length
 	roof = height
 	width = WIDTH[car]
@@ -121,7 +123,7 @@ func _init(car := 0, length := 4.52, height := 1.41) -> void:
 				total += weight
 				lock.append(0)
 	for m in masses:
-		inv_mass.append(total / (1300.0 * m))
+		inv_mass.append(total / (1265.0 * m))
 	for a in N:
 		var ai := _coords(a)
 		for b in range(a + 1, N):
@@ -202,7 +204,7 @@ func _beam(a: int, b: int, ai: Vector3i, bi: Vector3i) -> void:
 ## hammer at mid-length instead of a full-length wall; rise: the sills and
 ## floor pan driven up by the wheels on a drop (the roof holds, the car is
 ## lowered onto its collapsed floor by the caller).
-func advance(front: float, profile: PackedFloat32Array, platen: float, left: float, right: float, local_side := false, rise := 0.0) -> void:
+func advance(front: float, profile: PackedFloat32Array, platen: float, left: float, right: float, local_side := false, rise := 0.0, elapsed := 1.0/HZ) -> void:
 	var goal := PackedFloat32Array([front, platen, left, right, 1.0 if local_side else 0.0, rise])
 	goal.append_array(profile)
 	if goal == _key and not _moving:
@@ -223,8 +225,8 @@ func advance(front: float, profile: PackedFloat32Array, platen: float, left: flo
 	_key[4] = goal[4]
 	var key := _key
 	_set_anchors(key[0] > 0.0 or not profile.is_empty(), key[1] > 0.0, key[2], key[3], key[5] > 0.0)
-	var steps := clampi(ceili(jump / 0.035), SUBSTEPS, 4)
-	var h := 1.0 / (HZ * steps)
+	var steps := clampi(ceili(jump / 0.035), maxi(1,roundi(elapsed*HZ*SUBSTEPS)), 4)
+	var h := elapsed / steps
 	var travel := 0.0
 	var lanes := PackedFloat32Array()
 	lanes.resize(profile.size())
@@ -238,8 +240,9 @@ func advance(front: float, profile: PackedFloat32Array, platen: float, left: flo
 		lam.fill(0.0)
 		for it in ITERATIONS:
 			_solve_beams(h)
+			if it==ITERATIONS-1 and max_disp>0.55:self_contact()
 			_contacts(lerpf(was[0], key[0], t), lanes, lerpf(was[1], key[1], t), lerpf(was[2], key[2], t), lerpf(was[3], key[3], t), local_side, lerpf(was[5], key[5], t))
-			_stack(key[0] > 0.0 or not profile.is_empty(), key[1] > 0.0, key[2] > 0.0, key[3] > 0.0)
+			_stack(key[0] > 0.0 or not profile.is_empty(), key[1] > 0.0, key[2] > 0.0, key[3] > 0.0, lerpf(was[2],key[2],t),lerpf(was[3],key[3],t))
 		_plastic()
 		for i in N:
 			travel = maxf(travel, pos[i].distance_squared_to(prev[i]))
@@ -356,7 +359,7 @@ func _contacts(front: float, profile: PackedFloat32Array, platen: float, left: f
 ## Crushed metal piles up in the order it was hit: a station never passes
 ## the one in front of it, a column never passes the one beside it. The
 ## beams do most of this; the pass catches what a few iterations miss.
-func _stack(front: bool, platen: bool, left: bool, right: bool) -> void:
+func _stack(front: bool, platen: bool, left: bool, right: bool, wall_l:float, wall_r:float) -> void:
 	var gx := spacing.x * 0.1
 	var gy := spacing.y * 0.1
 	var gz := spacing.z * 0.1
@@ -394,6 +397,14 @@ func _stack(front: bool, platen: bool, left: bool, right: bool) -> void:
 				var i := index(ix, 1, iz)
 				var limit := pos[index(ix, 2, iz)].y - gy
 				if pos[i].y > limit: pos[i].y = maxf(limit, pos[index(ix, 0, iz)].y + gy)
+	if left and right:
+		# Project every column into the feasible interval, reserving space
+		# for all neighbours. Outer columns can otherwise swap under shear.
+		for i in N:
+			var column:=i%NZ
+			var lo:=-width*0.5+wall_l+column*gz
+			var hi:=width*0.5-wall_r-(NZ-1-column)*gz
+			pos[i].z=clampf(pos[i].z,lo,hi)
 	if left:
 		for ix in NX:
 			for iy in NY:
@@ -470,6 +481,7 @@ func _publish() -> void:
 		data[i * 4 + 1] = d.y
 		data[i * 4 + 2] = d.z
 		data[i * 4 + 3] = strain[i]
+	if mirrored:mirror_field()
 
 ## Lattice origin and node spacing in body space for a car.
 static func lattice(car: int, length: float, height: float) -> Array:
@@ -517,3 +529,108 @@ static func front_field(car: int, length: float, height: float, depth: float) ->
 	for i in a.size():
 		out[i] = lerpf(a[i], b[i], t)
 	return out
+
+# Project axial yield loads onto the active section. The scalar reduction
+# preserves the calibrated strip law for intact metal. A parallel load
+# path represents unmeshed components (engine, seats and packed panels).
+var reference_load := 0.0
+var section := PackedInt32Array()
+var mirrored:=false
+var axis := 0
+
+func select_section(press:bool, lane:int) -> void:
+	mirrored=lane==3
+	if mirrored:lane=2
+	axis = 1 if press else 0
+	section.clear()
+	for j in ba.size():
+		var a := _coords(ba[j])
+		var b := _coords(bb[j])
+		if yield_strain[j] <= 0 or a[axis] == b[axis]: continue
+		if press:
+			if maxi(a.y,b.y) != NY-1: continue
+		else:
+			if mini(a.x,b.x) < NX-3: continue
+			var strip := a.z+b.z
+			if lane==4 and strip>3: continue
+			if lane in [1,2,3] and absi(strip-int([0,4,2,6][lane]))>1: continue
+		section.append(j)
+	reference_load = projected_load()
+
+func projected_load() -> float:
+	var total := 0.0
+	for j in section:
+		if not alive[j]: continue
+		var link := pos[ba[j]]-pos[bb[j]]
+		var projection := absf(link[axis])/maxf(link.length(),0.00001)
+		total += projection*yield_strain[j]*orig_len[j]/compliance[j]
+	return total
+
+func resistance() -> float:
+	if reference_load<=0: return 1.0
+	return 0.35+0.65*projected_load()/reference_load
+
+# Solve mirrored post loads in the same node order, then reflect the
+# published displacement and squeeze fields into vehicle coordinates.
+func mirror_field() -> void:
+	for i in N:
+		var other:=i+NZ-1-2*(i%NZ)
+		if i>other: continue
+		for k in 4:
+			for start in [0,N*4]:
+				var sign_z:float=-1.0 if start==0 and k==2 else 1.0
+				var tmp:=data[start+4*i+k]
+				data[start+4*i+k]=sign_z*data[start+4*other+k]
+				data[start+4*other+k]=sign_z*tmp
+
+# Short-range non-neighbour contact. Sweep on x; skip the volume
+# represented by virtual roof nodes and the lattice's local cells.
+const CLEARANCE:=0.115
+func self_contact() -> void:
+	var order:=range(N)
+	order.sort_custom(func(a,b):return pos[a].x<pos[b].x)
+	for k in N:
+		var i:int=order[k]
+		if roof_gap[i]>0:continue
+		for l in range(k+1,N):
+			var j:int=order[l]
+			var delta:=pos[j]-pos[i]
+			if delta.x>CLEARANCE:break
+			if roof_gap[j]>0 or delta.length_squared()>=CLEARANCE*CLEARANCE:continue
+			var gap:=(_coords(j)-_coords(i)).abs()
+			if maxi(gap.x,maxi(gap.y,gap.z))<=1:continue
+			var normal:=delta.normalized() if delta.length_squared()>1e-10 else (base[j]-base[i]).normalized()
+			var wi:=normal*inv_mass[i]
+			var wj:=normal*inv_mass[j]
+			for k_axis in 3:
+				if lock[i] & (1<<k_axis):wi[k_axis]=0
+				if lock[j] & (1<<k_axis):wj[k_axis]=0
+			var denom:=normal.dot(wi+wj)
+			if denom<1e-8: continue
+			var amount:=(CLEARANCE-delta.length())/denom
+			pos[i]-=amount*wi
+			pos[j]+=amount*wj
+
+# Broken structural connections at the front door pillar, in solver space.
+func pillar_failed(column:int) -> bool:
+	if broken<3:return false
+	var count:=0
+	for j in ba.size():
+		if alive[j] or yield_strain[j]<=0:continue
+		for id in [ba[j],bb[j]]:
+			var c:=_coords(id)
+			if c.x==NX-3 and c.y>=1 and absi(c.z-column)<=1:
+				count+=1
+				break
+	return count>=3
+
+func mount_failed(column:int)->bool:
+	var failed:=0
+	for j in ba.size():
+		if alive[j] or yield_strain[j]<=0:continue
+		for id in [ba[j],bb[j]]:
+			var c:=_coords(id)
+			if c.x==NX-2 and c.y<NY-1 and c.z==column:
+				failed+=1
+				break
+	return failed>=2

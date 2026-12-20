@@ -12,6 +12,7 @@ var hi:int
 var scale:float
 var knee:float
 var limit:float
+var work_offset:=0.0
 var work:=0.0
 var force:=0.0
 var travel:=0.0
@@ -67,14 +68,26 @@ func evaluate(x:float) -> void:
 		if i<8:load+=KT*(y-depth[i+1])
 		if i>=lo and i<=hi:force+=load
 		else:residual=maxf(residual,absf(load) if y>0 else maxf(0,-load))
-	work*=scale
+	work=work*scale+work_offset
 	force*=scale
 	residual*=scale
 
 func start(mass:float,v:float,rebound:float) -> void:
 	speed=v
 	budget=0.5*mass*(v*v-rebound*rebound)
-	var low:=0.0
+	_find_stop()
+
+# Rebase the work integral at the current displacement. Changing the
+# section cannot retroactively change already dissipated energy.
+func set_scale(value:float) -> void:
+	if finished or is_equal_approx(value,scale):return
+	work_offset=work-(work-work_offset)*value/scale
+	scale=value
+	_find_stop()
+
+func _find_stop() -> void:
+	var previous:=travel
+	var low:=travel
 	var high:=limit
 	for iteration in 38:
 		var mid:=0.5*(low+high)
@@ -82,7 +95,7 @@ func start(mass:float,v:float,rebound:float) -> void:
 		if work<budget:low=mid
 		else:high=mid
 	stop_x=high
-	evaluate(0.0)
+	evaluate(previous)
 
 func advance(dt:float,mass:float,initial:float,rebound:float) -> void:
 	# Energy-based integration with velocity correction. The rebound reserve

@@ -7,6 +7,8 @@ uniform sampler2D skyline : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool frozen = false;
 uniform vec3 car_center;
 uniform float car_length;
+uniform float nose_crush;
+uniform bool stop_lights;
 uniform float axle_spacing;
 uniform float car_yaw;
 uniform vec3 paint : source_color;
@@ -26,11 +28,12 @@ void fragment(){
 	float grit=texture(grain,p/12.0).r;
 	float macro=texture(grain,p*vec2(0.023,0.032)).r;
 	float water=smoothstep(0.51,0.65,0.42*grit+0.58*macro);
-	float wet=frozen?0.92:0.23+0.75*water;
+	float wet=frozen?0.92:0.31+0.67*water;
+	float pools=smoothstep(0.51,0.65,macro*0.58+grit*0.42+0.04*(aggregate.r-0.4));
 	vec2 stone_n=texture(relief,uv).rg*2.0-1.0;
 	vec3 nw=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
 	vec3 view_dir=normalize((INV_VIEW_MATRIX*vec4(VIEW,0.0)).xyz);
-	vec3 n=normalize(nw+vec3(stone_n.x,0.0,stone_n.y)*mix(0.53,0.046,wet));
+	vec3 n=normalize(nw+vec3(stone_n.x,0.0,stone_n.y)*mix(0.46,0.035,wet));
 	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
 	float fres=pow(1.0-clamp(dot(n,view_dir),0.0,1.0),3.0);
 	vec3 ray=reflect(-view_dir,n);
@@ -52,10 +55,11 @@ void fragment(){
 		float frost=smoothstep(0.47,0.75,0.65*grit+0.35*macro);
 		base=mix(vec3(0.12,0.25,0.34),vec3(0.52,0.69,0.79),frost);
 	}
-	vec2 body=abs(local*q.xz);
+	vec2 car=local*(-q.xz);
+	vec2 body=abs(car);
 	float under=length(body/vec2(max(0.6,car_length*0.51),1.06));
 	float contact=(1.0-smoothstep(0.47,1.42,under))*(1.0-smoothstep(0.18,1.42,abs(q.y)));
-	vec2 tire=(body-vec2(axle_spacing*0.5,0.76))/vec2(0.37,0.22);
+	vec2 tire=(body-vec2(max(0.24,axle_spacing*0.5-0.5*nose_crush),0.76))/vec2(0.37,0.22);
 	float occlusion=(1.0-smoothstep(0.17,1.3,length(tire)))*(1.0-smoothstep(0.04,0.38,abs(q.y)));
 	base*=1.0-contact*0.46;
 	base*=1.0-0.69*occlusion;
@@ -69,5 +73,13 @@ void fragment(){
 	ALBEDO=base*(1.0-0.33*rubber-0.26*seam)*(1.0-wet*0.38);
 	ROUGHNESS=mix(0.86,0.12,wet)+rubber*0.075;
 	SPECULAR=0.38;
-	EMISSION=image_color*(0.15+0.52*fres)*wet*wet*(1.0-0.89*occlusion);
+	// Project the two lamps onto the wet aggregate at the reflected
+	// viewing angle. The glints travel with the car and die at impact.
+	vec2 lamp_ray=local*(ray.xz*(q.y+0.63)/max(0.09,ray.y)-q.xz);
+	vec2 error=abs(lamp_ray)-vec2(car_length*0.485,0.64);
+	float streak=exp(-dot(error*vec2(1.32,5.2),error*vec2(1.32,5.2)));
+	float light_fade=1.0-smoothstep(0.12,1.4,abs(q.y));
+	vec3 lights=lamp_ray.x>0.0?vec3(0.68,0.80,0.97)*(1.0-smoothstep(0.03,0.48,nose_crush)):vec3(0.9,0.028,0.007)*(stop_lights?0.8:0.085);
+	float spec_mask=wet*wet*(1.0-0.89*occlusion);
+	EMISSION=(image_color*(0.075+0.42*fres)+lights*streak*light_fade*(0.24+pools))*spec_mask;
 }
