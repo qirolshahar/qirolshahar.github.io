@@ -297,7 +297,14 @@ void fragment(){
 	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape+0.08*(grit-0.5),0.04,1.0);
 	METALLIC=mix(metal,0.87,cut);
 	CLEARCOAT=paint?0.86*(1.0-cut)*(1.0-strain):(glazing?0.54:0.03);
-	CLEARCOAT_ROUGHNESS=0.12;
+	// Dust scatters the coat. Scratches expose substrate and interrupt reflections.
+	float scuff=clamp(0.55*scrape+0.84*cut+0.52*abrasion,0.0,1.0);
+	CLEARCOAT_ROUGHNESS=paint?clamp(0.085+0.28*dirt+0.56*scuff,0.085,0.94):0.12;
+	if(paint){
+		coat*=1.0-0.85*scuff;
+		METALLIC=mix(METALLIC,0.72,abrasion*(1.0-cut));
+		ROUGHNESS=mix(ROUGHNESS,0.54,scuff*0.62);
+	}
 	EMISSION=env*coat*(1.0-0.85*strain-0.12*dirt)+vec3(0.49,0.60,0.63)*split;
 	if(projector){
 		// The Gentra GLB uses a smoked outer cover over recessed lamps.

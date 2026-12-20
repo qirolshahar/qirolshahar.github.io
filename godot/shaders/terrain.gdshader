@@ -64,6 +64,16 @@ void fragment() {
 	// moonlit fields: darker and a little bluer, so open country doesn't outshine the lit streets
 	col = mix(col, col * vec3(0.66, 0.72, 0.9), night);
 	float soak = damp * (1.0 - smoothstep(125.0, 210.0, wpos.y)) * (0.65 + 0.35 * n2);
+	// Surface gradient in view space. Use the photographed grass close up,
+	// then follow the exposed bedding on rock faces. Fade before aliasing.
+	vec3 dx=dFdx(VERTEX), dy=dFdy(VERTEX);
+	vec3 sx=cross(dy,NORMAL), sy=cross(NORMAL,dx);
+	float det=dot(dx,sx);
+	float height_m=mix(0.023*detail,0.105*beds,max(high,smoothstep(0.25,0.57,slope)));
+	vec3 gradient=dFdx(height_m)*sx+dFdy(height_m)*sy;
+	gradient*=sign(det)/max(abs(det),0.0000001);
+	float fade=1.0-smoothstep(22.0,96.0,dist);
+	NORMAL=normalize(NORMAL-gradient*fade/(1.0+2.0*length(gradient)));
 	ALBEDO = col * (1.0 - 0.27 * soak);
 	ROUGHNESS = mix(0.95, 0.51, soak);
 	SPECULAR = 0.2 + 0.16 * soak;

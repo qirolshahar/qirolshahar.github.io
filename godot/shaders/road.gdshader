@@ -31,8 +31,13 @@ void fragment() {
 	float u = UV.x;
 	float v = UV.y;
 	float au = abs(u);
-	// wheel tracks a little darker
-	col *= 1.0 - 0.06 * (band(au, width * 0.25 - 1.0, 0.5) + band(au, width * 0.25 + 1.0, 0.5)) * lanes;
+	// Follow the centre of each lane through bends, including single-lane ramps.
+	float lane_width=width*0.5/(1.0+lanes);
+	float lateral=abs(mod(au,lane_width)-lane_width*0.5);
+	float drift=0.065*sin(v*0.17)+0.042*sin(v*0.59);
+	float tracks=(1.0-smoothstep(0.085,0.39,abs(lateral-0.79-drift)))
+		*(1.0-smoothstep(0.16,0.71,fwidth(u)));
+	col*=1.0-tracks*(0.08+0.075*wear);
 	float yellow = band(au, 0.2, 0.08);
 	float white = band(au, width * 0.5 - 0.55, 0.08);
 	float edge = abs(fract(v / 12.0 + 0.3) - 0.5);
@@ -48,5 +53,5 @@ void fragment() {
 	n+=vec3(bump.x,0.0,-bump.y)*mix(0.67,0.21,wet)*(1.0-0.5*max(yellow,white));
 	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
 	ALBEDO = col * mix(1.0, 0.6, wet * (1.0 - 0.5 * max(yellow, white)));
-	ROUGHNESS = mix(mix(0.9, 0.6, max(yellow, white)), mix(0.17, 0.33, wear), wet);
+	ROUGHNESS = mix(mix(0.9-0.15*tracks, 0.6, max(yellow, white)), mix(0.17, 0.33, wear), wet);
 }

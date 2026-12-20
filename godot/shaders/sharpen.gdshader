@@ -30,7 +30,11 @@ void fragment() {
 	vec2 delta=SCREEN_UV-vec2(0.5,0.47);
 	float y=dot(c,vec3(0.2126,0.7152,0.0722));
 	float shade=1.0-smoothstep(0.05,0.63,y);
-	res=mix(vec3(y),res,1.025+0.06*dusk);
+	// Retain fine local contrast but limit ringing against rooflines and bright lamps.
+	res=clamp(res,mn-vec3(0.012),mx+vec3(0.012));
+	float vivid=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
+	float chroma=1.0-0.13*smoothstep(0.23,0.72,vivid)*(1.0-0.5*dusk);
+	res=mix(vec3(dot(res,vec3(0.2126,0.7152,0.0722))),res,chroma);
 	res+=vec3(-0.008,0.009,0.024)*shade*(0.36+0.64*dusk);
 	res+=vec3(0.018,0.006,-0.009)*smoothstep(0.35,0.82,y);
 	if(soft_lights && dusk>0.01){
@@ -47,6 +51,10 @@ void fragment() {
 		vec2 offset=delta*dot(delta,delta)*moving*0.043;
 		res=mix(res,0.5*(texture(screen_tex,SCREEN_UV-offset).rgb+texture(screen_tex,SCREEN_UV-offset*0.46).rgb),moving*smoothstep(0.08,0.41,dot(delta,delta))*0.42);
 	}
-	res*=1.0-0.22*dot(delta,delta);
+	// Roll the brightest channel off smoothly while preserving hue.
+	float peak=max(0.0001,max(res.r,max(res.g,res.b)));
+	float excess=max(peak-0.84,0.0);
+	res*=(min(peak,0.84)+0.16*(1.0-exp(-excess/0.16)))/peak;
+	res*=1.0-0.14*dot(delta,delta);
 	COLOR = vec4(clamp(res, 0.0, 1.0), 1.0);
 }

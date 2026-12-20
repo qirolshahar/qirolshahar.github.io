@@ -40,6 +40,7 @@ static func glass() -> ShaderMaterial:
 	if _glass == null:
 		_glass = m.duplicate() as ShaderMaterial
 		_glass.set_shader_parameter("strength", 0.84)
+		_glass.set_shader_parameter("window_glass", true)
 		_glass.render_priority = 2
 	return _glass
 

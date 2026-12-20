@@ -114,9 +114,24 @@ void fragment() {
 		float blind = step(0.7, pick) * step(opos.y, 2.6) * step(2.6 - (0.4 + pick * 1.2), opos.y);
 		float slats = 0.9 + 0.1 * sin(opos.y * 64.0) * (1.0-smoothstep(0.02,0.09,fwidth(opos.y)));
 		room = mix(room, vec3(0.47,0.43,0.36) * slats, blind * 0.82);
+		// An inset curtain plane slides against the room as the viewer walks by.
+		vec3 fabric_hit=ro+dir*((-0.24-ro.z)/dir.z);
+		float fold_x=fabric_hit.x+0.023*sin(2.4*fabric_hit.y+pick*8.0);
+		float pleats=cos(fold_x*41.0+pick*17.0);
+		float resolved=1.0-smoothstep(0.025,0.09,fwidth(fold_x));
+		float opening=0.18+0.82*fract(pick*5.32);
+		float curtain=smoothstep(opening,opening+0.045,abs(fold_x));
+		curtain*=step(0.18,pick)*step(pick,0.69)*step(0.22,fabric_hit.y);
+		curtain*=1.0-smoothstep(32.0,65.0,length(world_ray));
+		vec3 cloth=mix(vec3(0.43,0.36,0.29),vec3(0.56,0.59,0.6),pick);
+		room=mix(room,cloth*(0.78+0.22*pleats*resolved),curtain*0.84);
+		// Corner shading follows the ray hit, not the window frame.
+		vec3 gaps=max(vec3(room_w*0.5-abs(hit.x),min(hit.y,ceil_y-hit.y),room_d+hit.z),vec3(0.0));
+		float corner=min(max(gaps.x,gaps.y),min(max(gaps.y,gaps.z),max(gaps.x,gaps.z)));
+		room*=mix(0.64,1.0,smoothstep(0.0,0.39,corner));
 		// glass: reflection by Fresnel over the room
 		vec3 n = vec3(0.0, 0.0, 1.0);
-		float fres = 0.24 + 0.70 * pow(1.0 - abs(dot(-dir, n)), 3.0);
+		float fres = 0.145 + 0.80 * pow(1.0 - clamp(abs(dot(-dir, n)),0.0,1.0), 4.0);
 		vec3 refl = pane(reflect(dir, n), wn);
 		// what the eye gets through glass is not lit by the sun on the facade: the room's own light and the
 		// mirrored sky both go out as emission, the surface itself is a dark specular sheet

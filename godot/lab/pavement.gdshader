@@ -31,6 +31,9 @@ void fragment(){
 	float wet=frozen?0.92:0.31+0.67*water;
 	float pools=smoothstep(0.51,0.65,macro*0.58+grit*0.42+0.04*(aggregate.r-0.4));
 	vec2 stone_n=texture(relief,uv).rg*2.0-1.0;
+	// Register the normal direction with the rotated repair texture.
+	vec2 repair_n=texture(relief,vec2(-uv.y,uv.x)*0.64).rg*2.0-1.0;
+	stone_n=mix(stone_n,vec2(repair_n.y,-repair_n.x),repairs*0.64);
 	vec3 nw=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
 	vec3 view_dir=normalize((INV_VIEW_MATRIX*vec4(VIEW,0.0)).xyz);
 	vec3 n=normalize(nw+vec3(stone_n.x,0.0,stone_n.y)*mix(0.46,0.035,wet));
@@ -70,6 +73,7 @@ void fragment(){
 		base=mix(base,vec3(0.78,0.88,0.91),grooves*0.51+bubbles*0.24);
 		wet-=0.29*grooves+0.13*bubbles;
 	}
+	wet=clamp(wet,0.0,1.0);
 	ALBEDO=base*(1.0-0.33*rubber-0.26*seam)*(1.0-wet*0.38);
 	ROUGHNESS=mix(0.86,0.12,wet)+rubber*0.075;
 	SPECULAR=0.38;

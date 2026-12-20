@@ -9,6 +9,7 @@ uniform sampler2D city_refl : source_color, filter_linear_mipmap, repeat_enable;
 uniform float light_k = 1.0;     // daylight: 1 by day, low at night (set by DayNight)
 uniform vec3 lamp_position[4];
 uniform vec3 lamp_colour[4];
+uniform bool window_glass = false;
 uniform float strength = 1.0;
 uniform float wetness = 0.0;
 uniform float overcast = 0.0;
@@ -57,7 +58,14 @@ void fragment() {
 	float ndv = clamp(dot(n, v), 0.0, 1.0);
 	float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
 	vec2 uv = vec2(atan(r.x, -r.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(r.y, -1.0, 1.0)) / 3.1415927);
-	vec3 city = textureLod(city_refl, uv, 1.6).rgb;
+	// Broader paint reflections at normal incidence, crisp at grazing angles.
+	float blur=window_glass?0.68:mix(0.86,2.25,ndv);
+	blur+=smoothstep(12.0,52.0,length(VERTEX))*1.15;
+	vec3 city = textureLod(city_refl, uv, max(0.45,blur-0.44*film)).rgb;
+	if(window_glass){
+		city*=mix(vec3(0.80,0.94,0.93),vec3(1.0),fres);
+		fres+=0.052*(1.0-fres);
+	}
 	// below the horizon the lacquer shows plain dark street, not the painted lines under the camera
 	city = mix(city, vec3(0.05), 1.0 - smoothstep(-0.5, -0.05, r.y));
 	// Keep shadow detail in the clear coat and compress bright sky reflections.

@@ -31,7 +31,16 @@ void fragment() {
 	if(paved) {
 		float slab=texture(grain,(floor(p/0.6)+0.5)*0.018).r;
 		base*=vec3(0.91,0.92,0.94)*(0.73+0.28*slab+0.25*dust);
-		rough=mix(0.87,0.36,damp);
+		// Recessed paving joints with a bevel that fades below pixel size.
+		vec2 cell=fract(p/0.6)-0.5;
+		vec2 inset=(0.5-abs(cell))*0.6;
+		float scale_px=max(length(dFdx(p)),length(dFdy(p)));
+		float resolved=1.0-smoothstep(0.008,0.065,scale_px);
+		vec2 lip=(1.0-smoothstep(vec2(0.002),vec2(0.012),inset))*resolved;
+		float joint=max(lip.x,lip.y);
+		bump+=sign(cell)*lip*vec2(0.28,-0.28);
+		base*=1.0-0.34*joint;
+		rough=mix(0.87,0.36,damp)+joint*0.09;
 	} else {
 		// Two lanes per direction. Fade wear through the crossroads.
 		float across=abs(mod(dist,half_road*0.5)-half_road*0.25);
@@ -43,7 +52,12 @@ void fragment() {
 		bump=mix(bump,vec2(n2.y,-n2.x),repair*0.72);
 		bump+=0.26*(texture(detail_normal,p/13.7).rg*2.0-1.0);
 		base*=vec3(0.55,0.55,0.54)*(0.88+0.25*dust-0.13*polish);
-		rough=mix(0.93-0.12*polish,0.19,damp);
+		// Road grit pushed into the gutter, with a damp strip next to the kerb.
+		float gutter=(1.0-smoothstep(0.08,0.54+0.38*dust,abs(half_road-dist)))*junction;
+		float grit=smoothstep(0.42,0.74,texture(grain,p*0.84).r);
+		base=mix(base,vec3(0.19,0.145,0.093),0.37*gutter*grit);
+		damp=clamp(damp+wet*(0.37*gutter+0.09*polish),0.0,1.0);
+		rough=mix(0.93-0.14*polish,0.19,damp);
 	}
 	// Water collects in lower, rough aggregate before smoother wheel paths.
 	float film=clamp(damp*(1.26-0.55*dust),0.0,1.0);
