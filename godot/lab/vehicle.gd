@@ -5,6 +5,7 @@ const Shell = preload("res://lab/body.gdshader")
 const Cage = preload("res://lab/cage.gd")
 const Soft = preload("res://lab/softbody.gd")
 var soft_image: Image
+var _net:=PackedFloat32Array()
 var soft_texture: ImageTexture
 var car_id := 0
 var caged := false
@@ -272,6 +273,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	if caged:
 		var net:PackedFloat32Array=s.get("soft",PackedFloat32Array()) if use_cage and not duplicate_car else PackedFloat32Array()
 		var on:=net.size()==Soft.N*4
+		_net=net if on else PackedFloat32Array()
 		if on:
 			soft_image.set_data(Soft.N,1,false,Image.FORMAT_RGBAF,net.to_byte_array())
 			soft_texture.update(soft_image)
@@ -357,6 +359,15 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			# The hub rides on the lattice at its knuckle: pushed back with
 			# the rails, tilted by the arch it sits in.
 			var knuckle:=Cage.field(field,Vector3(base.x,base.y,base.z),cage_from,cage_step)
+			if item[2] and not _net.is_empty():
+				# The arch around a front wheel is in the dense front net. The
+				# wheel goes back with the arch and the rails it hangs on, so
+				# it stays inside the wing instead of standing out of it.
+				var net_box:Array=Soft.box(length_m,Cage.WIDTH[car_id])
+				var hub_d:=Soft.at(_net,Vector3(base.x,base.y,base.z),net_box[0],net_box[1])
+				var lip:=Soft.at(_net,Vector3(base.x,base.y+0.36,base.z),net_box[0],net_box[1])
+				knuckle.x=minf(knuckle.x,0.5*(hub_d.x+lip.x))
+				knuckle.z=0.5*(knuckle.z+hub_d.z)
 			hub.position+=Vector3(knuckle.x,0.0,knuckle.z*0.7)
 			if item[2]:
 				# The wheel cannot stand ahead of the crushed nose: the face
@@ -371,8 +382,8 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			var outward:=signf(base.z)
 			hub.position.z+=outward*bind*0.19
 			hub.position.x=minf(hub.position.x,base.x-local_depth*0.63)
-			hub.rotation.x=outward*bind*0.52
-			hub.rotation.y=outward*bind*0.46
+			hub.rotation.x=outward*bind*0.26
+			hub.rotation.y=outward*bind*0.34
 			hub.scale.x*=1.0-0.19*bind
 		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
 		if released:

@@ -1039,6 +1039,10 @@ var glass_origins:=[Vector3.ZERO,Vector3.ZERO]
 ##                (before any rebound) within 50 ms of first contact, so a
 ##                rigid-wall hit below about 15 km/h stays a no-fire; the
 ##                bags fire 10 ms after that decision and fill in 30 ms.
+##  windscreen    laminated: cracks where the passenger bag strikes it with
+##                its second stage (impacts above 32 km/h, 20 ms after
+##                firing) and as the cowl is pushed back
+##                (from 20 mm); it stays in the frame.
 const PARTS:={"lamp_L":Vector3(2.20,0.70,-0.58),"lamp_R":Vector3(2.20,0.70,0.58),
 	"condenser":Vector3(2.04,0.45,0.0),"radiator":Vector3(1.99,0.47,0.0)}
 const COVER_CRACK:=0.035
@@ -1094,6 +1098,16 @@ func _damage_parts()->void:
 		intrusion=Vector2(solver.depth[1],solver.depth[7])
 	var front:=maxf(intrusion.x,intrusion.y)
 	panes.x=maxf(panes.x,maxf(smoothstep(0.36,1.03,maxf(front,crush.x*0.76)),smoothstep(0.045,0.32,roof_load)))
+	# Laminated windscreen: it cracks (and stays in the frame) when the
+	# passenger bag unfolds against it, about 20 ms after firing, and when
+	# the cowl under its lower edge is pushed back by the engine bay.
+	# Dual-stage inflators fire their second, harder stage only in a severe
+	# crash (here above 32 km/h); only that bag strikes hard enough.
+	if part_events.has("airbag") and contact_speed>=9.0 and t>=float(part_events.airbag.time)+0.02:
+		panes.x=maxf(panes.x,0.42)
+	if cage and mode==1:
+		var cowl:Vector4=Cage.field(cage.data,Vector3(0.75,1.0,0.0),Cage.lattice(vehicle,length_m,roof)[0],Cage.lattice(vehicle,length_m,roof)[1])
+		panes.x=maxf(panes.x,smoothstep(0.02,0.12,Vector3(cowl.x,cowl.y,cowl.z).length()))
 	for i in 2:
 		var side:=side_left if i==0 else side_right
 		if side_left==0 and side_right==0:side=crush.z

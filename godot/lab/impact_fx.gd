@@ -137,6 +137,10 @@ func update_at(s: Dictionary) -> float:
 			var velocity:=Vector3(-absf(cos(k*5.2)),0.42+0.46*cos(k*2.1),speed_z)*speed
 			if not wall:velocity.x=sin(3.5*k)*speed
 			var start:=origin+Vector3(0,0.21*sin(2.4*k),0.92*cos(k*2.3))
+			# A car hitting a barrier throws plastic, glass and dust, not
+			# sparks or sheet metal: the panels stay on the car. The caged
+			# car's own parts (part_fx.gd) carry that debris instead.
+			if wall and sim.cage!=null and index%4!=2:continue
 			if index%4==2 and (press or wall):
 				var pane:=int(j/4)%2
 				var fractured_at:float=s.glass_time[pane]

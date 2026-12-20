@@ -208,7 +208,8 @@ func update_at(s:Dictionary,offset:=Vector3.ZERO) -> void:
 		if age>=0.0:
 			for i in chunks.size():
 				var k:=float(i)
-				var v:=car.basis*Vector3(-0.3+1.1*h(k+5.0),0.3+1.0*h(k+6.0),(h(k+8.0)-0.5)*3.2)
+				# Torn-off cover pieces mostly drop at the nose.
+				var v:=car.basis*Vector3(-0.4+0.7*h(k+5.0),0.1+0.5*h(k+6.0),(h(k+8.0)-0.5)*1.6)
 				var start:Vector3=e.at+offset+car.basis*Vector3(0.0,(h(k+9.0)-0.5)*0.2,(h(k)-0.5)*1.2)
 				chunks[i].position=fly(start,v,age,floor_y)
 				chunks[i].rotation=Vector3(k,k*1.7,k*0.6)+Vector3(age*5.0,age*3.0,0.0)*(1.0 if chunks[i].position.y>floor_y+0.002 else 0.0)
