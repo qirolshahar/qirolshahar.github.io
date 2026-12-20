@@ -1,0 +1,50 @@
+name: Qirol gameplay capture
+on:
+  push:
+    branches: ['capture/gentra-hubs-20']
+permissions:
+  contents: read
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shot: [Front, Offset]
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      MOVE_CAM: back
+      WETSHOT_QUICK: '1'
+      VIEW_TEST: ${{ matrix.shot }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Prepare Godot
+        run: |
+          set -eo pipefail
+          curl -fsSL https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/engine.zip
+          unzip -q /tmp/engine.zip -d /tmp
+          mv /tmp/Godot_v4.4.1-stable_linux.x86_64 /tmp/engine
+          cd godot/tools
+          npm ci --no-audit --no-fund
+          node prep.mjs
+          cd ..
+          /tmp/engine --headless --import >/tmp/import.log 2>&1 || tail /tmp/import.log
+          mkdir /tmp/film /tmp/out
+          if ! command -v ffmpeg; then sudo apt-get update -qq && sudo apt-get install -y ffmpeg; fi
+      - name: Film wheel test
+        run: |
+          set -eo pipefail
+          xvfb-run -a /tmp/engine --path godot --rendering-method gl_compatibility --audio-driver Dummy --windowed --resolution 720x405 --fixed-fps 30 --script res://tools/film_hubs.gd 2>&1 | tee /tmp/out/lab.log
+          ffmpeg -loglevel error -i /tmp/film/*.avi -vf "scale=540:960,format=yuv420p" -c:v libx264 -profile:v baseline -crf 17 -c:a aac -b:a 128k -movflags +faststart "/tmp/out/$VIEW_TEST.mp4"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Qirol-${{ matrix.shot }}
+          path: /tmp/out
+          retention-days: 7
