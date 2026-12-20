@@ -13,6 +13,9 @@ uniform float roof;
 uniform float metal;
 uniform float rough;
 uniform bool glazing;
+uniform bool side_window;
+uniform bool gentra_lens;
+uniform vec3 panes;
 uniform bool platen;
 varying float crease;
 uniform bool paint;
@@ -219,18 +222,32 @@ void fragment(){
 	float scrape=smoothstep(0.40,0.95,strain)*smoothstep(0.50,0.68,texture(grain,local_uv*vec2(0.52,5.6)).r);
 	float dirt=(1.0-smoothstep(0.04,0.62,rest.y))*smoothstep(0.38,0.78,grit);
 	float split=0.0;
-	if(glazing && strain+depth_front*0.12>0.04){
-		vec2 pane=vec2(rest.x+0.72*rest.z,rest.y-0.3*rest.z);
-		vec2 crack=fracture(pane*vec2(10.0,12.0)+0.08*sin(pane.yx*58.0));
-		// Broken edges catch light selectively. Filter the hairlines in screen space.
-		float px=max(0.005,fwidth(crack.x));
-		float fault=(1.0-smoothstep(0.004,0.012+px,crack.x))*min(1.0,0.032/px);
-		fault*=smoothstep(0.22,0.68,grit+0.15*crack.y);
-		float damage=strain+0.07*depth_front;
-		if(platen)damage+=0.28*smoothstep(0.10,0.31,crush.y/roof);
-		split=fault*smoothstep(0.12,0.46,damage);
-		// Retain the laminated windscreen. Only side glass can shed pieces.
-		if(abs(rest.z)>0.61 && damage>0.53+crack.y*0.62) discard;
+	bool projector=gentra_lens && rest.x>1.68 && rest.y>0.49;
+	bool side_pane=side_window || (abs(rest.z)>0.645 && abs(rest.x)<nose*0.55);
+	float damage=side_pane?(rest.z<0.0?panes.y:panes.z):panes.x;
+	if(rest.x<-nose*0.35 && !side_pane)damage*=0.18;
+	if(glazing && !projector && damage>0.015){
+		vec2 pane=side_pane?vec2(rest.x,rest.y):vec2(rest.z,rest.y+0.36*rest.x);
+		vec2 crack=fracture(pane*vec2(13.0,15.0)+0.065*sin(pane.yx*62.0));
+		float px=max(0.004,fwidth(crack.x));
+		float fault=(1.0-smoothstep(0.004,0.015+px,crack.x))*min(1.0,0.039/px);
+		fault*=smoothstep(0.21,0.68,grit+0.15*crack.y);
+		if(side_pane){
+			split=fault*smoothstep(0.08,0.49,damage);
+			if(damage>=0.64 && damage>0.44+crack.y*0.56)discard;
+		}else{
+			// Laminated glass stays in the frame. Branching radial cracks
+			// originate near the more heavily loaded A pillar.
+			vec2 delta=pane-vec2(panes.y>=panes.z?-0.39:0.39,roof*0.91);
+			float dist=length(delta);
+			float phase=atan(delta.y,delta.x)*6.0+0.20*sin(dist*45.0)+grit*0.32;
+			float rays=abs(sin(phase))*dist;
+			float width=max(0.002,fwidth(rays));
+			float star=(1.0-smoothstep(0.002,0.004+width,rays))*min(1.0,0.012/width);
+			float front=1.0-smoothstep(damage*0.82,damage*1.21+0.04,dist);
+			split=front*max(star,fault*0.74)*smoothstep(0.02,0.28,damage);
+			base+=vec3(0.028,0.037,0.042)*front*damage;
+		}
 	}
 	vec3 face=cross(dFdx(VERTEX),dFdy(VERTEX));
 	face=face/max(0.00000001,length(face));
@@ -254,7 +271,11 @@ void fragment(){
 	vec3 env=textureLod(panorama,uv,0.65+strain*3.6).rgb;
 	env=mix(vec3(0.048,0.062,0.072),env,smoothstep(-0.35,0.08,r.y));
 	env*=vec3(0.90,0.95,1.0);
-	float coat=paint?0.055+0.20*fres:(glazing?0.095+0.32*fres:0.0);
+	// Diffuse skylight wraps around the upper shoulder even in tree shade.
+	float wrap=smoothstep(-0.23,0.49,n.y);
+	float strip=exp(-abs(r.y-0.095)*13.0);
+	env+=vec3(0.13,0.16,0.19)*wrap+vec3(0.17,0.19,0.21)*strip;
+	float coat=paint?0.102+0.32*fres:(glazing?0.185+0.39*fres:0.0);
 	float wheel_spray=(1.0-smoothstep(0.07,0.54,rest.y))*smoothstep(0.32,0.56,texture(grain,local_uv*vec2(1.1,3.3)).r);
 	if(paint) {
 		dirt=max(dirt,wheel_spray*0.81);
@@ -278,6 +299,21 @@ void fragment(){
 	CLEARCOAT=paint?0.86*(1.0-cut)*(1.0-strain):(glazing?0.54:0.03);
 	CLEARCOAT_ROUGHNESS=0.12;
 	EMISSION=env*coat*(1.0-0.85*strain-0.12*dirt)+vec3(0.49,0.60,0.63)*split;
+	if(projector){
+		// The Gentra GLB uses a smoked outer cover over recessed lamps.
+		// Resolve the reflector bowls on that cover in rest coordinates.
+		vec2 lens_p=vec2(abs(rest.z),rest.y);
+		float near_lens=length((lens_p-vec2(0.555,0.641))*vec2(0.86,1.0));
+		float far_lens=length((lens_p-vec2(0.455,0.621))*vec2(1.1,1.0));
+		float rim=1.0-smoothstep(0.0015,0.0045,abs(near_lens-0.052));
+		float halo=exp(-near_lens*32.0);
+		float core=1.0-smoothstep(0.020,0.037,near_lens);
+		float drl=(1.0-smoothstep(0.002,0.006,abs(rest.y-0.592-0.08*(lens_p.x-0.56))))*smoothstep(0.42,0.47,lens_p.x)*(1.0-smoothstep(0.63,0.68,lens_p.x));
+		float lit=1.0-smoothstep(0.045,0.39,strain);
+		float bowl=exp(-abs(far_lens-0.03)*150.0);
+		EMISSION+=vec3(0.83,0.92,1.0)*(2.9*core+0.39*rim+0.88*halo+0.28*bowl+0.74*drl)*lit;
+		ROUGHNESS=0.085+0.39*strain;
+	}
 	if(plate){
 		float screw=min(distance(UV*vec2(4.56,1.0),vec2(0.12,0.5)),distance(UV*vec2(4.56,1.0),vec2(4.44,0.5)));
 		ALBEDO=mix(vec3(0.1),base*0.8,smoothstep(0.023,0.041,screw));

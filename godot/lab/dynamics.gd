@@ -760,6 +760,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 			done=true
 			break
 	_update_cage()
+	_damage_parts()
 	if real_t>=END:
 		done=true
 		if status=="": status="Vaqt tugadi"
@@ -812,8 +813,38 @@ func _update_cage() -> void:
 				door_events[side]={"time":t,"p":pos,"a":angle,"speed":v.x,"ground":ground(pos.x)}
 
 func sample() -> Dictionary:
-	return {"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":solver.duration if solver else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":solver.duration if solver else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits,
 		"cage":cage.data.duplicate() if cage else PackedFloat32Array(),"cage_broken":cage.broken if cage else 0,"cage_max":cage.max_disp if cage else 0.0}
+
+# Persistent local damage for replay, material parameters and sound cues.
+# Tyres: front left/right, rear left/right. Glass: windscreen, left, right.
+# These are gameplay damage proxies, not pressure or glass stress readings.
+var pressure_loss:=Vector4.ZERO
+var panes:=Vector3.ZERO
+var glass_time:=Vector2(-1,-1)
+var glass_origins:=[Vector3.ZERO,Vector3.ZERO]
+
+func _damage_parts()->void:
+	if hits==0 and mode!=3:return
+	var roof_load:=crush.y/roof
+	var intrusion:=Vector2(crush.x,crush.x)
+	if solver:
+		intrusion=Vector2(solver.depth[1],solver.depth[7])
+	var front:=maxf(intrusion.x,intrusion.y)
+	panes.x=maxf(panes.x,maxf(smoothstep(0.36,1.03,maxf(front,crush.x*0.76)),smoothstep(0.045,0.32,roof_load)))
+	for i in 2:
+		var side:=side_left if i==0 else side_right
+		if side_left==0 and side_right==0:side=crush.z
+		var frame:=maxf(smoothstep(0.75,1.37,intrusion[i]),smoothstep(0.065,0.40,side))
+		panes[i+1]=maxf(panes[i+1],maxf(frame,smoothstep(0.075,0.33,roof_load)))
+		if panes[i+1]>=0.64 and glass_time[i]<0:
+			glass_time[i]=t
+			glass_origins[i]=pos+Basis.from_euler(angle)*Vector3(-0.18,minf(roof*0.75,roof-crush.y-0.05),-0.78 if i==0 else 0.78)
+		var flatten:=maxf(smoothstep(0.56,0.70,roof_load) if mode==3 else 0.0,smoothstep(0.14,0.47,bottom_crush))
+		flatten=maxf(flatten,smoothstep(0.25,0.64,side))
+		var clearance:=0.5*(length_m-wheelbase)-0.30
+		pressure_loss[i]=maxf(pressure_loss[i],maxf(flatten,smoothstep(clearance+0.05,clearance+0.36,intrusion[i])))
+		pressure_loss[i+2]=maxf(pressure_loss[i+2],flatten)

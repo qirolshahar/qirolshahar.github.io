@@ -574,6 +574,14 @@ func build(s:D) -> void:
 	if mode in [1,2,3,6,9]:
 		for mesh in actor.find_children("*","GeometryInstance3D",true,false):
 			(mesh as GeometryInstance3D).layers=2
+		# Broad open-sky bounce for the shaded side of the vehicle.
+		var bounce:=DirectionalLight3D.new()
+		bounce.light_cull_mask=2
+		bounce.light_color=Color("dbebff")
+		bounce.rotation_degrees=Vector3(-34,39,0)
+		bounce.light_energy=0.64
+		bounce.light_specular=0.36
+		add_child(bounce)
 		var probe:=ReflectionProbe.new()
 		probe.update_mode=ReflectionProbe.UPDATE_ONCE
 		probe.cull_mask=1

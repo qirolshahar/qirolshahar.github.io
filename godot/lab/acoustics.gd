@@ -10,14 +10,23 @@ var levels:={}
 var voices:=[]
 var cursor:=0
 var bent:=false
+var punctured:=false
+var cracked:=false
+var shattered:=false
+var broken_count:=0
+var last_snap:=-1.0
+var fold_stage:=0
+const D=preload("res://lab/dynamics.gd")
+const Parts=preload("res://lab/part_audio.gd")
 
 func wav(name:String) -> AudioStreamWAV:
 	if not cache.has(name):
-		var stream:=load("res://sfx/"+name+".wav") as AudioStreamWAV
+		var stream:AudioStreamWAV=Parts.make(name) if name in ["glass","air","snap","pump"] else load("res://sfx/"+name+".wav") as AudioStreamWAV
 		cache[name]=[stream,stream.data]
 	return cache[name][0]
 
 func setup(parent:Node) -> void:
+	for key in ["glass","air","snap","pump"]:wav(key)
 	for i in 13:
 		var player:=AudioStreamPlayer.new()
 		parent.add_child(player)
@@ -28,6 +37,12 @@ func stop() -> void:
 	for p in loops+shots:p.stop()
 	hits=0
 	bent=false
+	punctured=false
+	cracked=false
+	shattered=false
+	broken_count=0
+	last_snap=-1.0
+	fold_stage=0
 	cursor=0
 	phases.clear()
 	levels.clear()
@@ -37,6 +52,7 @@ func layers(s:Dictionary) -> Array:
 	var bank:String=BANK[s.car]
 	var speed:float=s.speed
 	var slow:=0.71 if s.slow>0 else 1.0
+	var load_ratio:=clampf(s.force/92000.0,0,1)
 	var rolling:=clampf(speed/95.0,0,1) if s.mode not in [3,4,7,11] else 0.0
 	var throttle:=0.0 if s.braking or (s.hits>0 and s.mode==1) else clampf(speed/30.0,0,1)
 	var rpm:=clampf(850+speed*33,850,5300)
@@ -44,26 +60,54 @@ func layers(s:Dictionary) -> Array:
 	return [
 		["engines/"+bank+"/engine_off_1500",(0.035 if s.mode==1 and s.hits>0 else 0.095)*(1.0-throttle)*engine,clampf(rpm/1500,0.57,1.3)*slow],
 		["engines/"+bank+"/engine_on_3500",0.18*throttle*engine,clampf(rpm/3500,0.44,1.52)*slow],
-		["road",0.057*rolling,(0.74+rolling*0.38)*slow],
+		["pump",0.084+0.079*load_ratio if s.machine>D.CARS[s.car][5]*0.23+0.0001 else 0.0,1.01-0.09*load_ratio] if s.mode==3 else ["road",0.057*rolling,(0.74+rolling*0.38)*slow],
 		["wind",0.032*rolling*rolling,slow],
-		["scrape",0.043+0.089*clampf(s.force/200000.0,0,1),0.54*slow] if s.mode==3 and s.force>0 else ["skid",0.16*rolling if s.braking else 0.0,slow]]
+		["skid",0.16*rolling if s.braking else 0.0,slow]]
 
 func impact(s:Dictionary) -> Array:
+	var out:=_main_hit(s)
+	var pressure:Vector4=s.get("pressure_loss",Vector4.ZERO)
+	var glass:Vector3=s.get("panes",Vector3.ZERO)
+	var broken:int=s.get("cage_broken",0)
+	var pitch:=0.84 if s.slow>0 else 1.0
+	if not punctured and maxf(maxf(pressure.x,pressure.y),maxf(pressure.z,pressure.w))>=0.52:
+		punctured=true
+		out.append(["air",0.49,pitch])
+	if not cracked and glass.x>=0.12:
+		cracked=true
+		out.append(["glass",0.21,0.78*pitch])
+	if not shattered and maxf(glass.y,glass.z)>=0.64:
+		shattered=true
+		out.append(["glass",0.47,1.04*pitch])
+	if broken>broken_count and s.t-last_snap>0.08 and s.force>0:
+		last_snap=s.t
+		out.append(["snap",minf(0.36,0.14+0.034*(broken-broken_count)),(0.77+0.064*(broken%5))*pitch])
+	if s.mode==3 and s.d.y>0.0:
+		var progress:float=s.d.y/D.CARS[s.car][5]
+		var steps:=[0.035,0.137,0.180,0.318,0.457,0.494,0.508,0.665,0.735]
+		if fold_stage<steps.size() and progress>=steps[fold_stage]:
+			out.append(["snap",0.12+0.14*clampf(s.force/90000.0,0,1),0.44+0.07*(fold_stage%4)])
+			fold_stage+=1
+	broken_count=broken
+	return out
+
+func _main_hit(s:Dictionary) -> Array:
 	if s.hits<=hits:
 		if s.hits>0 and not bent and ((s.mode==1 and s.d.x>0.29) or (s.mode==3 and s.d.y>0.4)):
 			bent=true
 			return [["body_hit_"+str((s.car+s.post)%3),0.19+0.24*clampf(s.force/450000.0,0,1),0.68+0.25*clampf(s.force/450000.0,0,1)]]
 		return []
 	hits=s.hits
+	if s.mode==3:return [["body_hit_1",0.18,0.69]]
 	var variant:int=(hits+s.car+s.post)%3
 	var velocity:float=s.impact_v if s.impact_v>=0 else maxf(s.speed/3.6,sqrt(maxf(0,s.work/700.0)))
 	var intensity:=clampf(velocity/24.0,0.12,1.0)
-	var gain:float=(0.24+0.54*sqrt(intensity))*(0.7 if s.padded else 1.0)
-	var pitch:=1.13-0.22*intensity+0.033*variant
+	var gain:float=(0.21+0.32*sqrt(intensity))*(0.7 if s.padded else 1.0)
+	var pitch:=1.01-0.21*intensity+0.028*variant
 	var out:=[[("crumple_" if velocity>12 else "crash_light_")+str(variant),gain,pitch]]
 	if s.mode in [0,7]:
 		out.append(["body_hit_"+str((variant+1)%3),gain*0.49,1.24 if s.post>0 else 0.81])
-	if s.post>0 or s.mode==7:out.append(["scrape",0.053*intensity,0.79+intensity*0.27])
+	if s.post in [1,2,3] or s.mode==7:out.append(["snap",0.26*intensity,0.81+intensity*0.14])
 	return out
 
 func live(s:Dictionary) -> void:

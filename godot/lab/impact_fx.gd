@@ -121,7 +121,7 @@ func update_at(s: Dictionary) -> float:
 				shown=j+1
 			dust_mat.set_shader_parameter("alpha_scale",amount*0.61*(1.0-smoothstep(0.12,1.1,a)))
 			smoke_mat.set_shader_parameter("alpha_scale",amount*0.5*(1.0-smoothstep(0.37,1.90,a)))
-		if a>1.24 or count>=flakes.size():break
+		if (a>1.24 and not press) or count>=flakes.size():break
 		for j in (24 if panel else 92):
 			if count>=flakes.size():break
 			var index:=count
@@ -137,13 +137,16 @@ func update_at(s: Dictionary) -> float:
 			var velocity:=Vector3(-absf(cos(k*5.2)),0.42+0.46*cos(k*2.1),speed_z)*speed
 			if not wall:velocity.x=sin(3.5*k)*speed
 			var start:=origin+Vector3(0,0.21*sin(2.4*k),0.92*cos(k*2.3))
-			if press:
-				# Side windows release fragments from beneath the ram.
-				life-=sim.roof*(0.08+0.19*absf(sin(k)))/0.62
-				if life<0.0:continue
-				var side:=1.0 if int(j/4)%2==0 else -1.0
-				start=Vector3(sin(k)*1.12,sim.roof*0.64,side*0.79)
+			if index%4==2 and (press or wall):
+				var pane:=int(j/4)%2
+				var fractured_at:float=s.glass_time[pane]
+				life=time_s-fractured_at-0.041*absf(sin(k))
+				if fractured_at<0.0 or life<0.0 or life>1.21:continue
+				var side:float=-1.0 if pane==0 else 1.0
+				start=s.glass_origins[pane]+Vector3(sin(k)*0.52,0.06*cos(k),0)
 				velocity=Vector3(cos(k*1.83),-0.28-absf(sin(k)),side*(0.95+1.65*absf(cos(k))))
+			elif press:continue
+			elif wall and hot and (j%7!=0 or strength<0.65):continue
 			var airborne:=start+velocity*life-Vector3.UP*4.905*life*life
 			var floor_y:float=s.ground+0.015
 			if airborne.y<floor_y:
@@ -164,8 +167,9 @@ func update_at(s: Dictionary) -> float:
 			else:
 				n.rotation=Vector3(k+life*8.4,k*3-life*4.5,life*9.5+k)
 				var sz:=0.032+0.075*absf(cos(k*9.43))
+				if index%4==2:sz*=0.35
 				if panel and j%4==3:sz=0.39
-				n.scale=Vector3(sz,sz*0.48,sz*1.8)*fade
+				n.scale=Vector3(sz,sz*(0.12 if index%4==2 else 0.48),sz*1.8)*fade
 			n.visible=true
 	for n in [dust_mat,smoke_mat]:n.set_shader_parameter("phase",plume_age)
 	return age

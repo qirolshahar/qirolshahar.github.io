@@ -45,14 +45,14 @@ func run() -> void:
 			lab.view.size=Vector2i(1920,1080)
 			var first:=0
 			while first<lab.history.size()-1 and lab.history[first].hits==0:first+=1
-			for shot in [["Approach",-22],["Impact",9],["After",46]]:
+			for shot in [["Approach",-12],["Impact",9],["After",46]]:
 				var sample:Dictionary=lab.history[clampi(first+int(shot[1]),0,lab.history.size()-1)]
 				lab._draw_frame(sample)
 				if shot[0]=="Approach":
 					var at:Vector3=sample.p+Vector3(0,0.68,0)
-					lab.yard.cam.position=at+Vector3(4.2,0.76,4.45)
+					lab.yard.cam.position=at+Vector3(4.2,1.12,4.45)
 					lab.yard.cam.look_at(at)
-					lab.yard.cam.fov=31
+					lab.yard.cam.fov=33
 				await process_frame
 				await RenderingServer.frame_post_draw
 				lab.view.get_texture().get_image().save_jpg(dir.path_join("Gentra-%s.jpg"%shot[0]),0.98)
