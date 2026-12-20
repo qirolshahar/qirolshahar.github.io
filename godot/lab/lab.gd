@@ -188,6 +188,8 @@ func _ui() -> void:
 	button(config,"Shaharga qaytish   ·   F8",_quit)
 	var note:=label(config,"W / S  Gaz va tormoz     A / D  Burilish\nC  Kamera   H  Yozuvlar   Space  Sekinlatish\nNatijalar taxminiy. Zavod sinovi emas.",13,DIM)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var credit:=label(config,"Automotive Two Post Lift · j_soundeffects\nfreesound.org/s/863975 · CC BY 4.0\ncreativecommons.org/licenses/by/4.0/\nOvoz qisqartirildi va qayta ishlandi.",12,DIM)
+	credit.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	footer=HBoxContainer.new()
 	root.add_child(footer)
 	footer.add_theme_constant_override("separation",5)
