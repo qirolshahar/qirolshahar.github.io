@@ -25,7 +25,7 @@ var _gaze := 0.0
 var _still_for := 0.0
 const GestureLayer = preload("res://scripts/gesture_layer.gd")
 var _posture:GestureLayer
-var look := "rb_m07"            ## which person model the player wears (the clothes shop changes it)
+var look := "rb_m10"            ## which person model the player wears (the clothes shop changes it)
 var yaw := 0.0
 var cam_yaw := 0.0
 var want := Vector3.ZERO
@@ -77,8 +77,11 @@ func swap_model(name: String) -> Node3D:
 	model.rotation.y = yaw
 	# v76: on the ground the body moves by motion matching on real capture (walks, starts, stops, turns, runs);
 	# the clip player keeps the jumps, landings and the stepping while aiming. Planted feet are pinned.
-	mm = Mocap.Player.new(skel) if skel and Mocap.ready and OS.get_environment("MOVE_OLD") != "1" else null
-	feet = FootLock.new(skel) if mm else null
+	# v102: with the Rocketbox library's own capture (Loco.rb) the clips are made for this skeleton and play as
+	# recorded; motion matching on the retargeted capture only with MOVE_MM=1
+	var use_mm := OS.get_environment("MOVE_MM") == "1" or not Loco.rb
+	mm = Mocap.Player.new(skel) if skel and use_mm and Mocap.ready and OS.get_environment("MOVE_OLD") != "1" else null
+	feet = FootLock.new(skel) if skel and (mm or Loco.rb) else null
 	loco = Loco.Player.new(skel, true) if skel and Loco.ready else null
 	_posture=GestureLayer.new(skel) if skel and loco else null
 	look = name
@@ -330,18 +333,18 @@ func _process(dt: float) -> void:
 		loco.side = loco.side.lerp(side, 1.0 - exp(-8.0 * dt))
 		loco.expression=move_toward(loco.expression,0.0 if hold or aim_lock else 1.0,dt*5.0)
 		loco.tick(dt, hv.length(), is_on_floor(), velocity.y)
+		var ground := is_on_floor() and not hold and not aim_lock and loco.air_w < 0.05 and loco.land_w < 0.05 \
+			and loco.jump == 0
 		if mm:
-			var ground := is_on_floor() and not hold and not aim_lock and loco.air_w < 0.05 and loco.land_w < 0.05 \
-				and loco.jump == 0
 			mm.interval = 0.1
 			# Leave a complete braking step before allowing the long idle
 			# take to play without reselection of the same few poses.
 			_still_for=_still_for+dt if ground and hv.length()<0.12 and want.length()<0.1 else 0.0
 			mm.tick(dt, yaw, hv, want, hv.length(), ground and _still_for<0.36 and maxf(hv.length(),want.length())<2.3)
 			_mm_on = mm.w
-			if feet:
-				feet.weight = 1.0 if ground else 0.0
-				feet.tick(dt, global_position.y,hv.length())
+		if feet:
+			feet.weight = 1.0 if ground else 0.0
+			feet.tick(dt, global_position.y,hv.length())
 		if _posture:
 			var enabled:=not aim_lock and not hold and is_on_floor() and loco.jump==0
 			_posture.tick(dt,hv.length(),yaw,_gaze,1.0 if enabled else 0.0)

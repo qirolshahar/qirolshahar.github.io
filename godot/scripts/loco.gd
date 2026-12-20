@@ -25,6 +25,11 @@ static var lite := PackedInt32Array()
 static var run_mean: Array = []
 static var gain := PackedFloat32Array()
 static var hips_b := -1
+## v102: idle, walk, run and sprint come from the Rocketbox library's own capture (mo/rb_moves.res, MIT), made on
+## this very skeleton; MOVE_OLD=1 or RB_MOVES=0 keeps the older clips
+static var rb := false
+const RB_LIB := "res://mo/rb_moves.res"
+const RB_CLIPS := ["Idle", "Walk", "Run", "Sprint"]
 
 
 static func load_data() -> bool:
@@ -64,7 +69,8 @@ static func load_data() -> bool:
 		if not ap.has_animation(name):
 			continue
 		clips[name] = _bake(ap.get_animation(name), sk, xf, up_s, metres)
-	_real_loops(sk, xf, up_s, metres)
+	if not _rb_moves(sk, xf, up_s, metres):
+		_real_loops(sk, xf, up_s, metres)
 	inst.free()
 	# the run's average pose, for the sprint
 	var rc: Dictionary = clips["Run"]
@@ -80,6 +86,21 @@ static func load_data() -> bool:
 		run_mean.append(Quaternion(acc.x, acc.y, acc.z, acc.w))
 	ready = clips.has("Idle") and clips.has("Walk")
 	return ready
+
+
+static func _rb_moves(sk: Skeleton3D, xf: Transform3D, up_s: Vector3, metres: float) -> bool:
+	if OS.get_environment("MOVE_OLD") == "1" or OS.get_environment("RB_MOVES") == "0" or not ResourceLoader.exists(RB_LIB):
+		return false
+	var lib := load(RB_LIB) as AnimationLibrary
+	if lib == null:
+		return false
+	for name in RB_CLIPS:
+		if not lib.has_animation(name):
+			return false
+	for name in RB_CLIPS:
+		clips[name] = _bake(lib.get_animation(name), sk, xf, up_s, metres)
+	rb = true
+	return true
 
 
 ## v76: the walk, the run and the standing idle come from real capture loops (CMU subject 104, 100STYLE idle),
@@ -388,8 +409,12 @@ class Player:
 		var sk_ := clampf((speed - vr * 1.05) / (vr * 0.5), 0.0, 1.0)
 		sprint = lerpf(sprint, sk_, 1.0 - exp(-6.0 * dt))
 		# one phase for every gait: the cycle's natural length at its natural speed, scaled to the real speed
+		var spr: Dictionary = Loco.clips.get("Sprint", {})
 		var cyc := lerpf(float(walk.len), float(run.len), w_run)
 		var nat := lerpf(vw, vr * (1.0 + 0.3 * sprint), w_run)
+		if not spr.is_empty():
+			cyc = lerpf(float(walk.len), lerpf(float(run.len), float(spr.len), sprint), w_run)
+			nat = lerpf(vw, lerpf(vr, maxf(float(spr.speed), vr), sprint), w_run)
 		var rate := clampf(speed / maxf(nat, 0.1), 0.55, 1.7) if speed > 0.25 else 0.6
 		phase = fposmod(phase + dt * rate / cyc, 1.0)
 		idle_t = fmod(idle_t + dt, float(Loco.clips["Idle"].len))
@@ -439,6 +464,8 @@ class Player:
 		var run: Dictionary = Loco.clips["Run"]
 		var ph_w := fposmod(phase + float(walk.ph0), 1.0)
 		var ph_r := fposmod(phase + float(run.ph0), 1.0)
+		var spr: Dictionary = Loco.clips.get("Sprint", {})
+		var ph_s := fposmod(phase + float(spr.get("ph0", 0.0)), 1.0)
 		var air: Dictionary = {}
 		var air_time := 0.0
 		if air_w > 0.01:
@@ -472,7 +499,7 @@ class Player:
 				if w_run > 0.005:
 					var r := Loco.loop_q(run, ph_r, b)
 					if sprint > 0.01:
-						r = Loco.sprint_q(b, r, sprint)
+						r = r.slerp(Loco.loop_q(spr, ph_s, b), sprint) if not spr.is_empty() else Loco.sprint_q(b, r, sprint)
 					m = m.slerp(r, w_run)
 				q = q.slerp(m, w_move)
 			if air_w > 0.01:
@@ -490,7 +517,10 @@ class Player:
 		if hips >= 0:
 			var h := Loco.loop_hp(idle, idle_t / float(idle.len))
 			if w_move > 0.005:
-				var hm := Loco.loop_hp(walk, ph_w).lerp(Loco.loop_hp(run, ph_r), w_run)
+				var hr := Loco.loop_hp(run, ph_r)
+				if sprint > 0.01 and not spr.is_empty():
+					hr = hr.lerp(Loco.loop_hp(spr, ph_s), sprint)
+				var hm := Loco.loop_hp(walk, ph_w).lerp(hr, w_run)
 				h = h.lerp(hm, w_move)
 			if air_w > 0.01:
 				h = h.lerp(Loco.once_hp(air, air_time), air_w)

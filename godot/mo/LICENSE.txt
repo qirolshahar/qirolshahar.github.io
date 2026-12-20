@@ -14,3 +14,11 @@ NSF EIA-0196217."
 
 Changes for this game: retargeted onto the Microsoft Rocketbox skeleton, resampled to 30 fps, mirrored left/right,
 running cycles looped, punch and sitting clips cut out of the takes, feature vectors added for the search.
+
+rb_moves.res (v102: the player's and the townspeople's standing, walking, running and sprinting, plus starts,
+stops, turns and sitting kept for later): the Microsoft Rocketbox library's own motion capture,
+Assets/Animations/all_animations_max_motextr_* in https://github.com/microsoft/Microsoft-Rocketbox, (c) 2020
+Microsoft, MIT licence (full text in assets/people/LICENSES/Rocketbox-MIT.txt). Changes for this game: read from
+FBX with godot/tools/rb_moves.gd, each bone's turn from the Male_Adult_07 bind pose copied onto the game's renamed
+Rocketbox skeleton, resampled to 30 fps, walking and running cycles played on the spot, the idle loops closed
+with a short cross-fade.
