@@ -238,6 +238,8 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		mat.set_shader_parameter("panes",s.get("panes",Vector3.ZERO) if not duplicate_car else Vector3.ZERO)
 		mat.set_shader_parameter("braking",s.get("braking",false))
 		mat.set_shader_parameter("platen",press)
+		if s.mode==3:
+			mat.set_shader_parameter("press_bounds",Vector2(-s.spring,s.machine-s.spring))
 	# Separation is timestamped in simulation time. Seeking and exporting
 	# a replay must not change the trajectory of loose parts.
 	var event:Dictionary=s.detach
@@ -257,7 +259,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			hub.scale=Vector3(1.0+0.08*squash,1.0-0.48*squash,1.0+0.23*squash)
 			hub.position.z+=signf(base.z)*squash*0.17
 		elif press:
-			var gap:=roof-d.y
+			var gap:float=s.machine if s.mode==3 else roof-d.y
 			var diameter:=maxf(0.40,2.0*base.y)
 			var flatten:=minf(1.0,maxf(0.1,gap-0.032)/diameter)
 			var spread:=1.0-flatten

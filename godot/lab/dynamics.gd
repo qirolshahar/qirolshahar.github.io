@@ -426,6 +426,65 @@ func _compress(dt:float) -> void:
 		spring_v=0.64
 		spring=0.0
 
+# Displacement-controlled platen. The four corners are lumped into a
+# single vertical spring/damper at static ride height. No pitching moment
+# for this centred load. Values are estimates, not vehicle calibration.
+var damper_j:=0.0
+var spring_j:=0.0
+var damper_force:=0.0
+
+func bump_travel()->float:
+	var stroke:=0.092 if vehicle not in [4,5] else 0.122
+	var extra:=maxf(0.0,mass-tare)*gravity/(95000.0*tare/1265.0)
+	return maxf(0.032,stroke-extra)
+
+func _press_step(dt:float)->void:
+	var limit:=roof*0.23
+	var stroke:=bump_travel()
+	var stiffness:=95000.0*tare/1265.0
+	var damping:=2.0*0.34*sqrt(stiffness*0.86*mass)
+	var bump_start:=stroke*0.67
+	var bump_rate:=stiffness*4.2
+	spring_v=0.0
+	damper_force=0.0
+	if machine>roof:
+		machine=maxf(roof,machine-0.62*dt)
+		return
+	if not _pressed:
+		_pressed=true
+		hits+=1
+		if _auto_slow:slow=1.25
+	# Until the bump stops bottom, the ram moves the sprung mass only.
+	# The hub nodes remain on the ground. Damping dissipates energy only
+	# during motion, unlike the load stored in both elastic elements.
+	var travel:=-spring
+	if travel<stroke:
+		var next:=minf(stroke,travel+0.62*dt)
+		spring_v=-(next-travel)/dt
+		spring=-next
+		machine=roof-next
+		var bump:=maxf(next-bump_start,0.0)
+		damper_force=-damping*spring_v
+		spring_j=0.5*(stiffness*next*next+bump_rate*bump*bump)
+		damper_j+=damper_force*(next-travel)
+		force=stiffness*next+bump_rate*bump+damper_force
+		return
+	# After bottoming, additional travel is permanent deformation.
+	# The 52 kW pump limits work per tick, including the rising load.
+	var rate:=123000.0*tare/1350.0*section_factor
+	var load:=(46000.0+123000.0*crush.y)*tare/1350.0*section_factor
+	if machine<=limit:
+		force=load
+		return
+	var step_m:=minf(0.62*dt,104000.0*dt/(load+sqrt(load*load+104000.0*rate*dt)))
+	var delta:=minf(step_m,machine-limit)
+	if crush.y==0.0:events.append([t,pos+Vector3.UP*machine,0.62,"metal",real_t])
+	machine=maxf(limit,machine-delta)
+	force=load+rate*delta
+	absorbed+=delta*(load+0.5*rate*delta)
+	crush.y=roof-machine-stroke
+	if machine<=limit:_end("Press to‘xtadi")
+
 func _rig(dt: float) -> void:
 	match mode:
 		2:
@@ -438,21 +497,7 @@ func _rig(dt: float) -> void:
 			force = traction
 			if t >= 7.0: _end("Lenta sinovi tugadi",0.0)
 		3:
-			# 52 kW pump, free travel capped at 0.62 m/s.
-			var rate:=123000.0*tare/1350.0*section_factor
-			var load:=(46000.0+123000.0*crush.y)*tare/1350.0*section_factor
-			var step_m:=minf(0.62*dt,104000.0*dt/(load+sqrt(load*load+104000.0*rate*dt)))
-			machine = maxf(roof*0.23,machine-(step_m if machine<=roof else 0.62*dt))
-			var depth := maxf(0.0,roof-machine)
-			if depth > crush.y:
-				if not _pressed:
-					impact(0.62,0.0,1,pos+Vector3.UP*roof)
-					_pressed = true
-				force = load+rate*(depth-crush.y)
-				var delta := maxf(0.0,depth-crush.y)
-				absorbed+=delta*(load+0.5*rate*delta)
-				crush.y=depth
-			if machine <= roof*0.23: _end("Press to‘xtadi")
+			_press_step(dt)
 		7:
 			# Inelastic capture of each parked car. No engine thrust after contact.
 			mover += mover_v*dt
@@ -923,7 +968,7 @@ func sample() -> Dictionary:
 	return {"front_angle":front_angle if mode==1 else Vector2(wheel,wheel),"hub_bind":hub_bind,
 		"engine_rpm":engine_rpm,"engine_load":engine_load,"gear":gear+1,"skid_work":skid_work,
 		"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":float(contact_ticks)/(HZ*SUB) if mode==1 else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
-		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
+		"spring":spring,"damper_N":damper_force,"spring_J":spring_j,"damper_J":damper_j,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*rolling_radius),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits,
 		"cage":cage.data.duplicate() if cage else PackedFloat32Array(),"cage_broken":cage.broken if cage else 0,"cage_max":cage.max_disp if cage else 0.0}
@@ -951,8 +996,8 @@ func _damage_parts()->void:
 		panes[i+1]=maxf(panes[i+1],maxf(frame,smoothstep(0.075,0.33,roof_load)))
 		if panes[i+1]>=0.64 and glass_time[i]<0:
 			glass_time[i]=t
-			glass_origins[i]=pos+Basis.from_euler(angle)*Vector3(-0.18,minf(roof*0.75,roof-crush.y-0.05),-0.78 if i==0 else 0.78)
-		var flatten:=maxf(smoothstep(0.56,0.70,roof_load) if mode==3 else 0.0,smoothstep(0.14,0.47,bottom_crush))
+			glass_origins[i]=pos+Basis.from_euler(angle)*Vector3(-0.18,minf(roof*0.75,roof-crush.y-0.05)+spring,-0.78 if i==0 else 0.78)
+		var flatten:=maxf(smoothstep(0.56,0.70,1.0-machine/roof) if mode==3 else 0.0,smoothstep(0.14,0.47,bottom_crush))
 		flatten=maxf(flatten,smoothstep(0.25,0.64,side))
 		var clearance:=0.5*(length_m-wheelbase)-0.30
 		pressure_loss[i]=maxf(pressure_loss[i],maxf(flatten,smoothstep(clearance+0.05,clearance+0.36,intrusion[i])))

@@ -17,6 +17,7 @@ uniform bool side_window;
 uniform bool gentra_lens;
 uniform vec3 panes;
 uniform bool platen;
+uniform vec2 press_bounds=vec2(0.0,100.0);
 varying float crease;
 uniform bool paint;
 uniform bool plate;
@@ -125,6 +126,7 @@ void vertex(){
 	depth_front=s;
 	crease=max(crease,clamp(amp*(0.55+0.45*abs(hinge)),0.0,1.0));
 	strain=clamp(1.15*s*(0.35+0.65*moved),0.0,1.0);
+	if(platen) q.y=clamp(q.y,press_bounds.x,press_bounds.y);
 	VERTEX=(from_body*vec4(q,1.0)).xyz;
 	}else{
 	depth_front=crush.x;
@@ -212,6 +214,7 @@ void vertex(){
 	p.z-=(right_d-left_d)*(1.0+0.16*folds);
 	p.y+=dent*(0.12+0.07*pleat);
 	strain=clamp(0.43*floor_crush/roof+crease*0.52+(front+0.22*ridge)*depth_front+h*crush.y+dent,0.0,1.0);
+	if(platen) p.y=clamp(p.y,press_bounds.x,press_bounds.y);
 	VERTEX=(from_body*vec4(p,1.0)).xyz;
 	}
 }
