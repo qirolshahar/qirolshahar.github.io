@@ -45,11 +45,85 @@ vec2 fracture(vec2 p){
 	return vec2(sqrt(d2)-sqrt(d1),pick);
 }
 uniform bool localized;
+// Node-beam cage (cage.gd): 7 x 3 x 5 nodes, one texel each, xyz = node
+// displacement in body space, w = plastic strain of the beams at the node.
+uniform bool caged;
+uniform sampler2D cage_field : filter_nearest;
+uniform vec3 cage_origin;
+uniform vec3 cage_step = vec3(1.0);
+vec4 cage_node(int x,int y,int z,int row){
+	return texelFetch(cage_field,ivec2((x*3+y)*5+z,row),0);
+}
+vec4 cage_row(vec3 p,int row){
+	vec3 u=clamp((p-cage_origin)/cage_step,vec3(0.0),vec3(6.0,2.0,4.0));
+	ivec3 i=min(ivec3(u),ivec3(5,1,3));
+	vec3 f=u-vec3(i);
+	vec4 a=mix(mix(cage_node(i.x,i.y,i.z,row),cage_node(i.x+1,i.y,i.z,row),f.x),mix(cage_node(i.x,i.y+1,i.z,row),cage_node(i.x+1,i.y+1,i.z,row),f.x),f.y);
+	vec4 b=mix(mix(cage_node(i.x,i.y,i.z+1,row),cage_node(i.x+1,i.y,i.z+1,row),f.x),mix(cage_node(i.x,i.y+1,i.z+1,row),cage_node(i.x+1,i.y+1,i.z+1,row),f.x),f.y);
+	return mix(a,b,f.z);
+}
+vec4 cage_at(vec3 p){
+	return cage_row(p,0);
+}
 uniform float post_depth[9];
 varying float depth_front;
 void vertex(){
 	vec3 p=(to_body*vec4(VERTEX,1.0)).xyz;
 	rest=p;
+	if(caged){
+	// The lattice carries the gross shape. Plastic strain adds the sheet
+	// metal scale the coarse nodes cannot hold: folds across the load path,
+	// hinge lines and pleats, all fixed to the rest position.
+	vec4 c=cage_at(p);
+	float s=clamp(c.w,0.0,1.0);
+	crease=0.0;
+	float moved=smoothstep(0.004,0.06,length(c.xyz));
+	float amp=s*moved;
+	float pleat=0.64-abs(sin(11.3*p.x+2.7*p.z+1.4*sin(4.3*p.z+2.1*p.y)));
+	float hinge=sin(5.7*p.x-3.3*p.z+0.5*sin(13.2*p.y));
+	float folds=sin(20.1*p.z+4.3*p.y)*cos(p.x*5.1);
+	vec3 q=p+c.xyz;
+	if(localized){
+		// A post is narrower than the node spacing across the car. The
+		// lattice gives the broad fold, the measured lane profile adds the
+		// sharp wrap around the post on top of it.
+		float u=clamp(p.z/0.225+4.0,0.0,8.0);
+		int k=min(int(u),7);
+		float lane=mix(post_depth[k],post_depth[k+1],u-float(k));
+		float lattice_front=-cage_at(vec3(nose,p.y,p.z)).x;
+		float wrap=max(0.0,lane-lattice_front);
+		q.x-=wrap*clamp((p.x-(nose-1.3))/1.3,0.0,1.0);
+		s=max(s,clamp(wrap*2.0,0.0,1.0)*step(nose-1.3,p.x));
+	}
+	// Accordion folds: a member shortened to ratio r keeps its sheet
+	// length, so the panel folds out of plane with an amplitude of about
+	// (wavelength/pi)*sqrt(1-r*r). Folds run across the shortened axis.
+	if(s>0.01){
+		vec3 r=clamp(cage_row(p,1).xyz,0.05,1.0);
+		vec3 nb=normalize(mat3(to_body)*NORMAL);
+		float jitter=1.9*sin(2.3*p.z+1.1*p.y)+0.8*sin(7.1*p.y-3.3*p.z);
+		float fx=sin(6.2832*p.x/0.16+jitter);
+		float fy=sin(6.2832*p.y/0.13+1.3*sin(3.7*p.x+2.1*p.z));
+		float fz=sin(6.2832*p.z/0.15+1.4*sin(2.9*p.x+3.1*p.y));
+		vec3 a=0.048*sqrt(clamp(1.0-r*r,0.0,1.0));
+		q+=nb*(a.x*fx+a.y*fy+a.z*fz);
+		crease=max(crease,clamp(dot(a,vec3(abs(fx),abs(fy),abs(fz)))*14.0,0.0,1.0));
+	}
+	// Deep strokes fold the sheet harder than shallow ones.
+	float deep=s*smoothstep(0.05,0.7,length(c.xyz));
+	q.x+=amp*(0.032*pleat+0.012*folds)+deep*0.05*hinge;
+	q.y+=amp*(0.052*pleat+0.026*hinge)+deep*0.07*pleat;
+	q.z+=(amp*(0.034*hinge+0.022*folds)+deep*0.06*abs(pleat))*sign(p.z);
+	// Bonnet and boot lid: the panel shortens faster than its hinge line
+	// and rises into a ridge across the car.
+	float lid=smoothstep(0.42,0.62,p.y/roof)*smoothstep(0.25,0.7,abs(p.x)/nose);
+	float ridge=1.0-smoothstep(0.0,0.5,abs(p.x-sign(p.x)*0.55*nose+0.15*p.z*p.z));
+	q.y+=lid*deep*(0.20*ridge+0.05*pleat);
+	depth_front=s;
+	crease=max(crease,clamp(amp*(0.55+0.45*abs(hinge)),0.0,1.0));
+	strain=clamp(1.15*s*(0.35+0.65*moved),0.0,1.0);
+	VERTEX=(from_body*vec4(q,1.0)).xyz;
+	}else{
 	depth_front=crush.x;
 	if(localized){
 		float u=clamp(p.z/0.225+4.0,0.0,8.0);
@@ -136,6 +210,7 @@ void vertex(){
 	p.y+=dent*(0.12+0.07*pleat);
 	strain=clamp(0.43*floor_crush/roof+crease*0.52+(front+0.22*ridge)*depth_front+h*crush.y+dent,0.0,1.0);
 	VERTEX=(from_body*vec4(p,1.0)).xyz;
+	}
 }
 void fragment(){
 	vec3 base=texture(original,UV).rgb*tint.rgb;

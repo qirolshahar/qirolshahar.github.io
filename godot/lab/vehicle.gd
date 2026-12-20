@@ -1,6 +1,13 @@
 extends Node3D
 const D = preload("res://lab/dynamics.gd")
 const Shell = preload("res://lab/body.gdshader")
+const Cage = preload("res://lab/cage.gd")
+var car_id := 0
+var caged := false
+var cage_image: Image
+var cage_texture: ImageTexture
+var cage_from := Vector3.ZERO
+var cage_step := Vector3.ONE
 var body: Node3D
 var materials: Array[ShaderMaterial] = []
 var wheels := []
@@ -107,6 +114,23 @@ func build(id: int,serial:=0) -> void:
 				m.set_surface_override_material(i,mat)
 				materials.append(mat)
 	_plates(id,serial)
+	car_id=id
+	caged=Cage.uses(id)
+	if caged:
+		var grid:Array=Cage.lattice(id,length_m,roof)
+		cage_from=grid[0]
+		cage_step=grid[1]
+		var blank:=PackedFloat32Array()
+		blank.resize(Cage.N*8)
+		blank.fill(1.0)
+		for i in Cage.N*4: blank[i]=0.0
+		cage_image=Image.create_from_data(Cage.N,2,false,Image.FORMAT_RGBAF,blank.to_byte_array())
+		cage_texture=ImageTexture.create_from_image(cage_image)
+		for mat in materials:
+			mat.set_shader_parameter("caged",true)
+			mat.set_shader_parameter("cage_field",cage_texture)
+			mat.set_shader_parameter("cage_origin",cage_from)
+			mat.set_shader_parameter("cage_step",cage_step)
 
 # Closed-form flight segments keep replay seeks deterministic. Each bounce
 # loses normal velocity and ground friction damps the horizontal speed.
@@ -143,12 +167,28 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	var sides:Vector2=s.get("sides",Vector2(0,d.z))
 	var press:bool=s.get("press",false) or inverted
 	var depths:PackedFloat32Array=s.get("depths",PackedFloat32Array())
+	var field:=PackedFloat32Array()
+	# A drop on the wheels collapses the floor under an intact cabin. That
+	# load case keeps its measured floor profile; the cage takes the rest.
+	var use_cage:=caged and underside<=0.0
+	if caged:
+		for mat in materials: mat.set_shader_parameter("caged",use_cage)
+	if use_cage:
+		field=s.get("cage",PackedFloat32Array())
+		if duplicate_car: field=Cage.front_field(car_id,length_m,roof,d.x)
+		if field.size()==Cage.N*8:
+			cage_image.set_data(Cage.N,2,false,Image.FORMAT_RGBAF,field.to_byte_array())
+			cage_texture.update(cage_image)
+	var shade_d:=Vector3.ZERO if use_cage else d
+	var shade_sides:=Vector2.ZERO if use_cage else sides
+	var shade_floor:=0.0 if use_cage else underside
+	var shade_depths:=depths
 	for mat in materials:
-		mat.set_shader_parameter("localized",not depths.is_empty())
-		if not depths.is_empty():mat.set_shader_parameter("post_depth",depths)
-		mat.set_shader_parameter("floor_crush",underside)
-		mat.set_shader_parameter("crush",d)
-		mat.set_shader_parameter("side_depth",sides)
+		mat.set_shader_parameter("localized",not shade_depths.is_empty())
+		if not shade_depths.is_empty():mat.set_shader_parameter("post_depth",shade_depths)
+		mat.set_shader_parameter("floor_crush",shade_floor)
+		mat.set_shader_parameter("crush",shade_d)
+		mat.set_shader_parameter("side_depth",shade_sides)
 		mat.set_shader_parameter("braking",s.get("braking",false))
 		mat.set_shader_parameter("platen",press)
 	# Separation is timestamped in simulation time. Seeking and exporting
@@ -183,9 +223,22 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		if not depths.is_empty():
 			var u:=clampf(base.z/0.225+4.0,0,8)
 			local_depth=lerpf(depths[int(u)],depths[mini(8,int(u)+1)],u-floorf(u))
-		if item[2]: hub.position.x-=local_depth*0.61
-		hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
+		if item[2] and field.is_empty(): hub.position.x-=local_depth*0.61
+		if field.is_empty(): hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
 		hub.rotation=Vector3((d.z*0.7+local_depth*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
+		if not field.is_empty():
+			# The hub rides on the lattice at its knuckle: pushed back with
+			# the rails, tilted by the arch it sits in.
+			var knuckle:=Cage.field(field,Vector3(base.x,base.y,base.z),cage_from,cage_step)
+			hub.position+=Vector3(knuckle.x,0.0,knuckle.z*0.7)
+			if item[2]:
+				# The wheel cannot stand ahead of the crushed nose: the face
+				# drives it back into the arch, then into the footwell.
+				var face:=length_m*0.5+Cage.field(field,Vector3(length_m*0.5,base.y,base.z),cage_from,cage_step).x
+				face=minf(face,length_m*0.5-local_depth)
+				hub.position.x=minf(hub.position.x,face-maxf(0.3,base.y*0.95))
+			hub.rotation.x+=clampf(knuckle.z*0.45+signf(base.z)*knuckle.w*0.06,-0.16,0.16)
+			hub.rotation.y+=clampf(-knuckle.x*0.15*signf(base.z),-0.2,0.2)
 		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
 		if loose and item[2] and not detached:
 			detached=true
