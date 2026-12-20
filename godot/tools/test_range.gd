@@ -16,6 +16,27 @@ func finish(d: D) -> D:
 	return d
 
 func _initialize() -> void:
+	for car in D.CARS.size():
+		for speed in [35,72,110,300,1000]:
+			var pair:=PackedFloat32Array()
+			for choice in [1,2,3]:
+				var rig:=D.new(1,car,float(speed))
+				rig.configure_post(choice)
+				var start:=rig.sample()
+				finish(rig)
+				var depths:=rig.profile()
+				var target:=0.5*rig.mass*(rig.contact_speed**2-minf(rig.contact_speed*0.1,8.0)**2)
+				check(absf(target-rig.absorbed-rig.unmodelled_j)<0.5,"post work balance")
+				check(start.depths[4]==0 and depths[4]>0,"independent history")
+				check(rig.hits==1 and absf(rig.events[0][1].z-rig.pole_z())<0.001,"contact locus")
+				if choice==1:check(depths[4]>depths[0] and depths[0]==depths[8],"center")
+				if choice==2:
+					pair=depths
+					check(depths[2]>depths[6],"offset")
+				if choice==3:
+					pair.reverse()
+					check(pair==depths,"mirror")
+				if car==0 and speed==72:print("QS_POST ",choice," ",depths)
 	var detail:=load("res://assets/tex/track_grain.png") as Texture2D
 	check(detail!=null and detail.get_width()==4096 and detail.get_height()==4096,"4K surface map")
 	for i in D.NAMES.size():

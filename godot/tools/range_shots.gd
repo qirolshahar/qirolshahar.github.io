@@ -92,6 +92,29 @@ func run() -> void:
 				lab._draw_frame(lab.history[touch-34+k*2])
 				await RenderingServer.frame_post_draw
 				lab.view.get_texture().get_image().save_jpg(folder.path_join("%03d.jpg"%k),0.96)
+		lab.padded=false
+		lab.camera=0
+		for choice in [1,3]:
+			lab.pole=choice
+			lab.selected=1
+			lab.speed=72
+			lab._setup()
+			lab.state=Lab.State.LIVE
+			lab.panel.visible=false
+			lab._layout()
+			var touch:=0
+			while not lab.d.done:
+				lab.d.step()
+				lab.history.append(lab.d.sample())
+				if lab.d.hits>0 and touch==0:touch=lab.history.size()-1
+			var folder:=dir.path_join("post%d"%choice)
+			DirAccess.make_dir_recursive_absolute(folder)
+			lab.view.size=Vector2i(960,540)
+			for k in 56:
+				lab._draw_frame(lab.history[mini(touch-16+k,lab.history.size()-1)])
+				await RenderingServer.frame_post_draw
+				lab.view.get_texture().get_image().save_jpg(folder.path_join("%03d.jpg"%k),0.97)
+		lab.pole=0
 	lab._quit()
 	for n in 4: await process_frame
 	if not reel_only:

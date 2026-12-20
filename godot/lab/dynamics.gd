@@ -119,6 +119,40 @@ const PAD_STROKE := 0.80
 const PAD_YIELD := 60000.0
 const PAD_RATE := 75000.0
 var padded := false
+# Guided impact, 225 mm station spacing. Plastic work = F*x + K*x²/2.
+# A rigid 450 mm shoe loads three stations. Adjacent rails follow a
+# prescribed shear-lag shape. Stiffnesses are illustrative, not OEM data.
+var pole := 0
+var weights := PackedFloat32Array()
+var yield_scale := 1.0
+var rate_scale := 1.0
+
+func pole_z() -> float:
+	return [0.0,0.0,-0.45,0.45][pole]
+
+func configure_post(choice:int) -> void:
+	pole=choice
+	weights.clear()
+	yield_scale=1.0
+	rate_scale=1.0
+	if pole==0:return
+	padded=false
+	yield_scale=0.0
+	rate_scale=0.0
+	var prev:=0.0
+	for i in 9:
+		var dz:=absf((i-4)*0.225-pole_z())
+		var w:=exp(-maxf(0.0,dz-0.225)/0.245)
+		weights.append(w)
+		yield_scale+=w/9.0
+		rate_scale+=w*w/9.0
+		if i>0:rate_scale+=0.14*(w-prev)**2
+		prev=w
+
+func profile() -> PackedFloat32Array:
+	var depths:=weights.duplicate()
+	for i in depths.size():depths[i]*=crush.x
+	return depths
 var pad_x := 0.0
 var pad_j := 0.0
 var _body_speed := 0.0
@@ -252,7 +286,7 @@ func _front_stop() -> void:
 	pos.x = _face - length_m*0.5 + crush.x
 	if first_speed < 0: first_speed = contact_speed
 	hits += 1
-	events.append([t,Vector3(_face,0.65,pos.z),contact_speed,"metal",real_t])
+	events.append([t,Vector3(_face,0.65,pos.z+pole_z()),contact_speed,"metal",real_t])
 	if hits==1 and _auto_slow: slow=1.25
 	_end("Zarba qayd etildi")
 
@@ -276,8 +310,8 @@ func _compress(dt:float) -> void:
 				_folding=false
 				v.x=0.0
 			return
-	var f := 155000.0*tare/1350.0
-	var k := 390000.0*tare/1350.0
+	var f := 155000.0*tare/1350.0*yield_scale
+	var k := 390000.0*tare/1350.0*rate_scale
 	var e := _rebound/maxf(0.0001,_body_speed)
 	var w := sqrt(k/(mass*(1.0-e*e)))
 	var a := f/k+_nose0
@@ -453,6 +487,7 @@ func _drop(dt:float) -> void:
 		_release=t
 
 func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
+	if pole>0:turn=0.0
 	var initial := pos
 	var speed := v.length()
 	var g := gravity
@@ -669,7 +704,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 			_loop(dt)
 		else:
 			_drive(dt,0.0 if mode==1 and contact_time>=0 else gas,turn,brake)
-		if mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
+		if pole==0 and mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
 			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
 		frame_peak=maxf(frame_peak,last_g)
 		frame_force=maxf(frame_force,absf(force))
@@ -703,7 +738,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		_: result=clampf(pos.x,0.0,FINISH)
 
 func sample() -> Dictionary:
-	return {"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
+	return {"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits}

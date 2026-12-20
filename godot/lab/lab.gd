@@ -30,6 +30,7 @@ var world:=1
 var number:=5
 var payload:=0
 var padded:=false
+var pole:=0
 var grip:=105
 var board:=ConfigFile.new()
 var panel:PanelContainer
@@ -308,7 +309,9 @@ func _select(i:int) -> void:
 
 func _extra(i:int) -> void:
 	match selected:
-		1: padded=i==1
+		1:
+			padded=i==1
+			pole=maxi(0,i-1)
 		4: height_m=D.DROP_HEIGHTS[i]
 		7: number=i+1
 		17: world=i
@@ -321,6 +324,7 @@ func _speed_label() -> void:
 func _record_label() -> void:
 	last_key="%d_%d_%d_%d_%d_%d_%d_%d" % [selected,car,speed,payload,height_m if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,grip if selected in [14,15] else 0]
 	if selected==4:last_key+="_roof" if roof_first else "_wheels"
+	if selected==1 and pole>0:last_key+="_post%d"%pole
 	if selected==1 and padded:last_key+="_pad"
 	var value:String=str(board.get_value("records",last_key,"—"))
 	record.text="Shaxsiy rekord    "+value
@@ -330,6 +334,7 @@ func _reset_sim() -> void:
 	d.inverted=selected==4 and roof_first
 	d.mass+=payload
 	d.padded=selected==1 and padded
+	if selected==1:d.configure_post(pole)
 	if selected in [14,15]:d.mu=grip/1000.0
 	if yard:yard.free()
 	yard=Yard.new()
@@ -374,7 +379,8 @@ func _setup() -> void:
 	if selected==1:
 		extra.add_item("Qattiq beton")
 		extra.add_item("Zarba yutuvchi to‘siq   ·   80 sm")
-		extra.select(1 if padded else 0)
+		for side in ["markaz","−45 sm","+45 sm"]:extra.add_item("Po‘lat ustun   ·   "+side)
+		extra.select(pole+1 if pole>0 else (1 if padded else 0))
 	if selected==4:
 		for v in D.DROP_HEIGHTS:extra.add_item("Balandlik   %d m"%v)
 		extra.select(D.DROP_HEIGHTS.find(height_m))
@@ -424,6 +430,9 @@ func _finish() -> void:
 	banner.text="T   Qayta ko‘rish      C   Rakurs      V   9:16 video      R   Qayta sinash"
 	if selected==4:
 		report.text+="\n%s  %.0f mm    /    Qaytish %.1f kJ"%["Tom" if d.inverted else "Taglik",(d.crush.y+d.bottom_crush)*1000,d.return_energy/1000]
+	if d.pole>0:
+		var profile:=d.profile()
+		report.text+="\n−45 / 0 / +45 sm     %.0f / %.0f / %.0f mm"%[profile[2]*1000,profile[4]*1000,profile[6]*1000]
 	if d.padded:
 		report.text+="\nTo‘siq  %.0f mm  /  %.1f kJ     Kuzov  %.0f mm"%[d.pad_x*1000,d.pad_j/1000,d.crush.x*1000]
 	if d.unmodelled_j>1.0:
@@ -453,6 +462,8 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	hint.text="0.22×     SEKIN" if s.slow>0 else ("TAKROR" if state==State.REPLAY else "")
 	if selected==2:readout.text="%.2f s    /    %.0f ayl/min    /    %.1f kN" % [s.t,s.rpm,s.force/1000.0]
 	if selected==1 and s.hits>0:readout.text="Zarba  %.1f km/h    /    %.0f mm    /    %.0f kJ"%[s.result,s.d.x*1000.0,s.work/1000.0]
+	if selected==1 and s.post>0:
+		vehicle_text.text=D.CARS[car][0]+"   ·   Po‘lat ustun   "+["","0","−45","+45"][s.post]+" sm"
 	if selected==1 and padded:
 		vehicle_text.text=D.CARS[car][0]+"   ·   Zarba yutuvchi to‘siq"
 		readout.text="To‘siq %.0f mm   /   Kuzov %.0f mm   /   %.1f kJ"%[s.pad_x*1000.0,s.d.x*1000.0,(s.work+s.pad_j)*0.001]
@@ -594,7 +605,7 @@ func _csv() -> void:
 	if not f:
 		notice.text="Fayl ochilmadi"
 		return
-	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J")
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J,post_z_m,front_z_minus90_to_plus90_m")
 	for s in history:
 		f.store_csv_line(PackedStringArray([
 			str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),
@@ -603,7 +614,7 @@ func _csv() -> void:
 			str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken),str(s.unmodelled),
 			str(speed) if selected not in [3,4,11] else "",str(payload),str(s.belt) if selected==2 else "",
 			str(s.rpm) if selected==2 else "",str(s.mover_v) if selected==7 else "",str(s.machine) if selected==3 else "",
-			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j)]))
+			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else ""]))
 	f.close()
 	notice.text="CSV   ·   "+path
 

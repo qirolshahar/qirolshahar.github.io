@@ -334,7 +334,11 @@ func build(s:D) -> void:
 		barrier=industrial("787774",0.0,0.83)
 		barrier.set_shader_parameter("wall",true)
 		if s.padded:barrier.set_shader_parameter("finish",Color("3b687d"))
-		for i in (100 if mode==0 else 1):
+		if s.pole>0:
+			var post:=(preload("res://lab/QS_Post.glb") as PackedScene).instantiate() as Node3D
+			add_child(post)
+			post.position=Vector3(D.WALL_X-0.5,0,s.pole_z())
+		for i in (100 if mode==0 else (0 if s.pole>0 else 1)):
 			var root:=node(Vector3(D.WALL_X+i*D.SPACING,0,0))
 			panels.append(root)
 			var thick:=0.11 if mode==0 else 1.0
@@ -373,9 +377,10 @@ func build(s:D) -> void:
 			num.outline_size=0 if mode==1 else 3
 			root.add_child(num)
 	if mode==1:
-		for z in [-5.1,-3.9,3.9,5.1]:
-			for n in 6:
-				box(Vector3(-0.095 if s.padded else -0.54,0.23+0.46*n,z),Vector3(0.06,0.44,1.11),yellow if n%2 else rubber,panels[0])
+		if not panels.is_empty():
+			for z in [-5.1,-3.9,3.9,5.1]:
+				for n in 6:
+					box(Vector3(-0.095 if s.padded else -0.54,0.23+0.46*n,z),Vector3(0.06,0.44,1.11),yellow if n%2 else rubber,panels[0])
 		for x in [17.0,22.0,27.0]:
 			for z in [-4.5,4.5]:
 				box(Vector3(x,0.06,z),Vector3(0.52,0.11,0.52),rubber)
@@ -740,4 +745,7 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		cam.fov=82.0 if portrait else 67.0
 		cam.position=Vector3(s.mover-2.81,3.775,0.632)
 		look=cam.position+Vector3(1.0,-0.211+sin(82*t)*shake*0.26,-0.12)
+	if mode==1 and sim.pole>0 and camera_mode==0:
+		look=Vector3(p.x+0.54,0.73,0)
+		cam.position=look+Vector3(3.65,3.10,5.3 if sim.pole!=2 else -5.3)*wide*zoom
 	cam.look_at(look)

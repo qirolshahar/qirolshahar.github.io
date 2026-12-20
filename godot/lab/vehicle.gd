@@ -142,7 +142,10 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	pivot.rotation=Vector3(lean.y,0,lean.x)
 	var sides:Vector2=s.get("sides",Vector2(0,d.z))
 	var press:bool=s.get("press",false) or inverted
+	var depths:PackedFloat32Array=s.get("depths",PackedFloat32Array())
 	for mat in materials:
+		mat.set_shader_parameter("localized",not depths.is_empty())
+		if not depths.is_empty():mat.set_shader_parameter("post_depth",depths)
 		mat.set_shader_parameter("floor_crush",underside)
 		mat.set_shader_parameter("crush",d)
 		mat.set_shader_parameter("side_depth",sides)
@@ -176,9 +179,13 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		else:
 			hub.scale=Vector3(1,maxf(0.39,1.0-d.y/roof),1)
 		hub.position.y*=hub.scale.y
-		if item[2]: hub.position.x-=d.x*0.61
+		var local_depth:float=d.x
+		if not depths.is_empty():
+			var u:=clampf(base.z/0.225+4.0,0,8)
+			local_depth=lerpf(depths[int(u)],depths[mini(8,int(u)+1)],u-floorf(u))
+		if item[2]: hub.position.x-=local_depth*0.61
 		hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
-		hub.rotation=Vector3((d.z*0.7+d.x*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
+		hub.rotation=Vector3((d.z*0.7+local_depth*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,s.w*0.32/maxf(0.23,base.y))
 		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
 		if loose and item[2] and not detached:
 			detached=true
