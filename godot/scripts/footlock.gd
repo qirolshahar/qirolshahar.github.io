@@ -6,6 +6,8 @@ extends RefCounted
 
 const UP_H := 0.075       ## toes higher than this above the sole line: the foot is in the air
 const SLOW := 1.1         ## m/s: a foot moving slower than this while low is standing
+const STEP_T := 0.3        ## a settling step's length (s)
+const STEP_LIFT := 0.06    ## and how high the foot comes up in it (m)
 const MAX_PULL := 0.22    ## a pin further than this from the animated foot is dropped (turning on the spot, teleport)
 
 var skel: Skeleton3D
@@ -27,6 +29,7 @@ func reset() -> void:
 	for l in legs:
 		l.w = 0.0
 		l.on = false
+		l.step = -1.0
 		l.last = Vector3.INF
 
 
@@ -44,13 +47,31 @@ func tick(dt: float, ground_y: float, speed := 0.0) -> void:
 			v = (foot_g - (l.last as Vector3)) / dt
 		l.last = foot_g
 		var low := toe_g.y - ground_y < UP_H
-		var still := Vector2(v.x, v.z).length() < SLOW
+		# pulling up from a run the clip's step can lag the body's braking: a foot that touches down still drifting
+		# forwards is caught too, or it skates as the body stops over it
+		var still := Vector2(v.x, v.z).length() < (SLOW if speed > 3.0 else SLOW * 1.8)
 		if not l.on and low and still:
 			l.on = true
 			l.pin = foot_g
 			l.toe_pin = toe_g
-		elif l.on and (not low or Vector2(foot_g.x - l.pin.x, foot_g.z - l.pin.z).length() > MAX_PULL):
+		elif l.on and low and speed < 0.35 and float(l.get("step", -1.0)) < 0.0 \
+				and Vector2(foot_g.x - l.pin.x, foot_g.z - l.pin.z).length() > MAX_PULL:
+			# standing (or all but): a pinned foot left too far from where the body wants it takes a small step
+			# across to it, lifted, instead of snapping there in a frame
+			l.step = 0.0
+			l.step_from = l.pin
+		elif l.on and float(l.get("step", -1.0)) < 0.0 \
+				and (not low or Vector2(foot_g.x - l.pin.x, foot_g.z - l.pin.z).length() > MAX_PULL):
 			l.on = false
+		var lift := 0.0
+		if float(l.get("step", -1.0)) >= 0.0:
+			l.step = float(l.step) + dt / STEP_T
+			var k := smoothstep(0.0, 1.0, minf(float(l.step), 1.0))
+			l.pin = (l.step_from as Vector3).lerp(foot_g, k)
+			l.toe_pin = toe_g
+			lift = sin(k * PI) * STEP_LIFT
+			if float(l.step) >= 1.0:
+				l.step = -1.0
 		l.w = move_toward(l.w, 1.0 if l.on else 0.0, dt / (0.06 if l.on else 0.14))
 		if l.w <= 0.001:
 			continue
@@ -62,7 +83,7 @@ func tick(dt: float, ground_y: float, speed := 0.0) -> void:
 		var anchor:Vector3=l.pin
 		if l.has("toe_pin"):
 			anchor=anchor.lerp(l.toe_pin+foot_g-toe_g,roll)
-		var target := Vector3(anchor.x, foot_g.y, anchor.z)
+		var target := Vector3(anchor.x, foot_g.y + lift, anchor.z)
 		var contact:=1.0-smoothstep(0.064,0.13,toe_g.y-ground_y)
 		contact*=1.0-running*smoothstep(0.055,0.169,foot_g.distance_to(target))
 		target = foot_g.lerp(target, l.w * weight * contact)

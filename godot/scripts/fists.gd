@@ -6,6 +6,8 @@ extends Node
 ## where the camera looks. A punch that lands knocks the person down and scares the people around.
 
 const SPEED := 1.3          ## the capture's punches played a little quicker: snappier on screen
+const LOWER := ["Spine", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "RightUpLeg", "RightLeg", "RightFoot",
+	"RightToeBase"]
 const UPPER := ["Spine1", "Spine2", "Neck", "Head", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",
 	"RightShoulder", "RightArm", "RightForeArm", "RightHand"]
 
@@ -13,7 +15,12 @@ var main: Node
 var hero: Hero
 var layer: Acts.Layer = null
 var upper: Array = []
+var lower: Array = []       ## the pelvis (Spine on this rig) and both legs: the boxer's stance, standing still
 var spine_w := {}
+var _still := 0.0           ## 1 when the hero stands still: the legs take the capture's stance
+var _foot_basis: Array = []
+const STANCE_DROP := 0.07   ## knees bent: the hips this much lower than standing (m)
+var _floor_off := 0.0       ## how far the hips are lowered so the stance's feet stand on the floor (smoothed)
 var t := -1.0               ## time into the punch being thrown, < 0 when none
 var clip := {}
 var guard_t := 0.0          ## the guard stays up this much longer
@@ -40,9 +47,14 @@ func setup(m: Node, h: Hero) -> void:
 func rebind(sk: Skeleton3D) -> void:
 	layer = Acts.Layer.new(sk) if sk and Acts.ready else null
 	upper = []
+	lower = []
 	spine_w = {}
 	if not Acts.ready:
 		return
+	for name in LOWER:
+		var b := Acts.bones.find(name)
+		if b >= 0:
+			lower.append(b)
 	for name in UPPER:
 		var b := Acts.bones.find(name)
 		if b >= 0:
@@ -110,7 +122,22 @@ func _process(dt: float) -> void:
 		var ph := fmod(_gt, gl * 2.0)
 		f = float(g.a) + (ph if ph < gl else gl * 2.0 - ph)
 	var k := w * w * (3.0 - 2.0 * w)
+	# standing still the whole body fights: the capture's own stance (lead foot forward, knees bent, pelvis
+	# turned side-on) and its weight going into each punch; on the move the legs keep walking
+	var hv := Vector3(hero.velocity.x, 0, hero.velocity.z).length()
+	_still = move_toward(_still, 1.0 if hv < 0.6 and hero.is_on_floor() else 0.0, dt * 5.0)
+	var ks := k * _still * _still * (3.0 - 2.0 * _still)
+	var feet_before := []
+	if ks > 0.0:
+		feet_before = _feet()
+		_foot_basis = []
+		for n in ["LeftFoot", "RightFoot"]:
+			var fb := layer.skel.find_bone(n)
+			_foot_basis.append(layer.skel.get_bone_global_pose(fb).basis.orthonormalized() if fb >= 0 else Basis())
+		layer.apply(f, ks, lower)
 	layer.apply(f, k, upper, spine_w)
+	if ks > 0.0:
+		_ground(ks, feet_before, dt)
 	_fist(k)
 
 
@@ -172,6 +199,60 @@ func _hit() -> void:
 		if q != p and is_instance_valid(q) and q.has_method("flee") \
 				and q.global_position.distance_to(hero.global_position) < 14.0:
 			q.flee(hero.global_position)
+
+
+func _feet() -> Array:
+	var sk := layer.skel
+	var out := []
+	for n in ["LeftFoot", "RightFoot"]:
+		var b := sk.find_bone(n)
+		out.append(sk.global_transform * sk.get_bone_global_pose(b).origin if b >= 0 else Vector3.ZERO)
+	return out
+
+
+## the stance's feet onto the floor: lower the hips so the lower foot stands where the standing foot did, and
+## bend the other leg so it does not dip under the floor
+func _ground(ks: float, before: Array, dt: float) -> void:
+	var sk := layer.skel
+	var hip := sk.find_bone("Hips")
+	if hip < 0 or before.size() < 2:
+		return
+	sk.force_update_all_bone_transforms()
+	var now := _feet()
+	var ankle := minf((before[0] as Vector3).y, (before[1] as Vector3).y)
+	var low := minf((now[0] as Vector3).y, (now[1] as Vector3).y)
+	var want := clampf(low - ankle, -0.25, 0.25)
+	_floor_off = lerpf(_floor_off, want, 1.0 - exp(-14.0 * dt)) if _floor_off != 0.0 else want
+	var u := (sk.global_transform.basis * Vector3(0, 0, 1)).length()
+	var up := (sk.global_basis.orthonormalized().inverse() * Vector3.UP).normalized()
+	sk.set_bone_pose_position(hip, sk.get_bone_pose_position(hip) - up * ((_floor_off + STANCE_DROP) * ks / maxf(u, 1e-5)))
+	sk.force_update_all_bone_transforms()
+	# a fighter's stance: lead (left) foot forwards, rear foot back and out, the weight going forwards into the punch
+	var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+	var r := f.cross(Vector3.UP)
+	var push := 0.0
+	if t >= 0.0:
+		var frames := float(int(clip.b) - int(clip.a))
+		var p := clampf(t * 30.0 * SPEED / maxf(float(clip.peak) * 1.6, 1.0), 0.0, 1.0)
+		push = sin(p * PI) * (1.0 if t * 30.0 * SPEED < frames else 0.0)
+	var base := hero.global_position + f * push * 0.06
+	var targets := [base + f * 0.2 - r * 0.13, base - f * 0.2 + r * 0.13]
+	var sides := ["Left", "Right"]
+	for i in 2:
+		var tg: Vector3 = targets[i]
+		tg.y = (before[i] as Vector3).y
+		var a := sk.find_bone(sides[i] + "UpLeg")
+		var b := sk.find_bone(sides[i] + "Leg")
+		var c := sk.find_bone(sides[i] + "Foot")
+		if a < 0 or b < 0 or c < 0:
+			continue
+		var knee := sk.global_transform * sk.get_bone_global_pose(b).origin
+		var out := -r if i == 0 else r
+		RbSit.two_bone(sk, a, b, c, tg, knee + (f + out * 0.35).normalized() * 0.6, ks)
+		# the soles flat on the floor as they stood, the rear foot turned out, as a fighter stands
+		if i < _foot_basis.size():
+			var gb: Basis = _foot_basis[i]
+			RbSit.set_global_rot(sk, c, (Basis(up, -0.55) * gb) if i == 1 else (Basis(up, 0.15) * gb), ks)
 
 
 ## close both hands into fists while fighting

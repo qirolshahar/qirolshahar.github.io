@@ -345,6 +345,7 @@ class Player:
 	var air_k := 2
 	var land_t := 9.0
 	var land_w := 0.0
+	var settling := false     ## the knees giving after a run, not a landing: the feet stay planted
 	var land_amt := 0.0
 	var weight := 1.0
 
@@ -381,6 +382,7 @@ class Player:
 			return
 		var was := jump
 		jump = 0
+		settling = false
 		land_t = 0.05 if was == 3 else 0.0
 		land_amt = clampf(hard, 0.25, 1.0)
 		land_w = land_amt
@@ -392,6 +394,7 @@ class Player:
 		land_t = 0.18
 		land_amt = amt
 		land_w = amt
+		settling = true
 
 	## speed: metres per second over the ground; up_v: vertical speed in the air
 	func tick(dt: float, speed: float, on_floor: bool, up_v := 0.0) -> void:

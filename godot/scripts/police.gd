@@ -970,6 +970,9 @@ func _sit_pose(dt: float) -> void:
 	var sk: Skeleton3D = hero.skel
 	if m == null:
 		return
+	if sk and RbSit.ready():
+		_sit_rb(dt, hero, sk)
+		return
 	if Acts.sit_ready() and sk and OS.get_environment("MOVE_OLD") != "1":
 		_sit_capture(dt, hero, m, sk)
 		return
@@ -1019,6 +1022,52 @@ func _sit_pose(dt: float) -> void:
 		_aim(sk, a, fa, el - sh, w)
 		var el2 := sk.global_transform * sk.get_bone_global_pose(fa).origin
 		_aim(sk, fa, hd, knee - el2, w)
+
+
+## sitting down, sitting and getting up as captured for Rocketbox, on the hero's own skeleton (see RbSit)
+var _rb: RbSit = null
+
+func rb_sit(sk: Skeleton3D) -> RbSit:
+	if not RbSit.ready() or sk == null:
+		return null
+	if _rb == null or _rb.sk != sk:
+		_rb = RbSit.new(sk)
+	return _rb
+
+
+func _sit_rb(dt: float, hero: Hero, sk: Skeleton3D) -> void:
+	var rb := rb_sit(sk)
+	var st: Dictionary = main.interiors.sitting
+	var floor_y := hero.global_position.y
+	if st.is_empty() or (st.get("phase", "") == "out" and not st.has("cap")):
+		if _sit_on:
+			# up again: the interiors stood the hero where the clip's feet are; ease the rest of the body back
+			_sit_on = false
+			_sit_fade = 1.0
+		if _sit_fade > 0.0:
+			_sit_fade = maxf(_sit_fade - dt * 4.0, 0.0)
+			rb.apply(_sit_fade * _sit_fade, floor_y, _sit_h, true)
+		_sit_w = 0.0
+		return
+	if not hero_sit.is_empty():
+		_sit_h = float(hero_sit.h)
+	if not _sit_on:
+		_sit_on = true
+		_sit_fade = 0.0
+		rb.cur = ""
+		if st.get("phase", "") == "on":
+			rb.play(RbSit.IDLE, 0.0)
+			_sit_w = 1.0
+		else:
+			rb.play(RbSit.DOWN, 0.0)
+			_sit_w = 0.0
+	if st.get("phase", "") == "out":
+		rb.play(RbSit.UP, 0.3)
+	elif rb.cur == RbSit.DOWN and rb.done():
+		rb.play(RbSit.IDLE, RbSit.IDLE_FADE)
+	rb.step(dt)
+	_sit_w = move_toward(_sit_w, 1.0, dt * 4.0)
+	rb.apply(_smooth(0.0, 1.0, _sit_w), floor_y, _sit_h)
 
 
 ## sitting down and getting up as captured from a real person (CMU 113_15): the whole body follows the clip, the
