@@ -16,7 +16,7 @@ var roof := 1.0
 var length_m := 4.5
 var pivot: Node3D
 var wall_face := INF
-var panorama: Texture2D = load("res://textures/env/city_refl.jpg")
+var panorama: Texture2D = load("res://assets/tex/sky_env.jpg")
 var grain: Texture2D = load("res://assets/tex/track_grain.png")
 
 # Each bumper has its own measured mounting point. A subdivided plate
@@ -82,6 +82,21 @@ func build(id: int,serial:=0) -> void:
 			hub.position=original.origin
 			part.reparent(hub,false)
 			part.transform=Transform3D(original.basis,Vector3.ZERO)
+			for mesh in Car._meshes(part):
+				var wheel_mesh:=mesh as MeshInstance3D
+				for surface in wheel_mesh.mesh.get_surface_count():
+					var material:=wheel_mesh.mesh.surface_get_material(surface) as StandardMaterial3D
+					if not material or material.resource_name not in ["Rim","Tire","Brake_Disc"]:continue
+					var finish:=material.duplicate() as StandardMaterial3D
+					if material.resource_name=="Tire":
+						finish.metallic=0.0
+						finish.metallic_specular=0.23
+						finish.roughness=0.86
+						finish.albedo_color=Color("262524")
+					else:
+						finish.metallic=0.88
+						finish.roughness=0.24 if material.resource_name=="Rim" else 0.41
+					wheel_mesh.set_surface_override_material(surface,finish)
 			wheels.append([hub,hub.position,hub.position.x>0])
 			continue
 		if part_name in ["D_L","D_R"]: doors.append([part,part.transform,0 if part_name=="D_L" else 1])
@@ -106,8 +121,8 @@ func build(id: int,serial:=0) -> void:
 				mat.set_shader_parameter("nose",length_m*0.5)
 				mat.set_shader_parameter("tint",Color("182b36") if glass else (spec[7] if paint else src.albedo_color))
 				if src.albedo_texture and not glass: mat.set_shader_parameter("original",src.albedo_texture)
-				mat.set_shader_parameter("metal",0.58 if paint else (0.47 if glass else src.metallic))
-				mat.set_shader_parameter("rough",0.15 if paint else (0.065 if glass else src.roughness))
+				mat.set_shader_parameter("metal",0.34 if paint else (0.16 if glass else src.metallic))
+				mat.set_shader_parameter("rough",0.20 if paint else (0.065 if glass else src.roughness))
 				mat.set_shader_parameter("paint",paint)
 				mat.set_shader_parameter("glazing",glass)
 				mat.set_shader_parameter("lamp",key=="Lamp_White")

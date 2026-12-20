@@ -222,31 +222,49 @@ void fragment(){
 	if(glazing && strain+depth_front*0.12>0.04){
 		vec2 pane=vec2(rest.x+0.72*rest.z,rest.y-0.3*rest.z);
 		vec2 crack=fracture(pane*vec2(10.0,12.0)+0.08*sin(pane.yx*58.0));
-		float fault=1.0-smoothstep(0.011,0.048,crack.x);
-		float damage=strain+0.14*depth_front;
+		// Broken edges catch light selectively. Filter the hairlines in screen space.
+		float px=max(0.005,fwidth(crack.x));
+		float fault=(1.0-smoothstep(0.004,0.012+px,crack.x))*min(1.0,0.032/px);
+		fault*=smoothstep(0.22,0.68,grit+0.15*crack.y);
+		float damage=strain+0.07*depth_front;
 		if(platen)damage+=0.28*smoothstep(0.10,0.31,crush.y/roof);
-		split=fault*smoothstep(0.06,0.34,damage);
-		if(damage>0.42+crack.y*0.71) discard;
+		split=fault*smoothstep(0.12,0.46,damage);
+		// Retain the laminated windscreen. Only side glass can shed pieces.
+		if(abs(rest.z)>0.61 && damage>0.53+crack.y*0.62) discard;
 	}
 	vec3 face=cross(dFdx(VERTEX),dFdy(VERTEX));
 	face=face/max(0.00000001,length(face));
 	if(dot(face,NORMAL)<0.0)face=-face;
 	NORMAL=normalize(mix(NORMAL,face,strain*0.82));
+	// Fine paint texture and torn clear coat follow the rest surface.
+	vec2 chip_uv=local_uv*vec2(8.6,27.0);
+	float flake=texture(grain,chip_uv).r;
+	float cut=smoothstep(0.24,0.81,strain)*smoothstep(0.52,0.68,0.6*grit+0.4*flake);
+	float bump=(paint?0.00018:0.0)*(flake-0.5)+0.0017*cut;
+	vec3 dx=dFdx(VERTEX),dy=dFdy(VERTEX);
+	vec3 bx=cross(dy,NORMAL),by=cross(NORMAL,dx);
+	float area=dot(dx,bx);
+	vec3 slope=sign(area)*(dFdx(bump)*bx+dFdy(bump)*by)/max(1e-8,abs(area));
+	NORMAL=normalize(NORMAL-slope);
 	vec3 n=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
 	vec3 v=normalize((INV_VIEW_MATRIX*vec4(VIEW,0.0)).xyz);
 	float fres=pow(1.0-clamp(dot(n,v),0.0,1.0),4.0);
 	vec3 r=reflect(-v,n);
 	vec2 uv=vec2(atan(r.x,-r.z)/6.2831853+0.5,0.5-asin(clamp(r.y,-1.0,1.0))/3.141593);
-	vec3 env=textureLod(panorama,uv,1.12+strain*3.6).rgb;
+	vec3 env=textureLod(panorama,uv,0.65+strain*3.6).rgb;
 	env=mix(vec3(0.048,0.062,0.072),env,smoothstep(-0.35,0.08,r.y));
-	env*=vec3(0.80,0.90,1.0);
-	float coat=paint?0.085+0.37*fres:(glazing?0.19+0.44*fres:0.0);
+	env*=vec3(0.90,0.95,1.0);
+	float coat=paint?0.055+0.20*fres:(glazing?0.095+0.32*fres:0.0);
 	float wheel_spray=(1.0-smoothstep(0.07,0.54,rest.y))*smoothstep(0.32,0.56,texture(grain,local_uv*vec2(1.1,3.3)).r);
 	if(paint) {
 		dirt=max(dirt,wheel_spray*0.81);
 		base*=0.91+0.075*grit;
 	}
-	if(glazing) base*=0.68;
+	if(glazing){
+		base*=0.42;
+		coat*=smoothstep(0.42,0.88,rest.y);
+	}
+	if(brake_lamp) base*=vec3(0.66,0.27,0.21);
 	ALBEDO=mix(mix(base,vec3(0.16,0.13,0.11),dirt*0.34),vec3(0.25,0.26,0.26),scrape*0.8);
 	float abrasion=smoothstep(0.25,0.8,strain)*smoothstep(0.35,0.78,grit);
 	if(paint){
@@ -254,9 +272,10 @@ void fragment(){
 		ALBEDO*=1.0-0.53*crease;
 		ALBEDO*=1.0-0.32*smoothstep(0.19,0.81,strain)*(1.0-abs(dot(NORMAL,VIEW)));
 	}
-	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape,0.04,1.0);
-	METALLIC=metal;
-	CLEARCOAT=paint?0.72:0.08;
+	ALBEDO=mix(ALBEDO,vec3(0.34,0.33,0.31),cut*0.78);
+	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape+0.08*(grit-0.5),0.04,1.0);
+	METALLIC=mix(metal,0.87,cut);
+	CLEARCOAT=paint?0.86*(1.0-cut)*(1.0-strain):(glazing?0.54:0.03);
 	CLEARCOAT_ROUGHNESS=0.12;
 	EMISSION=env*coat*(1.0-0.85*strain-0.12*dirt)+vec3(0.49,0.60,0.63)*split;
 	if(plate){
@@ -264,6 +283,18 @@ void fragment(){
 		ALBEDO=mix(vec3(0.1),base*0.8,smoothstep(0.023,0.041,screw));
 		EMISSION=base*0.075*(1.0-strain);
 	}
-	if(lamp) EMISSION=vec3(0.72,0.91,1.0)*(1.0-strain)*1.55;
-	if(brake_lamp) EMISSION=vec3(1.0,0.029,0.004)*(1.0-strain)*(braking?3.6:0.31);
+	// Lens ribs, recessed reflectors and a much brighter projector core.
+	if(lamp || brake_lamp){
+		vec2 lens=vec2(abs(rest.z)+0.32*(nose-abs(rest.x)),rest.y);
+		float rib=0.5+0.5*cos(lens.y*375.0)*cos(lens.x*138.0);
+		rib=mix(rib,0.5,smoothstep(0.003,0.012,fwidth(lens.y)));
+		float cell=abs(fract(lens.x*8.4+0.15)-0.5);
+		float reflector=1.0-smoothstep(0.10,0.47,cell);
+		float intact=1.0-smoothstep(0.045,0.5,strain);
+		float power=(0.28+0.72*reflector)*(0.7+0.52*rib)*intact;
+		ROUGHNESS=0.12+strain*0.48;
+		CLEARCOAT=0.75*intact;
+		if(lamp) EMISSION=vec3(0.81,0.92,1.0)*power*2.05;
+		if(brake_lamp) EMISSION=vec3(1.0,0.022,0.005)*power*(braking?3.6:0.13);
+	}
 }

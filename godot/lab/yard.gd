@@ -151,10 +151,10 @@ func _world() -> void:
 		env.ssr_depth_tolerance=0.21
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color=Color("ccd7e2")
-	env.ambient_light_energy=0.56
+	env.ambient_light_energy=0.63
 	env.ambient_light_sky_contribution=0.68
 	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure=0.84
+	env.tonemap_exposure=0.91
 	env.fog_enabled=true
 	env.fog_light_color=Color("a6bac9")
 	env.fog_density=0.00151
@@ -173,8 +173,8 @@ func _world() -> void:
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=92.0
 	sun.shadow_bias=0.035
-	sun.shadow_normal_bias=0.46
-	sun.shadow_blur=1.34
+	sun.shadow_normal_bias=0.29
+	sun.shadow_blur=1.12
 	add_child(sun)
 	cam=Camera3D.new()
 	cam.far=3200.0
@@ -189,7 +189,7 @@ func pavement() -> ShaderMaterial:
 	for key in files:
 		var name_:String=files[key]
 		m.set_shader_parameter(key,load("res://assets/tex/"+name_))
-	m.set_shader_parameter("skyline",load("res://textures/env/city_refl.jpg"))
+	m.set_shader_parameter("skyline",load("res://assets/tex/sky_env.jpg"))
 	m.set_shader_parameter("frozen",sim.mode in [14,15])
 	m.set_shader_parameter("paint",D.CARS[sim.vehicle][7])
 	m.set_shader_parameter("car_length",sim.length_m)
@@ -569,6 +569,21 @@ func build(s:D) -> void:
 	actor=Auto.new()
 	add_child(actor)
 	actor.build(s.vehicle)
+	# Capture local walls, railings and lights once. Exclude the moving car
+	# from its own reflection, keeping its camera visibility on layer 2.
+	if mode in [1,2,3,6,9]:
+		for mesh in actor.find_children("*","GeometryInstance3D",true,false):
+			(mesh as GeometryInstance3D).layers=2
+		var probe:=ReflectionProbe.new()
+		probe.update_mode=ReflectionProbe.UPDATE_ONCE
+		probe.cull_mask=1
+		probe.size=Vector3(24,8,15)
+		probe.position=Vector3(D.WALL_X-10.0 if mode==1 else 0.0,1.25,0)
+		probe.origin_offset=Vector3(6.7 if mode==1 else 0.0,0,0)
+		probe.box_projection=true
+		probe.max_distance=70
+		probe.intensity=1.12
+		add_child(probe)
 	if mode==1:actor.wall_face=D.WALL_X-0.5
 	blast=node(Vector3(-s.length_m*0.5,0.4,0),actor)
 	if mode==13:
@@ -587,7 +602,7 @@ func build(s:D) -> void:
 	grad.fill_from=Vector2(0.5,0.5)
 	grad.fill_to=Vector2(1.0,0.5)
 	grad.gradient=Gradient.new()
-	grad.gradient.colors=PackedColorArray([Color(0.01,0.015,0.02,0.84),Color(0,0,0,0)])
+	grad.gradient.colors=PackedColorArray([Color(0.01,0.015,0.02,0.57),Color(0,0,0,0)])
 	shade.albedo_texture=grad
 	var plane:=PlaneMesh.new()
 	plane.size=Vector2(s.length_m*1.6,3.9)
@@ -610,9 +625,13 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	if mode==7:actor.rotation.y=PI
 	track.set_shader_parameter("car_yaw",s.a.y)
 	track.set_shader_parameter("axle_spacing",sim.wheelbase)
-	track.set_shader_parameter("car_center",p+Vector3.UP*lift)
+	var shift:=Vector3(-0.5*s.d.x,0,0).rotated(Vector3.UP,s.a.y)
+	track.set_shader_parameter("car_center",p+Vector3.UP*lift+shift)
+	track.set_shader_parameter("nose_crush",s.d.x)
+	track.set_shader_parameter("stop_lights",s.braking)
 	track.set_shader_parameter("car_length",sim.length_m-s.d.x)
-	shadow.position=Vector3(p.x,s.ground+0.037+lift,p.z)
+	shadow.position=Vector3(p.x,s.ground+0.037+lift,p.z)+shift
+	shadow.scale.x=maxf(0.35,1.0-s.d.x/sim.length_m)
 	shadow.visible=absf(p.y-s.ground)<0.2
 	shadow.rotation.y=s.a.y
 	blast.visible=mode==13 and p.x<30.0 and not preview
@@ -739,11 +758,11 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		var close:=smoothstep(0.62,1.12,s.real_t)
 		wide*=lerpf(1.0,0.84 if portrait else 0.77,close)
 		look.x-=s.d.x*0.43
-		view=Vector3(-5.6,2.1,4.9).lerp(Vector3(-1.95,1.17,7.0),smoothstep(0.1,1.25,s.real_t))
+		view=Vector3(-5.6,1.5,4.9).lerp(Vector3(-2.15,0.78,7.0),smoothstep(0.1,1.25,s.real_t))
 	cam.fov=54.0 if portrait else 43.0
 	if mode==1 and camera_mode==0 and not preview:
 		var pull:=smoothstep(1.45,3.18,s.real_t)
-		view+=Vector3(2.46,-0.43,0.82)*pull
+		view+=Vector3(2.30,-0.32,0.67)*pull
 		look.y+=0.054*pull
 	if mode==10 and not preview and camera_mode==0:
 		look.x-=2.2
