@@ -41,7 +41,7 @@ jobs:
         run: |
           set -eo pipefail
           xvfb-run -a /tmp/engine --path godot --rendering-method gl_compatibility --audio-driver Dummy --windowed --resolution 720x405 --fixed-fps 30 --script res://tools/film_hubs.gd 2>&1 | tee /tmp/out/lab.log
-          ffmpeg -loglevel error -i /tmp/film/*.avi -vf "scale=540:960,format=yuv420p" -c:v libx264 -profile:v baseline -crf 17 -c:a aac -b:a 128k -movflags +faststart "/tmp/out/$VIEW_TEST.mp4"
+          ffmpeg -loglevel error -i /tmp/film/*.avi -vf "scale=720:1280,format=yuv420p" -c:v libx264 -profile:v baseline -crf 17 -c:a aac -b:a 128k -movflags +faststart "/tmp/out/$VIEW_TEST.mp4"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
