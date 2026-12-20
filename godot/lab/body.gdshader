@@ -22,6 +22,7 @@ varying float crease;
 uniform bool paint;
 uniform bool plate;
 uniform bool lamp;
+uniform vec2 lamp_power = vec2(1.0);
 uniform bool brake_lamp;
 uniform bool braking;
 uniform vec2 side_depth;
@@ -278,6 +279,7 @@ void fragment(){
 	float scrape=smoothstep(0.40,0.95,strain)*smoothstep(0.50,0.68,texture(grain,local_uv*vec2(0.52,5.6)).r);
 	float dirt=(1.0-smoothstep(0.04,0.62,rest.y))*smoothstep(0.38,0.78,grit);
 	float split=0.0;
+	float circuit=rest.z<0.0?lamp_power.x:lamp_power.y;
 	bool projector=gentra_lens && rest.x>1.68 && rest.y>0.49;
 	bool side_pane=side_window || (abs(rest.z)>0.645 && abs(rest.x)<nose*0.55);
 	float damage=side_pane?(rest.z<0.0?panes.y:panes.z):panes.x;
@@ -388,10 +390,15 @@ void fragment(){
 		float halo=exp(-near_lens*32.0);
 		float core=1.0-smoothstep(0.010,0.035,near_lens);
 		float drl=(1.0-smoothstep(0.002,0.006,abs(rest.y-0.592-0.08*(lens_p.x-0.56))))*smoothstep(0.42,0.47,lens_p.x)*(1.0-smoothstep(0.63,0.68,lens_p.x));
-		float lit=1.0-smoothstep(0.045,0.39,strain);
+		float lit=circuit*(1.0-smoothstep(0.045,0.39,strain));
+		if(circuit<0.5){
+			ALBEDO*=0.38;
+			EMISSION*=0.27;
+			CLEARCOAT=0.05;
+		}
 		float bowl=exp(-abs(far_lens-0.03)*150.0);
 		EMISSION+=vec3(0.83,0.92,1.0)*(1.75*core+0.24*rim+0.77*halo+0.31*bowl+0.61*drl)*lit;
-		ROUGHNESS=0.085+0.39*strain;
+		ROUGHNESS=0.085+0.39*strain+0.32*(1.0-circuit);
 	}
 	if(plate){
 		float screw=min(distance(UV*vec2(4.56,1.0),vec2(0.12,0.5)),distance(UV*vec2(4.56,1.0),vec2(4.44,0.5)));
@@ -409,7 +416,7 @@ void fragment(){
 		float power=(0.28+0.72*reflector)*(0.7+0.52*rib)*intact;
 		ROUGHNESS=0.12+strain*0.48;
 		CLEARCOAT=0.75*intact;
-		if(lamp) EMISSION=vec3(0.81,0.92,1.0)*power*2.05;
+		if(lamp) EMISSION=vec3(0.81,0.92,1.0)*power*2.05*circuit;
 		if(brake_lamp) EMISSION=vec3(1.0,0.022,0.005)*power*(braking?3.6:0.13);
 	}
 #ifdef CABIN_GLASS

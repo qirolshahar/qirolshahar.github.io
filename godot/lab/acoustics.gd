@@ -11,6 +11,7 @@ var phases:={}
 var levels:={}
 var voices:=[]
 var cursor:=0
+var heard_parts:={}
 var bent:=false
 var punctured:=false
 var cracked:=false
@@ -29,7 +30,7 @@ func wav(name:String) -> AudioStreamWAV:
 
 func setup(parent:Node) -> void:
 	for key in Parts.CLIPS: wav(key)
-	for i in range(TRACKS+8):
+	for i in range(TRACKS+16):
 		var player:=AudioStreamPlayer.new()
 		parent.add_child(player)
 		if i<TRACKS:loops.append(player)
@@ -38,6 +39,7 @@ func setup(parent:Node) -> void:
 func stop() -> void:
 	for p in loops+shots:p.stop()
 	hits=0
+	heard_parts.clear()
 	bent=false
 	punctured=false
 	cracked=false
@@ -90,6 +92,16 @@ func impact(s:Dictionary) -> Array:
 	var glass:Vector3=s.get("panes",Vector3.ZERO)
 	var broken:int=s.get("cage_broken",0)
 	var pitch:=0.84 if s.slow>0 else 1.0
+	# A paired failure in one sample is one sound, not two coincident clips.
+	var parts:Dictionary=s.get("parts",{})
+	var lamps:=0
+	for key in ["lamp_L","lamp_R","cover_off","condenser"]:
+		if heard_parts.has(key) or not parts.has(key) or s.t<parts[key].time:continue
+		heard_parts[key]=true
+		if key=="cover_off":out.append(["snap",0.115,1.14*pitch])
+		elif key=="condenser":out.append(["air",0.078,1.19*pitch])
+		else:lamps+=1
+	if lamps>0:out.append(["crack",0.064+0.021*lamps,1.22*pitch])
 	if not punctured and maxf(maxf(pressure.x,pressure.y),maxf(pressure.z,pressure.w))>=0.52:
 		punctured=true
 		out.append(["air",0.055,pitch])
@@ -167,7 +179,7 @@ func pcm(s:Dictionary,frames:int,rate:int) -> PackedByteArray:
 	var tracks:=layers(s)
 	for row in impact(s):
 		voices.append(row+[0.0])
-		if voices.size()>8:voices.pop_front()
+		if voices.size()>16:voices.pop_front()
 	for row in tracks+voices:
 		var loop:bool=row.size()==3
 		var name:String=row[0]
