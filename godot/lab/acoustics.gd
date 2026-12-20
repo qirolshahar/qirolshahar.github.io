@@ -1,6 +1,6 @@
 extends RefCounted
 ## Same deterministic mix controls for native players and PCM export.
-const BANK:=["dd","dd","dd","tsp","ct-v8","b-v8","b-i6r"]
+var last_gear:=-1
 const RPM_BANDS:=[800,1500,2500,3500,4800,6200]
 const TRACKS:=16 # six loaded + six coasting bands, surface, wind, skid and pass-by
 var hits:=0
@@ -40,6 +40,7 @@ func stop() -> void:
 	for p in loops+shots:p.stop()
 	hits=0
 	heard_parts.clear()
+	last_gear=-1
 	bent=false
 	punctured=false
 	cracked=false
@@ -53,7 +54,7 @@ func stop() -> void:
 	voices.clear()
 
 func layers(s:Dictionary) -> Array:
-	var bank:String=BANK[s.car]
+	var bank:String=D.ENGINES[s.car]
 	var speed:float=s.speed
 	var slow:=0.71 if s.slow>0 else 1.0
 	var load_ratio:=clampf(s.force/92000.0,0,1)
@@ -65,6 +66,11 @@ func layers(s:Dictionary) -> Array:
 	var hit:bool=s.mode==1 and s.hits>0
 	# An immobilized front drivetrain winds down instead of revving in reverse.
 	if hit:available*=1.0-smoothstep(0.18,0.8,s.d.x)
+	if bank=="ev":
+		rpm=clampf(800.0+rpm*0.47,800.0,6200.0)
+		available*=0.63*smoothstep(0.03,4.0,speed)
+	elif bank=="ds8":
+		available*=1.08
 	var tracks:=[]
 	var band:=0
 	while band<RPM_BANDS.size()-2 and rpm>RPM_BANDS[band+1]:band+=1
@@ -88,6 +94,9 @@ func layers(s:Dictionary) -> Array:
 
 func impact(s:Dictionary) -> Array:
 	var out:=_main_hit(s)
+	if last_gear>0 and s.gear!=last_gear and s.hits==0 and D.ENGINES[s.car]!="ev" and s.mode not in [2,3,4,7,11]:
+		out.append(["gear",0.082 if s.gear>last_gear else 0.053,0.86 if D.ENGINES[s.car]=="ds8" else 1.0])
+	last_gear=s.gear
 	var pressure:Vector4=s.get("pressure_loss",Vector4.ZERO)
 	var glass:Vector3=s.get("panes",Vector3.ZERO)
 	var broken:int=s.get("cage_broken",0)
@@ -96,12 +105,15 @@ func impact(s:Dictionary) -> Array:
 	var parts:Dictionary=s.get("parts",{})
 	var lamps:=0
 	for key in ["lamp_L","lamp_R","cover_off","condenser"]:
-		if heard_parts.has(key) or not parts.has(key) or s.t<parts[key].time:continue
+		if heard_parts.has(key) or not parts.has(key) or s.t<parts[key].time+0.016:continue
 		heard_parts[key]=true
 		if key=="cover_off":out.append(["snap",0.115,1.14*pitch])
-		elif key=="condenser":out.append(["air",0.078,1.19*pitch])
+		elif key=="condenser":
+			if not punctured and s.impact_v>9.0:
+				out.append(["air",0.078,1.19*pitch])
+				punctured=true
 		else:lamps+=1
-	if lamps>0:out.append(["crack",0.064+0.021*lamps,1.22*pitch])
+	if lamps>0 and s.impact_v>8.0:out.append(["lock",0.042+0.015*lamps,1.48*pitch])
 	if not punctured and maxf(maxf(pressure.x,pressure.y),maxf(pressure.z,pressure.w))>=0.52:
 		punctured=true
 		out.append(["air",0.055,pitch])

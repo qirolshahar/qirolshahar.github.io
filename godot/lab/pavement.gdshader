@@ -10,6 +10,9 @@ uniform float car_length;
 uniform float nose_crush;
 uniform bool stop_lights;
 uniform float axle_spacing;
+uniform bool hub_shadows=false;
+uniform vec3 hub_points[4];
+uniform vec2 circuit_state=vec2(1.0);
 uniform float car_yaw;
 uniform vec3 paint : source_color;
 varying vec3 wp;
@@ -64,6 +67,15 @@ void fragment(){
 	float contact=(1.0-smoothstep(0.47,1.42,under))*(1.0-smoothstep(0.18,1.42,abs(q.y)));
 	vec2 tire=(body-vec2(max(0.24,axle_spacing*0.5-0.5*nose_crush),0.76))/vec2(0.37,0.22);
 	float occlusion=(1.0-smoothstep(0.17,1.3,length(tire)))*(1.0-smoothstep(0.04,0.38,abs(q.y)));
+	if(hub_shadows){
+		occlusion=0.0;
+		for(int i=0;i<4;i++){
+			vec2 delta=local*(p-hub_points[i].xz)/vec2(0.34,0.186);
+			float lift=max(0.0,hub_points[i].y-wp.y);
+			float footprint=1.0-smoothstep(0.18,1.26+lift,length(delta));
+			occlusion=max(occlusion,footprint*exp(-lift*6.0));
+		}
+	}
 	base*=1.0-contact*0.46;
 	base*=1.0-0.69*occlusion;
 	if(frozen){
@@ -84,6 +96,7 @@ void fragment(){
 	float streak=exp(-dot(error*vec2(1.32,5.2),error*vec2(1.32,5.2)));
 	float light_fade=1.0-smoothstep(0.12,1.4,abs(q.y));
 	vec3 lights=lamp_ray.x>0.0?vec3(0.68,0.80,0.97)*(1.0-smoothstep(0.03,0.48,nose_crush)):vec3(0.9,0.028,0.007)*(stop_lights?0.8:0.085);
+	if(lamp_ray.x>0.0)lights*=lamp_ray.y<0.0?circuit_state.x:circuit_state.y;
 	float spec_mask=wet*wet*(1.0-0.89*occlusion);
 	EMISSION=(image_color*(0.075+0.42*fres)+lights*streak*light_fade*(0.24+pools))*spec_mask;
 }

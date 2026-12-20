@@ -158,6 +158,7 @@ func _ui() -> void:
 	for i in D.NAMES.size():modes.append("%02d   %s" % [i+1,D.NAMES[i]])
 	mode_box=choices(config,modes)
 	mode_box.item_selected.connect(_select)
+	label(config,"AVTOMOBIL   /   %d MODEL" % D.CARS.size(),12,CYAN)
 	var cars: Array=[]
 	for row in D.CARS:cars.append(row[0]+"   ·   "+str(int(row[2]))+" kg")
 	vehicle_box=choices(config,cars)
@@ -359,7 +360,7 @@ func _setup() -> void:
 	block_ui=true
 	mode_box.select(selected)
 	vehicle_box.select(car)
-	info.text=D.HINT[selected]+("   B — kabina" if selected==7 else "")
+	info.text=("%s  ·  %.2f m  ·  %.2f m baza\n"%[{"ds8":"Dizel","ev":"Elektr"}.get(D.ENGINES[car],"Benzin"),D.CARS[car][4],D.CARS[car][3]])+D.HINT[selected]+("   B — kabina" if selected==7 else "")
 	slider.step=1 if selected==1 else 5
 	slider.max_value=500 if selected==7 else (35 if selected==6 else 1000)
 	speed=mini(speed,int(slider.max_value))
@@ -431,7 +432,7 @@ func _finish() -> void:
 	if d.padded or d.pole==4:
 		report.text+="\nTo‘siq  %.0f mm  /  %.1f kJ     Kuzov  %.0f mm"%[d.pad_x*1000,d.pad_j/1000,d.crush.x*1000]
 	if selected==1 and d.contact_ticks>0:
-		report.text+="\nYuklanish %.1f ms    /    Impuls %.2f kN·s"%[1000.0*d.contact_ticks/(D.HZ*D.SUB),d.contact_impulse/1000.0]
+		report.text+="\nKontakt %.1f ms    /    Impuls %.2f kN·s"%[1000.0*d.contact_ticks/(D.HZ*D.SUB),d.contact_impulse/1000.0]
 	if d.unmodelled_j>1.0:
 		notice.text="Ezilish chegarasi oshdi. Modelga sig‘magan energiya   %.1f kJ"%(d.unmodelled_j/1000.0)
 	if auto_record:

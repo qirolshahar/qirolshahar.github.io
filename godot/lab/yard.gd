@@ -677,6 +677,16 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		actor.wall_face=D.WALL_X-0.5+s.pad_x
 	actor.pose(s,Vector3.UP*lift)
 	if mode==7:actor.rotation.y=PI
+	var model:=actor as Auto
+	var grounded_hubs:=mode==1 and model.wheels.size()==4
+	track.set_shader_parameter("hub_shadows",grounded_hubs)
+	if grounded_hubs:
+		var patches:=PackedVector3Array()
+		for item in model.wheels:
+			var hub:Node3D=item[0]
+			patches.append(hub.global_position-Vector3.UP*float(item[1].y)*hub.scale.y)
+		track.set_shader_parameter("hub_points",patches)
+		track.set_shader_parameter("circuit_state",Auto.lamp_state(s))
 	track.set_shader_parameter("car_yaw",s.a.y)
 	track.set_shader_parameter("axle_spacing",sim.wheelbase)
 	var shift:=Vector3(-0.5*s.d.x,0,0).rotated(Vector3.UP,s.a.y)
@@ -808,6 +818,8 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	if mode==7 and camera_mode==1:
 		view=Vector3(9.2,0.72,-4.73)
 		look=Vector3(s.mover,1.83,0)
+	if mode in [0,1,2,3,4,6,9]:
+		wide*=maxf(0.90,maxf(sim.length_m/4.85,sim.roof/2.25))
 	if portrait: wide*=1.38
 	if mode==1 and camera_mode==0 and not preview:
 		var close:=smoothstep(0.62,1.12,s.real_t)
@@ -830,6 +842,6 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		cam.position=Vector3(s.mover-2.81,3.775,0.632)
 		look=cam.position+Vector3(1.0,-0.211+sin(82*t)*shake*0.26,-0.12)
 	if mode==1 and sim.pole>0 and camera_mode==0:
-		look=Vector3(p.x+0.54,0.73,0)
+		look=Vector3(p.x+0.54,sim.roof*0.50,0)
 		cam.position=look+Vector3(3.65,3.10,5.3 if sim.pole not in [2,4] else -5.3)*wide*zoom
 	cam.look_at(look)

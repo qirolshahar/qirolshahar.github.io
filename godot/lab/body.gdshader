@@ -9,6 +9,7 @@ uniform mat4 from_body;
 uniform vec3 crush;
 uniform float floor_crush;
 uniform float nose;
+uniform float recovery=0.0;
 uniform float roof;
 uniform float metal;
 uniform float rough;
@@ -181,6 +182,7 @@ void vertex(){
 		crease=max(crease,0.54*bend+0.38*bulge);
 		q.y=clamp(q.y,press_bounds.x,press_bounds.y);
 	}
+	q.x+=recovery*smoothstep(nose-1.25,nose,p.x)*smoothstep(0.0,0.08,-c.x);
 	VERTEX=(from_body*vec4(q,1.0)).xyz;
 	}else{
 	depth_front=crush.x;

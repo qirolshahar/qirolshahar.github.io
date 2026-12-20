@@ -15,11 +15,13 @@ const GEARS := [0.0, 8.5, 16.0, 24.0, 33.0, 44.0, 60.0]   ## m/s where each gear
 ## made in engine-sim); "dd" is the sedan from Drive & Destroy SFX (Rasterloom, tools/import_dd.py); "ev" is an electric motor made by tools/make_sfx.py. Models not listed get DEFAULT_ENGINE.
 const DEFAULT_ENGINE := "dd"
 const ENGINE_OF := {
+	"chevrolet_malibu_2022":"tsp", "chevrolet_tahoe_2007":"ct-v8", "hyundai_tucson_2015":"tsu",
+	"generic_hatchback_2007":"su-mid", "generic_sedan_1991":"su-low", "generic_sedan_1995":"su-mid",
 	"mercedes_sl65amg_2008_black": "v12d", "audi_q7_2015": "b-v8", "mercedes_g_class_2008": "b-v8",
 	"generic_suv_1965": "gv8", "generic_wagon_1980": "ct-v8", "mazda_titan_1992": "ds8",
 	"bmw_x4_2014": "b-i6r", "nissan_skyline_gtr_1989": "b-i6r", "volvo_v60_polestar_2013": "b-i6r",
-	"nissan_350z_2003": "b-i6r", "generic_sedan_1999": "dd", "generic_sedan_2003": "dd", "audi_tt_2014_roadster": "tsp", "honda_prelude_1983": "dd",
-	"mini_countryman_2017": "dd", "chevrolet_cobalt_2014": "dd", "dacia_duster_2010": "dd",
+	"nissan_350z_2003": "b-i6r", "generic_sedan_1999": "dd", "generic_sedan_2003": "dd", "audi_tt_2014_roadster": "tsp", "honda_prelude_1983": "su-low",
+	"mini_countryman_2017": "tsp", "chevrolet_cobalt_2014": "dd", "dacia_duster_2010": "dd",
 	"generic_sedan_1990": "dd", "generic_sedan_1994": "dd", "generic_sedan_1998": "dd",
 	"fiat_ducato_2014": "ds8", "iveco_daily_1982": "ds8", "iveco_daily_2019": "ds8", "mercedes_sprinter_2006": "ds8",
 	"mitsubishi_delica_1986": "ds8", "shacman_x6000_2019": "ds8", "generic_van_1992": "ds8",
@@ -176,6 +178,10 @@ func _use_engine(set_name: String) -> void:
 	if set_name == _set:
 		return
 	_set = set_name
+	_shift_t=0.0
+	_gear=1
+	_load=0.0
+	_thr=0.0
 	for k in RPMS.size():
 		var was := _on[k].playing
 		_on[k].stream = _engine_sfx(set_name, "on", RPMS[k])
@@ -266,7 +272,7 @@ func _tick_engine(dt: float, car: Car) -> void:
 		return
 	_use_engine(engine_of(car.model_id))
 	if not _engine_on or not _on[0].playing:
-		if not _engine_on:
+		if not _engine_on and _set!="ev":
 			_shot(_start_snd, car.global_position, -8.0, 1.0)   # the starter turning over as you get in
 		_engine_on = true
 		for p in _on + _off + [_road, _wind, _skid, _scrape]:
@@ -286,7 +292,7 @@ func _tick_engine(dt: float, car: Car) -> void:
 	while not ev and g < GEARS.size() - 1 and v > GEARS[g]:
 		g += 1
 	if g != _gear:
-		if g > _gear and _thr > 0.3:
+		if not ev and g > _gear and _thr > 0.3:
 			_shift_t = 0.22          # the revs drop for a moment while the clutch is in
 			stats.gears += 1
 			_shot(_gear_snd, car.global_position, -14.0)
@@ -300,9 +306,10 @@ func _tick_engine(dt: float, car: Car) -> void:
 		want = 820.0 + clampf(v / 50.0, 0.0, 1.0) * 5300.0    # an electric motor: one gear, the whine just follows speed
 	if v < 1.5 and not ev:
 		want = 820.0 + _thr * 3200.0          # standing: revving in neutral
-	if car.handbraking and _thr > 0.3:
+	if not ev and car.handbraking and _thr > 0.3:
 		want = maxf(want, 2500.0 + _thr * 2500.0)
-	if _shift_t > 0.0:
+	if _set=="ds8":want=clampf(want*0.68,730.0,3700.0)
+	if _shift_t > 0.0 and not ev:
 		want *= 0.7
 	_rpm = lerpf(_rpm, want, 1.0 - exp(-(8.0 if want > _rpm else 4.0) * dt))
 	_load = lerpf(_load, _thr if _shift_t <= 0.0 else 0.0, 1.0 - exp(-12.0 * dt))
@@ -312,6 +319,7 @@ func _tick_engine(dt: float, car: Car) -> void:
 		j += 1
 	var u := clampf((_rpm - RPMS[j]) / (RPMS[j + 1] - RPMS[j]), 0.0, 1.0)
 	var loud := lerpf(0.55, 1.0, _load) * lerpf(0.8, 1.0, clampf(_rpm / 6000.0, 0.0, 1.0))
+	if ev:loud*=0.68*smoothstep(0.01,1.25,v)
 	for k in RPMS.size():
 		var w := 0.0
 		if k == j:

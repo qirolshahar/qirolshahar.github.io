@@ -25,7 +25,7 @@ const NY := 3
 const NZ := 5
 const N := NX * NY * NZ
 ## Body widths in metres, same order as dynamics.gd CARS.
-const WIDTH := [1.725, 1.735, 1.662, 1.854, 2.009, 1.76, 1.815]
+const WIDTH := [1.725, 1.735, 1.662, 1.854, 2.009, 1.76, 1.815, 1.78, 1.85, 1.82, 1.82, 1.88, 1.97, 1.83, 1.96, 1.86, 1.69, 1.76, 1.85, 1.89, 1.84, 2.2, 1.99, 2.05, 2.0, 2.04, 1.7, 1.69, 2.53, 1.56, 1.71, 1.69, 1.9, 1.62, 1.7, 1.68, 1.87, 1.73, 1.76, 1.67, 2.01, 1.78]
 ## Plan-view set-back of the nose corners behind the bumper centre (m),
 ## per column across the car. A flat barrier crushes the corners by that
 ## much less, which gives the measured static crush profile: NHTSA NCAP
@@ -41,9 +41,7 @@ const FRONT_CALIBRATION := 1.07
 ## shorter than this share of the station spacing, so a deep frontal stroke
 ## drives the block into the bulkhead and the passenger cell starts to give.
 const ENGINE := 0.70
-## Cars that use the cage. The Gentra goes first, the others follow once
-## it has been checked on the Intel laptop.
-const CAGED := [0]
+## Body width and tare are specific to each game model.
 const SUBSTEPS := 3
 const ITERATIONS := 4
 const HZ := 60.0
@@ -84,12 +82,12 @@ var _moving := false
 var last_travel := 0.0
 
 static func uses(car: int) -> bool:
-	return car in CAGED
+	return car>=0 and car<WIDTH.size()
 
 static func index(ix: int, iy: int, iz: int) -> int:
 	return (ix * NY + iy) * NZ + iz
 
-func _init(car := 0, length := 4.515, height := 1.445) -> void:
+func _init(car := 0, length := 4.515, height := 1.445, tare:=1265.0) -> void:
 	length_m = length
 	roof = height
 	width = WIDTH[car]
@@ -123,7 +121,7 @@ func _init(car := 0, length := 4.515, height := 1.445) -> void:
 				total += weight
 				lock.append(0)
 	for m in masses:
-		inv_mass.append(total / (1265.0 * m))
+		inv_mass.append(total / (tare * m))
 	for a in N:
 		var ai := _coords(a)
 		for b in range(a + 1, N):

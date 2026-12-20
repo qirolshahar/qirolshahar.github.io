@@ -13,7 +13,7 @@ func _fit_beams()->void:
 	for side in [-1.0,1.0]:
 		var light:=SpotLight3D.new()
 		pivot.add_child(light)
-		light.position=Vector3(2.23,0.64,0.555*side)
+		light.position=Vector3(length_m*0.5-0.027,minf(1.06,roof*0.443),0.322*Cage.WIDTH[car_id]*side)
 		light.rotation_degrees=Vector3(-6,-90.0-3.0*side,0)
 		light.light_color=Color("ecf4ff")
 		light.light_energy=3.2
@@ -73,7 +73,7 @@ const MOUNTS := [
 func _plates(id:int,serial:int) -> void:
 	var tex:=load("res://textures/plates/plate_%02d.png"%((id+serial)%14))
 	for side in [1,-1]:
-		var mount:Array=MOUNTS[id]
+		var mount:Array=MOUNTS[id] if id<MOUNTS.size() else [length_m*0.5,minf(0.71,roof*0.295),length_m*0.5-0.035,minf(0.89,roof*0.46)]
 		var i:=0 if side==1 else 2
 		var panel:=MeshInstance3D.new()
 		var sheet:=PlaneMesh.new()
@@ -105,7 +105,8 @@ func build(id: int,serial:=0) -> void:
 	length_m=spec[4]
 	roof=spec[5]
 	pivot=Node3D.new()
-	if id==0 and serial==0:_fit_beams()
+	car_id=id
+	if serial==0:_fit_beams()
 	add_child(pivot)
 	body=(load("res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
 	pivot.add_child(body)
@@ -197,12 +198,12 @@ func build(id: int,serial:=0) -> void:
 				mat.set_shader_parameter("metal",0.34 if paint else (0.16 if glass else src.metallic))
 				mat.set_shader_parameter("rough",0.20 if paint else (0.065 if glass else src.roughness))
 				mat.set_shader_parameter("paint",paint)
-				mat.set_shader_parameter("targets",paint and id==0)
+				mat.set_shader_parameter("targets",paint and serial==0)
 				mat.set_shader_parameter("glazing",glass)
 				mat.set_shader_parameter("gentra_lens",id==0 and key=="Body_Glass")
 				mat.set_shader_parameter("side_window",part_name in ["D_L","D_R"])
 				mat.set_shader_parameter("lamp",key=="Lamp_White")
-				if id==0 and key in ["Body_Glass","Lamp_White"]:lamp_surfaces.append(mat)
+				if key in ["Body_Glass","Lamp_White"]:lamp_surfaces.append(mat)
 				m.set_surface_override_material(i,mat)
 				materials.append(mat)
 	_plates(id,serial)
@@ -325,6 +326,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	var shade_floor:=0.0 if use_cage else underside
 	var shade_depths:=depths
 	for mat in materials:
+		mat.set_shader_parameter("recovery",s.get("recovery",0.0) if not duplicate_car else 0.0)
 		mat.set_shader_parameter("localized",not shade_depths.is_empty())
 		if not shade_depths.is_empty():mat.set_shader_parameter("post_depth",shade_depths)
 		mat.set_shader_parameter("floor_crush",shade_floor)
@@ -379,7 +381,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		var rolling:Node3D=item[3]
 		var bind:float=s.get("hub_bind",Vector2.ZERO)[tyre_id] if tyre_id<2 and not duplicate_car else 0.0
 		var rotation_angle:float=s.get("front_angle",Vector2(s.w,s.w))[tyre_id] if tyre_id<2 and not duplicate_car else s.w
-		rolling.rotation.z=rotation_angle if car_id==0 else rotation_angle*0.32/maxf(0.23,base.y)
+		rolling.rotation.z=rotation_angle if car_id==0 else rotation_angle*D.RADII[car_id]/maxf(0.23,base.y)
 		var released:bool=loose and item[2] and not detached and (not event.has("side") or event.side==tyre_id)
 		var flat:=0.0 if inverted or released else 1.0-smoothstep(0.02,0.21,absf(s.p.y-s.ground))
 		if s.mode in [2,7]:flat=0.0
@@ -432,10 +434,27 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			detached=true
 			var depth:float=event.get("depth",event.d.x)
 			var attach:=base-Vector3(depth*0.63,base.y*minf(0.61,event.d.y/roof),-signf(base.z)*0.19)
+			# Freeze the mounting point in its release frame, independent of replay order.
+			if event.has("field"):
+				var k:=Cage.field(event.field,base,cage_from,cage_step)
+				var origin_shift:=k.x
+				if event.mesh.size()==Soft.N*4:
+					var grid:=Soft.box(length_m,Cage.WIDTH[car_id])
+					var nose_hub:=Soft.at(event.mesh,base,grid[0],grid[1])
+					var lip_shift:=Soft.at(event.mesh,base+Vector3.UP*0.36,grid[0],grid[1])
+					origin_shift=minf(origin_shift,0.5*(nose_hub.x+lip_shift.x))
+					k.z=0.5*(k.z+nose_hub.z)
+				attach.x=minf(attach.x,minf(base.x+origin_shift,length_m*0.5-depth-maxf(0.30,base.y*0.95)))
+				attach.z+=0.7*k.z
 			var velocity:=Vector3(clampf(event.v.x*0.24,-6,8)-1.4,1.85,signf(base.z)*2.35)
 			var radius:=maxf(base.y,0.27)
-			hub.global_position=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
-			hub.rotation=Vector3(signf(base.z)*(0.26+minf(age,1.55)*4.0),signf(base.z)*0.34,0.0)
+			var tip:=lerpf(0.26,PI*0.5,smoothstep(0.12,0.84,age))
+			var center:=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
+			# Support of a finite cylinder: the sidewall rests on the road when flat.
+			var support:=radius*cos(tip)+0.34*radius*sin(tip)
+			center.y+=support-radius
+			hub.global_position=center
+			hub.rotation=Vector3(signf(base.z)*tip,signf(base.z)*0.34,0.0)
 			if event.has("spin"):
 				rolling.rotation.z=event.spin-velocity.x*(1.0-exp(-3.0*age))/(3.0*radius)
 				for tyre in item[4]:tyre.set_shader_parameter("spin",rolling.rotation.z)
