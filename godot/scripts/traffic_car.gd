@@ -21,6 +21,11 @@ var turning := false
 var gap := 1e9         ## free road ahead, filled in by Traffic each tick
 var stuck := 0.0
 var where := Vector3(0, -400, 0)   ## where the car is now (global_transform lags a physics step behind)
+## out of the camera's view and away from the player: the body is moved only every 4th step and the wheels and
+## brake lights rest (the car still drives, keeps its gap and stops at lights; `where` is always exact)
+var asleep := false
+var _fwd := Vector3(0, 0, 1)
+var _nap := 0
 var _p0 := Vector3.ZERO
 var _p1 := Vector3.ZERO
 var _p2 := Vector3.ZERO
@@ -73,6 +78,7 @@ func _setup(model: Node3D) -> void:
 	model.position.y = -box.position.y
 	length = box.size.z
 	half_width = box.size.x / 2.0
+	Car.attach_far(model, model_id, paint, Car._meshes(model))
 	for ch in model.get_children():
 		if ch is Node3D and ch.name.begins_with("W_"):
 			_wheels.append(ch)
@@ -98,13 +104,21 @@ func place(a: int, ln: int, d: int, along: float) -> void:
 	stuck = 0.0
 	gap = 1e9
 	speed = cruise * 0.7
+	asleep = false
+	_nap = 0
 	_apply(lane_pos(a, ln, d, along), fwd_of(a, d))
 	reset_physics_interpolation()
 
 
 func _apply(pos: Vector3, fwd: Vector3) -> void:
-	# follow the street's rise and fall: pitch from the ground ahead and behind, roll from either side
 	var f := Vector3(fwd.x, 0.0, fwd.z).normalized()
+	_fwd = f
+	if asleep:
+		_nap += 1
+		if _nap % 4 != 0:
+			where = pos + Vector3(0, City.rise(pos), 0)
+			return
+	# follow the street's rise and fall: pitch from the ground ahead and behind, roll from either side
 	var sd := Vector3(-f.z, 0.0, f.x)
 	var hl := length * 0.4
 	var yf := City.rise(pos + f * hl)
@@ -121,7 +135,13 @@ func _apply(pos: Vector3, fwd: Vector3) -> void:
 
 
 func forward() -> Vector3:
-	return global_transform.basis.z
+	return _fwd
+
+
+## back in view: put the body exactly where the car is and draw it from there, with no slide from the old spot
+func wake() -> void:
+	asleep = false
+	_nap = 0
 
 
 ## light: "g", "a" or "r" for this car's road; returns false when it left the city and should be recycled
@@ -177,6 +197,8 @@ func tick(dt: float, light: String) -> bool:
 	else:
 		s += dir * step
 		_apply(lane_pos(axis, line, dir, s), fwd_of(axis, dir))
+	if asleep:
+		return true
 	for w in _wheels:
 		(w as Node3D).rotate_object_local(Vector3(0, 0, 1), -step / _wheel_r)
 	if has_meta("brake_mat"):

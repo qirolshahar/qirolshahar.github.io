@@ -44,6 +44,9 @@ var _range := Vector2i(WALK_A, WALK_B)
 var _off: Array = []
 var _last: Array = []
 var _anim_skip := 0
+## set by the traffic each step: 0 out of the camera's view (the skeleton sleeps, walking goes on), else animate
+## every n-th step (1 close by, more further away). Back in view the pose catches up on the first frame.
+var anim_every := 1
 var _model_y := 0.0
 var _flee_t := 0.0
 var _walk := 0           ## which of WALKS this person walks with
@@ -201,10 +204,10 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 					yaw = rotate_toward(yaw,head,4.2*dt)
 					vel = ahead.normalized() * 0.3
 					model.rotation.y = yaw
-					if near_cam or _anim_skip <= 0:
+					if anim_every > 0 and (near_cam or _anim_skip <= 0):
 						_animate(_anim_time,true)
 						_anim_time=0.0
-						_anim_skip = 2
+						_anim_skip = anim_every - 1
 					else:
 						_anim_skip -= 1
 					return true
@@ -265,7 +268,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 		var delta:=wrapf(atan2(vel.x,vel.z)-yaw,-PI,PI)
 		yaw+=clampf(delta*(1.0-exp(-7.5*dt)),-5.2*dt,5.2*dt)
 	model.rotation.y = yaw
-	if near_cam or _anim_skip <= 0:
+	if anim_every > 0 and (near_cam or _anim_skip <= 0):
 		var walking := vel.length() > 0.2
 		if _loco:_loco.speaking=state=="talk" and speaking>0.0
 		_animate(_anim_time,walking)
@@ -279,7 +282,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool) -> bool:
 			_look_at_player(dt)
 			if speaking > 0.0 and _head >= 0:
 				_nod()
-		_anim_skip = 2
+		_anim_skip = anim_every - 1
 	else:
 		_anim_skip -= 1
 	return true
