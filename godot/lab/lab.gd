@@ -464,6 +464,7 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 		metric.text="%.1f km/h"%[s.drop_speed*3.6]
 		readout.text="%s %.0f mm   /   %.0f kJ   /   %.0f kN"%["Tom" if s.inverted else "Taglik",(s.d.y+s.floor_d)*1000,s.work/1000,s.max_force/1000]
 	elif selected==4:readout.text="%.2f s    /    %.1f m    /    %.0f kJ" % [s.t,s.p.y,s.energy*0.001]
+	if s.get("cage_broken",0)>0:readout.text+="    /    karkas: %d bog‘lam uzildi"%s.cage_broken
 	cam_btn.text=("Kabina" if camera==5 else CAMS[camera])+"  C"
 	frame_btn.text="16:9  P" if portrait else "9:16  P"
 	replay_btn.disabled=history.size()<3 or state==State.LIVE

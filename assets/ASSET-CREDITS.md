@@ -176,3 +176,16 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   CMU Graphics Lab Motion Capture Database, BVH conversion by Bruce Hahne. "The data used in this project was
   obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 - Changes: retargeted, resampled to 30 fps, mirrored, loops and clips cut, search features added.
+
+## Qirol Test: node-beam crumple cage (v98)
+- `godot/lab/cage.gd` and the cage branch of `godot/lab/body.gdshader` are written for this game. The approach
+  (a coarse cage of physical nodes joined by plastic, breakable XPBD beams that moves the car mesh, plus a shader
+  for small folds, scratches and paint wear) follows two MIT-licensed projects. No code was copied from them:
+  - dicnunz/vehicle-physics (https://github.com/dicnunz/vehicle-physics), MIT License, Copyright (c) 2026 dicnunz.
+  - RoniSaroniemi/car-sim-lowpoly (https://github.com/RoniSaroniemi/car-sim-lowpoly), MIT License, Copyright (c) 2026 Roni Saroniemi.
+  - MIT License text: Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+    associated documentation files (the "Software"), to deal in the Software without restriction, including without
+    limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+    Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+    The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+    the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.

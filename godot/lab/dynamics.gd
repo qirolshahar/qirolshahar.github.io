@@ -120,6 +120,9 @@ const PAD_YIELD := 60000.0
 const PAD_RATE := 75000.0
 var padded := false
 const PostSolver=preload("res://lab/post_solver.gd")
+const Cage=preload("res://lab/cage.gd")
+## Node-beam body (cage.gd) for the cars that use it, null otherwise.
+var cage
 var pole:=0
 var solver:PostSolver
 
@@ -188,6 +191,8 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	if mode == 8:
 		pos.y = STEP_H * 1000.0
 	peak_speed = speed_mps()
+	if Cage.uses(car):
+		cage = Cage.new(car, length_m, roof)
 
 func speed_mps() -> float:
 	return absf(_last_spin) if mode == 2 else v.length()
@@ -711,6 +716,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		if finish_time>=0 and t>=finish_time:
 			done=true
 			break
+	_update_cage()
 	if real_t>=END:
 		done=true
 		if status=="": status="Vaqt tugadi"
@@ -735,8 +741,28 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		15: result=maxf(0.0,pos.x-brake_x) if brake_x>=0 else 0.0
 		_: result=clampf(pos.x,0.0,FINISH)
 
+# The beam network follows the same load case the reduced-order model
+# resolves: barrier face or post profile, platen, floor and side loads.
+func _update_cage() -> void:
+	if cage==null: return
+	var front:=crush.x
+	var lanes:=PackedFloat32Array()
+	if solver:
+		lanes=profile()
+		front=0.0
+	var left:=side_left
+	var right:=side_right
+	if left<=0.0 and right<=0.0 and crush.z>0.0:
+		if mode==6:
+			left=crush.z*0.5
+			right=crush.z*0.5
+		else:
+			right=crush.z
+	cage.advance(front,lanes,crush.y,left,right,mode==9)
+
 func sample() -> Dictionary:
 	return {"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":solver.duration if solver else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*0.32),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
-		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits}
+		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits,
+		"cage":cage.data.duplicate() if cage else PackedFloat32Array(),"cage_broken":cage.broken if cage else 0,"cage_max":cage.max_disp if cage else 0.0}
