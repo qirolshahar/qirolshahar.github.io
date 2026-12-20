@@ -9,7 +9,7 @@ func _initialize() -> void:
 	var errors := 0
 	var checks := 0
 	# test, speed, post, drop height, roof first
-	for cfg in [[1, 110, 0, 0, false], [1, 60, 0, 0, false], [1, 72, 1, 0, false], [1, 72, 2, 0, false], [1, 72, 3, 0, false],
+	for cfg in [[1, 110, 0, 0, false], [1, 60, 0, 0, false], [1, 72, 1, 0, false], [1, 72, 2, 0, false], [1, 72, 3, 0, false], [1, 64, 4, 0, false],
 			[3, 100, 0, 0, false], [4, 0, 0, 12, true], [6, 30, 0, 0, false], [9, 100, 0, 0, false], [7, 80, 0, 0, false]]:
 		var d := D.new(cfg[0], 0, cfg[1], cfg[3], 1, 5)
 		d.inverted = cfg[4]

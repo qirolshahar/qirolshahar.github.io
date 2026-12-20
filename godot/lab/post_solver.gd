@@ -7,6 +7,8 @@ const KT:=125000.0
 const RAIL:=[0.58,0.95,1.54,0.99,0.88,0.99,1.54,0.95,0.58]
 var depth:=PackedFloat64Array()
 var center:int
+var lo:int
+var hi:int
 var scale:float
 var knee:float
 var limit:float
@@ -21,8 +23,12 @@ var impulse:=0.0
 var duration:=0.0
 var finished:=false
 
-func _init(index:int,tare:float,length_m:float):
+## index: middle lane of the rigid contact patch. extra: lanes the patch
+## reaches beyond index+1 (the 40% offset face covers lanes 0 to 3).
+func _init(index:int,tare:float,length_m:float,extra:=0):
 	center=index
+	lo=index-1
+	hi=mini(8,index+1+extra)
 	scale=tare/1350.0
 	knee=0.16*length_m
 	limit=0.44*length_m
@@ -31,13 +37,13 @@ func _init(index:int,tare:float,length_m:float):
 func evaluate(x:float) -> void:
 	travel=x
 	for i in 9:
-		if absi(i-center)<=1:depth[i]=x
+		if i>=lo and i<=hi:depth[i]=x
 	# Outside the rigid contact patch solve outward, in mirrored order.
 	for iteration in 80:
 		var delta:=0.0
-		for dist in range(2,9):
+		for dist in range(1,9):
 			for sign_ in [-1,1]:
-				var i:int=center+sign_*dist
+				var i:int=lo-dist if sign_<0 else hi+dist
 				if i<0 or i>8:continue
 				var edge:=i==0 or i==8
 				var rhs:float=KT*(depth[i-sign_]+(0.0 if edge else depth[i+sign_]))-17222.222*RAIL[i]
@@ -59,7 +65,7 @@ func evaluate(x:float) -> void:
 			work+=0.5*KT*(y-depth[i-1])**2
 			load+=KT*(y-depth[i-1])
 		if i<8:load+=KT*(y-depth[i+1])
-		if absi(i-center)<=1:force+=load
+		if i>=lo and i<=hi:force+=load
 		else:residual=maxf(residual,absf(load) if y>0 else maxf(0,-load))
 	work*=scale
 	force*=scale

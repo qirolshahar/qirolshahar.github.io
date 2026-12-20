@@ -334,7 +334,10 @@ func build(s:D) -> void:
 		barrier=industrial("787774",0.0,0.83)
 		barrier.set_shader_parameter("wall",true)
 		if s.padded:barrier.set_shader_parameter("finish",Color("3b687d"))
-		if s.pole>0:
+		if s.pole==4:
+			# Offset block: its face ends 40% of the way across the car.
+			box(Vector3(D.WALL_X-0.5+0.6,0.55,-0.86),Vector3(1.2,1.1,1.5),concrete)
+		elif s.pole>0:
 			var post:=(preload("res://lab/QS_Post.glb") as PackedScene).instantiate() as Node3D
 			add_child(post)
 			post.position=Vector3(D.WALL_X-0.5,0,s.pole_z())
@@ -747,5 +750,5 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		look=cam.position+Vector3(1.0,-0.211+sin(82*t)*shake*0.26,-0.12)
 	if mode==1 and sim.pole>0 and camera_mode==0:
 		look=Vector3(p.x+0.54,0.73,0)
-		cam.position=look+Vector3(3.65,3.10,5.3 if sim.pole!=2 else -5.3)*wide*zoom
+		cam.position=look+Vector3(3.65,3.10,5.3 if sim.pole not in [2,4] else -5.3)*wide*zoom
 	cam.look_at(look)

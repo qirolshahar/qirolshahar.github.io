@@ -189,3 +189,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
     Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
     The above copyright notice and this permission notice shall be included in all copies or substantial portions of
     the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+- v99 calibration of the Gentra cage against published crash tests (figures only, no photos or text copied):
+  NHTSA NCAP 56 km/h full-width rigid barrier, 2004 Chevrolet Malibu, report CAL-04-01 (maximum static crush 585 mm,
+  crush profile 335/407/484/487/427/368 mm); IIHS moderate overlap 64 km/h test of the 2005 Suzuki Forenza, the US
+  twin of the Chevrolet Lacetti/Gentra (footwell 10-16 cm, instrument panel 3-5 cm, steering column 5 cm, A-pillar 6 cm).
