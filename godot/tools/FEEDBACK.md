@@ -48,3 +48,28 @@ NHTSA NCAP static crush of a 2004 Chevrolet Malibu (report CAL-04-01).
 A-pillar 6.0 cm and footwell about 13.5 cm rearward, against IIHS figures for
 the 2005 Suzuki Forenza, the Lacetti/Gentra twin (A-pillar 6 cm, footwell
 10-16 cm). The roof press is unchanged.
+
+## v101: dense front soft body and physical part failures
+
+`lab/softbody.gd` adds a 9 x 4 x 5 node dynamic soft body over the front 1.7 m
+of the struck Gentra (nodes with mass and velocity, plastic XPBD beams, solid
+stack, tearing). It runs at 1000 Hz from first contact until the metal is at
+rest, then freezes. Its rear face follows the calibrated cage, so the
+measured strokes do not change (56 km/h 584 mm, 64 km/h offset 926 mm). It
+only shapes the folds (bonnet tent, wings, bumper) and places the parts.
+
+Part failures (dynamics.gd `_front_parts`), all from the deformed structure:
+
+| part | fails when | first full-width speed |
+|---|---|---|
+| bumper cover | barrier has pushed it 35 mm onto the beam | 12 km/h |
+| cover clips | 100 mm stroke | 20 km/h |
+| headlamps | barrier reaches their mounting point | 25 km/h |
+| A/C condenser | stack ahead of it is solid (face within 45 mm) | 35 km/h |
+| radiator | same, 50 mm further back; then coolant and steam | 35 km/h |
+| airbags | 4.0 m/s lost within 50 ms of contact (+10 ms fire) | 16 km/h |
+| front tyre | face past the tyre front by its 107 mm sidewall | offset only |
+
+Cost on the CI-class CPU: 150 ms (56 km/h) to 370 ms (110 km/h) in total,
+spread over about 1.8 s of slow motion; worst frame 8 to 11 ms.
+`tools/test_softbody.gd` checks the thresholds, strokes and the freeze.

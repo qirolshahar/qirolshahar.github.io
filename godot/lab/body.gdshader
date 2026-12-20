@@ -27,6 +27,17 @@ uniform bool braking;
 uniform vec2 side_depth;
 varying float strain;
 varying vec3 rest;
+varying vec3 rest_n;
+// Crash-test photo targets: 100 mm yellow and black quadrant discs that
+// the high-speed cameras track, fixed to the panels they sit on.
+uniform bool targets;
+float quadrant(vec2 p,vec2 c){
+	vec2 d=p-c;
+	float r=length(d);
+	if(r>0.058)return -1.0;
+	if(r>0.050)return 0.0;
+	return (d.x*d.y>0.0)?1.0:0.0;
+}
 // A stable pair of nearest crack nuclei on each pane. Rest coordinates
 // keep the damage attached to the glass throughout a replay.
 vec2 fracture(vec2 p){
@@ -69,16 +80,45 @@ vec4 cage_row(vec3 p,int row){
 vec4 cage_at(vec3 p){
 	return cage_row(p,0);
 }
+// Dense dynamic front body (softbody.gd): 9 x 4 x 5 nodes over the front
+// 1.7 m, xyz = displacement, w = plastic strain. Blended over the cage.
+uniform bool soft_on;
+uniform sampler2D soft_field : filter_nearest;
+uniform vec3 soft_origin;
+uniform vec3 soft_step = vec3(1.0);
+vec4 soft_node(int x,int y,int z){
+	return texelFetch(soft_field,ivec2((x*4+y)*5+z,0),0);
+}
+vec4 soft_at(vec3 p){
+	vec3 u=clamp((p-soft_origin)/soft_step,vec3(0.0),vec3(8.0,3.0,4.0));
+	ivec3 i=min(ivec3(u),ivec3(7,2,3));
+	vec3 f=u-vec3(i);
+	vec4 a=mix(mix(soft_node(i.x,i.y,i.z),soft_node(i.x+1,i.y,i.z),f.x),mix(soft_node(i.x,i.y+1,i.z),soft_node(i.x+1,i.y+1,i.z),f.x),f.y);
+	vec4 b=mix(mix(soft_node(i.x,i.y,i.z+1),soft_node(i.x+1,i.y,i.z+1),f.x),mix(soft_node(i.x,i.y+1,i.z+1),soft_node(i.x+1,i.y+1,i.z+1),f.x),f.y);
+	return mix(a,b,f.z);
+}
 uniform float post_depth[9];
 varying float depth_front;
 void vertex(){
 	vec3 p=(to_body*vec4(VERTEX,1.0)).xyz;
 	rest=p;
+	rest_n=normalize((to_body*vec4(NORMAL,0.0)).xyz);
 	if(caged){
 	// The lattice carries the gross shape. Plastic strain adds the sheet
 	// metal scale the coarse nodes cannot hold: folds across the load path,
 	// hinge lines and pleats, all fixed to the rest position.
 	vec4 c=cage_at(p);
+	if(soft_on){
+		vec3 u=(p-soft_origin)/soft_step;
+		float w=smoothstep(-0.6,0.4,u.x)*(1.0-smoothstep(2.8,3.5,u.y));
+		if(w>0.0){
+			vec4 f=soft_at(p);
+			// The dense net shapes the folds; the calibrated cage keeps
+			// the overall stroke where the net has stacked solid.
+			f.x=min(f.x,c.x+0.06);
+			c=mix(c,vec4(f.xyz,max(c.w,f.w)),w);
+		}
+	}
 	float s=clamp(c.w,0.0,1.0);
 	crease=0.0;
 	float moved=smoothstep(0.004,0.06,length(c.xyz));
@@ -308,6 +348,22 @@ void fragment(){
 		ALBEDO=mix(ALBEDO,vec3(0.18,0.175,0.155),abrasion*0.62);
 		ALBEDO*=1.0-0.53*crease;
 		ALBEDO*=1.0-0.32*smoothstep(0.19,0.81,strain)*(1.0-abs(dot(NORMAL,VIEW)));
+		if(targets){
+			float mark=-1.0;
+			if(abs(rest_n.z)>0.55){
+				vec2 q=rest.xy;
+				mark=max(mark,quadrant(q,vec2(1.52,0.80)));
+				mark=max(mark,quadrant(q,vec2(0.48,0.64)));
+				mark=max(mark,quadrant(q,vec2(-0.55,0.64)));
+				mark=max(mark,quadrant(q,vec2(-1.62,0.80)));
+			}else if(rest_n.y>0.6){
+				vec2 q=rest.xz;
+				mark=max(mark,quadrant(q,vec2(-0.25,0.0)));
+				mark=max(mark,quadrant(q,vec2(1.55,0.0)));
+				mark=max(mark,quadrant(q,vec2(-1.95,0.0)));
+			}
+			if(mark>=0.0)ALBEDO=mix(vec3(0.012),vec3(0.95,0.78,0.05),mark)*(1.0-0.3*scrape);
+		}
 	}
 	ALBEDO=mix(ALBEDO,vec3(0.34,0.33,0.31),cut*0.78);
 	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape+0.08*(grit-0.5),0.04,1.0);

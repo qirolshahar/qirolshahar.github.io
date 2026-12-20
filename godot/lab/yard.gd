@@ -14,6 +14,8 @@ const FX=preload("res://lab/impact_fx.gd")
 const Site=preload("res://lab/scenery.gd")
 const Track=preload("res://lab/pavement.gdshader")
 var fx:FX
+const PartFX=preload("res://lab/part_fx.gd")
+var part_fx:PartFX
 var track:ShaderMaterial
 var barrier:ShaderMaterial
 var bellows:Node3D
@@ -182,6 +184,46 @@ func _world() -> void:
 	add_child(cam)
 	cam.make_current()
 
+# Frontal test lane as crash labs build it: a light, smooth concrete pad
+# with painted guide and distance lines, and two lighting towers aimed at
+# the impact point for the high-speed cameras. The lights cast no shadows,
+# which keeps the cost on built-in Intel graphics low.
+func _crash_hall() -> void:
+	var concrete:=mat("7f7d78",0.0,0.66)
+	var paint_y:=mat("e8b21a",0.0,0.5)
+	var paint_w:=mat("eeeeea",0.0,0.5)
+	var dark:=mat("1c1d1f",0.3,0.5)
+	var lamp:=mat("ffffff",0.0,0.4,6.0)
+	var start:=4.0
+	var stop:=D.WALL_X-0.55
+	box(Vector3((start+stop)*0.5,-0.004,0),Vector3(stop-start,0.02,7.6),concrete)
+	box(Vector3((start+stop)*0.5,0.0075,0),Vector3(stop-start,0.003,0.06),paint_y)
+	for x in range(int(start)+1,int(stop)):
+		var major:=(int(stop)-x)%5==0
+		for side in [-1,1]:
+			box(Vector3(x,0.0075,side*3.3),Vector3(0.05,0.003,0.9 if major else 0.4),paint_w)
+	for side in [-1,1]:
+		box(Vector3((start+stop)*0.5,0.0075,side*3.75),Vector3(stop-start,0.003,0.1),paint_w)
+		var foot:=Vector3(D.WALL_X-6.5,0,side*5.8)
+		box(foot+Vector3(0,2.9,0),Vector3(0.16,5.8,0.16),dark)
+		box(foot+Vector3(0,0.05,0),Vector3(0.9,0.1,0.9),dark)
+		var head:=node(foot+Vector3(0,5.6,0))
+		head.look_at_from_position(head.position,Vector3(D.WALL_X-2.6,0.6,0),Vector3.UP)
+		box(Vector3(0,0,0.05),Vector3(1.9,0.9,0.12),dark,head)
+		for i in 3:
+			for j in 2:
+				box(Vector3(-0.6+i*0.6,-0.2+j*0.4,-0.02),Vector3(0.5,0.32,0.02),lamp,head)
+		var flood:=SpotLight3D.new()
+		head.add_child(flood)
+		flood.position=Vector3(0,0,-0.3)
+		flood.light_color=Color("f4f7ff")
+		flood.light_energy=3.2
+		flood.spot_range=18.0
+		flood.spot_angle=34.0
+		flood.spot_attenuation=0.6
+		flood.shadow_enabled=false
+		flood.light_specular=0.5
+
 func pavement() -> ShaderMaterial:
 	var m:=ShaderMaterial.new()
 	m.shader=Track
@@ -257,6 +299,9 @@ func build(s:D) -> void:
 	fx=FX.new()
 	add_child(fx)
 	fx.build(sim)
+	part_fx=PartFX.new()
+	add_child(part_fx)
+	part_fx.build()
 	var ground_y:float=-42.0 if mode==5 else 0.0
 	box(Vector3(600,ground_y-0.53,0),Vector3(2200,1,1700),surface("asphalt","746d5d",19.0))
 	if mode==5:
@@ -384,6 +429,7 @@ func build(s:D) -> void:
 			num.outline_size=0 if mode==1 else 3
 			root.add_child(num)
 	if mode==1:
+		_crash_hall()
 		if not panels.is_empty():
 			for z in [-5.1,-3.9,3.9,5.1]:
 				for n in 6:
@@ -694,6 +740,7 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 			var r:=3+h*0.22+sin(3*i+t)*1.4
 			dust[i].position=Vector3(r*cos(i*2.4+t),h,r*sin(i*2.4+t))
 	var impact_age:=fx.update_at(s)
+	part_fx.update_at(s)
 	var look:=p+Vector3(0,sim.roof*0.48+lift,0)
 	var view:=Vector3(-5.9,2.2,5.8)
 	var wide:=1.0

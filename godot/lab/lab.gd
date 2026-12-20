@@ -9,6 +9,9 @@ const LIGHT:=Color("f3f6fa")
 const CYAN:=Color("71ded2")
 const DIM:=Color("b1becd")
 const SAVE:="user://qirol_test.cfg"
+const PART_NAMES:={"cover":"bamper yorildi","cover_off":"bamper qisqichlari uzildi","lamp_L":"chap fara sindi","lamp_R":"o‘ng fara sindi",
+	"condenser":"konditsioner radiatori yorildi","radiator":"radiator teshildi, antifriz oqyapti","airbag":"xavfsizlik yostiqlari ochildi",
+	"tyre_L":"chap ballon diskdan chiqdi","tyre_R":"o‘ng ballon diskdan chiqdi"}
 enum State { SETUP, LIVE, FINISHED, REPLAY, EXPORT }
 var state:=State.SETUP
 var view:SubViewport
@@ -454,6 +457,19 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	metric.text="%03d  km/h" % roundi(s.speed)
 	readout.text="%.2f s    /    %.1f %s    /    %.0f kJ" % [s.t,s.result,s.unit,s.energy*0.001]
 	hint.text="0.22×     SEKIN" if s.slow>0 else ("TAKROR" if state==State.REPLAY else "")
+	if selected==1 and s.get("contact_t",-1.0)>=0.0:
+		# High-speed camera style time code from first contact, and the
+		# parts that have failed so far, in the order they went.
+		var since:float=s.t-s.contact_t
+		var lines:=[]
+		var order:=[]
+		var parts:Dictionary=s.get("parts",{})
+		for key in parts:order.append([float(parts[key].time),key])
+		order.sort()
+		for item in order:
+			if item[0]>s.t:continue
+			lines.append("%3.0f ms   %s"%[(item[0]-s.contact_t)*1000.0,PART_NAMES.get(item[1],item[1])])
+		hint.text="T + %.3f s%s\n%s"%[since,"     0.22× sekin" if s.slow>0 else "","\n".join(lines.slice(maxi(0,lines.size()-4)))]
 	if selected==2:readout.text="%.2f s    /    %.0f ayl/min    /    %.1f kN" % [s.t,s.rpm,s.force/1000.0]
 	if selected==1 and s.hits>0:readout.text="Zarba  %.1f km/h    /    %.0f mm    /    %.0f kJ"%[s.result,s.d.x*1000.0,s.work/1000.0]
 	if selected==1 and s.post>0:

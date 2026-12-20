@@ -172,6 +172,12 @@ const PostSolver=preload("res://lab/post_solver.gd")
 const Cage=preload("res://lab/cage.gd")
 ## Node-beam body (cage.gd) for the cars that use it, null otherwise.
 var cage
+## Dense dynamic soft body for the struck front (softbody.gd), frontal
+## tests only. It runs from first contact until the metal is at rest.
+const Soft=preload("res://lab/softbody.gd")
+var front_body
+var _soft_v:=-1.0
+var soft_ms:=0.0
 var section_factor:=1.0
 var guided:=true
 var pad_stroke:=PAD_STROKE
@@ -252,6 +258,7 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	if Cage.uses(car):
 		cage = Cage.new(car, length_m, roof)
 		cage.select_section(mode==3,pole)
+		if mode==1:front_body=Soft.new(length_m,Cage.WIDTH[car])
 
 func speed_mps() -> float:
 	return absf(_last_spin) if mode == 2 else v.length()
@@ -970,7 +977,16 @@ func _update_cage(ticks:=SUB) -> void:
 			right=crush.z*0.5
 		else:
 			right=crush.z
-	cage.advance(front,lanes,crush.y,left,right,mode==9,0.0,float(ticks)/(HZ*SUB))
+	var elapsed:=float(ticks)/(HZ*SUB)
+	cage.advance(front,lanes,crush.y,left,right,mode==9,0.0,elapsed)
+	if front_body:
+		var decel:=0.0
+		if _soft_v>=0.0:decel=maxf(0.0,(_soft_v-v.x)/elapsed)
+		_soft_v=v.x
+		var grid:Array=Cage.lattice(vehicle,length_m,roof)
+		var t0:=Time.get_ticks_usec()
+		front_body.advance(front,lanes,cage.data,grid[0],grid[1],decel,elapsed)
+		soft_ms+=(Time.get_ticks_usec()-t0)/1000.0
 	if mode in [1,3]: section_factor=cage.resistance()*(Cage.FRONT_CALIBRATION if mode==1 else 1.0)
 	# Require rupture in the suspension bay to release a front wheel.
 	if mode==1 and cage.broken>=2 and _detachment.is_empty():
@@ -994,7 +1010,8 @@ func sample() -> Dictionary:
 		"spring":spring,"damper_N":damper_force,"spring_J":spring_j,"damper_J":damper_j,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*rolling_radius),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
 		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits,
-		"cage":cage.data.duplicate() if cage else PackedFloat32Array(),"cage_broken":cage.broken if cage else 0,"cage_max":cage.max_disp if cage else 0.0}
+		"cage":cage.data.duplicate() if cage else PackedFloat32Array(),"cage_broken":cage.broken if cage else 0,"cage_max":cage.max_disp if cage else 0.0,
+		"soft":front_body.data.duplicate() if front_body else PackedFloat32Array(),"soft_active":front_body.active if front_body else false,"soft_steps":front_body.steps_run if front_body else 0,"parts":part_events.duplicate(true),"contact_t":contact_time}
 
 # Persistent local damage for replay, material parameters and sound cues.
 # Tyres: front left/right, rear left/right. Glass: windscreen, left, right.
@@ -1004,7 +1021,72 @@ var panes:=Vector3.ZERO
 var glass_time:=Vector2(-1,-1)
 var glass_origins:=[Vector3.ZERO,Vector3.ZERO]
 
+## Front parts of the struck car, in body space (m) for a Gentra-sized
+## sedan. Each one fails when the deformed structure physically reaches it,
+## never on a timer or at random:
+##  bumper cover  cracks once the barrier has pushed it 35 mm onto the beam
+##                behind it; pieces come away only after a 100 mm stroke
+##                tears its clips.
+##  headlamps     rigid, brittle units bolted ahead of the crush stack: they
+##                shatter when the face reaches the place they are mounted.
+##  condenser /   rupture when everything ahead of them (bumper beam and
+##  radiator      crash boxes) has stacked solid against them: the face is
+##                within 45 mm of their deformed position.
+##  front tyres   unseat when the face has passed the tyre's leading edge by
+##                more than its sidewall height (107 mm, 195/55 R15): the rim
+##                then takes the load directly.
+##  airbags       fire when the crash pulse has taken 4.0 m/s off the car
+##                (before any rebound) within 50 ms of first contact, so a
+##                rigid-wall hit below about 15 km/h stays a no-fire; the
+##                bags fire 10 ms after that decision and fill in 30 ms.
+const PARTS:={"lamp_L":Vector3(2.20,0.70,-0.58),"lamp_R":Vector3(2.20,0.70,0.58),
+	"condenser":Vector3(2.04,0.45,0.0),"radiator":Vector3(1.99,0.47,0.0)}
+const COVER_CRACK:=0.035
+const COVER_TEAR:=0.10
+const STACK_AHEAD:=0.045
+const SIDEWALL:=0.107
+const AIRBAG_DV:=4.0
+const AIRBAG_WINDOW:=0.050
+var part_events:={}
+
+func _part(name:String,at:Vector3,extra:=0.0)->void:
+	if part_events.has(name):return
+	part_events[name]={"time":t,"at":pos+Basis.from_euler(angle)*at,"local":at,"extra":extra}
+
+func _front_parts()->void:
+	if mode!=1 or contact_time<0.0:return
+	var dv:=contact_speed-maxf(v.x,0.0)
+	if dv>=AIRBAG_DV and t-contact_time<=AIRBAG_WINDOW and not part_events.has("airbag"):
+		part_events["airbag"]={"time":t+0.010,"at":pos,"local":Vector3.ZERO,"extra":dv}
+	if front_body==null or not front_body.started:return
+	var fb=front_body
+	var nose:=length_m*0.5
+	for z in [-0.6,-0.3,0.0,0.3,0.6]:
+		var stroke:float=nose-fb.face_now(z)
+		if stroke>=COVER_CRACK:_part("cover",Vector3(nose-stroke,0.45,z),stroke)
+		if stroke>=COVER_TEAR:_part("cover_off",Vector3(nose-stroke,0.40,z),stroke)
+	for key in PARTS:
+		var at:Vector3=PARTS[key]
+		if key.begins_with("lamp"):
+			if fb.face_now(at.z)<=at.x:_part(key,at,contact_speed)
+			continue
+		# Cooling pack: about 0.66 m wide. Any part of it reached counts.
+		for z in [-0.30,0.0,0.30]:
+			var p:=Vector3(at.x,at.y,z)
+			var now:float=fb.point_x(p)
+			if fb.face_now(z)<=now+STACK_AHEAD:
+				_part(key,Vector3(now,at.y,z),contact_speed)
+				break
+	var clearance:=0.5*(length_m-wheelbase)-rolling_radius
+	for side in 2:
+		var depth:float=solver.depth[1+6*side] if solver else crush.x
+		var z:=(-1.0 if side==0 else 1.0)*0.72
+		if depth-clearance>=SIDEWALL:
+			_part("tyre_L" if side==0 else "tyre_R",Vector3(nose-clearance-rolling_radius,rolling_radius,z),depth-clearance)
+			pressure_loss[side]=1.0
+
 func _damage_parts()->void:
+	_front_parts()
 	if hits==0 and mode!=3:return
 	var roof_load:=crush.y/roof
 	var intrusion:=Vector2(crush.x,crush.x)
