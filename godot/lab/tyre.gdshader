@@ -24,18 +24,26 @@ void fragment(){
 	float z=rubber.z/half_width;
 	float radial=length(rubber.xy)/radius;
 	float shoulder=smoothstep(0.91,0.99,radial);
-	float pattern=abs(fract(z*2.35+0.5)-0.5);
-	float slots=1.0-smoothstep(0.045,0.10,pattern);
-	float tread=abs(fract(10.185916*a+0.57*abs(z))-0.5);
-	float blocks=1.0-smoothstep(0.042,0.10,tread);
-	float aa=1.0-smoothstep(0.012,0.077,length(fwidth(rubber.xy))/radius);
-	float grooves=shoulder*max(slots,blocks*0.8)*aa;
-	float dust=texture(grain,rubber.xy*2.3+rubber.zz*1.1).r;
-	float bead=1.0-smoothstep(0.003,0.015,abs(radial-0.88));
-	float wear=0.014*shoulder+0.006*bead+0.012*dust;
-	vec3 rubber_color=vec3(0.019,0.018,0.017)+vec3(wear);
-	if(OUTPUT_IS_SRGB)rubber_color=pow(rubber_color,vec3(0.45455));
-	ALBEDO=rubber_color*(1.0-grooves*0.68)*(1.0-contact*0.42);
-	ROUGHNESS=0.78+0.12*grooves;
-	SPECULAR=0.23;
+	// Align the dark channels with the four recessed rings of the mesh.
+	float shoulder_z=abs(rubber.z);
+	float rings=min(abs(shoulder_z-0.016),abs(shoulder_z-0.050));
+	float slots=1.0-smoothstep(0.0026,0.005,rings);
+	float pitch=a*10.185916+0.14*sin(7.0*a)+0.06*sin(11.0*a);
+	float middle=abs(fract(pitch+0.7*z+step(0.0,z)*0.33)-0.5);
+	float flank=abs(fract(pitch-1.5*abs(z)+0.48*step(0.0,z))-0.5);
+	float cuts=mix(middle,flank,smoothstep(0.47,0.54,abs(z)));
+	float blocks=(1.0-smoothstep(0.018,0.070,cuts))*smoothstep(0.095,0.22,abs(z));
+	float aa=1.0-smoothstep(0.012,0.080,length(fwidth(rubber.xy))/radius);
+	float grooves=shoulder*max(slots,blocks*0.78)*aa;
+	float dust=texture(grain,rubber.xy*4.7+rubber.zz*1.1).r;
+	float bead=1.0-smoothstep(0.003,0.012,min(abs(radial-0.72),abs(radial-0.894)));
+	float ridges=(0.5+0.5*sin(230.0*a+radial*20.0))*smoothstep(0.79,0.82,radial)*(1.0-smoothstep(0.86,0.89,radial))*aa;
+	// Cooler, matte sidewall and a polished crown. Avoid a second
+	// display gamma correction on the compatibility path.
+	float wear=0.032*shoulder+0.021*bead+0.027*dust+0.016*ridges;
+	vec3 pigment=vec3(0.064,0.069,0.075)+vec3(wear);
+	if(!OUTPUT_IS_SRGB)pigment=pow(pigment,vec3(2.0));
+	ALBEDO=pigment*(1.0-grooves*0.64)*(1.0-contact*0.44);
+	ROUGHNESS=0.87-0.19*shoulder+0.12*grooves;
+	SPECULAR=0.15+0.09*shoulder;
 }

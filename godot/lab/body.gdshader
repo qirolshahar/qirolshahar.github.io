@@ -254,10 +254,10 @@ void fragment(){
 	if(dot(face,NORMAL)<0.0)face=-face;
 	NORMAL=normalize(mix(NORMAL,face,strain*0.82));
 	// Fine paint texture and torn clear coat follow the rest surface.
-	vec2 chip_uv=local_uv*vec2(8.6,27.0);
+	vec2 chip_uv=local_uv*vec2(8.6,17.0);
 	float flake=texture(grain,chip_uv).r;
 	float cut=smoothstep(0.24,0.81,strain)*smoothstep(0.52,0.68,0.6*grit+0.4*flake);
-	float bump=(paint?0.00018:0.0)*(flake-0.5)+0.0017*cut;
+	float bump=(paint?0.00008:0.0)*(flake-0.5)+0.0017*cut;
 	vec3 dx=dFdx(VERTEX),dy=dFdy(VERTEX);
 	vec3 bx=cross(dy,NORMAL),by=cross(NORMAL,dx);
 	float area=dot(dx,bx);
@@ -307,11 +307,11 @@ void fragment(){
 		float far_lens=length((lens_p-vec2(0.455,0.621))*vec2(1.1,1.0));
 		float rim=1.0-smoothstep(0.0015,0.0045,abs(near_lens-0.052));
 		float halo=exp(-near_lens*32.0);
-		float core=1.0-smoothstep(0.020,0.037,near_lens);
+		float core=1.0-smoothstep(0.010,0.035,near_lens);
 		float drl=(1.0-smoothstep(0.002,0.006,abs(rest.y-0.592-0.08*(lens_p.x-0.56))))*smoothstep(0.42,0.47,lens_p.x)*(1.0-smoothstep(0.63,0.68,lens_p.x));
 		float lit=1.0-smoothstep(0.045,0.39,strain);
 		float bowl=exp(-abs(far_lens-0.03)*150.0);
-		EMISSION+=vec3(0.83,0.92,1.0)*(2.9*core+0.39*rim+0.88*halo+0.28*bowl+0.74*drl)*lit;
+		EMISSION+=vec3(0.83,0.92,1.0)*(1.75*core+0.24*rim+0.77*halo+0.31*bowl+0.61*drl)*lit;
 		ROUGHNESS=0.085+0.39*strain;
 	}
 	if(plate){
