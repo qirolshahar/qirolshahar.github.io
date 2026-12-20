@@ -7,6 +7,8 @@ render_mode blend_add, depth_draw_never, unshaded, cull_back, shadows_disabled, 
 
 uniform sampler2D city_refl : source_color, filter_linear_mipmap, repeat_enable;
 uniform float light_k = 1.0;     // daylight: 1 by day, low at night (set by DayNight)
+uniform vec3 lamp_position[4];
+uniform vec3 lamp_colour[4];
 uniform float strength = 1.0;
 uniform float wetness = 0.0;
 uniform float overcast = 0.0;
@@ -78,5 +80,15 @@ void fragment() {
 	// A second sharper reflection for the wet clear coat, faded below the sill.
 	vec3 spec=textureLod(city_refl,uv,0.65).rgb;
 	c+=spec*spec*film*(0.04+0.18*fres)*smoothstep(-0.18,0.15,r.y)*outdoor;
-	ALBEDO = c * strength * light_k;
+	// Mirror only nearby street lamps. A broad lobe sits under the clear coat.
+	vec3 highlights=vec3(0.0);
+	if(outdoor>0.0 && light_k<0.85 && length(VERTEX)<28.0){
+		for(int i=0;i<4;i++){
+			vec3 to_light=lamp_position[i]-wp;
+			float d2=max(dot(to_light,to_light),0.001);
+			float lobe=max(0.0,dot(r,to_light*inversesqrt(d2)));
+			highlights+=lamp_colour[i]*(0.094*pow(lobe,16.0)+0.58*pow(lobe,128.0))*100.0/(62.0+d2);
+		}
+	}
+	ALBEDO = (c*light_k+highlights*outdoor)*strength;
 }

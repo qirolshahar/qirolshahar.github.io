@@ -61,6 +61,8 @@ func active() -> bool:
 static func hip_local(c: Car) -> Vector3:
 	var h := c.roof - c.floor_y
 	var y := c.floor_y + clampf(h * 0.36, 0.48, 0.95)
+	# A low coupe has a recessed bucket seat and a sloping roof.
+	if c.model_id=="nissan_350z_2003":y-=0.108
 	var z := (c._hinge.z - c._door_len * 0.74) if c._door else -0.03 * c.length
 	return Vector3(c.half_width * 0.4, y, z)
 
@@ -172,7 +174,8 @@ func _process(dt: float) -> void:
 	# the head must stay under the roof: lean back further (and sink the hips a little) until it does
 	if place > 0.9 and duck < 0.15 and _b.Head >= 0:
 		var head_w := _sk.global_transform * _sk.get_bone_global_pose(_b.Head).origin + UP * 0.2
-		var over := (xf.affine_inverse() * head_w).y - (c.roof - 0.1)
+		var clearance:=0.17 if c.model_id=="nissan_350z_2003" else 0.11
+		var over := (xf.affine_inverse() * head_w).y - (c.roof - clearance)
 		if over > 0.0:
 			if _recline < 0.42:
 				_recline = minf(_recline + minf(over * 2.0, 0.04), 0.42)

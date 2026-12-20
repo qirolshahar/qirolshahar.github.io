@@ -605,7 +605,7 @@ var _factory_color:Color
 func toggle_club() -> void:
 	if not club_finish:_factory_color=paint_color
 	club_finish=not club_finish
-	var tint:=Color("d4deeb") if club_finish else _factory_color
+	var tint:=Color("9aaabe") if club_finish else _factory_color
 	paint_color=tint
 	for item in _mis:
 		var mi:=item as MeshInstance3D
@@ -617,6 +617,8 @@ func toggle_club() -> void:
 			if not paint:continue
 			var copy:=paint.duplicate() as StandardMaterial3D
 			copy.albedo_color=tint
+			copy.metallic=0.59 if club_finish else 0.32
+			copy.roughness=0.185 if club_finish else 0.23
 			copy.next_pass=CarGloss.mat()
 			if club_finish:
 				var band:=ShaderMaterial.new()

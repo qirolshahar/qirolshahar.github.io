@@ -239,6 +239,17 @@ func _place_lights() -> void:
 			if d < r2:
 				near.append([d, p])
 		near.sort_custom(func(a, b): return a[0] < b[0])
+	var positions:=PackedVector3Array()
+	var colours:=PackedVector3Array()
+	for j in 4:
+		var pos:Vector3=near[j][1] if j<near.size() else Vector3.ZERO
+		var rgb:=NightGlow.lamp_tint(pos)
+		positions.append(pos)
+		colours.append(Vector3(rgb.r,rgb.g,rgb.b)*night if j<near.size() else Vector3.ZERO)
+	for coat in [CarGloss._mat,CarGloss._glass]:
+		if coat:
+			coat.set_shader_parameter("lamp_position",positions)
+			coat.set_shader_parameter("lamp_colour",colours)
 	for i in _lamps.size():
 		var l := _lamps[i]
 		if i < want.x and i < near.size():
@@ -284,7 +295,7 @@ func _place_lights() -> void:
 				c.add_child(s)
 			var x := 0.0 if beams == 1 else (hw * 0.62 if b == 0 else -hw * 0.62)
 			# a TrafficCar's forward is +Z like Car's; the beam points forward and a little down
-			s.position = Vector3(x, 0.75, clen * 0.5 - 0.1)
+			s.position = Vector3(x, 0.75, clen * 0.5 + 0.16)
 			s.rotation = Vector3(deg_to_rad(-6.0), PI, 0)
 			s.light_energy = night * (5.0 if beams == 2 else 3.5)
 			s.shadow_enabled = beams == 2 and main.quality >= 3 and not main._light()

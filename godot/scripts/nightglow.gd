@@ -234,8 +234,8 @@ func step() -> void:
 		for s in [-1.0, 1.0]:
 			if nh + 2 > halos.instance_count:
 				break
-			halos.set_instance_transform(nh, Transform3D(Basis().scaled(Vector3.ONE * 1.5), xf * Vector3(s * hw * 0.68, 0.72, clen * 0.5 - 0.05)))
-			halos.set_instance_color(nh, HEAD_COL * 0.8)
+			halos.set_instance_transform(nh, Transform3D(Basis().scaled(Vector3.ONE * 1.5), xf * Vector3(s * hw * 0.68, 0.72, clen * 0.5 + 0.035)))
+			halos.set_instance_color(nh, HEAD_COL * 0.59)
 			halos.set_instance_custom_data(nh, Color(fwd.x, fwd.y, fwd.z, 1.0))
 			nh += 1
 			halos.set_instance_transform(nh, Transform3D(Basis().scaled(Vector3.ONE * 0.9), xf * Vector3(s * hw * 0.74, 0.85, -clen * 0.5 + 0.05)))

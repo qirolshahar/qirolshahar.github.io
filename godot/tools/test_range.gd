@@ -26,6 +26,9 @@ func _initialize() -> void:
 		check(quiet==mix.pcm(sound_test.sample(),800,24000),"repeatable engine")
 		while sound_test.hits==0 and not sound_test.done:sound_test.step()
 		var contact:=sound_test.sample()
+		for track in mix.layers(contact):
+			var clip:=mix.wav(track[0])
+			check(clip.format==AudioStreamWAV.FORMAT_16_BITS and not clip.stereo,"export layer "+track[0])
 		var bang:=mix.pcm(contact,800,24000)
 		check(bang!=quiet and mix.voices.size()==2,"post audio")
 		mix.stop()

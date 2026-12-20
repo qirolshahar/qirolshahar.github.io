@@ -4257,6 +4257,11 @@ func _wet_shots(dir: String) -> void:
 				return
 			seen[hash_value] = true
 		_set_lens(0)
+		# Use the same in-game high preset available from the settings panel.
+		quality=2
+		_apply_quality()
+		DisplayServer.window_set_size(Vector2i(1600,900))
+		for i in 4:await tree.process_frame
 		test_cam=false
 		var coupe:=Car.create("nissan_350z_2003",-1,Color("f15a16"))
 		if coupe==null:
@@ -4273,7 +4278,7 @@ func _wet_shots(dir: String) -> void:
 		cam.global_position=coupe.global_position+Vector3(0,2.27,5.8)
 		cam.reset_physics_interpolation()
 		_rainy_night()
-		for i in 10:await tree.process_frame
+		for i in 23:await tree.process_frame
 		await RenderingServer.frame_post_draw
 		vp.get_texture().get_image().save_jpg(lenses+"/drive.jpg",0.98)
 		coupe.toggle_club()
