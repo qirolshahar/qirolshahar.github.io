@@ -126,7 +126,20 @@ void vertex(){
 	depth_front=s;
 	crease=max(crease,clamp(amp*(0.55+0.45*abs(hinge)),0.0,1.0));
 	strain=clamp(1.15*s*(0.35+0.65*moved),0.0,1.0);
-	if(platen) q.y=clamp(q.y,press_bounds.x,press_bounds.y);
+	if(platen){
+		// Fixed hinge lines on the pillars, followed by a lower door fold.
+		float depth=max(0.0,roof-press_bounds.y);
+		float level=p.y/roof;
+		float cabin=1.0-smoothstep(0.45,0.74,abs(p.x)/nose);
+		float arch=1.0-smoothstep(0.0,0.19,abs(level-0.77));
+		float panel=1.0-smoothstep(0.0,0.22,abs(level-0.39));
+		float bend=cabin*arch*smoothstep(0.05,0.31,depth);
+		float bulge=panel*smoothstep(0.34,0.72,depth);
+		q.z+=clamp(p.z*2.0,-1.0,1.0)*(0.084*bend+0.067*bulge)*(1.0+0.25*hinge);
+		q.x+=0.048*bend*sin(p.x*3.6+p.z);
+		crease=max(crease,0.54*bend+0.38*bulge);
+		q.y=clamp(q.y,press_bounds.x,press_bounds.y);
+	}
 	VERTEX=(from_body*vec4(q,1.0)).xyz;
 	}else{
 	depth_front=crush.x;

@@ -438,6 +438,20 @@ func bump_travel()->float:
 	var extra:=maxf(0.0,mass-tare)*gravity/(95000.0*tare/1265.0)
 	return maxf(0.032,stroke-extra)
 
+# IIHS 2011 Chevrolet Cruze LS roof strength: 5.07 x curb weight.
+# https://www.iihs.org/ratings/vehicle/chevrolet/cruze-4-door-sedan/2011
+# Proxy peak only. Central platen, hinge depths and post-peak curve are
+# artistic approximations, not the angled IIHS test or measured samples.
+func roof_load(depth:float)->float:
+	if vehicle!=0:return (46000.0+123000.0*depth)*tare/1350.0*section_factor
+	var peak:=5.07*tare*G[1]
+	var rise:=smoothstep(0.0,0.092,depth)
+	var fold:=smoothstep(0.092,0.205,depth)
+	var doors:=smoothstep(0.32,0.59,depth)
+	var floor_load:=smoothstep(0.66,1.04,depth)
+	var shape:=0.38+0.62*rise-0.41*fold+0.62*doors+1.22*floor_load
+	return peak*shape*lerpf(1.0,section_factor,smoothstep(0.127,0.32,depth))
+
 func _press_step(dt:float)->void:
 	var limit:=roof*0.23
 	var stroke:=bump_travel()
@@ -469,19 +483,28 @@ func _press_step(dt:float)->void:
 		damper_j+=damper_force*(next-travel)
 		force=stiffness*next+bump_rate*bump+damper_force
 		return
-	# After bottoming, additional travel is permanent deformation.
-	# The 52 kW pump limits work per tick, including the rising load.
-	var rate:=123000.0*tare/1350.0*section_factor
-	var load:=(46000.0+123000.0*crush.y)*tare/1350.0*section_factor
+	# Power-limited ram slows at each load peak. Integrate the work
+	# across the actual stroke, including the last partial step.
+	var load:=roof_load(crush.y)
 	if machine<=limit:
 		force=load
 		return
-	var step_m:=minf(0.62*dt,104000.0*dt/(load+sqrt(load*load+104000.0*rate*dt)))
-	var delta:=minf(step_m,machine-limit)
+	var budget:=(29000.0 if vehicle==0 else 52000.0)*dt
+	var delta:=minf(0.62*dt,machine-limit)
+	var end_load:=roof_load(crush.y+delta)
+	if 0.5*(load+end_load)*delta>budget:
+		var lo:=0.0
+		var hi:=delta
+		for i in 12:
+			var mid:=0.5*(lo+hi)
+			if 0.5*(load+roof_load(crush.y+mid))*mid>budget:hi=mid
+			else:lo=mid
+		delta=lo
+		end_load=roof_load(crush.y+delta)
 	if crush.y==0.0:events.append([t,pos+Vector3.UP*machine,0.62,"metal",real_t])
 	machine=maxf(limit,machine-delta)
-	force=load+rate*delta
-	absorbed+=delta*(load+0.5*rate*delta)
+	force=end_load
+	absorbed+=0.5*delta*(load+end_load)
 	crush.y=roof-machine-stroke
 	if machine<=limit:_end("Press to‘xtadi")
 

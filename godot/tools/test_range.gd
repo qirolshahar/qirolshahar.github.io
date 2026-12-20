@@ -139,7 +139,11 @@ func _initialize() -> void:
 	baseline.cage=null
 	var press := finish(baseline)
 	var z := press.roof*0.77-press.bump_travel()
-	check(absf(press.crush.y-z)<0.002 and absf(press.absorbed-(46000*z+61500*z*z)*press.mass/1350)<250,"integrated press work")
+	check(is_equal_approx(press.roof_load(0.092)/(press.tare*D.G[1]),5.07),"compact sedan peak")
+	check(press.roof_load(0.205)<press.roof_load(0.092) and press.roof_load(0.59)>press.roof_load(0.205),"pillar collapse then doors")
+	var integral:=0.0
+	for k in 1024:integral+=press.roof_load(z*(k+0.5)/1024.0)*z/1024.0
+	check(absf(press.crush.y-z)<0.002 and absf(press.absorbed-integral)<10,"integrated press work")
 	var stop := finish(D.new(1,0,100.0))
 	check(absf(stop.absorbed-0.495*stop.mass*stop.contact_speed**2)<1.0,"barrier energy")
 	check(finish(D.new(0,0,1000.0)).broken==100,"tunnelling")
