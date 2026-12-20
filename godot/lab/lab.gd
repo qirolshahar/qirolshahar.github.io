@@ -66,9 +66,7 @@ var replay_btn:Button
 var csv_btn:Button
 var movie_btn:Button
 var setup_btn:Button
-var audio:AudioStreamPlayer
-var bang:AudioStreamPlayer
-var last_hits:=0
+var audio:=preload("res://lab/acoustics.gd").new()
 var writer:Movie
 var exporting:=false
 var cancel:=false
@@ -105,14 +103,7 @@ func _ready() -> void:
 	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	audio=AudioStreamPlayer.new()
-	audio.stream=load("res://sfx/engines/b-i6r/engine_on_3500.wav")
-	audio.finished.connect(func():
-		if state==State.LIVE or state==State.REPLAY: audio.play())
-	add_child(audio)
-	bang=AudioStreamPlayer.new()
-	bang.stream=load("res://sfx/crash_heavy_0.wav")
-	add_child(bang)
+	audio.setup(self)
 	_ui()
 	root.resized.connect(_layout)
 	_setup()
@@ -346,10 +337,8 @@ func _reset_sim() -> void:
 	history.append(d.sample())
 	cursor=0
 	carry=0
-	last_hits=0
 	manual_slow=false
 	audio.stop()
-	bang.stop()
 
 func _setup() -> void:
 	if exporting:return
@@ -413,7 +402,6 @@ func _run() -> void:
 	_reset_sim()
 	_layout()
 	_draw_frame(history[0])
-	audio.play()
 
 func _finish() -> void:
 	state=State.FINISHED
@@ -482,10 +470,7 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 	csv_btn.disabled=history.size()<3
 	movie_btn.text="●  REC" if auto_record else "Video  V"
 	if not exporting:
-		if not shot_mode and s.hits>last_hits:bang.play()
-		last_hits=s.hits
-		audio.volume_db=-16.0
-		audio.pitch_scale=(0.65+minf(1.0,s.speed/170.0))*(0.58 if s.slow>0 else 1.0)
+		if not shot_mode and state in [State.LIVE,State.REPLAY]:audio.live(s)
 
 func _toggle_hud() -> void:
 	if exporting:return
@@ -510,13 +495,12 @@ func _frame() -> void:
 
 func _replay() -> void:
 	if history.size()<3 or state==State.LIVE or exporting:return
+	audio.stop()
 	state=State.REPLAY
 	cursor=0
 	carry=0
 	report.text=""
 	notice.text=""
-	last_hits=0
-	audio.play()
 	_draw_frame(history[0])
 
 func _process(dt:float) -> void:
@@ -605,7 +589,7 @@ func _csv() -> void:
 	if not f:
 		notice.text="Fayl ochilmadi"
 		return
-	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J,post_z_m,front_z_minus90_to_plus90_m")
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J,post_z_m,front_z_minus90_to_plus90_m,loading_s,equilibrium_residual_N")
 	for s in history:
 		f.store_csv_line(PackedStringArray([
 			str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),
@@ -614,7 +598,7 @@ func _csv() -> void:
 			str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken),str(s.unmodelled),
 			str(speed) if selected not in [3,4,11] else "",str(payload),str(s.belt) if selected==2 else "",
 			str(s.rpm) if selected==2 else "",str(s.mover_v) if selected==7 else "",str(s.machine) if selected==3 else "",
-			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else ""]))
+			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else "",str(s.load_s),str(s.eq_N)]))
 	f.close()
 	notice.text="CSV   ·   "+path
 
@@ -641,7 +625,6 @@ func _export() -> void:
 	cancel=false
 	state=State.EXPORT
 	audio.stop()
-	bang.stop()
 	report.text=""
 	banner.text=""
 	_layout()
@@ -654,7 +637,6 @@ func _export() -> void:
 			break
 	var ok:=writer.finish() and not cancel
 	writer=null
-	last_hits=history.back().hits
 	if not ok:DirAccess.remove_absolute(path)
 	exporting=false
 	state=State.FINISHED
@@ -666,6 +648,5 @@ func _export() -> void:
 func _quit() -> void:
 	if exporting:return
 	audio.stop()
-	bang.stop()
 	leave.emit()
 	queue_free()

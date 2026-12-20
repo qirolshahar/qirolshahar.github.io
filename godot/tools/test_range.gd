@@ -16,6 +16,29 @@ func finish(d: D) -> D:
 	return d
 
 func _initialize() -> void:
+	var mix:=preload("res://lab/acoustics.gd").new()
+	for car in D.CARS.size():
+		var sound_test:=D.new(1,car,72.0)
+		sound_test.configure_post(3)
+		var quiet:=mix.pcm(sound_test.sample(),800,24000)
+		check(quiet.size()==1600 and quiet.count(0)<quiet.size(),"engine PCM")
+		mix.stop()
+		check(quiet==mix.pcm(sound_test.sample(),800,24000),"repeatable engine")
+		while sound_test.hits==0 and not sound_test.done:sound_test.step()
+		var contact:=sound_test.sample()
+		var bang:=mix.pcm(contact,800,24000)
+		check(bang!=quiet and mix.voices.size()==2,"post audio")
+		mix.stop()
+		var model:=sound_test.solver
+		var last:=0.0
+		for x in [0.1,0.4,0.6,0.9,1.4,1.8]:
+			model.evaluate(x-0.00001)
+			var start_work:=model.work
+			model.evaluate(x+0.00001)
+			var gradient:float=(model.work-start_work)/0.00002
+			model.evaluate(x)
+			check(absf(model.force-gradient)<0.1 and model.residual<0.001 and model.work>last,"post equilibrium and work gradient")
+			last=model.work
 	for car in D.CARS.size():
 		for speed in [35,72,110,300,1000]:
 			var pair:=PackedFloat32Array()
@@ -26,8 +49,9 @@ func _initialize() -> void:
 				finish(rig)
 				var depths:=rig.profile()
 				var target:=0.5*rig.mass*(rig.contact_speed**2-minf(rig.contact_speed*0.1,8.0)**2)
+				check(rig.solver.finished and rig.solver.duration>0 and rig.solver.residual<0.001,"post equilibrium")
 				check(absf(target-rig.absorbed-rig.unmodelled_j)<0.5,"post work balance")
-				check(start.depths[4]==0 and depths[4]>0,"independent history")
+				check(start.depths[4]==0 and depths[rig.solver.center]>0,"independent history")
 				check(rig.hits==1 and absf(rig.events[0][1].z-rig.pole_z())<0.001,"contact locus")
 				if choice==1:check(depths[4]>depths[0] and depths[0]==depths[8],"center")
 				if choice==2:

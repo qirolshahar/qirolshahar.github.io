@@ -110,10 +110,25 @@ func run() -> void:
 			var folder:=dir.path_join("post%d"%choice)
 			DirAccess.make_dir_recursive_absolute(folder)
 			lab.view.size=Vector2i(960,540)
-			for k in 56:
-				lab._draw_frame(lab.history[mini(touch-16+k,lab.history.size()-1)])
-				await RenderingServer.frame_post_draw
-				lab.view.get_texture().get_image().save_jpg(folder.path_join("%03d.jpg"%k),0.97)
+			if choice==3:
+				var film:=preload("res://lab/reel.gd").new()
+				if not film.start(dir.path_join("Post-72.avi"),960,540):
+					quit(1)
+					return
+				for k in range(0,lab.history.size(),2):
+					lab._draw_frame(lab.history[k])
+					await RenderingServer.frame_post_draw
+					if not film.append(lab.view.get_texture().get_image(),lab.history[k]):
+						quit(1)
+						return
+				if not film.finish():
+					quit(1)
+					return
+			else:
+				for k in 12:
+					lab._draw_frame(lab.history[mini(touch-8+4*k,lab.history.size()-1)])
+					await RenderingServer.frame_post_draw
+					lab.view.get_texture().get_image().save_jpg(folder.path_join("%03d.jpg"%k),0.97)
 		lab.pole=0
 	lab._quit()
 	for n in 4: await process_frame
