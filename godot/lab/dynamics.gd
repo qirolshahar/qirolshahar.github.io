@@ -845,7 +845,7 @@ func _update_cage(ticks:=SUB) -> void:
 		else:
 			right=crush.z
 	cage.advance(front,lanes,crush.y,left,right,mode==9,0.0,float(ticks)/(HZ*SUB))
-	if mode in [1,3]: section_factor=cage.resistance()
+	if mode in [1,3]: section_factor=cage.resistance()*(Cage.FRONT_CALIBRATION if mode==1 else 1.0)
 	# Require rupture in the suspension bay to release a front wheel.
 	if mode==1 and pole==0 and crush.x>1.22 and cage.broken>=2 and _detachment.is_empty():
 		for side in 2:

@@ -33,10 +33,14 @@ const WIDTH := [1.725, 1.735, 1.662, 1.854, 2.009, 1.76, 1.815]
 ## C1..C6 = 335, 407, 484, 487, 427, 368 mm across the front, corners at
 ## about 0.69 to 0.76 of the deepest point.
 const SETBACK := [0.14, 0.055, 0.0, 0.055, 0.14]
+## Frontal section capacity of the Gentra relative to the generic range
+## law. Set so the coupled 56 km/h full-width stroke matches the 585 mm
+## NHTSA NCAP static crush of the reference sedan above.
+const FRONT_CALIBRATION := 1.07
 ## Engine and gearbox: the middle of the engine bay cannot be crushed
 ## shorter than this share of the station spacing, so a deep frontal stroke
 ## drives the block into the bulkhead and the passenger cell starts to give.
-const ENGINE := 0.66
+const ENGINE := 0.70
 ## Cars that use the cage. The Gentra goes first, the others follow once
 ## it has been checked on the Intel laptop.
 const CAGED := [0]

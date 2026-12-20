@@ -18,9 +18,9 @@ automatic slow motion and zero added payload.
 
 | Scenario | Control stroke (mm) | Coupled stroke (mm) | Control peak (kN) | Coupled peak (kN) |
 | --- | ---: | ---: | ---: | ---: |
-| 56 km/h full width | 596 | 613 | 366.8 | 337.4 |
-| 64 km/h offset | 905 | 958 | 390.9 | 351.2 |
-| 72 km/h left post | 1103 | 1172 | 522.5 | 472.5 |
+| 56 km/h full width | 596 | 584 | 366.8 | 354.0 |
+| 64 km/h offset | 905 | 926 | 390.9 | 353.2 |
+| 72 km/h left post | 1103 | 1137 | 522.5 | 483.6 |
 | Roof press | 1113 | 1113 | 171.3 | 85.3 |
 
 The press has a fixed end stop. At 52 kW its time to reach the stop
@@ -40,3 +40,11 @@ Limitations include estimated material properties,
 a quasi-static lattice, approximate node clearance, scripted motion after
 door release and unresolved energy at stroke saturation. No Gentra crash
 measurements were used to validate these predictions.
+
+v100 calibration: `Cage.FRONT_CALIBRATION` = 1.07 scales the coupled frontal
+section capacity so the 56 km/h full-width stroke (584 mm) matches the 585 mm
+NHTSA NCAP static crush of a 2004 Chevrolet Malibu (report CAL-04-01).
+`Cage.ENGINE` = 0.70 sets the engine-bay block so the 64 km/h offset gives
+A-pillar 6.0 cm and footwell about 13.5 cm rearward, against IIHS figures for
+the 2005 Suzuki Forenza, the Lacetti/Gentra twin (A-pillar 6 cm, footwell
+10-16 cm). The roof press is unchanged.
