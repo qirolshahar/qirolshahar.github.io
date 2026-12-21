@@ -87,10 +87,11 @@ static func uses(car: int) -> bool:
 static func index(ix: int, iy: int, iz: int) -> int:
 	return (ix * NY + iy) * NZ + iz
 
-func _init(car := 0, length := 4.515, height := 1.445, tare:=1265.0) -> void:
+func _init(car := 0, length := 4.515, height := 1.445, tare:=1265.0, body_width := -1.0) -> void:
 	length_m = length
 	roof = height
-	width = WIDTH[car]
+	# Cars in the city pass their own width; the range uses its table.
+	width = body_width if body_width > 0.0 else WIDTH[car]
 	origin = Vector3(-length_m * 0.5, 0.0, -width * 0.5)
 	spacing = Vector3(length_m / (NX - 1), roof / (NY - 1), width / (NZ - 1))
 	var masses := PackedFloat32Array()

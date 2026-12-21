@@ -11,6 +11,8 @@ extends Node
 ## frames so a crash never stalls the game, and nothing is done until the car is first hit.
 
 const K := preload("res://scripts/meshkit.gd")
+const CrashNet := preload("res://scripts/crashnet.gd")
+const Soft_DEPTH := 1.70        ## length of the dense front net (lab/softbody.gd DEPTH)
 
 const CELL := 0.4
 const BUDGET := 5000            ## vertices looked at per frame
@@ -127,6 +129,8 @@ func _physics_process(dt: float) -> void:
 	var hit := Vector3(dv.x, 0, dv.z).length() - dt * 15.0
 	if hit > 2.2 and _cool <= 0.0:
 		_cool = 0.12
+		if _net_run == "":
+			_v_pre_hit = v - dv
 		_on_hit(hit, dv)
 
 
@@ -269,6 +273,13 @@ func _process(dt: float) -> void:
 	if _state != 2:
 		_swing(dt)
 		return
+	if _net_task >= 0 and WorkerThreadPool.is_task_completed(_net_task):
+		WorkerThreadPool.wait_for_task_completion(_net_task)
+		_net_task = -1
+		CrashNet.busy = maxi(0, CrashNet.busy - 1)
+		var end := _net_run
+		_net_run = ""
+		_net_finished(end)
 	if not _parts_next.is_empty():
 		# glass, wheels, door and engine of last frame's knock: a frame later, so one crash is not all one frame's work
 		_parts_hit(_parts_next[0], _parts_next[1])
@@ -299,7 +310,8 @@ func _process(dt: float) -> void:
 func _start_dent(p: Vector3, s: float) -> void:
 	# the depth grows faster than the knock: a 20 km/h knock is a shallow dent, a 50 km/h one a deep one
 	var depth := clampf(0.010 * pow(s - 3.0, 1.25), 0.015, 0.34)
-	_crumple(p, s)
+	if _crumple(p, s):
+		return
 	var radius := clampf(0.45 + s * 0.042, 0.5, 1.25)
 	# pushed in towards the middle of the car (along its length for a hit on an end)
 	var mid := Vector3(0, p.y, clampf(p.z, _box.position.z + 1.0, _box.end.z - 1.0))
@@ -369,6 +381,15 @@ func _dent_step(w: Array, budget: int) -> int:
 ## the dented part as a new mesh. A big part (a whole body of several surfaces) is built a surface a frame and shown
 ## once whole, so a crash does not freeze the game for the time it takes to build all of it at once.
 var _building := {}
+## Qirol Test crash structure for a hard knock on an end (scripts/crashnet.gd):
+## per end "f"/"r" -> CrashNet; the one being run, and its knock.
+var _nets := {}
+var _net_run := ""
+var _net_hit := []
+var _net_task := -1
+## Velocity just before the knock: a crash lasts several physics frames, so
+## the speed it took off is measured from here, not from one frame.
+var _v_pre_hit := Vector3.ZERO
 var _parts_next: Array = []
 
 
@@ -397,6 +418,8 @@ func _rebuild_step() -> void:
 			arr[Mesh.ARRAY_INDEX] = sf.idx
 		if sf.has("col"):
 			arr[Mesh.ARRAY_COLOR] = sf.col
+		if sf.has("nrm"):
+			arr[Mesh.ARRAY_NORMAL] = sf.nrm
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		if sf.omat:
 			am.surface_set_material(si, sf.omat)
@@ -429,18 +452,14 @@ func _tear(p: Vector3, s: float) -> void:
 	# a bumper takes a parking knock; a real crash (about 40 km/h) tears it loose at one end, a very hard one
 	# (about 70 km/h) off at once, and a loose one comes off at the next solid knock
 	if e.state == "ok" and s >= 10.5:
-		_bumper_loose(end, -signf(p.x) if absf(p.x) > hw * 0.15 else (1.0 if randf() < 0.5 else -1.0), s >= 19.0)
+		_bumper_loose(end, -signf(p.x) if absf(p.x) > hw * 0.15 else (-1.0 if p.x >= 0.0 else 1.0), s >= 19.0)
 	elif e.state == "hang" and s >= 8.5:
 		_drop(e.node, e.get("ang", 0.0))
 		e.state = "off"
-	if end == "f" and s >= 9.0:
-		if absf(p.x) > hw * 0.15:
-			_lamp_off(signf(p.x))
-		elif s >= 15.0:
-			_lamp_off(1.0)
-			_lamp_off(-1.0)
-		else:
-			_lamp_off(1.0 if randf() < 0.5 else -1.0)
+	# Lamps on an end the crash structure takes are broken by it when the
+	# obstacle reaches them (_net_finished); a lighter knock only where hit.
+	if end == "f" and s >= 9.0 and s < 10.0 and absf(p.x) > hw * 0.15:
+		_lamp_off(signf(p.x))
 
 
 ## cut the triangles that match from the body copy and give them back as a mesh of their own (car frame)
@@ -698,14 +717,39 @@ func _swing(dt: float) -> void:
 ## a hard knock on the front or back pushes the whole end in, most at the face and fading back over a length
 ## that grows with the knock (the crumple zone), more on the side that took it; the bonnet (or boot lid) folds
 ## up into a ridge
-func _crumple(p: Vector3, s: float) -> void:
+func _crumple(p: Vector3, s: float) -> bool:
 	if s < 10.0:
-		return
+		return false
 	var span := _box.size.z
 	var front := p.z > _box.end.z - span * 0.22
 	var rear := p.z < _box.position.z + span * 0.22
 	if not front and not rear:
-		return
+		return false
+	# The struck end goes through the same structure as the Qirol Test car:
+	# one end of one car at a time, only while it is being crushed.
+	var end := "f" if front else "r"
+	if _net_run == end:
+		return true          # this end is being solved already; a knock within it adds to the same crush
+	if _net_run == "" and (CrashNet.busy == 0 or _nets.has(end)):
+		var net = _nets.get(end)
+		if net == null:
+			net = CrashNet.new(span, _box.size.x, _box.size.y, car.mass)
+			_nets[end] = net
+		# lab z is to the right of the struck end: the car's -x at the front, +x at the rear
+		var across := clampf((-p.x if front else p.x) / maxf(_box.size.x * 0.5, 0.3), -1.0, 1.0)
+		var lost := (_v_pre_hit - car.linear_velocity).length()
+		net.crush(clampf(maxf(s, lost), s, s * 2.5), across)
+		if not net.done:
+			_net_run = end
+			_net_hit = [p, s]
+			CrashNet.busy += 1
+			net.sg = 1.0 if front else -1.0
+			net.face = _box.end.z if front else _box.position.z
+			net.ground = _box.position.y
+			net.jobs = _net_jobs(front, net.face)
+			# The structure is solved on a worker thread: the game keeps drawing.
+			_net_task = WorkerThreadPool.add_task(net.run, false, "crash net")
+		return true
 	var face := _box.end.z if front else _box.position.z
 	var sg := 1.0 if front else -1.0
 	var L := clampf(0.3 + (s - 10.0) * 0.045, 0.3, minf(1.1, span * 0.26))
@@ -727,7 +771,72 @@ func _crumple(p: Vector3, s: float) -> void:
 			_work.append([pi, si, list, 0, p, Vector3(0, 0, -sg), depth, L, 1, face, glass])
 			if s >= 11.0 and not glass:
 				_work.append([pi, si, list, 0, p, Vector3.UP, clampf((s - 9.0) * 0.012, 0.03, 0.16), L + 0.55, 2, face, lid_y])
+	return true
 
+
+## The vertices of the struck end, surface by surface, for the worker.
+func _net_jobs(front: bool, face: float) -> Array:
+	var jobs: Array = []
+	var reach := Soft_DEPTH + 0.5
+	for pi in _parts.size():
+		var part: Dictionary = _parts[pi]
+		for si in part.surfs.size():
+			var sf: Dictionary = part.surfs[si]
+			if not sf.has("opos"):
+				continue
+			var list := PackedInt32Array()
+			for key in sf.cells:
+				var iz := int(key) - int(round(float(key) / 4096.0)) * 4096
+				var z0 := iz * CELL
+				if (front and z0 + CELL > face - reach) or (not front and z0 < face + reach):
+					list.append_array(sf.cells[key])
+			if not list.is_empty():
+				var nrm: PackedVector3Array = sf.arrays[Mesh.ARRAY_NORMAL] if sf.arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+				if sf.has("nrm"): nrm = sf.nrm
+				var nd: PackedVector3Array = sf.netd if sf.has("netd") else PackedVector3Array()
+				jobs.append({"pi": pi, "si": si, "list": list, "opos": sf.opos, "cpos": sf.cpos, "netd": nd,
+					"idx": sf.idx, "nrm": nrm, "xf": (part.xf as Transform3D).basis})
+	return jobs
+
+
+func _exit_tree() -> void:
+	if _net_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_net_task)
+		_net_task = -1
+		CrashNet.busy = maxi(0, CrashNet.busy - 1)
+
+
+## The net has come to rest: put its shape on the body, then break the parts
+## it reached. Each vertex keeps what the net moved it by last time, so a
+## second knock on the same end adds only the difference.
+func _net_finished(end: String) -> void:
+	var net = _nets[end]
+	var front := end == "f"
+	var face := _box.end.z if front else _box.position.z
+	var reach := Soft_DEPTH + 0.5
+	for job in net.jobs:
+		if job.has("disp"):
+			_work.append([job.pi, job.si, job.list, 0, Vector3.ZERO, Vector3.ZERO, 0.0, reach, 3, face, job.disp])
+			if job.has("nrm_new") and (job.nrm as PackedVector3Array).size() > 0:
+				var sf: Dictionary = _parts[job.pi].surfs[job.si]
+				var n: PackedVector3Array = (job.nrm as PackedVector3Array).duplicate()
+				var nn: PackedVector3Array = job.nrm_new
+				var lst: PackedInt32Array = job.list
+				for k in lst.size(): n[lst[k]] = nn[k]
+				sf["nrm"] = n
+	net.jobs = []
+	var p: Vector3 = _net_hit[0]
+	var s: float = _net_hit[1]
+	if front:
+		for side in [-1.0, 1.0]:
+			# lab left (-z) is the car's +x at the front
+			if net.lamp_broken(side): _lamp_off(-side)
+		if net.radiator_split(): _steam_t = maxf(_steam_t, 25.0 + s * 2.0)
+		if net.engine_struck():
+			car.engine_wear = maxf(car.engine_wear, 0.85)
+			if s >= 24.0:
+				car.engine_wear = 1.0
+				_fire_wait = 1.0
 
 ## the work item for an end crumpling (mode 1) or a lid buckling (mode 2)
 func _crumple_step(w: Array, budget: int) -> int:
@@ -756,12 +865,24 @@ func _crumple_step(w: Array, budget: int) -> int:
 		var back := (face - o.z) * sg          # how far behind the face this point was when new
 		if back < -0.05 or back > L:
 			continue
+		if mode == 3 and (back < 0.0 or back > L):
+			continue
 		var t := clampf(back / L, 0.0, 1.0)
 		# the side that took the knock goes in further
 		var lat := 1.0 - 0.45 * clampf(absf(o.x - p.x) / maxf(hw * 2.0, 0.5), 0.0, 1.0)
 		var wob := 0.75 + 0.5 * sin(o.x * 19.0 + o.y * 31.0 + o.z * 13.0)
 		var nc := c
-		if mode == 1:
+		if mode == 3:
+			var city: Vector3 = (w[10] as PackedVector3Array)[k]
+			if not sf.has("netd"):
+				var z := PackedVector3Array()
+				z.resize(opos.size())
+				sf["netd"] = z
+			var done_d: PackedVector3Array = sf.netd
+			nc = c - done_d[i] + city
+			done_d[i] = city
+			sf.netd = done_d
+		elif mode == 1:
 			var f := pow(1.0 - t, 0.8) * lat
 			nc = c + dir * depth * f * (0.85 + 0.3 * wob)
 			# folds: the panel ripples up and down a little as it is pushed back
@@ -807,11 +928,8 @@ func _parts_hit(p: Vector3, s: float) -> void:
 	# the engine sits in front: a blow there wears it most; the radiator behind the grille splits and steams
 	var k := 1.6 if end == "f" else (0.3 if end == "r" else 0.45)
 	car.engine_wear = minf(1.0, car.engine_wear + Car.wear_of(s) * k)
-	if end == "f" and s >= 9.0:
-		_steam_t = maxf(_steam_t, 25.0 + s * 2.0)
-	if end == "f" and s >= 24.0 and randf() < 0.5:
-		car.engine_wear = 1.0
-		_fire_wait = 1.0
+	# Radiator and engine on a hard end knock: decided by the crash structure
+	# (_net_finished) when it reaches them, never by chance.
 	car._damage_look()
 
 
@@ -1282,38 +1400,44 @@ func _burn_out() -> void:
 
 
 func _make_steam() -> CPUParticles3D:
+	# Vapour from the split core comes out under pressure at the grille and
+	# the bonnet's front edge, then rises on its own heat and mixes away
+	# within a couple of seconds.
 	var p := CPUParticles3D.new()
-	p.amount = 16
-	p.lifetime = 1.4
+	p.amount = 34
+	p.lifetime = 1.8
 	p.local_coords = false
-	p.direction = Vector3(0, 1, 0.4)
-	p.spread = 25.0
-	p.initial_velocity_min = 0.8
-	p.initial_velocity_max = 1.8
-	p.gravity = Vector3(0, 0.6, 0)
-	p.damping_min = 0.6
-	p.damping_max = 1.2
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(_box.size.x * 0.32, 0.12, 0.08)
+	p.direction = Vector3(0, 0.55, 1.0)
+	p.spread = 35.0
+	p.initial_velocity_min = 1.2
+	p.initial_velocity_max = 3.2
+	p.gravity = Vector3(0, 1.1, 0)
+	p.damping_min = 1.6
+	p.damping_max = 2.6
 	var sc := Curve.new()
-	sc.add_point(Vector2(0, 0.3))
-	sc.add_point(Vector2(1, 1.5))
+	sc.add_point(Vector2(0, 0.25))
+	sc.add_point(Vector2(0.35, 0.9))
+	sc.add_point(Vector2(1, 1.7))
 	p.scale_amount_curve = sc
+	p.scale_amount_min = 0.8
+	p.scale_amount_max = 1.3
 	var gr := Gradient.new()
-	gr.set_color(0, Color(0.95, 0.95, 0.95, 0.2))
-	gr.set_color(1, Color(1, 1, 1, 0.0))
+	gr.set_color(0, Color(1, 1, 1, 0.0))
+	gr.add_point(0.08, Color(1, 1, 1, 0.85))
+	gr.set_color(gr.get_point_count() - 1, Color(1, 1, 1, 0.0))
 	p.color_ramp = gr
 	var q := QuadMesh.new()
-	q.size = Vector2(0.42, 0.42)
-	var mt := StandardMaterial3D.new()
-	mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mt.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mt.vertex_color_use_as_albedo = true
-	mt.albedo_texture = Car._puff_tex()
+	q.size = Vector2(1.0, 1.0)
+	var mt := ShaderMaterial.new()
+	mt.shader = preload("res://shaders/steam.gdshader")
+	mt.set_shader_parameter("grain", load("res://assets/tex/track_grain.png"))
 	q.material = mt
 	p.mesh = q
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	car.add_child(p)
-	p.position = Vector3(0, car.floor_y + 0.8, _box.end.z - 0.25)
+	p.position = Vector3(0, car.floor_y + 0.72, _box.end.z - 0.18)
 	return p
 
 

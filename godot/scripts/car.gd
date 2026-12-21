@@ -567,7 +567,9 @@ func _damage_look() -> void:
 		if _smoke == null:
 			_smoke = _make_smoke()
 		_smoke.emitting = true
-		var k := clampf((ew - 0.45) / 0.55, 0.0, 1.0)
+		# Grey oil smoke at first; it only turns black as the engine nears
+		# burning out.
+		var k := pow(clampf((ew - 0.45) / 0.55, 0.0, 1.0), 2.0)
 		var na := 14 if ew < 0.75 else 24
 		if _smoke.amount != na:
 			_smoke.amount = na
@@ -628,13 +630,14 @@ func _make_smoke() -> CPUParticles3D:
 	sc.add_point(Vector2(1, 1.6))
 	p.scale_amount_curve = sc
 	var q := QuadMesh.new()
-	q.size = Vector2(0.9, 0.9)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_texture = _puff_tex()
+	q.size = Vector2(1.3, 1.3)
+	# Wispy smoke that breaks up at its edges, not a smooth round blob.
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/steam.gdshader")
+	mat.set_shader_parameter("grain", load("res://assets/tex/track_grain.png"))
+	mat.set_shader_parameter("lit_color", Color(0.78, 0.79, 0.8))
+	mat.set_shader_parameter("shade_color", Color(0.42, 0.43, 0.45))
+	mat.set_shader_parameter("density", 0.6)
 	q.material = mat
 	p.mesh = q
 	var g := Gradient.new()

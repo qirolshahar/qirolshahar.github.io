@@ -222,6 +222,9 @@ var cage
 ## tests only. It runs from first contact until the metal is at rest.
 const Soft=preload("res://lab/softbody.gd")
 var front_body
+## The dense net only shapes the drawn car and places its parts; it never
+## feeds back into the stroke. Bulk physics sweeps may switch it off.
+static var fine_net:=true
 var _soft_v:=-1.0
 var soft_ms:=0.0
 var section_factor:=1.0
@@ -304,7 +307,7 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	if Cage.uses(car):
 		cage = Cage.new(car, length_m, roof, tare)
 		cage.select_section(mode==3,pole)
-		if mode==1:front_body=Soft.new(length_m,Cage.WIDTH[car],tare)
+		if mode==1 and fine_net:front_body=Soft.new(length_m,Cage.WIDTH[car],tare)
 
 func speed_mps() -> float:
 	return absf(_last_spin) if mode == 2 else v.length()
