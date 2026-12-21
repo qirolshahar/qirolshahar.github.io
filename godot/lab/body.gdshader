@@ -22,6 +22,7 @@ uniform vec2 press_bounds=vec2(0.0,100.0);
 varying float crease;
 uniform bool paint;
 uniform bool gentra_front_detail;
+uniform vec2 gentra_bonnet_lift;
 varying float front_sheet_fold;
 uniform bool plate;
 uniform bool lamp;
@@ -196,6 +197,14 @@ void vertex(){
 		q.z+=sign(p.z)*wing*load*(0.138*edge-0.059*return_fold);
 		q.y+=wing*load*0.094*edge;
 		q.x-=load*(0.048*bonnet*crown+0.023*wing*edge);
+		// Mask the hood skin by rest position and normal; fenders and lower
+		// front trim stay on the deformation lattice and do not follow it.
+		float seam=(1.0-smoothstep(0.48,0.56,gz))*smoothstep(0.34,0.78,rest_n.y);
+		seam*=smoothstep(0.98,1.13,p.x)*(1.0-smoothstep(2.08,2.19,p.x));
+		float lever=max(0.0,p.x-1.00);
+		float lift=gentra_bonnet_lift.x*(1.0+gentra_bonnet_lift.y*p.z)*seam;
+		q.y+=lever*sin(lift);
+		q.x-=lever*(1.0-cos(lift));
 		front_sheet_fold=load*max(bonnet*crown,wing*edge);
 	}
 	depth_front=s;

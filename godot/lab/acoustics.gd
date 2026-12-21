@@ -19,6 +19,8 @@ var shattered:=false
 var broken_count:=0
 var last_snap:=-1.0
 var fold_stage:=0
+var wheel_hit_count:=0
+var wheel_hit_time:=-1.0
 const D=preload("res://lab/dynamics.gd")
 const Parts=preload("res://lab/part_audio.gd")
 
@@ -48,6 +50,8 @@ func stop() -> void:
 	broken_count=0
 	last_snap=-1.0
 	fold_stage=0
+	wheel_hit_count=0
+	wheel_hit_time=-1.0
 	cursor=0
 	phases.clear()
 	levels.clear()
@@ -103,6 +107,21 @@ func impact(s:Dictionary) -> Array:
 	var pitch:=0.84 if s.slow>0 else 1.0
 	# A paired failure in one sample is one sound, not two coincident clips.
 	var parts:Dictionary=s.get("parts",{})
+	if parts.has("bonnet_latch") and not heard_parts.has("bonnet_latch") and s.t>=parts.bonnet_latch.time:
+		heard_parts["bonnet_latch"]=true
+		out.append(["lock",0.095,1.06*pitch])
+	var released:RefCounted=s.get("wheel_release")
+	if released!=null:
+		var age:float=s.t-s.detach.time
+		var touches:PackedFloat32Array=released.floor_hits
+		while wheel_hit_count+2<touches.size() and age>=touches[wheel_hit_count]:
+			var stamp:=touches[wheel_hit_count]
+			var closing:=touches[wheel_hit_count+1]
+			var edge:=touches[wheel_hit_count+2]
+			wheel_hit_count+=3
+			if stamp-wheel_hit_time<0.083:continue
+			wheel_hit_time=stamp
+			out.append(["lock" if edge>0.45 else "collision",clampf(closing*0.051,0.025,0.16),(1.18+0.21*edge)*pitch])
 	var lamps:=0
 	for key in ["lamp_L","lamp_R","cover_off","condenser"]:
 		if heard_parts.has(key) or not parts.has(key) or s.t<parts[key].time+0.016:continue

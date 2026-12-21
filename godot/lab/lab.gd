@@ -10,7 +10,7 @@ const CYAN:=Color("71ded2")
 const DIM:=Color("b1becd")
 const SAVE:="user://qirol_test.cfg"
 const PART_NAMES:={"cover":"bamper yorildi","cover_off":"bamper qisqichlari uzildi","lamp_L":"chap fara sindi","lamp_R":"o‘ng fara sindi",
-	"condenser":"konditsioner radiatori yorildi","radiator":"radiator teshildi, antifriz oqyapti","airbag":"xavfsizlik yostiqlari ochildi",
+	"bonnet_latch":"kapot qulfi bo‘shadi","condenser":"konditsioner radiatori yorildi","radiator":"radiator teshildi, antifriz oqyapti","airbag":"xavfsizlik yostiqlari ochildi",
 	"tyre_L":"chap ballon diskdan chiqdi","tyre_R":"o‘ng ballon diskdan chiqdi"}
 enum State { SETUP, LIVE, FINISHED, REPLAY, EXPORT }
 var state:=State.SETUP

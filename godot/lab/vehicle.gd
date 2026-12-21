@@ -332,6 +332,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		mat.set_shader_parameter("recovery",s.get("recovery",0.0) if not duplicate_car else 0.0)
 		mat.set_shader_parameter("localized",not shade_depths.is_empty())
 		mat.set_shader_parameter("gentra_front_detail",front_detail)
+		mat.set_shader_parameter("gentra_bonnet_lift",s.get("bonnet_lift",Vector2.ZERO) if front_detail else Vector2.ZERO)
 		if not shade_depths.is_empty():mat.set_shader_parameter("post_depth",shade_depths)
 		mat.set_shader_parameter("floor_crush",shade_floor)
 		mat.set_shader_parameter("crush",shade_d)
@@ -450,32 +451,39 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
 		if released:
 			detached=true
-			var depth:float=event.get("depth",event.d.x)
-			var attach:=base-Vector3(depth*0.63,base.y*minf(0.61,event.d.y/roof),-signf(base.z)*0.19)
-			# Freeze the mounting point in its release frame, independent of replay order.
-			if event.has("field"):
-				var k:=Cage.field(event.field,base,cage_from,cage_step)
-				var origin_shift:=k.x
-				if event.mesh.size()==Soft.N*4:
-					var grid:=Soft.box(length_m,Cage.WIDTH[car_id])
-					var nose_hub:=Soft.at(event.mesh,base,grid[0],grid[1])
-					var lip_shift:=Soft.at(event.mesh,base+Vector3.UP*0.36,grid[0],grid[1])
-					origin_shift=minf(origin_shift,0.5*(nose_hub.x+lip_shift.x))
-					k.z=0.5*(k.z+nose_hub.z)
-				attach.x=minf(attach.x,minf(base.x+origin_shift,length_m*0.5-depth-maxf(0.30,base.y*0.95)))
-				attach.z+=0.7*k.z
-			var velocity:=Vector3(clampf(event.v.x*0.24,-6,8)-1.4,1.85,signf(base.z)*2.35)
-			var radius:=maxf(base.y,0.27)
-			var tip:=lerpf(0.26,PI*0.5,smoothstep(0.12,0.84,age))
-			var center:=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
-			# Support of a finite cylinder: the sidewall rests on the road when flat.
-			var support:=radius*cos(tip)+0.34*radius*sin(tip)
-			center.y+=support-radius
-			hub.global_position=center
-			hub.rotation=Vector3(signf(base.z)*tip,signf(base.z)*0.34,0.0)
-			if event.has("spin"):
-				rolling.rotation.z=event.spin-velocity.x*(1.0-exp(-3.0*age))/(3.0*radius)
+			var trajectory: RefCounted=s.get("wheel_release")
+			if front_detail and trajectory!=null:
+				var sample: Array=trajectory.at(age)
+				hub.global_transform=Transform3D(sample[1],sample[0]+offset)
+				rolling.rotation.z=sample[2]
 				for tyre in item[4]:tyre.set_shader_parameter("spin",rolling.rotation.z)
+			else:
+				var depth:float=event.get("depth",event.d.x)
+				var attach:=base-Vector3(depth*0.63,base.y*minf(0.61,event.d.y/roof),-signf(base.z)*0.19)
+				# Freeze the mounting point in its release frame, independent of replay order.
+				if event.has("field"):
+					var k:=Cage.field(event.field,base,cage_from,cage_step)
+					var origin_shift:=k.x
+					if event.mesh.size()==Soft.N*4:
+						var grid:=Soft.box(length_m,Cage.WIDTH[car_id])
+						var nose_hub:=Soft.at(event.mesh,base,grid[0],grid[1])
+						var lip_shift:=Soft.at(event.mesh,base+Vector3.UP*0.36,grid[0],grid[1])
+						origin_shift=minf(origin_shift,0.5*(nose_hub.x+lip_shift.x))
+						k.z=0.5*(k.z+nose_hub.z)
+					attach.x=minf(attach.x,minf(base.x+origin_shift,length_m*0.5-depth-maxf(0.30,base.y*0.95)))
+					attach.z+=0.7*k.z
+				var velocity:=Vector3(clampf(event.v.x*0.24,-6,8)-1.4,1.85,signf(base.z)*2.35)
+				var radius:=maxf(base.y,0.27)
+				var tip:=lerpf(0.26,PI*0.5,smoothstep(0.12,0.84,age))
+				var center:=loose_wheel(origin*attach,velocity,age,event.ground+radius,wall_face-radius)
+				# Support of a finite cylinder: the sidewall rests on the road when flat.
+				var support:=radius*cos(tip)+0.34*radius*sin(tip)
+				center.y+=support-radius
+				hub.global_position=center
+				hub.rotation=Vector3(signf(base.z)*tip,signf(base.z)*0.34,0.0)
+				if event.has("spin"):
+					rolling.rotation.z=event.spin-velocity.x*(1.0-exp(-3.0*age))/(3.0*radius)
+					for tyre in item[4]:tyre.set_shader_parameter("spin",rolling.rotation.z)
 	for item in doors:
 		var door:Node3D=item[0]
 		door.transform=item[1]

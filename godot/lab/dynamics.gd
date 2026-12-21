@@ -258,7 +258,15 @@ var _nose0 := 0.0
 var _work0 := 0.0
 var _face := 0.0
 var _rebound := 0.0
+const WheelRelease = preload("res://lab/wheel_release.gd")
 var _detachment := {}
+var _bonnet_lift := Vector2.ZERO
+var _bonnet_latch_failed := false
+var _wheel_release: WheelRelease
+var _mount_z := Vector2.ZERO
+var _mount_v := Vector2.ZERO
+var _mount_sampled := false
+
 var door_events:=[{},{}]
 var _auto_slow := true
 
@@ -1011,7 +1019,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		frame_force=maxf(frame_force,absf(force))
 		max_force=maxf(max_force,frame_force)
 		peak_speed=maxf(peak_speed,speed_mps())
-		if finish_time>=0 and t>=finish_time:
+		if finish_time>=0 and t>=finish_time and (_wheel_release==null or t>float(_detachment.time)+3.2):
 			done=true
 			break
 	if not fixed:
@@ -1072,6 +1080,32 @@ func _update_cage(ticks:=SUB) -> void:
 		front_body.advance(front,lanes,cage.data,grid[0],grid[1],decel,elapsed)
 		soft_ms+=(Time.get_ticks_usec()-t0)/1000.0
 	if mode in [1,3]: section_factor=cage.resistance()*(Cage.FRONT_CALIBRATION if mode==1 and vehicle==0 else 1.0)
+	if mode==1 and vehicle==0 and front_body and front_body.started:
+		var nose:=length_m*0.5
+		var latch_stroke:float=nose-front_body.face_now(0.0)
+		var shoulders:=Vector2(nose-front_body.face_now(-0.43),nose-front_body.face_now(0.43))
+		var buckle:=maxf(latch_stroke,0.78*maxf(shoulders.x,shoulders.y))
+		if buckle>0.45 and not _bonnet_latch_failed:
+			_bonnet_latch_failed=true
+			_part("bonnet_latch",Vector3(nose-latch_stroke,0.75,0.0),buckle)
+		if _bonnet_latch_failed:
+			# Load migrates along the sheet; the hinge line does not detach.
+			# Opening approaches the force-driven target and retains some set.
+			var target:=smoothstep(0.43,0.92,buckle)*0.53
+			_bonnet_lift.x=lerpf(_bonnet_lift.x,maxf(target,_bonnet_lift.x*0.91),1.0-exp(-elapsed*21.0))
+			var asym:=clampf(1.8*(shoulders.y-shoulders.x),-0.63,0.63)
+			_bonnet_lift.y=lerpf(_bonnet_lift.y,asym,1.0-exp(-elapsed*30.0))
+	if mode==1 and vehicle==0 and front_body and _wheel_release==null:
+		var bounds:=Soft.box(length_m,Cage.WIDTH[vehicle])
+		var z_now:=Vector2.ZERO
+		for side in 2:
+			var outward:=float(side*2-1)
+			var center:=Vector3(wheelbase*0.5,rolling_radius,outward*0.735)
+			z_now[side]=Soft.at(front_body.data,center,bounds[0],bounds[1]).z
+		if _mount_sampled:
+			_mount_v=_mount_v.lerp((z_now-_mount_z)/elapsed,1.0-exp(-48.0*elapsed))
+		_mount_z=z_now
+		_mount_sampled=true
 	# Require rupture in the suspension bay to release a front wheel.
 	if mode==1 and cage.broken>=2 and _detachment.is_empty():
 		for side in 2:
@@ -1079,6 +1113,7 @@ func _update_cage(ticks:=SUB) -> void:
 			var column:=(1-side if pole==3 else side)*(Cage.NZ-1)
 			if depth>0.5*(length_m-wheelbase) and cage.mount_failed(column):
 				_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x),"side":side,"depth":depth,"spin":front_angle[side],"field":cage.data.duplicate(),"mesh":front_body.data.duplicate() if front_body else PackedFloat32Array()}
+				if vehicle==0: _start_wheel_release(side,depth)
 				break
 	if mode==1 and cage.broken>=3 and crush.x>0.0:
 		for side in 2:
@@ -1087,8 +1122,43 @@ func _update_cage(ticks:=SUB) -> void:
 			if cage.pillar_failed(column):
 				door_events[side]={"time":t,"p":pos,"a":angle,"speed":v.x,"ground":ground(pos.x)}
 
+func _start_wheel_release(side: int, depth: float) -> void:
+	var outward:=float(side*2-1)
+	var point:=Vector3(wheelbase*0.5,rolling_radius,outward*0.735)
+	var grid:=Cage.lattice(vehicle,length_m,roof)
+	var k:=Cage.field(cage.data,point,grid[0],grid[1])
+	var shift:=k.x
+	var lean_angle:=outward*hub_bind[side]*0.26
+	var toe:=outward*hub_bind[side]*0.34
+	if front_body:
+		var box:=Soft.box(length_m,Cage.WIDTH[vehicle])
+		var at:=Soft.at(front_body.data,point,box[0],box[1])
+		var upper:=Soft.at(front_body.data,point+Vector3.UP*0.36,box[0],box[1])
+		shift=minf(shift,0.5*(at.x+upper.x))
+		k.z=0.5*(k.z+at.z)
+		lean_angle+=clampf((upper.z-at.z)*2.0,-0.23,0.23)
+	point.x=minf(point.x+shift,minf(point.x-depth*0.63,length_m*0.5-depth-rolling_radius))
+	point.z+=0.7*k.z+outward*hub_bind[side]*0.19
+	var body_basis:=Basis.from_euler(angle)
+	var arm:=body_basis*point
+	var initial_basis:=body_basis*Basis.from_euler(Vector3(lean_angle,toe,0.0))
+	# Match chassis translation, angular motion and last constrained spin.
+	# Release changes the constraints, not linear momentum.
+	var forward:=body_basis*Vector3.RIGHT
+	var spin_rate:=-v.dot(forward)/rolling_radius*(1.0-hub_bind[side])
+	var axis:=initial_basis*Vector3.BACK
+	var local_speed:=clampf(_mount_v[side],-0.23*contact_speed,0.23*contact_speed)
+	var mount_speed:=body_basis*Vector3(0.0,0.0,local_speed)
+	# As the bent inner carrier lets go, the relative outward movement
+	# already present in the cage persists at the detached body's centre.
+	var unload_roll:=-local_speed*0.45/rolling_radius
+	var wall_center:=0.0 if pole==0 else (-0.86 if pole==4 else pole_z())
+	var wall_half:=6.2 if pole==0 else (0.75 if pole==4 else 0.13)
+	_wheel_release=WheelRelease.new()
+	_wheel_release.build(pos+arm,initial_basis,v+omega.cross(arm)+mount_speed,omega+axis*spin_rate+forward*unload_roll,front_angle[side],rolling_radius,0.0975,ground(pos.x),WALL_X-0.5+pad_x,wall_center,wall_half)
+
 func sample() -> Dictionary:
-	return {"recovery":recovery,"front_angle":front_angle if mode==1 else Vector2(wheel,wheel),"hub_bind":hub_bind,
+	return {"bonnet_lift":_bonnet_lift,"wheel_release":_wheel_release,"recovery":recovery,"front_angle":front_angle if mode==1 else Vector2(wheel,wheel),"hub_bind":hub_bind,
 		"engine_rpm":engine_rpm,"engine_load":engine_load,"gear":gear+1,"skid_work":skid_work,
 		"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":float(contact_ticks)/(HZ*SUB) if mode==1 else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"damper_N":damper_force,"spring_J":spring_j,"damper_J":damper_j,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
