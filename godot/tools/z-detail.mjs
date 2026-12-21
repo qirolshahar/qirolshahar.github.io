@@ -142,6 +142,23 @@ export function detailZ(doc){
   lamp(edge,[[.064,-.034],[.061,-.008],[.057,-.003],[.054,-.011]],1.749,.721,.654,44);
   for(let i=0;i<5;i++)lamp(edge,[[.004,0],[0,.003]],1.779,.662,.602+i*.021,10);
  }
+ // Satin lower valance wraps around the HD bumper, inside the original
+ // length and ground clearance. Each station is [forward, height, width].
+ const lip=[[2.15,.230,0],[2.144,.230,.117],[2.132,.230,.232],[2.105,.230,.345],[2.085,.230,.461],[2.047,.230,.536],[2.015,.230,.593],[1.961,.230,.670],[1.909,.230,.717],[1.884,.230,.738],[1.794,.226,.85],[1.738,.211,.866]];
+ for(const side of [-1,1]){
+  const stations=lip.map(([x,y,z])=>{
+   const t=z/.866,h=.192-.012*t;
+   const section=[[.0,.006],[.019,.002],[.024,-.006],[.022,h-y+.005],[.014,h-y],[-.075,h-y],[-.075,0]];
+   return section.map(([u,v])=>[x+u*(1-t*t),y+v,z+u*t*t]);
+  });
+  for(let i=1;i<stations.length;i++){
+   const a=stations[i-1],b=stations[i];
+   for(let j=0;j<a.length;j++){
+    const k=(j+1)%a.length;
+    quad(dark,a[j],b[j],b[k],a[k],side);
+   }
+  }
+ }
  finish(body);
  // Trace actual open edges in the lens and door meshes. Weld positions
  // for edge counting so that hard normals do not produce false seams.
@@ -177,6 +194,51 @@ export function detailZ(doc){
  gasket(body,'Lens_Clear',.0031);
  for(const n of root.listNodes())if(['D_L','D_R'].includes(n.getName()))gasket(n.getMesh(),'Body',.0025);
 
+ // Refine only continuous painted panels. Keep panel gaps, cutouts and sharp
+ // creases straight. The new edge samples follow the two tangent planes.
+ function refine(prim){
+  const pos=Array.from(prim.getAttribute('POSITION').getArray());
+  const norm=Array.from(prim.getAttribute('NORMAL').getArray());
+  const indices=prim.getIndices().getArray(),out=[],counts=new Map(),cache=new Map();
+  const key=(i,j)=>Math.min(i,j)*65536+Math.max(i,j);
+  for(let t=0;t<indices.length;t+=3)for(let j=0;j<3;j++){
+   const k=key(indices[t+j],indices[t+(j+1)%3]);
+   counts.set(k,1+(counts.get(k)||0));
+  }
+  function mid(i,j){
+   const k=key(i,j);
+   if(cache.has(k))return cache.get(k);
+   const a=i*3,b=j*3,id=pos.length/3;
+   let dot=0,da=0,db=0;
+   for(let m=0;m<3;m++){
+    const d=pos[b+m]-pos[a+m];
+    da+=d*norm[a+m];db+=d*norm[b+m];dot+=norm[a+m]*norm[b+m];
+   }
+   const curve=counts.get(k)===2 && dot>.86;
+   const avg=[0,1,2].map(m=>norm[a+m]+norm[b+m]);
+   const mag=hypot(...avg);
+   for(let m=0;m<3;m++){
+    const off=curve?(db*norm[b+m]-da*norm[a+m])/8:0;
+    pos.push((pos[a+m]+pos[b+m])*.5+Math.max(-.003,Math.min(.003,off)));
+    norm.push(mag>.001?avg[m]/mag:norm[a+m]);
+   }
+   cache.set(k,id);return id;
+  }
+  for(let t=0;t<indices.length;t+=3){
+   const a=indices[t],b=indices[t+1],c=indices[t+2];
+   const ab=mid(a,b),bc=mid(b,c),ca=mid(c,a);
+   out.push(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca);
+  }
+  prim.setAttribute('POSITION',acc(new Float32Array(pos),'VEC3'))
+   .setAttribute('NORMAL',acc(new Float32Array(norm),'VEC3'))
+   .setIndices(acc(new Uint16Array(out),'SCALAR'));
+ }
+ for(const node of root.listNodes()){
+  if(!['Body','D_L','D_R'].includes(node.getName()))continue;
+  for(const prim of node.getMesh().listPrimitives()){
+   if(prim.getMaterial().getName()==='Body')refine(prim);
+  }
+ }
  for(const m of root.listMaterials()){
   switch(m.getName()){
    case 'Lens_Clear':m.setBaseColorFactor([.022,.036,.047,.12]).setRoughnessFactor(.076);break;
