@@ -6,7 +6,7 @@ extends Node3D
 ## no lights of their own (glowing materials only), so the built-in graphics cost stays where it was.
 
 const PULL := 4.85         ## how far the bus moves out of its lane to stand at the kerb
-const SCENES := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_m10", "rb_f02"]
+const SCENES := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_m07", "rb_f02"]
 
 var traffic: Traffic
 var buses: Array = []

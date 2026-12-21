@@ -170,6 +170,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 
 ## Real movement (Godot v76)
 - godot/mo/mm2.* and godot/mo/act.*: motion capture retargeted onto the Rocketbox people (full notes in godot/mo/LICENSE.txt).
+- godot/mo/rb_moves.res (v102): the Microsoft Rocketbox library's own motion capture (standing, walking, running, sprinting; starts, stops, turns and sitting), © 2020 Microsoft, MIT licence, moved onto the game's Rocketbox skeleton by godot/tools/rb_moves.gd (notes in godot/mo/LICENSE.txt).
 - Walking and standing: 100STYLE dataset, "Neutral" style, by Ian Mason, Sebastian Starke and Taku Komura
   (https://ianxmason.github.io/100style/), CC BY 4.0.
 - Runs, starts, stops, turns (subjects 104, 9, 16), punching (143_23) and sitting down and getting up (113_15):

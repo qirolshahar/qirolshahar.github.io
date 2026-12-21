@@ -24,7 +24,7 @@ func setup(m: Node) -> void:
 	main = m
 	_marble = _tex_mat(_marble_img(), 0.12, 0.0, 0.35)
 	_wood = _tex_mat(_wood_img(), 0.45, 0.0, 0.5)
-	for n in ["rb_f02", "rb_m03", "rb_f05", "rb_m10", "rb_f07"]:
+	for n in ["rb_f02", "rb_m03", "rb_f05", "rb_m07", "rb_f07"]:
 		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if main._light() else "people", n]) as PackedScene
 		if sc:
 			_staff.append(sc)
@@ -2092,8 +2092,8 @@ func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_
 
 
 ## the clothes shop's outfits: person model, name, price. Each is worn by a still figure on a stand.
-const OUTFITS := [["rb_m02", "Sport uslubi", 300], ["rb_m03", "Kundalik", 400], ["rb_m10", "Ko'cha uslubi", 600],
-	["rb_m14", "Klassik", 900], ["rb_m15", "Oq yozgi", 500], ["rb_m17", "Biznes", 1200], ["rb_m07", "Boshlang'ich", 0]]
+const OUTFITS := [["rb_m02", "Sport uslubi", 300], ["rb_m03", "Kundalik", 400], ["rb_m07", "Ko'cha uslubi", 600],
+	["rb_m14", "Klassik", 900], ["rb_m15", "Oq yozgi", 500], ["rb_m17", "Biznes", 1200], ["rb_m10", "Boshlang'ich", 0]]
 
 
 ## a clothes shop: seven outfits on stands along the walls, racks of shirts, a mirror and a till. E next to an
@@ -3046,7 +3046,12 @@ func stand_up() -> void:
 	sitting.from = main.hero.global_position
 	# a step out in front of the seat, onto the floor the seat stands on
 	sitting.to = hip + f * float((sitting.seat as Dictionary).get("out", 0.65))
-	if Acts.sit_ready() and OS.get_environment("MOVE_OLD") != "1":
+	var rb: RbSit = main.police.rb_sit(main.hero.skel)
+	if rb:
+		sitting.from = hip
+		sitting.cap = RbSit.out_time()
+		sitting.end_off = rb.end_off()
+	elif Acts.sit_ready() and OS.get_environment("MOVE_OLD") != "1":
 		sitting.from = hip
 		sitting.cap = Acts.sit_out_time(Police.SIT_RATE)
 	main.police.hero_sit = {}
@@ -3077,7 +3082,8 @@ func _sit_tick(dt: float) -> void:
 				# the captured get-up plays on the seat's spot; then the hero stands where its feet are
 				hero.global_position = sitting.from
 				if t >= float(sitting.cap):
-					var stood := (sitting.from as Vector3) + Basis(Vector3.UP, hero.yaw) * Acts.sit_end_off()
+					var eo: Vector3 = sitting.get("end_off", Acts.sit_end_off() if Acts.sit_ready() else Vector3.ZERO)
+					var stood := (sitting.from as Vector3) + Basis(Vector3.UP, hero.yaw) * eo
 					hero.global_position = stood
 					hero.reset_physics_interpolation()
 					# a seat at a table: one more short step back from it before walking off

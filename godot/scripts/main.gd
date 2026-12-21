@@ -447,6 +447,9 @@ func _load_progress() -> void:
 			owned_color = oc if oc is Color else Color.BLACK
 			_place_owned_car(interiors.home_owned)
 		var lk := str(cf.get_value("player", "look", ""))
+		# v102: the starting outfit is now the red track jacket; a save still in the old free one gets the new one
+		if lk == "rb_m07" and int(cf.get_value("player", "look_v", 0)) < 102:
+			lk = ""
 		if lk != "" and lk != hero.look and _outfit_ok(lk):
 			set_look(lk)
 		var note := []
@@ -485,6 +488,7 @@ func _save_progress() -> void:
 		cf.set_value("player", "owned_model", owned_model)
 		cf.set_value("player", "owned_color", owned_color)
 	cf.set_value("player", "look", hero.look)
+	cf.set_value("player", "look_v", 102)
 	cf.set_value("player", "home", interiors.home_owned)
 	if cf.save(PROGRESS) == OK:
 		_saved_money = money
@@ -600,7 +604,7 @@ func _save_test() -> void:
 	money = 77
 	engine_level = 0
 	owned_model = ""
-	var old_model := hero.swap_model("rb_m07")
+	var old_model := hero.swap_model("rb_m10")
 	if old_model:
 		arsenal.rebind(hero.skel)
 		if fists:
@@ -4928,7 +4932,7 @@ func _dress_test() -> void:
 			" look=", hero.look, " paid=", 5000 - money, " anim=", hero.loco != null or hero.mm != null, " gun_socket=", gun_ok)
 		arsenal.cycle(-1)
 		money = m0
-		set_look("rb_m07")
+		set_look("rb_m10")
 
 
 ## a meal in each cafe and restaurant: stand at the counter, press E, health comes back for the price of the food
