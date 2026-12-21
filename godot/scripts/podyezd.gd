@@ -610,8 +610,7 @@ static func _flat(it: Node, b, k: int, s: int, wins: Array, place: Dictionary) -
 	var sy := -sf * PI * 0.5
 	it._prop(b.root, "sofa_03", sofa, sy)
 	it._coll(b, sofa + Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 2.6))
-	for a in [-0.85, 0.0, 0.85]:
-		it._seat(b.root, Vector3(sf * 9.1, L, 2.4 + a), sy, 0.44)
+	it._sit_prop(b.root, sofa, sy, Interiors.SOFA3_H, Interiors.SOFA3_FWD, [-0.85, 0.0, 0.85])
 	b.box(true, "paint", Vector3(sf * 7.5, L + 0.012, 2.4), Vector3(3.0, 0.015, 2.4), K.lin("8c2f2b") if k == 1 else K.lin("2f4a6c"))
 	b.box(true, "paint", Vector3(sf * 7.5, L + 0.02, 2.4), Vector3(2.5, 0.015, 1.9), K.lin("c9a46a") if k == 1 else K.lin("b9c4cf"))
 	it._prop(b.root, "modern_coffee_table_01", Vector3(sf * 7.7, L, 2.4), 0.0, 1.15)

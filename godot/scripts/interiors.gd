@@ -623,7 +623,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	rates.line_spacing = 6.0
 	_prop(b.root, "wall_clock", Vector3(-iw + 0.06, F + 3.95, -2.6), PI * 0.5, 2.2)
 	_prop(b.root, "sofa_03", Vector3(-iw + 0.55, F, 7.9), PI * 0.5)
-	_sit_prop(b.root, Vector3(-iw + 0.55, F, 7.9), PI * 0.5, 0.44, 0.08, [-0.8, 0.0, 0.8])
+	_sit_prop(b.root, Vector3(-iw + 0.55, F, 7.9), PI * 0.5, SOFA3_H, SOFA3_FWD, [-0.8, 0.0, 0.8])
 	_coll(b, Vector3(-iw + 0.55, F + 0.45, 7.9), Vector3(0.95, 0.9, 2.8))
 	_prop(b.root, "coffee_table_round_01", Vector3(-10.0, F, 7.9))
 	_coll(b, Vector3(-10.0, F + 0.25, 7.9), Vector3(1.2, 0.5, 1.2))
@@ -650,7 +650,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	# a lounge on the right, under the window
 	for x in [5.0, 7.6]:
 		_prop(b.root, "sofa_01", Vector3(x, F, 10.15), PI)
-		_sit_prop(b.root, Vector3(x, F, 10.15), PI, 0.44, 0.05, [-0.38, 0.38])
+		_sit_prop(b.root, Vector3(x, F, 10.15), PI, 0.47, 0.05, [-0.38, 0.38])
 		_coll(b, Vector3(x, F + 0.4, 10.15), Vector3(1.6, 0.8, 0.7))
 	_prop(b.root, "modern_coffee_table_01", Vector3(6.3, F, 9.0), PI * 0.5)
 	_coll(b, Vector3(6.3, F + 0.2, 9.0), Vector3(1.2, 0.4, 0.6))
@@ -757,7 +757,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	K.disc(b.st(true, "matte"), Vector3(9.4, L2 + 0.004, 8.7), Vector3.UP, 2.1, 32, K.lin(PAL[3]))
 	for x in [8.0, 10.6]:
 		_prop(b.root, "mid_century_lounge_chair", Vector3(x, L2, 9.6), PI)
-		_sit_prop(b.root, Vector3(x, L2, 9.6), PI, 0.4, 0.0, [0.0])
+		_sit_prop(b.root, Vector3(x, L2, 9.6), PI, 0.42, 0.24, [0.0])
 		_coll(b, Vector3(x, L2 + 0.5, 9.6), Vector3(1.0, 1.0, 1.1))
 	_prop(b.root, "modern_coffee_table_01", Vector3(9.3, L2, 8.1), PI * 0.5)
 	_coll(b, Vector3(9.3, L2 + 0.2, 8.1), Vector3(1.2, 0.4, 0.6))
@@ -780,7 +780,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	for x in [6.4, 8.4]:
 		_prop(b.root, "mid_century_lounge_chair", Vector3(x, L3, -7.1), PI)
 	_prop(b.root, "sofa_03", Vector3(iw - 0.55, L3, -8.2), -PI * 0.5)
-	_sit_prop(b.root, Vector3(iw - 0.55, L3, -8.2), -PI * 0.5, 0.44, 0.08, [-0.8, 0.0, 0.8])
+	_sit_prop(b.root, Vector3(iw - 0.55, L3, -8.2), -PI * 0.5, SOFA3_H, SOFA3_FWD, [-0.8, 0.0, 0.8])
 	_coll(b, Vector3(iw - 0.55, L3 + 0.45, -8.2), Vector3(0.95, 0.9, 2.8))
 	for k in 3:
 		b.box(true, "glow", Vector3(4.2 + k * 1.6, L3 + 2.5, -idp + 0.06), Vector3(1.2, 1.6, 0.02), K.lin(PAL[[2, 5, 6][k]]))
@@ -812,7 +812,7 @@ func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	_sit_prop(b.root, Vector3(5.7, L3, 9.4), -PI * 0.5, 0.47, 0.0, [0.0])
 	_coll(b, Vector3(4.6, L3 + 0.3, 9.4), Vector3(3.0, 0.6, 1.1))
 	_prop(b.root, "sofa_01", Vector3(-7.6, L3, 10.15), PI)
-	_sit_prop(b.root, Vector3(-7.6, L3, 10.15), PI, 0.44, 0.05, [-0.38, 0.38])
+	_sit_prop(b.root, Vector3(-7.6, L3, 10.15), PI, 0.47, 0.05, [-0.38, 0.38])
 	_coll(b, Vector3(-7.6, L3 + 0.4, 10.15), Vector3(1.6, 0.8, 0.7))
 	for p in [Vector3(-5.0, L3, 10.3), Vector3(2.0, L3, 10.3), Vector3(-6.8, L3, -2.0)]:
 		K.tube(b.st(true, "paint"), p, p + Vector3(0, 0.55, 0), 0.32, 0.4, 16, K.lin(PAL[rng.randi() % PAL.size()]), 0.0)
@@ -2289,7 +2289,7 @@ func add_showroom(cx: float, cz: float, y: float, front: int) -> void:
 	var sf := Vector3(-10.2, F, 2.6)
 	_prop(b.root, "sofa_01", sf, PI * 0.5)
 	_coll(b, sf + Vector3(0, 0.35, 0), Vector3(0.66, 0.7, 1.57))
-	_sit_prop(b.root, sf, PI * 0.5, 0.44, 0.08, [-0.4, 0.4])
+	_sit_prop(b.root, sf, PI * 0.5, 0.47, 0.05, [-0.4, 0.4])
 	_prop(b.root, "modern_coffee_table_02", sf + Vector3(1.5, 0, 0), 0.0, 0.8)
 	_coll(b, sf + Vector3(1.5, 0.15, 0), Vector3(0.95, 0.3, 0.95))
 	var ac := sf + Vector3(3.0, 0, 0)
@@ -2602,9 +2602,7 @@ func add_home(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	# living room: a real sofa facing the TV on the left wall, an armchair and a pouf round a low table, a floor lamp
 	_prop(b.root, "sofa_03", Vector3(-3.95, F, 3.6), -PI * 0.5)
 	_coll(b, Vector3(-3.95, F + 0.4, 3.6), Vector3(0.9, 0.8, 2.6))
-	_seat(b.root, Vector3(-4.05, F, 2.95), -PI * 0.5, 0.44)
-	_seat(b.root, Vector3(-4.05, F, 3.6), -PI * 0.5, 0.44)
-	_seat(b.root, Vector3(-4.05, F, 4.25), -PI * 0.5, 0.44)
+	_sit_prop(b.root, Vector3(-3.95, F, 3.6), -PI * 0.5, SOFA3_H, SOFA3_FWD, [-0.65, 0.0, 0.65])
 	_prop(b.root, "modern_arm_chair_01", Vector3(-6.3, F, 1.05), 0.25)
 	_coll(b, Vector3(-6.3, F + 0.4, 1.0), Vector3(0.8, 0.8, 0.8))
 	_seat(b.root, Vector3(-6.27, F, 1.15), 0.25, 0.44)
@@ -2927,6 +2925,10 @@ func _home_tick(dt: float, hero_pos: Vector3) -> void:
 var seats: Array = []
 var sitting := {}            ## seat, t (time since sitting down), phase "in" / "on" / "out", from, to, auto (stand at)
 const SIT_REACH := 1.15
+## the big sofa (sofa_03, 0.93 m deep): its cushions' top, and the sitter's spot from its middle so the knees come just
+## past the front edge (further back and the shins go through the sofa's front)
+const SOFA3_H := 0.5
+const SOFA3_FWD := 0.19
 
 
 ## out: where to stand up to, from the hips along the way the sitter faces (negative: back behind a chair at a table)
