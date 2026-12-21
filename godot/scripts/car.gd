@@ -305,6 +305,7 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 			if not (mat is StandardMaterial3D):
 				continue
 			var nm := String(mat.resource_name)
+			var z_car := holder is Car and (holder as Car).model_id == "nissan_350z_2003"
 			var painted := nm == "Body" or nm == "Body_Alt"
 			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html() if painted else "fixed"]
 			if nm != "Lamp_Red" and _mat_cache.has(key):
@@ -320,6 +321,11 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.clearcoat_enabled = true
 				sm.clearcoat = 0.8
 				sm.clearcoat_roughness = 0.1
+				if z_car and painted:
+					sm.albedo_color = Color(paint.r * 0.89, paint.g * 0.76, paint.b * 0.72)
+					sm.metallic = 0.54
+					sm.roughness = 0.245
+					sm.clearcoat_roughness = 0.14
 				sm.next_pass = CarGloss.mat()
 			elif nm == "Tire":
 				sm.metallic = 0.0
@@ -336,7 +342,7 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.next_pass = CarGloss.glass()
 			elif nm.contains("Glass") and not nm.contains("Mirror"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.42)
+				sm.albedo_color = Color(0.038, 0.061, 0.082, 0.65) if z_car else Color(0.1, 0.15, 0.2, 0.42)
 				sm.metallic = 0.2
 				sm.roughness = 0.06
 				sm.next_pass = CarGloss.glass()

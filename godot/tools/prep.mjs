@@ -1,3 +1,4 @@
+import {detailZ} from "./z-detail.mjs";
 import {trackMap} from "./track-map.mjs";
 /* Copies the web game's assets into godot/assets so Godot can import them.
    Godot cannot read Draco-compressed meshes, so those GLBs are decoded here; everything else is copied as-is.
@@ -36,11 +37,13 @@ for(const f of list('assets/music'))if(/\.(mp3|ogg)$/.test(f))jobs.push([path.jo
 let n=0,dec=0;
 for(const [src,dst] of jobs){
   fs.mkdirSync(path.dirname(dst),{recursive:true});
-  if(fs.existsSync(dst)&&fs.statSync(dst).mtimeMs>=fs.statSync(src).mtimeMs){n++;continue;}
+  const isZ=dst===path.join(OUT,'vehicles','nissan_350z_2003.glb');
+  if(!isZ&&fs.existsSync(dst)&&fs.statSync(dst).mtimeMs>=fs.statSync(src).mtimeMs){n++;continue;}
   const buf=fs.readFileSync(src);
-  if(src.endsWith('.glb')&&buf.includes('KHR_draco_mesh_compression')){
+  if(isZ||src.endsWith('.glb')&&buf.includes('KHR_draco_mesh_compression')){
     const doc=await io.readBinary(buf);
     for(const e of doc.getRoot().listExtensionsUsed())if(e instanceof KHRDracoMeshCompression)e.dispose();
+    if(isZ)detailZ(doc);
     fs.writeFileSync(dst,await io.writeBinary(doc));dec++;
   }else fs.copyFileSync(src,dst);
   n++;

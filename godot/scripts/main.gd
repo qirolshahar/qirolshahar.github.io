@@ -935,7 +935,7 @@ func _environment() -> void:
 	sun.light_color = Color(1.0, 0.93, 0.8)
 	sun.directional_shadow_max_distance = 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_bias = 0.04
+	sun.shadow_bias = 0.115 if _light() else 0.04
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 0.8
 	add_child(sun)
