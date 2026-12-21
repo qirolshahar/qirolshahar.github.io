@@ -26,7 +26,8 @@ void fragment(){
 	float shoulder=smoothstep(0.91,0.99,radial);
 	// Align the dark channels with the four recessed rings of the mesh.
 	float shoulder_z=abs(rubber.z);
-	float rings=min(abs(shoulder_z-0.016),abs(shoulder_z-0.050));
+	vec2 channel=radius>0.36?vec2(0.024,0.071):vec2(0.016,0.050);
+	float rings=min(abs(shoulder_z-channel.x),abs(shoulder_z-channel.y));
 	float slots=1.0-smoothstep(0.0026,0.005,rings);
 	float pitch=a*10.185916+0.14*sin(7.0*a)+0.06*sin(11.0*a);
 	float middle=abs(fract(pitch+0.7*z+step(0.0,z)*0.33)-0.5);
@@ -43,7 +44,7 @@ void fragment(){
 	float wear=0.032*shoulder+0.021*bead+0.027*dust+0.016*ridges;
 	vec3 pigment=vec3(0.064,0.069,0.075)+vec3(wear);
 	if(!OUTPUT_IS_SRGB)pigment=pow(pigment,vec3(2.0));
-	ALBEDO=pigment*(1.0-grooves*0.64)*(1.0-contact*0.44);
+	ALBEDO=pigment*mix(0.5,1.0,COLOR.r)*(1.0-grooves*0.64)*(1.0-contact*0.44);
 	ROUGHNESS=0.87-0.19*shoulder+0.12*grooves;
 	SPECULAR=0.15+0.09*shoulder;
 }

@@ -14,7 +14,7 @@ export function detailZ(doc){
  const red=mat('CaliperRed',[.60,.016,.005],.26,.25);
  const rotor=mat('Brake_Disc',[.235,.215,.19],.76,.4);
  const optic=mat('Projector',[.026,.068,.115],.44,.092);
- const bulb=root.listMaterials().find(m=>m.getName()==='Lamp_White');
+ const running=mat('DaylightRing',[.64,.74,.85],.12,.23).setEmissiveFactor([.62,.79,1]);
  const acc=(v,t)=>doc.createAccessor().setType(t).setArray(v).setBuffer(buf);
  let parts;
  function part(m){
@@ -134,13 +134,13 @@ export function detailZ(doc){
    const profile=pts=>pts.map(([a,b])=>[a*r,b*r]);
    lamp(dark,profile([[1.08,-1.3],[1.08,-.12],[.95,.04],[.66,0],[0,-.04]]),x,y,z);
    lamp(edge,profile([[1.04,-.2],[1.025,.001],[.95,.086],[.84,.086],[.81,.018],[.68,-.09]]),x,y,z);
-   lamp(bulb,profile([[.8,.04],[.752,.045]]),x,y,z);
+   lamp(running,profile([[.826,.092],[.744,.094]]),x,y,z);
    lamp(optic,profile([[.71,.015],[.55,.19],[.36,.267],[0,.318]]),x,y,z);
    lamp(edge,profile([[.16,0],[0,0]]),x+r*.29,y+r*.22,z-r*.16,12);
   }
   // Thin stepped reflector inside the lamp housing.
   lamp(edge,[[.064,-.034],[.061,-.008],[.057,-.003],[.054,-.011]],1.749,.721,.654,44);
-  for(let i=0;i<5;i++)lamp(edge,[[.004,0],[0,.003]],1.779,.662,.602+i*.021,10);
+  for(let i=0;i<5;i++)lamp(running,[[.004,0],[0,.003]],1.779,.662,.602+i*.021,10);
  }
  // Satin lower valance wraps around the HD bumper, inside the original
  // length and ground clearance. Each station is [forward, height, width].

@@ -247,7 +247,7 @@ func _place_lights() -> void:
 		var rgb:=NightGlow.lamp_tint(pos)
 		positions.append(pos)
 		colours.append(Vector3(rgb.r,rgb.g,rgb.b)*night if j<near.size() else Vector3.ZERO)
-	for coat in [CarGloss._mat,CarGloss._glass]:
+	for coat in [CarGloss._mat,CarGloss._glass,CarGloss._zcoat]:
 		if coat:
 			coat.set_shader_parameter("lamp_position",positions)
 			coat.set_shader_parameter("lamp_colour",colours)

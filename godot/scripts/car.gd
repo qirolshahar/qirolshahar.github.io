@@ -3,6 +3,7 @@ extends VehicleBody3D
 ## A drivable car built from one of the web game's OpenX vehicle GLBs (a "Body" plus wheel nodes W_<axle>_<side>).
 ## The GLB's forward axis is +X, turned here to +Z, the forward direction of VehicleBody3D.
 
+const Z_LAYER := 1 << 14
 const PAINTS := [Color(0.08, 0.08, 0.09), Color(0.85, 0.86, 0.87), Color(0.55, 0.56, 0.58), Color(0.6, 0.06, 0.06),
 	Color(0.07, 0.17, 0.4), Color(0.9, 0.9, 0.92), Color(0.2, 0.22, 0.2), Color(0.45, 0.35, 0.22)]
 
@@ -70,6 +71,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	add_child(model)
 	_mis = _meshes(model)
 	for mi in _mis:
+		if model_id == "nissan_350z_2003":
+			(mi as GeometryInstance3D).layers = Z_LAYER
 		(mi as GeometryInstance3D).visibility_range_end = Car.draw_range
 		(mi as GeometryInstance3D).visibility_range_end_margin = 20.0
 	var color: Color = forced if forced.a > 0.0 else PAINTS[paint if paint >= 0 else randi() % PAINTS.size()]
@@ -316,6 +319,7 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 			var z_car := holder is Car and (holder as Car).model_id == "nissan_350z_2003"
 			var painted := nm == "Body" or nm == "Body_Alt"
 			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html() if painted else "fixed"]
+			if z_car: key += "|Z"
 			if nm != "Lamp_Red" and _mat_cache.has(key):
 				m.set_surface_override_material(s, _mat_cache[key])
 				continue
@@ -330,15 +334,38 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.clearcoat = 0.8
 				sm.clearcoat_roughness = 0.1
 				if z_car and painted:
-					sm.albedo_color = Color(paint.r * 0.83, paint.g * 0.64, paint.b * 0.50)
+					sm.albedo_color = Color(paint.r * 0.86, paint.g * 0.63, paint.b * 0.49)
 					sm.cull_mode = BaseMaterial3D.CULL_BACK
-					sm.metallic = 0.64
-					sm.roughness = 0.245
-					sm.clearcoat_roughness = 0.14
-				sm.next_pass = CarGloss.mat()
+					sm.vertex_color_use_as_albedo = true
+					sm.metallic = 0.73
+					sm.roughness = 0.215
+					sm.clearcoat_roughness = 0.09
+				sm.next_pass = CarGloss.zcoat() if z_car else CarGloss.mat()
 			elif z_car and nm == "Lens_Clear":
 				sm.cull_mode = BaseMaterial3D.CULL_BACK
 				sm.next_pass = CarGloss.glass()
+			elif z_car and nm == "DaylightRing":
+				sm.emission_enabled = true
+				sm.emission = Color(0.83,0.91,1.0)
+				sm.emission_energy_multiplier = 1.4
+			elif z_car and nm == "Projector":
+				if not _head_cache.has(mat.get_instance_id()):
+					sm.emission_enabled = true
+					sm.emission = Color(0.83,0.91,1.0)
+					sm.emission_energy_multiplier = 5.0 * night_k
+					_head_cache[mat.get_instance_id()] = sm
+					head_mats.append(sm)
+				m.set_surface_override_material(s, _head_cache[mat.get_instance_id()])
+				continue
+			elif z_car and nm == "Tire":
+				var rubber := ShaderMaterial.new()
+				rubber.shader = preload("res://lab/tyre.gdshader")
+				rubber.set_shader_parameter("radius", 0.37234)
+				rubber.set_shader_parameter("half_width", 0.144)
+				rubber.set_shader_parameter("grain", preload("res://assets/tex/track_grain.png"))
+				_mat_cache[key] = rubber
+				m.set_surface_override_material(s, rubber)
+				continue
 			elif nm == "Tire":
 				sm.metallic = 0.0
 				sm.metallic_specular = 0.24
@@ -645,6 +672,8 @@ func _damage_look() -> void:
 			dm.albedo_color = orig.albedo_color.lerp(Color(0.3, 0.28, 0.26), 1.0 - f)
 			dm.roughness = 0.5 if lvl == 1 else 0.75
 			dm.metallic = orig.metallic * f
+			if model_id == "nissan_350z_2003":
+				dm.next_pass = CarGloss.mat() if lvl == 1 else null
 			dm.clearcoat = 0.25 if lvl == 1 else 0.0
 			m.set_surface_override_material(si, dm)
 
@@ -762,7 +791,7 @@ func toggle_club() -> void:
 			copy.albedo_color=tint
 			copy.metallic=0.59 if club_finish else 0.32
 			copy.roughness=0.185 if club_finish else 0.23
-			copy.next_pass=CarGloss.mat()
+			copy.next_pass=CarGloss.zcoat() if model_id=="nissan_350z_2003" and not club_finish else CarGloss.mat()
 			if club_finish:
 				var band:=ShaderMaterial.new()
 				band.shader=preload("res://shaders/club.gdshader")

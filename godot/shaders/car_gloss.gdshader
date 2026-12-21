@@ -9,6 +9,7 @@ uniform sampler2D city_refl : source_color, filter_linear_mipmap, repeat_enable;
 uniform float light_k = 1.0;     // daylight: 1 by day, low at night (set by DayNight)
 uniform vec3 lamp_position[4];
 uniform vec3 lamp_colour[4];
+uniform bool multi_layer = false;
 uniform bool window_glass = false;
 uniform float strength = 1.0;
 uniform float wetness = 0.0;
@@ -83,6 +84,18 @@ void fragment() {
 	if(!window_glass){
 		fres+=0.082*smoothstep(0.10,0.65,r.y)*(1.0-fres);
 	}
+	// The outer varnish has a narrow specular lobe over a softer metal base.
+	float occlusion=1.0;
+	if(multi_layer){
+		occlusion=clamp(COLOR.r,0.12,1.0);
+		vec3 sharp=textureLod(city_refl,uv,0.38+smoothstep(8.0,30.0,length(VERTEX))).rgb;
+		float sky=smoothstep(-0.08,0.22,r.y);
+		float haze=mix(0.15,0.7,overcast);
+		vec3 coat=mix(sharp*sharp,sharp,haze);
+		city=mix(city,coat,sky*0.55);
+		fres=mix(0.045,0.96,pow(1.0-ndv,4.4))+0.15*shoulder+0.125*sky;
+		fres=min(0.91,fres);
+	}
 	vec3 c = mix(room, city, outdoor) * (fres * (1.0 + 0.22 * film) + 0.14 * bead);
 	// the player: legs, body, head; hides what is behind them and shows their own dim colours
 	vec3 f = viewer;
@@ -107,5 +120,13 @@ void fragment() {
 			highlights+=lamp_colour[i]*(0.094*pow(lobe,16.0)+0.58*pow(lobe,128.0))*100.0/(62.0+d2);
 		}
 	}
-	ALBEDO = (c*light_k+highlights*outdoor)*strength;
+	// Keep flake glints tied to the panel and fade them out at pixel scale.
+	if(multi_layer && near_mask>0.0){
+		vec3 q=fract(floor(surface_pos*350.0)*vec3(0.1031,0.1030,0.0973));
+		q+=dot(q,q.yzx+33.33);
+		float grain=fract((q.x+q.y)*q.z);
+		float resolve=1.0-smoothstep(0.0013,0.005,length(fwidth(surface_pos)));
+		c+=vec3(1.0,0.84,0.62)*pow(grain,16.0)*0.078*near_mask*resolve*max(n.y,0.0);
+	}
+	ALBEDO = (c*light_k+highlights*outdoor)*strength*occlusion;
 }

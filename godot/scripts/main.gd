@@ -1830,6 +1830,53 @@ func _physics_process(dt: float) -> void:
 	_pt("parked", pt)
 
 
+# One bounded street capture shared by nearby 350Z cars on desktop Forward+.
+# Never render the receiving car back into the cube map.
+var _z_probe: ReflectionProbe
+var _z_next_check := 0.0
+var _z_refresh := 0.0
+
+func _street_reflection() -> void:
+	if _time < _z_next_check:
+		return
+	_z_next_check = _time + 0.4
+	var target: Car = null
+	if quality >= 2 and RenderingServer.get_current_rendering_method() == "forward_plus" and hero and not (daynight and daynight._indoor):
+		if car and car.model_id == "nissan_350z_2003":
+			target = car
+		elif not car:
+			var nearest := 100.0
+			for parked in cars:
+				if parked.model_id == "nissan_350z_2003":
+					var dist_sq := parked.global_position.distance_squared_to(hero.global_position)
+					if dist_sq < nearest:
+						target = parked
+						nearest = dist_sq
+	if not target:
+		if _z_probe:
+			_z_probe.hide()
+		return
+	if not _z_probe:
+		_z_probe = ReflectionProbe.new()
+		_z_probe.name = "StreetReflections"
+		_z_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		_z_probe.size = Vector3(38.0, 18.0, 38.0)
+		_z_probe.max_distance = 70.0
+		_z_probe.mesh_lod_threshold = 3.0
+		_z_probe.reflection_mask = Car.Z_LAYER
+		_z_probe.cull_mask = 0xFFFFF & ~(Car.Z_LAYER | RoadMirror.LAYER_NO_MIRROR)
+		_z_probe.intensity = 0.87
+		_z_probe.blend_distance = 5.0
+		_z_probe.hide()
+		add_child(_z_probe)
+	var at := target.global_position + Vector3.UP * 1.15
+	if not _z_probe.visible or _z_probe.global_position.distance_squared_to(at)>100.0 or _time>=_z_refresh:
+		_z_probe.global_position = at
+		_z_probe.show()
+		_z_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		_z_refresh = _time + 12.0
+
+
 func _process(dt: float) -> void:
 	if _boot_building:
 		return
@@ -1842,6 +1889,7 @@ func _process(dt: float) -> void:
 	_time += dt
 	if _spinning:
 		return
+	_street_reflection()
 	if _test_mode and _time > 3.0:
 		var now := Time.get_ticks_usec()
 		if _last_us > 0:

@@ -1,3 +1,4 @@
+import {bakeZ} from './z-occlusion.mjs';
 import {detailZ} from "./z-detail.mjs";
 import {trackMap} from "./track-map.mjs";
 /* Copies the web game's assets into godot/assets so Godot can import them.
@@ -47,7 +48,7 @@ for(const [src,dst] of jobs){
   if(isZ||src.endsWith('.glb')&&buf.includes('KHR_draco_mesh_compression')){
     const doc=await io.readBinary(buf);
     for(const e of doc.getRoot().listExtensionsUsed())if(e instanceof KHRDracoMeshCompression)e.dispose();
-    if(isZ)detailZ(doc);
+    if(isZ){detailZ(doc);bakeZ(doc);}
     fs.writeFileSync(dst,await io.writeBinary(doc));dec++;
   }else fs.copyFileSync(src,dst);
   n++;
