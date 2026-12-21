@@ -64,8 +64,11 @@ static func fragment_mesh(seed_index:int,span:float)->ArrayMesh:
 	return st.commit()
 
 func build() -> void:
-	for i in 9:
-		var m:=plume(Color("8d949a"),Color("f2f4f5"))
+	for i in 14:
+		# Wispy vapour that breaks up at its edges (shaders/steam.gdshader).
+		var m:=ShaderMaterial.new()
+		m.shader=preload("res://shaders/steam.gdshader")
+		m.set_shader_parameter("grain",load("res://assets/tex/track_grain.png"))
 		steam_mats.append(m)
 		var plane:=QuadMesh.new()
 		var q:=MeshInstance3D.new()
@@ -161,11 +164,13 @@ func update_at(s:Dictionary,offset:=Vector3.ZERO) -> void:
 				if age<i*period/steam.size():continue
 				var k:=float(i)
 				var q:=steam[i]
-				q.position=gap+Vector3(0.10*life+0.10*sin(k*2.3),life*0.95,0.35*sin(k*1.7+life))
-				var w:=0.30+life*0.75
+				# Out of the grille and the bonnet edge under pressure, then up on
+				# its own heat while it mixes away.
+				var push:=(1.0-exp(-life*2.8))/2.8
+				q.position=gap+car.basis.x*(0.35+1.6*push)+car.basis.z*(0.55*sin(k*2.1)+0.25*sin(k*0.7+life))+Vector3.UP*(0.15*life+0.32*life*life)
+				var w:=0.22+life*0.85
 				q.scale=Vector3(w*1.3,w,1)
-				steam_mats[i].set_shader_parameter("alpha_scale",0.55*flow*(1.0-smoothstep(0.4,1.5,life))*smoothstep(0.0,0.12,life))
-				steam_mats[i].set_shader_parameter("phase",life+k)
+				steam_mats[i].set_shader_parameter("fade",0.9*flow*(1.0-smoothstep(0.5,1.5,life))*smoothstep(0.0,0.08,life))
 				q.visible=flow>0.04
 			# Coolant: a jet for the first second, then a dribble.
 			for i in DROPS:

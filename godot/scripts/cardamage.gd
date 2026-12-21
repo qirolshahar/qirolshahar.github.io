@@ -129,6 +129,8 @@ func _physics_process(dt: float) -> void:
 	var hit := Vector3(dv.x, 0, dv.z).length() - dt * 15.0
 	if hit > 2.2 and _cool <= 0.0:
 		_cool = 0.12
+		if _net_run == "":
+			_v_pre_hit = v - dv
 		_on_hit(hit, dv)
 
 
@@ -385,6 +387,9 @@ var _nets := {}
 var _net_run := ""
 var _net_hit := []
 var _net_task := -1
+## Velocity just before the knock: a crash lasts several physics frames, so
+## the speed it took off is measured from here, not from one frame.
+var _v_pre_hit := Vector3.ZERO
 var _parts_next: Array = []
 
 
@@ -413,6 +418,8 @@ func _rebuild_step() -> void:
 			arr[Mesh.ARRAY_INDEX] = sf.idx
 		if sf.has("col"):
 			arr[Mesh.ARRAY_COLOR] = sf.col
+		if sf.has("nrm"):
+			arr[Mesh.ARRAY_NORMAL] = sf.nrm
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		if sf.omat:
 			am.surface_set_material(si, sf.omat)
@@ -730,7 +737,8 @@ func _crumple(p: Vector3, s: float) -> bool:
 			_nets[end] = net
 		# lab z is to the right of the struck end: the car's -x at the front, +x at the rear
 		var across := clampf((-p.x if front else p.x) / maxf(_box.size.x * 0.5, 0.3), -1.0, 1.0)
-		net.crush(s, across)
+		var lost := (_v_pre_hit - car.linear_velocity).length()
+		net.crush(clampf(maxf(s, lost), s, s * 2.5), across)
 		if not net.done:
 			_net_run = end
 			_net_hit = [p, s]
@@ -783,7 +791,11 @@ func _net_jobs(front: bool, face: float) -> Array:
 				if (front and z0 + CELL > face - reach) or (not front and z0 < face + reach):
 					list.append_array(sf.cells[key])
 			if not list.is_empty():
-				jobs.append({"pi": pi, "si": si, "list": list, "opos": sf.opos})
+				var nrm: PackedVector3Array = sf.arrays[Mesh.ARRAY_NORMAL] if sf.arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+				if sf.has("nrm"): nrm = sf.nrm
+				var nd: PackedVector3Array = sf.netd if sf.has("netd") else PackedVector3Array()
+				jobs.append({"pi": pi, "si": si, "list": list, "opos": sf.opos, "cpos": sf.cpos, "netd": nd,
+					"idx": sf.idx, "nrm": nrm, "xf": (part.xf as Transform3D).basis})
 	return jobs
 
 
@@ -805,6 +817,13 @@ func _net_finished(end: String) -> void:
 	for job in net.jobs:
 		if job.has("disp"):
 			_work.append([job.pi, job.si, job.list, 0, Vector3.ZERO, Vector3.ZERO, 0.0, reach, 3, face, job.disp])
+			if job.has("nrm_new") and (job.nrm as PackedVector3Array).size() > 0:
+				var sf: Dictionary = _parts[job.pi].surfs[job.si]
+				var n: PackedVector3Array = (job.nrm as PackedVector3Array).duplicate()
+				var nn: PackedVector3Array = job.nrm_new
+				var lst: PackedInt32Array = job.list
+				for k in lst.size(): n[lst[k]] = nn[k]
+				sf["nrm"] = n
 	net.jobs = []
 	var p: Vector3 = _net_hit[0]
 	var s: float = _net_hit[1]
@@ -1381,38 +1400,44 @@ func _burn_out() -> void:
 
 
 func _make_steam() -> CPUParticles3D:
+	# Vapour from the split core comes out under pressure at the grille and
+	# the bonnet's front edge, then rises on its own heat and mixes away
+	# within a couple of seconds.
 	var p := CPUParticles3D.new()
-	p.amount = 16
-	p.lifetime = 1.4
+	p.amount = 34
+	p.lifetime = 1.8
 	p.local_coords = false
-	p.direction = Vector3(0, 1, 0.4)
-	p.spread = 25.0
-	p.initial_velocity_min = 0.8
-	p.initial_velocity_max = 1.8
-	p.gravity = Vector3(0, 0.6, 0)
-	p.damping_min = 0.6
-	p.damping_max = 1.2
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(_box.size.x * 0.32, 0.12, 0.08)
+	p.direction = Vector3(0, 0.55, 1.0)
+	p.spread = 35.0
+	p.initial_velocity_min = 1.2
+	p.initial_velocity_max = 3.2
+	p.gravity = Vector3(0, 1.1, 0)
+	p.damping_min = 1.6
+	p.damping_max = 2.6
 	var sc := Curve.new()
-	sc.add_point(Vector2(0, 0.3))
-	sc.add_point(Vector2(1, 1.5))
+	sc.add_point(Vector2(0, 0.25))
+	sc.add_point(Vector2(0.35, 0.9))
+	sc.add_point(Vector2(1, 1.7))
 	p.scale_amount_curve = sc
+	p.scale_amount_min = 0.8
+	p.scale_amount_max = 1.3
 	var gr := Gradient.new()
-	gr.set_color(0, Color(0.95, 0.95, 0.95, 0.2))
-	gr.set_color(1, Color(1, 1, 1, 0.0))
+	gr.set_color(0, Color(1, 1, 1, 0.0))
+	gr.add_point(0.08, Color(1, 1, 1, 0.85))
+	gr.set_color(gr.get_point_count() - 1, Color(1, 1, 1, 0.0))
 	p.color_ramp = gr
 	var q := QuadMesh.new()
-	q.size = Vector2(0.42, 0.42)
-	var mt := StandardMaterial3D.new()
-	mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mt.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mt.vertex_color_use_as_albedo = true
-	mt.albedo_texture = Car._puff_tex()
+	q.size = Vector2(1.0, 1.0)
+	var mt := ShaderMaterial.new()
+	mt.shader = preload("res://shaders/steam.gdshader")
+	mt.set_shader_parameter("grain", load("res://assets/tex/track_grain.png"))
 	q.material = mt
 	p.mesh = q
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	car.add_child(p)
-	p.position = Vector3(0, car.floor_y + 0.8, _box.end.z - 0.25)
+	p.position = Vector3(0, car.floor_y + 0.72, _box.end.z - 0.18)
 	return p
 
 

@@ -131,13 +131,62 @@ func run() -> void:
 	for job in jobs:
 		var opos: PackedVector3Array = job.opos
 		var list: PackedInt32Array = job.list
+		var xf: Basis = job.xf          # mesh -> car frame
+		var inv: Basis = xf.inverse()
+		var nrm: PackedVector3Array = job.nrm
 		var disp := PackedVector3Array()
 		disp.resize(list.size())
 		for k in list.size():
-			var o := opos[list[k]]
+			var vi := list[k]
+			var o := opos[vi]
 			var back := (face - o.z) * sg
 			if back < 0.0 or back > Soft.DEPTH + 0.5:
 				continue
-			var d := displacement(Vector3(half - back, o.y - ground, -o.x * sg))
+			var lab := Vector3(half - back, o.y - ground, -o.x * sg)
+			var d := displacement(lab)
+			# Accordion folds: sheet shortened to a ratio r along the car keeps
+			# its length by folding out of plane, amplitude (L/pi)*sqrt(1-r*r)
+			# for a fold length L of 16 cm, like the range's body shader.
+			var ahead := displacement(lab + Vector3(0.1, 0.0, 0.0))
+			var r := clampf(1.0 + (ahead.x - d.x) / 0.1, 0.05, 1.0)
+			var amp := minf(0.16 / PI * sqrt(1.0 - r * r), 0.05)
+			if amp > 0.002 and vi < nrm.size():
+				var n := (xf * nrm[vi]).normalized()
+				var n_lab := Vector3(n.z * sg, n.y, -n.x * sg)
+				var jitter := 1.9 * sin(2.3 * lab.z + 1.1 * lab.y) + 0.8 * sin(7.1 * lab.y - 3.3 * lab.z)
+				d += n_lab * amp * sin(TAU * back / 0.16 + jitter)
 			disp[k] = Vector3(-d.z * sg, d.y, d.x * sg)
 		job["disp"] = disp
+		# New normals for the moved vertices, so the folds catch the light.
+		if job.has("idx") and job.has("cpos"):
+			var cpos: PackedVector3Array = (job.cpos as PackedVector3Array).duplicate()
+			var old: PackedVector3Array = job.netd
+			for k in list.size():
+				var vi := list[k]
+				cpos[vi] += disp[k] - (old[vi] if vi < old.size() else Vector3.ZERO)
+			var moved := {}
+			for k in list.size(): moved[list[k]] = k
+			var acc := PackedVector3Array()
+			acc.resize(list.size())
+			var idx: PackedInt32Array = job.idx
+			for t in range(0, idx.size() - 2, 3):
+				var a := idx[t]
+				var b := idx[t + 1]
+				var c := idx[t + 2]
+				if not (moved.has(a) or moved.has(b) or moved.has(c)): continue
+				var fn := (cpos[b] - cpos[a]).cross(cpos[c] - cpos[a])
+				for v in [a, b, c]:
+					if moved.has(v): acc[moved[v]] += fn
+			var out := PackedVector3Array()
+			out.resize(list.size())
+			for k in list.size():
+				var vi := list[k]
+				var n := acc[k]
+				if n.length_squared() < 1e-12:
+					out[k] = nrm[vi] if vi < nrm.size() else Vector3.UP
+					continue
+				var nl := (inv * n).normalized()
+				# keep the mesh's own winding: face the way the old normal did
+				if vi < nrm.size() and nl.dot(nrm[vi]) < 0.0: nl = -nl
+				out[k] = nl
+			job["nrm_new"] = out
