@@ -23,6 +23,7 @@ func draw(index: int, enable: bool) -> void:
 	lab.yard.fx.hide()
 
 func shot(index: int, enabled: bool, name: String) -> bool:
+	await process_frame
 	draw(index, enabled)
 	await RenderingServer.frame_post_draw
 	var im: Image = lab.view.get_texture().get_image()
@@ -95,6 +96,14 @@ func run() -> void:
 		delta = maxf(delta, hub.position.distance_to(prior[i]))
 	print("GENTRA_FOLDS scenario=rigid_wall speed=%d contact_frame=%d deepest_frame=%d depth_m=%.3f max_hub_delta_m=%.4f" %
 		[speed, contact, deepest, lab.history[deepest].d.x, delta])
+	var single := OS.get_environment("GENTRA_FOLD_STILL")
+	if single in ["baseline", "updated", "settled"]:
+		var frame := deepest + (21 if single == "settled" else 0)
+		print("GENTRA_FOLDS saving=", single)
+		var saved := await shot(frame, single != "baseline", single)
+		print("GENTRA_FOLDS saved=", saved)
+		quit(0 if saved else 6)
+		return
 	var ok := await shot(initial, true, "approach")
 	ok = (await shot(deepest, false, "baseline")) and ok
 	ok = (await shot(deepest, true, "updated")) and ok
