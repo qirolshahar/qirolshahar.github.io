@@ -9,7 +9,7 @@ run/main_scene="res://boot.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 boot_splash/bg_color=Color(0.05, 0.06, 0.08, 1)
 boot_splash/show_image=true
-boot_splash/image="res://ui/samarqand_loading.png"
+boot_splash/image="res://ui/qirol_shahar_loading.png"
 run/flush_stdout_on_print=true
 
 [display]

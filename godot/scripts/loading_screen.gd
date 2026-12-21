@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Lightweight native loading UI: one imported texture, no video or looped audio.
-const ART := preload("res://ui/samarqand_loading.png")
+const ART := preload("res://ui/qirol_shahar_loading.png")
 const GROUP := "qirol_loading_screen"
 const GOLD := Color("e8b978")
 const WHITE := Color("fff4e8")
@@ -54,12 +54,12 @@ func _ready() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_label("eyebrow", "Q I R O L   /   C R A S H   T E S T" if gate_mode else "S A M A R Q A N D   /   O C H I Q   D U N Y O", GOLD)
+	_label("eyebrow", "Q I R O L   /   C R A S H   T E S T" if gate_mode else "O C H I Q   D U N Y O", GOLD)
 	_label("title", "AVTOPOLIGON" if gate_mode else "QIROL SHAHAR", WHITE)
-	_label("location", "Mashinalar va sinov maydoni tayyorlanmoqda" if gate_mode else "Samarqand ko‘chalari sizni kutmoqda", MUTED)
+	_label("location", "Mashinalar va sinov maydoni tayyorlanmoqda" if gate_mode else "Yo‘lni o‘zingiz tanlang", MUTED)
 	_status = _label("status", "O‘yin yuklanmoqda", WHITE)
 	_mark = _label("marker", "●", GOLD)
-	var signature := _label("signature", "SAMARQAND  /  O‘ZBEKISTON", MUTED)
+	var signature := _label("signature", "SINOV REJIMI" if gate_mode else "SHAHAR REJIMI", MUTED)
 	signature.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_rail = ColorRect.new()
 	_rail.color = Color(0.74,0.83,0.94,0.28)
@@ -151,7 +151,7 @@ func finish() -> void:
 		queue_free()
 		return
 	_shown = 1.0
-	set_stage("Sinov maydoni tayyor" if gate_mode else "Samarqandga xush kelibsiz", 1.0)
+	set_stage("Sinov maydoni tayyor" if gate_mode else "Qirol Shaharga xush kelibsiz", 1.0)
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tween := create_tween()
 	tween.tween_property(_ui, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_SINE)

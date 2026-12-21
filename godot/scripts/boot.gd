@@ -33,7 +33,7 @@ func _begin() -> void:
 			ResourceLoader.THREAD_LOAD_LOADED:
 				var game := ResourceLoader.load_threaded_get(GAME) as PackedScene
 				if game != null:
-					cover.set_stage("Samarqand tayyorlanmoqda", 0.62)
+					cover.set_stage("Shahar tayyorlanmoqda", 0.62)
 					await tree.process_frame
 					if tree.change_scene_to_packed(game) == OK:
 						return

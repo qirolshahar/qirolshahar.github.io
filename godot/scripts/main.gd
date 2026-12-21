@@ -145,7 +145,7 @@ func _ready() -> void:
 	_start_watchdog()
 	_boot_building = true
 	_boot_cover = get_tree().get_first_node_in_group("qirol_loading_screen") as CanvasLayer
-	await _startup_stage("Samarqand qurilmoqda", 0.68)
+	await _startup_stage("Shahar qurilmoqda", 0.68)
 	_environment()
 	city = City.new()
 	city.light = _light()
