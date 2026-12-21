@@ -41,6 +41,8 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - Author: CryHam. Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Recorded by the author in engine-sim (https://github.com/ange-yaghi/engine-sim) at steady rpm, then cut and equalised.
 - Changes for this game (`godot/tools/import_engine.py`): each layer shifted to the game's rpm points by resampling, cut into seamless loops, and a softer off-throttle copy made with a lowpass. Output: `godot/sfx/engines/<series>/engine_on_*.wav`, `engine_off_*.wav`. Each car model uses one series (see `ENGINE_OF` in `godot/scripts/soundscape.gd`).
 - The electric cars' motor (`godot/sfx/engines/ev/`) is synthesized for this game by `godot/tools/make_sfx.py`.
+- Gentra preview bank (`godot/sfx/engines/recorded_i4/`): mic-recorded inline-four petrol engines used as a stand-in, **not a recording of a Gentra**. All source recordings are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): [Renault 19 underhood acceleration](https://freesound.org/people/lovretta/sounds/141240/) by lovretta, [2002 Mini Cooper idle](https://freesound.org/people/seth-m/sounds/269771/) by seth-m, and [190E-16V loaded](https://freesound.org/people/Chippy569/sounds/162510/) / [unloaded](https://freesound.org/people/Chippy569/sounds/162517/) dyno loops by Chippy569. Modified from the public HQ previews: downmixed, trimmed, RPM-aligned, filtered and crossfaded for looping (`godot/tools/import_recorded_i4.py`). Some coasting layers are filtered recordings from the loaded take; starter and other effects are unchanged.
+
 - The credit is also shown in the game's pause menu.
 
 ## Runtime

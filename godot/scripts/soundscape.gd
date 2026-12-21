@@ -14,7 +14,10 @@ const GEARS := [0.0, 8.5, 16.0, 24.0, 33.0, 44.0, 60.0]   ## m/s where each gear
 ## Which engine each car model has (sfx/engines/<set>/). The recorded sets are from Stunt Rally 3 (CryHam, CC BY 4.0,
 ## made in engine-sim); "dd" is the sedan from Drive & Destroy SFX (Rasterloom, tools/import_dd.py); "ev" is an electric motor made by tools/make_sfx.py. Models not listed get DEFAULT_ENGINE.
 const DEFAULT_ENGINE := "dd"
+# Field-recorded inline-four stand-in for the Gentra; see ASSET-CREDITS.
+const RECORDED_I4 := "recorded_i4"
 const ENGINE_OF := {
+	"chevrolet_gentra": RECORDED_I4,
 	"chevrolet_malibu_2022":"tsp", "chevrolet_tahoe_2007":"ct-v8", "hyundai_tucson_2015":"tsu",
 	"generic_hatchback_2007":"su-mid", "generic_sedan_1991":"su-low", "generic_sedan_1995":"su-mid",
 	"mercedes_sl65amg_2008_black": "v12d", "audi_q7_2015": "b-v8", "mercedes_g_class_2008": "b-v8",
@@ -170,7 +173,14 @@ static func engine_of(model: String) -> String:
 
 
 func _engine_sfx(set_name: String, kind: String, rpm: float) -> AudioStream:
-	return load("res://sfx/engines/%s/engine_%s_%d.wav" % [set_name, kind, int(rpm)]) as AudioStream
+	var stream := load("res://sfx/engines/%s/engine_%s_%d.wav" % [set_name, kind, int(rpm)]) as AudioStreamWAV
+	if stream and stream.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+		# Older PCM engine assets have no embedded loop points. Leave one-shots
+		# alone, and keep all RPM layers running during an uninterrupted drive.
+		stream.loop_begin = 0
+		stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	return stream
 
 
 ## put another engine's recordings into the layers (when the player gets into a different car)
@@ -252,20 +262,21 @@ func step(dt: float) -> void:
 	_tick_steps(dt, car)
 
 
-func _fade_all(dt: float) -> void:
+func _fade_all(dt: float) -> bool:
+	var still_playing := false
 	for p in _on + _off + [_road, _wind, _skid, _scrape]:
 		var a: AudioStreamPlayer = p
 		a.volume_db = move_toward(a.volume_db, -80.0, dt * 120.0)
 		if a.volume_db <= -79.0 and a.playing:
 			a.stop()
+		still_playing = still_playing or a.playing
+	return still_playing
 
 
 func _tick_engine(dt: float, car: Car) -> void:
 	if car == null or not is_instance_valid(car):
 		if _engine_on:
-			_fade_all(dt)
-			if not _on[0].playing:
-				_engine_on = false
+			_engine_on = _fade_all(dt)
 		_rpm = 900.0
 		_skid_v = 0.0
 		_scrape_v = 0.0
@@ -480,7 +491,8 @@ func _tick_passing(dt: float, car: Car) -> void:
 		if es != _pass_set[i]:                # each passing car with its own engine
 			_pass_set[i] = es
 			p.stream = _engine_sfx(es, "on", 1500.0)
-			p.play(_rng.randf() * 1.2)
+			if p.stream:
+				p.play(_rng.randf() * minf(1.2, p.stream.get_length() * 0.8))
 		p.global_position = tc.where
 		var r := 900.0 + clampf(tc.speed / 14.0, 0.0, 1.0) * 2200.0
 		p.pitch_scale = lerpf(p.pitch_scale, clampf(r / 1500.0, 0.6, 2.0), 1.0 - exp(-4.0 * dt))

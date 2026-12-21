@@ -26,9 +26,8 @@ var _sharpen: ColorRect
 var _contact: MeshInstance3D
 var quality := 1
 var shadows := true          ## sun shadows: on by default, the slow-PC governor turns them off first
-var _fps_acc := 0.0
-var _fps_n := 0
-var _fps_t := -8.0
+var _frame_budget := preload("res://scripts/frame_budget.gd").new()
+var _budget_step := 0
 var _note_t := 0.0
 var _note := ""
 var cam_yaw := 0.0
@@ -926,6 +925,8 @@ func _environment() -> void:
 
 
 func _apply_quality() -> void:
+	_frame_budget.reset()
+	_budget_step = 0
 	_hitch_q = true
 	var vp := get_viewport()
 	env.ssao_enabled = quality >= 1 and not _light()
@@ -5357,21 +5358,20 @@ func _governor(dt: float) -> void:
 	if _gov_hold > 0.0:
 		_gov_hold -= dt
 		return
-	_fps_t += dt
-	if _fps_t < 0.0:
+	var forced := OS.get_cmdline_user_args().has("--govtest") and _note_t <= 0.0 and quality > 0
+	if not _frame_budget.step(dt) and not forced:
 		return
-	# a single long frame is a one-off (a shader or a model seen for the first time), not a slow PC
-	if dt > 0.2:
-		return
-	_fps_acc += 1.0 / maxf(dt, 0.001)
-	_fps_n += 1
-	if _fps_t < 5.0:
-		return
-	var avg := _fps_acc / maxf(_fps_n, 1)
-	_fps_t = 0.0
-	_fps_acc = 0.0
-	_fps_n = 0
-	if avg >= 26.0 and not (OS.get_cmdline_user_args().has("--govtest") and _note_t <= 0.0 and quality > 0):
+	_frame_budget.reset()
+	if not forced and _budget_step < 2:
+		var vp := get_viewport()
+		if _budget_step == 0:
+			# Simplify distant imported meshes first; keeps near objects and 2D UI crisp.
+			vp.mesh_lod_threshold *= 1.4
+		else:
+			# A small 3D reduction before costly shadow/material reconfiguration.
+			vp.scaling_3d_scale = maxf(0.75, vp.scaling_3d_scale * 0.89)
+		_budget_step += 1
+		_gov_hold = 8.0
 		return
 	# each change recompiles the materials on screen, so it is done behind a short notice, with the camera turned
 	# round once so nothing is left to compile in play, and the governor then waits before judging again

@@ -18,7 +18,16 @@ var TREE_RANGE := 260.0
 var BUILDING_RANGE := 1450.0   ## the city-wide building meshes: far enough to see the skyline from the hills
 var PROP_RANGE := 110.0
 
+const REGISTON_APARTMENT_PATH := "res://assets/buildings/registon_apartment.glb"
+# Ordinary exterior lots only; keep banks, homes, missions and storefront interiors.
+const REGISTON_IMPORTED_LOTS := [
+	Vector4i(5, 5, 1, 0), Vector4i(5, 6, 1, 0), Vector4i(5, 6, 1, 1),
+	Vector4i(6, 5, 0, 0), Vector4i(6, 5, 1, 1),
+	Vector4i(6, 6, 0, 1), Vector4i(6, 6, 1, 0),
+	Vector4i(5, 7, 1, 0), Vector4i(6, 7, 0, 1),
+]
 const MODELS := {
+	"registon_apartment": "registon_apartment.glb",
 	"apartment": "modern_apartment_building.glb", "tower": "apartment_tower_block.glb",
 	"villa": "modern_villa_apartment.glb", "office": "modern_office_building.glb",
 	"commercial": "modern_commercial_building.glb", "mall": "modern_shopping_mall.glb",
@@ -212,7 +221,7 @@ func _make_materials() -> void:
 		surface.shader=preload("res://shaders/street_surface.gdshader")
 		surface.set_shader_parameter("stone",_tex("ph_%s_c.jpg"%key))
 		surface.set_shader_parameter("relief",_tex("ph_%s_n.jpg"%key))
-		surface.set_shader_parameter("detail_normal",_tex("asphalt_n.jpg"))
+		surface.set_shader_parameter("detail_normal",_tex("ph_%s_n.jpg"%key))
 		surface.set_shader_parameter("grain",_tex("track_grain.png"))
 		surface.set_shader_parameter("paved",key=="pave")
 		surface.set_shader_parameter("pitch_m",PITCH)
@@ -232,9 +241,9 @@ func _make_materials() -> void:
 	var curb := StandardMaterial3D.new()
 	curb.albedo_color = Color(0.86, 0.86, 0.83)
 	curb.roughness = 0.84
-	curb.albedo_texture = _tex("pave_c.jpg")
+	curb.albedo_texture = _tex("ph_pave_c.jpg")
 	curb.normal_enabled = true
-	curb.normal_texture = _tex("pave_n.jpg")
+	curb.normal_texture = _tex("ph_pave_n.jpg")
 	curb.normal_scale = 0.32
 	curb.uv1_triplanar = true
 	curb.uv1_world_triplanar = true
@@ -714,9 +723,21 @@ func _flush_bushes() -> void:
 func _template(file: String) -> Dictionary:
 	if _templates.has(file):
 		return _templates[file]
-	var scene := load("res://assets/buildings/" + file) as PackedScene
+	var authored := file == MODELS["registon_apartment"]
+	var path := REGISTON_APARTMENT_PATH if authored else "res://assets/buildings/" + file
+	var scene := load(path) as PackedScene if ResourceLoader.exists(path) else null
 	var t := {}
-	if scene:
+	if scene and authored:
+		var inst := scene.instantiate() as Node3D
+		var found := Car._meshes(inst)
+		if found.size() == 1:
+			var part := found[0] as MeshInstance3D
+			# The GLB is authored with a zero origin and all transforms applied.
+			# Use Godot's imported mesh and LODs directly, preserving normal, roughness and albedo maps.
+			if Car._rel_xform(part, inst).is_equal_approx(Transform3D.IDENTITY):
+				t = {"aabb": part.mesh.get_aabb(), "big": part.mesh, "small": null}
+		inst.free()
+	elif scene:
 		var inst := scene.instantiate() as Node3D
 		var box := _scene_aabb(inst)
 		# the model's 13 or so parts are baked into two meshes (big shell, small rooftop bits) with one surface per
@@ -969,6 +990,8 @@ var _gen: BldGen
 func _build_buildings() -> void:
 	_gen = BldGen.new(self, light)
 	var rotations := [0.0, PI / 2.0, PI, PI * 1.5]
+	var imported_ready := not _template(MODELS["registon_apartment"]).is_empty()
+	var upgraded := 0
 	for b in blocks:
 		if b.type == "park" or b.type == "stadium":
 			continue
@@ -997,6 +1020,11 @@ func _build_buildings() -> void:
 						repair_spots.append(lift(Vector3(lx0 + 15.0, ROAD_Y, lz0 - 7.0 if lb == 0 else lz0 + 37.0)))
 					th = {"police": 16.0, "hospital": 25.0, "gas": 15.0}.get(model, 14.0)
 				else:
+					if imported_ready and key in REGISTON_IMPORTED_LOTS:
+						var facing := PI * 0.5 if b.bx < 6 else -PI * 0.5
+						_place_building("registon_apartment", x0, z0, x1, z1, facing, 16.8)
+						upgraded += 1
+						continue
 					var pool: Array = POOLS.get(zone, POOLS.out)
 					model = pool[seed % pool.size()]
 					th = 76.0 + seed % 29 if zone == "down" else (39.0 + seed % 22 if zone == "mid" else 24.0 + seed % 13)
@@ -1006,6 +1034,7 @@ func _build_buildings() -> void:
 						continue
 				_place_building(model, x0, z0, x1, z1, rotations[(seed >> 7) & 3], th, _facade(zone, seed))
 	_gen.flush(BUILDING_RANGE)
+	print("REGISTON authored apartment lots: ", upgraded)
 
 
 # ---------------------------------------------------------------- parks, trees, props
