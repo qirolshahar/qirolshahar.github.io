@@ -15,6 +15,7 @@ var hero: Hero
 var cars: Array[Car] = []
 var car: Car = null           ## the car the player drives, or null on foot
 var cam: Camera3D
+var car_probe: CarProbe   ## the real reflections the cars show (CarProbe)
 var env: Environment
 var sun: DirectionalLight3D
 var hud_speed: Label
@@ -313,6 +314,9 @@ func _ready() -> void:
 	add_child(sound)
 	var t_snd := Time.get_ticks_msec()
 	sound.setup(self)
+	if not _light() and OS.get_environment("CARPROBE") != "0":
+		car_probe = CarProbe.new()
+		add_child(car_probe)
 	radio = Radio.new()
 	add_child(radio)
 	radio.setup(self)
@@ -2035,6 +2039,10 @@ func _process(dt: float) -> void:
 		grade.set_shader_parameter("soft_lights",quality>=1)
 	var _t_sound := Time.get_ticks_usec()
 	sound.step(dt)
+	if car_probe:
+		car_probe.visible = quality >= 1
+		if quality >= 1:
+			car_probe.step(dt, (car.global_position if car else hero.global_position))
 	_pt("sound", _t_sound)
 	radio.step(dt, car != null)
 	voices.step(dt)

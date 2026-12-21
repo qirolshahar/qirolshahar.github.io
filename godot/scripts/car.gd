@@ -280,6 +280,7 @@ static var grip_k := 1.0           ## less grip on wet roads (set by Weather)   
 static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 	for mi in _meshes(root):
 		var m: MeshInstance3D = mi
+		m.layers = CarProbe.CAR_LAYER   # drawn as usual, but left out of the reflections cars show (CarProbe)
 		for s in m.mesh.get_surface_count():
 			var mat := m.mesh.surface_get_material(s)
 			if not (mat is StandardMaterial3D):

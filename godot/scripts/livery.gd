@@ -103,6 +103,7 @@ static func _roof_sign(holder: Node3D, box: AABB) -> void:
 	sign.position = Vector3(box.get_center().x, box.end.y, box.get_center().z - 0.2)
 	holder.add_child(sign)
 	var base := MeshInstance3D.new()
+	base.layers = CarProbe.CAR_LAYER
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.6, 0.26, 0.2)
 	base.mesh = bm
@@ -120,6 +121,7 @@ static func _roof_sign(holder: Node3D, box: AABB) -> void:
 	face.emission_energy_multiplier = 0.35
 	for s in [1.0, -1.0]:
 		var q := MeshInstance3D.new()
+		q.layers = CarProbe.CAR_LAYER
 		var qm := QuadMesh.new()
 		qm.size = Vector2(0.66, 0.36)
 		q.mesh = qm
@@ -200,6 +202,7 @@ static func project(holder: Node3D, model: Node3D, key: String, name: String, c:
 		if am == null:
 			continue
 		var d := MeshInstance3D.new()
+		d.layers = CarProbe.CAR_LAYER
 		d.mesh = am
 		d.material_override = material
 		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
