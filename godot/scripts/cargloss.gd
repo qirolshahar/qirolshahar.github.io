@@ -26,7 +26,7 @@ static func mat() -> ShaderMaterial:
 		_mat.shader = load("res://shaders/car_gloss.gdshader")
 		_mat.set_shader_parameter("city_refl", load("res://textures/env/city_refl.jpg"))
 		# v70: toned well down from v66 (the city showed too brightly in the paint)
-		_mat.set_shader_parameter("strength", 0.78)
+		_mat.set_shader_parameter("strength", 1.0)   # v107: mixed, not added, so it can no longer glare
 		_mat.render_priority = 1
 		set_weather(wetness, cloud_cover)
 	return _mat
