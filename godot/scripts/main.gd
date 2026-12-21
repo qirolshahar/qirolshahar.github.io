@@ -1676,7 +1676,10 @@ func _rainy_night() -> void:
 	daynight.set_mode(time_mode)
 	_refresh_menu()
 
+var _bay_overlay: CanvasLayer
+
 func _unhandled_input(e: InputEvent) -> void:
+	if is_instance_valid(_bay_overlay): return
 	if _boot_building or _lab_transition_busy:
 		return
 	if is_instance_valid(_lab):
@@ -2460,6 +2463,14 @@ func _hud() -> void:
 	box.add_child(actions)
 	resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(resume)
+	var view_z := Button.new()
+	view_z.text = "350Z · Foto-garaj"
+	view_z.pressed.connect(func():
+		if is_instance_valid(_bay_overlay): return
+		_bay_overlay = preload("res://scripts/photo_overlay.gd").new()
+		add_child(_bay_overlay)
+	)
+	actions.add_child(view_z)
 	var lab_tip := Label.new()
 	lab_tip.text = "AVTOPOLIGON · shimoliy chekka"
 	lab_tip.add_theme_color_override("font_color", Color("ffc25e"))

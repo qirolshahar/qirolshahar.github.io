@@ -337,13 +337,18 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 					sm.albedo_color = Color(paint.r * 0.86, paint.g * 0.63, paint.b * 0.49)
 					sm.cull_mode = BaseMaterial3D.CULL_BACK
 					sm.vertex_color_use_as_albedo = true
-					sm.metallic = 0.73
-					sm.roughness = 0.215
+					sm.metallic = 0.56
+					sm.roughness = 0.265
 					sm.clearcoat_roughness = 0.09
 				sm.next_pass = CarGloss.zcoat() if z_car else CarGloss.mat()
 			elif z_car and nm == "Lens_Clear":
 				sm.cull_mode = BaseMaterial3D.CULL_BACK
-				sm.next_pass = CarGloss.glass()
+				sm.next_pass = CarGloss.zglass() if z_car else CarGloss.glass()
+			elif z_car and nm == "Reflector":
+				sm.albedo_color = Color("aab1b7")
+				sm.metallic = 0.81
+				sm.roughness = 0.24
+				sm.vertex_color_use_as_albedo = false
 			elif z_car and nm == "DaylightRing":
 				sm.emission_enabled = true
 				sm.emission = Color(0.83,0.91,1.0)
@@ -378,13 +383,13 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.roughness = 0.91 if nm == "Seat_Fabric" else 0.58
 			elif nm == "Tint_Black":
 				sm.roughness = 0.09
-				sm.next_pass = CarGloss.glass()
+				sm.next_pass = CarGloss.zglass() if z_car else CarGloss.glass()
 			elif nm.contains("Glass") and not nm.contains("Mirror"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				sm.albedo_color = Color(0.038, 0.061, 0.082, 0.65) if z_car else Color(0.1, 0.15, 0.2, 0.42)
 				sm.metallic = 0.2
 				sm.roughness = 0.06
-				sm.next_pass = CarGloss.glass()
+				sm.next_pass = CarGloss.zglass() if z_car else CarGloss.glass()
 			elif nm == "Lamp_White":
 				# headlights: one shared copy of each model's lamp material, lit by DayNight
 				if not _head_cache.has(mat.get_instance_id()):

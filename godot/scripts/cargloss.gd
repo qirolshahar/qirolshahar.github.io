@@ -4,6 +4,7 @@ class_name CarGloss
 
 static var _mat: ShaderMaterial = null
 static var _glass: ShaderMaterial = null
+static var _zglass: ShaderMaterial = null
 static var _zcoat: ShaderMaterial = null
 static var enabled := true
 static var wetness := 0.0
@@ -12,7 +13,7 @@ static var cloud_cover := 0.0
 static func set_weather(wet: float, cloud: float) -> void:
 	wetness = wet
 	cloud_cover = cloud
-	for material in [_mat, _glass, _zcoat]:
+	for material in [_mat, _glass, _zcoat, _zglass]:
 		if material:
 			material.set_shader_parameter("wetness", wet)
 			material.set_shader_parameter("overcast", cloud)
@@ -40,8 +41,20 @@ static func zcoat() -> ShaderMaterial:
 	if not _zcoat:
 		_zcoat = source.duplicate() as ShaderMaterial
 		_zcoat.set_shader_parameter("multi_layer", true)
-		_zcoat.set_shader_parameter("strength", 1.08)
+		_zcoat.set_shader_parameter("city_refl",load("res://textures/env/street.jpg"))
+		_zcoat.set_shader_parameter("strength", 0.97)
 	return _zcoat
+
+
+static func zglass() -> ShaderMaterial:
+	var source := glass()
+	if not source:
+		return null
+	if not _zglass:
+		_zglass = source.duplicate() as ShaderMaterial
+		_zglass.set_shader_parameter("city_refl",load("res://textures/env/street.jpg"))
+		_zglass.set_shader_parameter("strength", 1.18)
+	return _zglass
 
 
 ## the same mirror on the windows, about as faint as on the paint
@@ -59,7 +72,7 @@ static func glass() -> ShaderMaterial:
 
 ## daylight 1 .. night 0 (the street mirrored at night is mostly dark, with the lamps' glow)
 static func set_light(day: float) -> void:
-	for m in [_mat, _glass, _zcoat]:
+	for m in [_mat, _glass, _zcoat, _zglass]:
 		if m:
 			(m as ShaderMaterial).set_shader_parameter("light_k", lerpf(0.32, 1.0, day))
 
@@ -67,7 +80,7 @@ static func set_light(day: float) -> void:
 ## where the player stands (their faint reflection up close; none while driving) and whether they are indoors,
 ## where the cars mirror a plain room, not the city
 static func set_viewer(feet: Vector3, outdoor: bool) -> void:
-	for m in [_mat, _glass, _zcoat]:
+	for m in [_mat, _glass, _zcoat, _zglass]:
 		if m:
 			(m as ShaderMaterial).set_shader_parameter("viewer", feet)
 			(m as ShaderMaterial).set_shader_parameter("outdoor", 1.0 if outdoor else 0.0)
