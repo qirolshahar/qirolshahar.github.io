@@ -21,6 +21,8 @@ uniform bool platen;
 uniform vec2 press_bounds=vec2(0.0,100.0);
 varying float crease;
 uniform bool paint;
+uniform bool gentra_front_detail;
+varying float front_sheet_fold;
 uniform bool plate;
 uniform bool lamp;
 uniform vec2 lamp_power = vec2(1.0);
@@ -104,6 +106,7 @@ varying float depth_front;
 void vertex(){
 	vec3 p=(to_body*vec4(VERTEX,1.0)).xyz;
 	rest=p;
+	front_sheet_fold=0.0;
 	rest_n=normalize((to_body*vec4(NORMAL,0.0)).xyz);
 	if(caged){
 	// The lattice carries the gross shape. Plastic strain adds the sheet
@@ -141,6 +144,19 @@ void vertex(){
 		q.x-=wrap*clamp((p.x-(nose-1.3))/1.3,0.0,1.0);
 		s=max(s,clamp(wrap*2.0,0.0,1.0)*step(nose-1.3,p.x));
 	}
+	// Separate the bonnet skin from the two wing skins. These are rest-space
+	// masks in the Gentra model, not collision volumes. The existing solved
+	// field still sets intrusion; only motion normal to each sheet is added.
+	float gn=clamp((p.x-0.45*nose)/(0.55*nose),0.0,1.0);
+	float gz=abs(p.z);
+	float bonnet=paint && gentra_front_detail
+		? smoothstep(0.05,0.31,gn)*(1.0-smoothstep(0.87,1.0,gn))
+			*smoothstep(0.39,0.51,p.y/roof)*(1.0-smoothstep(0.45,0.60,gz)) : 0.0;
+	float wing=paint && gentra_front_detail
+		? smoothstep(0.00,0.30,gn)*(1.0-smoothstep(0.84,1.0,gn))
+			*smoothstep(0.48,0.73,gz)*smoothstep(0.28,0.45,p.y/roof)
+			*(1.0-smoothstep(0.57,0.71,p.y/roof)) : 0.0;
+	float panel=max(bonnet,wing);
 	// Accordion folds: a member shortened to ratio r keeps its sheet
 	// length, so the panel folds out of plane with an amplitude of about
 	// (wavelength/pi)*sqrt(1-r*r). Folds run across the shortened axis.
@@ -152,7 +168,7 @@ void vertex(){
 		float fy=sin(6.2832*p.y/0.13+1.3*sin(3.7*p.x+2.1*p.z));
 		float fz=sin(6.2832*p.z/0.15+1.4*sin(2.9*p.x+3.1*p.y));
 		vec3 a=0.048*sqrt(clamp(1.0-r*r,0.0,1.0));
-		q+=nb*(a.x*fx+a.y*fy+a.z*fz);
+		q+=nb*(a.x*fx+a.y*fy+a.z*fz)*(1.0-0.82*panel);
 		crease=max(crease,clamp(dot(a,vec3(abs(fx),abs(fy),abs(fz)))*14.0,0.0,1.0));
 	}
 	// Deep strokes fold the sheet harder than shallow ones.
@@ -164,7 +180,24 @@ void vertex(){
 	// and rises into a ridge across the car.
 	float lid=smoothstep(0.42,0.62,p.y/roof)*smoothstep(0.25,0.7,abs(p.x)/nose);
 	float ridge=1.0-smoothstep(0.0,0.5,abs(p.x-sign(p.x)*0.55*nose+0.15*p.z*p.z));
-	q.y+=lid*deep*(0.20*ridge+0.05*pleat);
+	q.y+=lid*deep*(0.20*ridge+0.05*pleat)*(1.0-0.67*bonnet);
+	if(panel>0.0){
+		// Derive the shape from the near rail versus centre stroke. Keep
+		// one main hard crease and a broader return, not a sinusoidal wave.
+		float center_pull=-cage_at(vec3(p.x,p.y,0.0)).x;
+		float rail_diff=clamp(-c.x-center_pull,-0.42,0.42);
+		float load=smoothstep(0.035,0.62,max(-c.x,0.0))*(0.40+0.60*s);
+		float line=gn-(0.51+0.10*p.z+0.12*gz*gz+0.26*rail_diff);
+		float crown=1.0-smoothstep(0.018,0.26,abs(line));
+		float return_fold=1.0-smoothstep(0.04,0.25,abs(line+0.28));
+		float fline=gn-0.46-0.34*(p.y-0.55)-0.20*rail_diff;
+		float edge=1.0-smoothstep(0.008,0.20,abs(fline));
+		q.y+=bonnet*load*(0.32*crown-0.077*return_fold);
+		q.z+=sign(p.z)*wing*load*(0.138*edge-0.059*return_fold);
+		q.y+=wing*load*0.094*edge;
+		q.x-=load*(0.048*bonnet*crown+0.023*wing*edge);
+		front_sheet_fold=load*max(bonnet*crown,wing*edge);
+	}
 	depth_front=s;
 	crease=max(crease,clamp(amp*(0.55+0.45*abs(hinge)),0.0,1.0));
 	strain=clamp(1.15*s*(0.35+0.65*moved),0.0,1.0);
@@ -312,7 +345,7 @@ void fragment(){
 	vec3 face=cross(dFdx(VERTEX),dFdy(VERTEX));
 	face=face/max(0.00000001,length(face));
 	if(dot(face,NORMAL)<0.0)face=-face;
-	NORMAL=normalize(mix(NORMAL,face,strain*0.82));
+	NORMAL=normalize(mix(NORMAL,face,max(strain*0.82,0.97*smoothstep(0.02,0.30,front_sheet_fold))));
 	// Fine paint texture and torn clear coat follow the rest surface.
 	vec2 chip_uv=local_uv*vec2(8.6,17.0);
 	float flake=texture(grain,chip_uv).r;
@@ -381,7 +414,11 @@ void fragment(){
 		METALLIC=mix(METALLIC,0.72,abrasion*(1.0-cut));
 		ROUGHNESS=mix(ROUGHNESS,0.54,scuff*0.62);
 	}
-	EMISSION=env*coat*(1.0-0.85*strain-0.12*dirt)+vec3(0.49,0.60,0.63)*split;
+	// A crease turns its reflection; it does not lose all its paint. Keep
+	// a restrained coat on the folded sheet and dull only the scuffed edges.
+	float sheet_coat=front_sheet_fold*(1.0-scuff)*0.30;
+	CLEARCOAT=max(CLEARCOAT,sheet_coat);
+	EMISSION=env*coat*(1.0-0.85*strain-0.12*dirt+sheet_coat)+vec3(0.49,0.60,0.63)*split;
 	if(projector){
 		// The Gentra GLB uses a smoked outer cover over recessed lamps.
 		// Resolve the reflector bowls on that cover in rest coordinates.

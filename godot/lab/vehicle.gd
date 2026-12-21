@@ -54,6 +54,8 @@ var cage_from := Vector3.ZERO
 var cage_step := Vector3.ONE
 var body: Node3D
 var materials: Array[ShaderMaterial] = []
+# Can be disabled by the repeatable in-engine visual comparison tool.
+var gentra_front_detail_enabled := true
 var wheels := []
 var doors := []
 var roof := 1.0
@@ -305,6 +307,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	# A drop on the wheels collapses the floor under an intact cabin. That
 	# load case keeps its measured floor profile; the cage takes the rest.
 	var use_cage:=caged and underside<=0.0
+	var front_detail:bool=gentra_front_detail_enabled and car_id==0 and s.mode==1 and not duplicate_car and not press
 	if caged:
 		for mat in materials: mat.set_shader_parameter("caged",use_cage)
 	if use_cage:
@@ -328,6 +331,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	for mat in materials:
 		mat.set_shader_parameter("recovery",s.get("recovery",0.0) if not duplicate_car else 0.0)
 		mat.set_shader_parameter("localized",not shade_depths.is_empty())
+		mat.set_shader_parameter("gentra_front_detail",front_detail)
 		if not shade_depths.is_empty():mat.set_shader_parameter("post_depth",shade_depths)
 		mat.set_shader_parameter("floor_crush",shade_floor)
 		mat.set_shader_parameter("crush",shade_d)
@@ -399,6 +403,8 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		if item[2] and field.is_empty(): hub.position.x-=local_depth*0.61
 		if field.is_empty(): hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
 		hub.rotation=Vector3((d.z*0.7+local_depth*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,0.0)
+		var hinge_lean:=0.0
+		var hinge_toe:=0.0
 		if not field.is_empty():
 			# The hub rides on the lattice at its knuckle: pushed back with
 			# the rails, tilted by the arch it sits in.
@@ -412,6 +418,15 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 				var lip:=Soft.at(_net,Vector3(base.x,base.y+0.36,base.z),net_box[0],net_box[1])
 				knuckle.x=minf(knuckle.x,0.5*(hub_d.x+lip.x))
 				knuckle.z=0.5*(knuckle.z+hub_d.z)
+				if front_detail:
+					# The top of the arch and the inboard carrier can fold in
+					# different directions. Use their relative movement, not
+					# a damage percentage shared by both front wheels.
+					var inner:=Soft.at(_net,base+Vector3(0,0,-signf(base.z)*0.21),net_box[0],net_box[1])
+					var wheel_load:=smoothstep(0.035,0.45,maxf(-hub_d.x,-lip.x))
+					hinge_lean=clampf((lip.z-hub_d.z)*2.0,-0.23,0.23)*wheel_load
+					hinge_toe=clampf((hub_d.x-inner.x)*signf(base.z)*3.0,-0.27,0.27)*wheel_load
+					hub.position.y+=clampf(hub_d.y,-0.055,0.075)*wheel_load
 			hub.position+=Vector3(knuckle.x,0.0,knuckle.z*0.7)
 			if item[2]:
 				# The wheel cannot stand ahead of the crushed nose: the face
@@ -429,6 +444,9 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			hub.rotation.x=outward*bind*0.26
 			hub.rotation.y=outward*bind*0.34
 			hub.scale.x*=1.0-0.19*bind
+		if front_detail and item[2] and not released:
+			hub.rotation.x=clampf(hub.rotation.x+hinge_lean,-0.50,0.50)
+			hub.rotation.y=clampf(hub.rotation.y+hinge_toe,-0.50,0.50)
 		if underside>0:hub.rotation.x=signf(base.z)*smoothstep(0.06,0.67,underside)*0.37
 		if released:
 			detached=true
