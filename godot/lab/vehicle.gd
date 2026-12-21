@@ -130,6 +130,8 @@ func build(id: int,serial:=0) -> void:
 		var part_name:=String(part.name)
 		if id==0 and part_name=="Body" and part is MeshInstance3D:
 			part.mesh=Parts.omit(part.mesh,"Tire")
+		if part_name.begins_with("ZC_W_"):
+			continue
 		if part_name.begins_with("W_"):
 			var original: Transform3D=Car._rel_xform(part,pivot)
 			var hub:=Node3D.new()
@@ -141,6 +143,11 @@ func build(id: int,serial:=0) -> void:
 			var spinner:=Node3D.new()
 			var tyres:Array[ShaderMaterial]=[]
 			hub.add_child(spinner)
+			var clamp_mesh:=body.get_node_or_null("ZC_"+part_name) as Node3D
+			if clamp_mesh:
+				clamp_mesh.owner=null
+				clamp_mesh.reparent(hub,false)
+				clamp_mesh.transform=Transform3D(original.basis, Vector3.ZERO)
 			part.reparent(spinner,false)
 			part.transform=Transform3D(original.basis,Vector3.ZERO)
 			if id==0 and part is MeshInstance3D:

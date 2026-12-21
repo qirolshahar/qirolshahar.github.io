@@ -31,6 +31,7 @@ static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glo
 static var head_mats: Array = []        ## every headlight material, lit together at dusk
 static var _head_cache := {}
 var _shadow := true
+var _uprights: Array[Node3D] = []
 var _footprint: MeshInstance3D
 ## the driver's door (the model's D_L), swung on its hinge: 0 shut .. 1 open
 var door_open := 0.0
@@ -139,6 +140,13 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		(wn as Node3D).position = Vector3.ZERO
 		(wn as Node3D).rotation = Vector3(0, -PI / 2.0, 0)
 		_wheels.append(vw)
+		var clamp_mesh := model.get_node_or_null("ZC_" + str(wn.name)) as Node3D
+		if clamp_mesh:
+			clamp_mesh.owner = null
+			clamp_mesh.reparent(self, false)
+			clamp_mesh.position = centre
+			clamp_mesh.rotation.y = -PI * 0.5
+			_uprights.append(clamp_mesh)
 		ground = minf(ground, centre.y - radius)
 	roof = box.end.y
 	floor_y = ground
@@ -322,11 +330,15 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.clearcoat = 0.8
 				sm.clearcoat_roughness = 0.1
 				if z_car and painted:
-					sm.albedo_color = Color(paint.r * 0.89, paint.g * 0.76, paint.b * 0.72)
-					sm.metallic = 0.54
+					sm.albedo_color = Color(paint.r * 0.83, paint.g * 0.64, paint.b * 0.50)
+					sm.cull_mode = BaseMaterial3D.CULL_BACK
+					sm.metallic = 0.64
 					sm.roughness = 0.245
 					sm.clearcoat_roughness = 0.14
 				sm.next_pass = CarGloss.mat()
+			elif z_car and nm == "Lens_Clear":
+				sm.cull_mode = BaseMaterial3D.CULL_BACK
+				sm.next_pass = CarGloss.glass()
 			elif nm == "Tire":
 				sm.metallic = 0.0
 				sm.metallic_specular = 0.24
@@ -696,6 +708,12 @@ static func _puff_tex() -> Texture2D:
 
 ## Keep the shade attached to the road as the suspension moves.
 func update_footprint() -> void:
+	# Follow suspension and steering, never the spin of the tyre.
+	if not _uprights.is_empty() and _uprights.size() == _wheels.size():
+		for i in _uprights.size():
+			var wheel := _wheels[i]
+			_uprights[i].position = wheel.get_meta("axle_local") if freeze else wheel.position
+			_uprights[i].rotation.y = -PI * 0.5 + wheel.steering
 	if not _footprint:
 		return
 	if freeze:

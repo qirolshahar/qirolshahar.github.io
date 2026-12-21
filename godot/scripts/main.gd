@@ -935,7 +935,7 @@ func _environment() -> void:
 	sun.light_color = Color(1.0, 0.93, 0.8)
 	sun.directional_shadow_max_distance = 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_bias = 0.115 if _light() else 0.04
+	sun.shadow_bias = 0.24 if _light() else 0.04
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 0.8
 	add_child(sun)
@@ -990,7 +990,7 @@ func _apply_quality() -> void:
 		_sharpen.visible = true
 		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.42, 0.32, 0.29, 0.25, 0.22][quality])
 	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8, 0.4][quality]
-	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
+	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], quality == 0)
 	if cam:
 		cam.far = [600.0, 850.0, 1100.0, 1500.0, 2000.0][quality]
 	_save_settings()

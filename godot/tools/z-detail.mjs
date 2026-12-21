@@ -11,6 +11,7 @@ export function detailZ(doc){
  const alloy=mat('Forged',[.195,.209,.224],.76,.235);
  const edge=mat('Machined',[.68,.72,.75],.77,.16);
  const dark=mat('Graphite',[.021,.026,.031],.54,.34);
+ const red=mat('CaliperRed',[.60,.016,.005],.26,.25);
  const rotor=mat('Brake_Disc',[.235,.215,.19],.76,.4);
  const optic=mat('Projector',[.026,.068,.115],.44,.092);
  const bulb=root.listMaterials().find(m=>m.getName()==='Lamp_White');
@@ -95,8 +96,34 @@ export function detailZ(doc){
   for(const h of [-.011,.011])quad(edge,[-.016,h-.002,.133],[.016,h-.002,.133],[.016,h+.002,.133],[-.016,h+.002,.133],side);
   quad(edge,[-.016,-.01,.133],[-.01,-.01,.133],[.016,.01,.133],[.01,.01,.133],side);
   finish(wheel);
+  // The non-rotating caliper is mounted on the upright, separate from the rotor.
+  const clamp=doc.createMesh('Upright_'+side);
+  parts=new Map();
+  const section=(a,r,z)=>[-cos(a)*r,sin(a)*r,z];
+  for(let i=0;i<12;i++){
+   const a=(i-6)*.082,b=a+.082;
+   const ring=t=>{
+    const end=Math.max(0,Math.abs(t)-.32);
+    const h=.107-end*.064;
+    return [[.135+end*.11,.065],[.219-end*.08,.065],[.219-end*.08,h-.012],[.211-end*.08,h],[.146+end*.1,h],[.135+end*.11,h-.012]].map(([r,z])=>section(t,r,z));
+   };
+   const l=ring(a),r=ring(b);
+   for(let j=0;j<6;j++){
+    const k=(j+1)%6;
+    quad(red,l[j],r[j],r[k],l[k],side);
+   }
+   if(!i||i===11){
+    const q=i? r:l;
+    quad(red,q[0],q[1],q[2],q[5],side);
+    quad(red,q[5],q[2],q[3],q[4],side);
+   }
+  }
+  for(const h of [-.055,.055])turn(dark,[[.008,0],[0,0]],10,-.176,h,.108,side);
+  finish(clamp);
+
   for(const node of root.listNodes().filter(n=>n.getName().startsWith('W_')&&n.getTranslation()[2]*side>0)){
    const old=node.getMesh();node.setMesh(wheel);old.dispose();
+   root.listScenes()[0].addChild(doc.createNode('ZC_'+node.getName()).setTranslation(node.getTranslation()).setMesh(clamp));
   }
  }
  parts=new Map();
@@ -111,9 +138,45 @@ export function detailZ(doc){
    lamp(optic,profile([[.71,.015],[.55,.19],[.36,.267],[0,.318]]),x,y,z);
    lamp(edge,profile([[.16,0],[0,0]]),x+r*.29,y+r*.22,z-r*.16,12);
   }
+  // Thin stepped reflector inside the lamp housing.
+  lamp(edge,[[.064,-.034],[.061,-.008],[.057,-.003],[.054,-.011]],1.749,.721,.654,44);
   for(let i=0;i<5;i++)lamp(edge,[[.004,0],[0,.003]],1.779,.662,.602+i*.021,10);
  }
  finish(body);
+ // Trace actual open edges in the lens and door meshes. Weld positions
+ // for edge counting so that hard normals do not produce false seams.
+ function gasket(mesh,name,radius){
+  const prim=mesh.listPrimitives().find(p=>p.getMaterial().getName()===name);
+  const p=prim.getAttribute('POSITION').getArray(),ix=prim.getIndices().getArray();
+  const points=[],keys=[],links=new Map();
+  for(let i=0;i<p.length;i+=3){
+   const pt=Array.from(p.slice(i,i+3));points.push(pt);
+   keys.push(pt.map(c=>Math.round(10000*c)).join(','));
+  }
+  for(let i=0;i<ix.length;i+=3)for(let j=0;j<3;j++){
+   const a=ix[i+j],b=ix[i+(j+1)%3],key=[keys[a],keys[b]].sort().join('|');
+   if(links.has(key))links.set(key,null);else links.set(key,[points[a],points[b]]);
+  }
+  parts=new Map();
+  for(const pair of links.values()){
+   if(!pair)continue;
+   const [a,b]=pair,d=b.map((e,i)=>e-a[i]),len=hypot(...d);
+   if(len<.004)continue;
+   const [x,y,z]=d.map(t=>t/len);
+   const h=hypot(x,y);
+   const u=h>.001?[-y/h,x/h,0]:[1,0,0];
+   const v=[-z*u[1],z*u[0],x*u[1]-y*u[0]];
+   const pt=(q,t)=>q.map((e,i)=>e+radius*(cos(t)*u[i]+sin(t)*v[i]));
+   for(let j=0;j<5;j++){
+    const t=j*tau/5,k=(j+1)*tau/5;
+    quad(dark,pt(a,t),pt(a,k),pt(b,k),pt(b,t),1);
+   }
+  }
+  finish(mesh);
+ }
+ gasket(body,'Lens_Clear',.0031);
+ for(const n of root.listNodes())if(['D_L','D_R'].includes(n.getName()))gasket(n.getMesh(),'Body',.0025);
+
  for(const m of root.listMaterials()){
   switch(m.getName()){
    case 'Lens_Clear':m.setBaseColorFactor([.022,.036,.047,.12]).setRoughnessFactor(.076);break;
