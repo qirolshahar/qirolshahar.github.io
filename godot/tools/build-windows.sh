@@ -8,5 +8,6 @@ node tools/prep.mjs
 mkdir -p build
 "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
 "$GODOT" --headless --path . -- --selftest | grep SELFTEST
+"$GODOT" --headless --path . --script res://tools/test_350z_hd.gd
 "$GODOT" --headless --path . --export-release "Windows Desktop" build/QirolShahar.exe
 ls -la build

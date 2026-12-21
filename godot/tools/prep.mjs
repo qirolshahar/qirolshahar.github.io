@@ -12,7 +12,10 @@ const jobs=[];
 const add=(rel,dst)=>jobs.push([best(rel),path.join(OUT,dst||rel.replace(/^assets\//,''))]);
 const list=d=>fs.readdirSync(path.join(R,d)).filter(f=>!f.startsWith('.'));
 for(const f of list('assets/models/modern-city'))if(f.endsWith('.glb'))add('assets/models/modern-city/'+f,'buildings/'+f);
-for(const f of list('assets/vehicles/openx'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/vehicles/openx',f),path.join(OUT,'vehicles',f)]);
+for(const f of list('assets/vehicles/openx'))if(f.endsWith('.glb')){
+  const native=path.join(G,'models','vehicles',f);
+  jobs.push([fs.existsSync(native)?native:path.join(R,'assets/vehicles/openx',f),path.join(OUT,'vehicles',f)]);
+}
 for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+f,'people/'+f);
 /* pedestrians: standard-resolution crowd for Compatibility, HD for Forward+ */
 for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
