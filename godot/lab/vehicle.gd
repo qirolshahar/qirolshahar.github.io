@@ -345,7 +345,9 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	if not airbags.is_empty():
 		var parts:Dictionary=s.get("parts",{})
 		var age:=-1.0
-		if parts.has("airbag") and not duplicate_car:age=s.t-float(parts.airbag.time)
+		# Keep the internal impact event for glass physics, not the bag mesh in F8.
+		if s.mode != 1 and parts.has("airbag") and not duplicate_car:
+			age=s.t-float(parts.airbag.time)
 		var k:=_inflate(age)
 		for bag in airbags:
 			var m:MeshInstance3D=bag[0]

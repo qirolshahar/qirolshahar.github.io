@@ -465,7 +465,9 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 		var lines:=[]
 		var order:=[]
 		var parts:Dictionary=s.get("parts",{})
-		for key in parts:order.append([float(parts[key].time),key])
+		for key in parts:
+			if key == "airbag" and s.mode == 1 and s.car == 0:continue
+			order.append([float(parts[key].time),key])
 		order.sort()
 		for item in order:
 			if item[0]>s.t:continue
