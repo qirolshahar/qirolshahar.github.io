@@ -19,6 +19,7 @@ var root:Control
 var picture:TextureRect
 var yard:Yard
 var d:D
+var comparison_d:D
 var history:Array=[]
 var cursor:=0
 var carry:=0.0
@@ -31,6 +32,11 @@ var speed:=300
 var height_m:=300
 var world:=1
 var number:=5
+var rail_models:=PackedInt32Array()
+var compare_enabled:=false
+var compare_car:=1
+var compare_same:=true
+var compare_speed:=110
 var payload:=0
 var padded:=false
 var pole:=0
@@ -40,6 +46,16 @@ var panel:PanelContainer
 var config:VBoxContainer
 var mode_box:OptionButton
 var vehicle_box:OptionButton
+var vehicle_title:Label
+var rail_panel:VBoxContainer
+var rail_slots:Array[OptionButton]=[]
+var compare_box:OptionButton
+var compare_panel:VBoxContainer
+var compare_selector:OptionButton
+var compare_lock:CheckButton
+var compare_speed_row:VBoxContainer
+var compare_speed_title:Label
+var compare_slider:HSlider
 var extra:OptionButton
 var drop_side:OptionButton
 var roof_first:=false
@@ -87,6 +103,17 @@ func _ready() -> void:
 	selected=clampi(int(board.get_value("setup","test",0)),0,D.NAMES.size()-1)
 	car=clampi(int(board.get_value("setup","car",0)),0,D.CARS.size()-1)
 	speed=D.DEFAULT[selected]
+	number=clampi(int(board.get_value("setup","rail_count",5)),1,D.TRAIN_MAX_CARS)
+	rail_models.resize(D.TRAIN_MAX_CARS)
+	rail_models.fill(-1)
+	var saved_roster:Variant=board.get_value("setup","rail_models",PackedInt32Array())
+	if saved_roster is PackedInt32Array:
+		for i in mini(saved_roster.size(),rail_models.size()):
+			rail_models[i]=clampi(saved_roster[i],-1,D.CARS.size()-1)
+	compare_enabled=bool(board.get_value("setup","compare_enabled",false))
+	compare_car=clampi(int(board.get_value("setup","compare_car",1)),0,D.CARS.size()-1)
+	compare_same=bool(board.get_value("setup","compare_same",true))
+	compare_speed=clampi(int(board.get_value("setup","compare_speed",110)),20,1000)
 	root=Control.new()
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -158,7 +185,7 @@ func _ui() -> void:
 	for i in D.NAMES.size():modes.append("%02d   %s" % [i+1,D.NAMES[i]])
 	mode_box=choices(config,modes)
 	mode_box.item_selected.connect(_select)
-	label(config,"AVTOMOBIL   /   %d MODEL" % D.CARS.size(),12,CYAN)
+	vehicle_title=label(config,"AVTOMOBIL   /   %d MODEL" % D.CARS.size(),12,CYAN)
 	var cars: Array=[]
 	for row in D.CARS:cars.append(row[0]+"   ·   "+str(int(row[2]))+" kg")
 	vehicle_box=choices(config,cars)
@@ -180,6 +207,7 @@ func _ui() -> void:
 			_record_label())
 	extra=choices(config,[])
 	extra.item_selected.connect(_extra)
+	_setup_roster_controls(cars)
 	drop_side=choices(config,["G‘ildirak bilan tushish","Tom bilan tushish"])
 	drop_side.item_selected.connect(func(i:int):roof_first=i==1;_setup())
 	var masses:=choices(config,["Qo‘shimcha yuk   0 kg","Qo‘shimcha yuk   100 kg","Qo‘shimcha yuk   250 kg","Qo‘shimcha yuk   500 kg"])
@@ -189,7 +217,7 @@ func _ui() -> void:
 	var start:=button(config,"▶   BOSHLASH     ·     ENTER",_run)
 	start.add_theme_color_override("font_color",GOLD)
 	button(config,"●   Boshlash va 9:16 yozish",_capture)
-	button(config,"Shaharga qaytish   ·   F8",_quit)
+	button(config,"Shaharga qaytish",_quit)
 	var note:=label(config,"W / S  Gaz va tormoz     A / D  Burilish\nC  Kamera   H  Yozuvlar   Space  Sekinlatish\nNatijalar taxminiy. Zavod sinovi emas.",13,DIM)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var credit:=label(config,"Automotive Two Post Lift · j_soundeffects\nfreesound.org/s/863975 · CC BY 4.0\ncreativecommons.org/licenses/by/4.0/\nOvoz qisqartirildi va qayta ishlandi.",12,DIM)
@@ -205,7 +233,7 @@ func _ui() -> void:
 	movie_btn=button(footer,"Video  V",_capture)
 	csv_btn=button(footer,"CSV",_csv)
 	button(footer,"HUD  H",_toggle_hud)
-	button(footer,"F8  Shahar",_quit)
+	button(footer,"Shaharga qaytish",_quit)
 	banner=label(root,"",15,DIM)
 	report=label(root,"",17,LIGHT)
 	report.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -299,6 +327,64 @@ func _layout() -> void:
 	notice.position=Vector2(6,size.y-136)
 	notice.size=Vector2(size.x-12,60)
 
+func _setup_roster_controls(cars: Array) -> void:
+	rail_panel=VBoxContainer.new()
+	config.add_child(rail_panel)
+	label(rail_panel,"QATOR TARKIBI",12,CYAN)
+	var lead_caption:=label(rail_panel,"1-o‘rin: yuqoridagi avtomobil",13,DIM)
+	lead_caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	for slot in range(1,D.TRAIN_MAX_CARS):
+		var row:=HBoxContainer.new()
+		rail_panel.add_child(row)
+		var index_label:=label(row,"%02d" % (slot+1),14,GOLD)
+		index_label.custom_minimum_size.x=28.0
+		var picker:=choices(row,["1-o‘rindagi model"]+cars)
+		picker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		picker.item_selected.connect(_set_rail_model.bind(slot))
+		rail_slots.append(picker)
+	compare_box=choices(config,["Bitta avtomobil","Ikki avtomobil · solishtirish"])
+	compare_box.item_selected.connect(func(i:int):
+		compare_enabled=i==1
+		_setup())
+	compare_panel=VBoxContainer.new()
+	config.add_child(compare_panel)
+	label(compare_panel,"B  /  IKKINCHI AVTOMOBIL",12,CYAN)
+	compare_selector=choices(compare_panel,cars)
+	compare_selector.item_selected.connect(func(i:int):
+		compare_car=i
+		_setup())
+	compare_lock=CheckButton.new()
+	compare_lock.text="Ikkalasiga bir xil tezlik"
+	compare_lock.focus_mode=Control.FOCUS_NONE
+	compare_panel.add_child(compare_lock)
+	compare_lock.toggled.connect(func(enabled:bool):
+		if block_ui:return
+		compare_same=enabled
+		compare_speed_row.visible=not enabled
+		_speed_label()
+		_record_label())
+	compare_speed_row=VBoxContainer.new()
+	compare_panel.add_child(compare_speed_row)
+	compare_speed_title=label(compare_speed_row,"",15,LIGHT)
+	compare_slider=HSlider.new()
+	compare_slider.min_value=20.0
+	compare_slider.max_value=1000.0
+	compare_slider.step=1.0
+	compare_slider.focus_mode=Control.FOCUS_NONE
+	compare_speed_row.add_child(compare_slider)
+	compare_slider.value_changed.connect(func(v:float):
+		if block_ui:return
+		compare_speed=int(v)
+		_speed_label()
+		_record_label())
+
+func _set_rail_model(model_item: int, slot: int) -> void:
+	rail_models[slot]=model_item-1
+	_setup()
+
+func _is_comparison() -> bool:
+	return selected==1 and compare_enabled
+
 func _select(i:int) -> void:
 	selected=i
 	speed=D.DEFAULT[i]
@@ -316,35 +402,66 @@ func _extra(i:int) -> void:
 	_setup()
 
 func _speed_label() -> void:
-	speed_title.text=("Lenta" if selected==2 else ("Poyezd" if selected==7 else "Boshlang‘ich tezlik"))+"   %d km/soat" % speed
+
+	var name_ := "Lenta" if selected==2 else ("Poyezd" if selected==7 else "Boshlang‘ich tezlik")
+	if _is_comparison():
+		name_="A va B" if compare_same else "A  /  Tezlik"
+	speed_title.text=name_+"   %d km/soat" % speed
+	compare_speed_title.text="B  /  Tezlik   %d km/soat" % compare_speed
 
 func _record_label() -> void:
 	last_key="%d_%d_%d_%d_%d_%d_%d_%d" % [selected,car,speed,payload,height_m if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,grip if selected in [14,15] else 0]
 	if selected==4:last_key+="_roof" if roof_first else "_wheels"
-	if selected==1 and pole>0:last_key+="_post%d"%pole
-	if selected==1 and padded:last_key+="_pad"
+
+	if _is_comparison():
+		last_key+="_pair_%d_%d" % [compare_car,speed if compare_same else compare_speed]
+	else:
+		if selected==1 and pole>0:last_key+="_post%d"%pole
+		if selected==1 and padded:last_key+="_pad"
+	if selected==7:
+		var models:=PackedStringArray()
+		var mixed:=false
+		for i in range(1,number):
+			var model:=rail_models[i] if rail_models[i]>=0 else car
+			models.append(str(model))
+			mixed=mixed or model!=car
+		if mixed:last_key+="_row_"+",".join(models)
 	var value:String=str(board.get_value("records",last_key,"—"))
 	record.text="Shaxsiy rekord    "+value
 
 func _reset_sim() -> void:
 	d=D.new(selected,car,speed,height_m,world,number)
+
 	d.inverted=selected==4 and roof_first
 	d.mass+=payload
-	d.padded=selected==1 and padded
-	if selected==1:d.configure_post(pole)
+	var compare:=_is_comparison()
+	d.padded=selected==1 and padded and not compare
+	if selected==1:d.configure_post(0 if compare else pole)
+	if selected==7:d.configure_rail(rail_models)
+	comparison_d=null
+	if compare:
+		comparison_d=D.new(1,compare_car,speed if compare_same else compare_speed)
+		comparison_d.mass+=payload
+		comparison_d.configure_post(0)
 	if selected in [14,15]:d.mu=grip/1000.0
 	if yard:yard.free()
 	yard=Yard.new()
 	view.add_child(yard)
-	yard.build(d)
+	yard.build(d,compare_car if comparison_d!=null else -1)
 	yard.camera_mode=camera
 	yard.portrait=portrait
 	history.clear()
-	history.append(d.sample())
+	history.append(_snapshot())
 	cursor=0
 	carry=0
 	manual_slow=false
 	audio.stop()
+
+func _snapshot() -> Dictionary:
+	var frame:=d.sample()
+	if comparison_d!=null:
+		frame["comparison"]=comparison_d.sample()
+	return frame
 
 func _setup() -> void:
 	if exporting:return
@@ -360,6 +477,18 @@ func _setup() -> void:
 	block_ui=true
 	mode_box.select(selected)
 	vehicle_box.select(car)
+	vehicle_title.text=("1-O‘RIN  /  AVTOMOBIL" if selected==7 else ("A  /  AVTOMOBIL" if _is_comparison() else "AVTOMOBIL   /   %d MODEL" % D.CARS.size()))
+	rail_panel.visible=selected==7
+	for i in rail_slots.size():
+		(rail_slots[i].get_parent() as Control).visible=i+1<number
+		rail_slots[i].select(rail_models[i+1]+1)
+	compare_box.visible=selected==1
+	compare_box.select(1 if compare_enabled else 0)
+	compare_panel.visible=_is_comparison()
+	compare_selector.select(compare_car)
+	compare_lock.button_pressed=compare_same
+	compare_speed_row.visible=not compare_same
+	compare_slider.value=compare_speed
 	info.text=("%s  ·  %.2f m  ·  %.2f m baza\n"%[{"ds8":"Dizel","ev":"Elektr"}.get(D.ENGINES[car],"Benzin"),D.CARS[car][4],D.CARS[car][3]])+D.HINT[selected]+("   B — kabina" if selected==7 else "")
 	slider.step=1 if selected==1 else 5
 	slider.max_value=500 if selected==7 else (35 if selected==6 else 1000)
@@ -371,7 +500,7 @@ func _setup() -> void:
 	extra.clear()
 	drop_side.visible=selected==4
 	drop_side.select(1 if roof_first else 0)
-	extra.visible=selected in [1,4,7,14,15,17]
+	extra.visible=selected in [1,4,7,14,15,17] and not _is_comparison()
 	if selected==1:
 		extra.add_item("Qattiq beton")
 		extra.add_item("Zarba yutuvchi to‘siq   ·   80 sm")
@@ -406,6 +535,12 @@ func _run() -> void:
 	_record_label()
 	board.set_value("setup","test",selected)
 	board.set_value("setup","car",car)
+	board.set_value("setup","rail_count",number)
+	board.set_value("setup","rail_models",rail_models)
+	board.set_value("setup","compare_enabled",compare_enabled)
+	board.set_value("setup","compare_car",compare_car)
+	board.set_value("setup","compare_same",compare_same)
+	board.set_value("setup","compare_speed",compare_speed)
 	board.save(SAVE)
 	_reset_sim()
 	_layout()
@@ -433,6 +568,9 @@ func _finish() -> void:
 		report.text+="\nTo‘siq  %.0f mm  /  %.1f kJ     Kuzov  %.0f mm"%[d.pad_x*1000,d.pad_j/1000,d.crush.x*1000]
 	if selected==1 and d.contact_ticks>0:
 		report.text+="\nKontakt %.1f ms    /    Impuls %.2f kN·s"%[1000.0*d.contact_ticks/(D.HZ*D.SUB),d.contact_impulse/1000.0]
+	if comparison_d!=null:
+		report.text="%s   %.0f mm     /     %s   %.0f mm\nDoimiy ezilish · ikki alohida beton to‘siq sinovi" % [
+			D.CARS[car][0],d.crush.x*1000.0,D.CARS[compare_car][0],comparison_d.crush.x*1000.0]
 	if d.unmodelled_j>1.0:
 		notice.text="Ezilish chegarasi oshdi. Modelga sig‘magan energiya   %.1f kJ"%(d.unmodelled_j/1000.0)
 	if auto_record:
@@ -482,7 +620,10 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 		readout.text="To‘siq %.0f mm   /   Kuzov %.0f mm   /   %.1f kJ"%[s.pad_x*1000.0,s.d.x*1000.0,(s.work+s.pad_j)*0.001]
 	if selected==3:metric.text="%.1f  kN" % (s.force/1000.0)
 	if selected==3:readout.text="Osma %.0f mm   /   Kuzov %.0f mm   /   %.1f kJ" % [-s.spring*1000.0,s.d.y*1000.0,(s.work+s.spring_J+s.damper_J)*0.001]
-	if selected==7:metric.text="Poyezd   %03d km/h" % roundi(s.mover_v*3.6)
+	if selected==7:
+		metric.text="Poyezd   %03d km/h" % roundi(s.mover_v*3.6)
+		vehicle_text.text="Poyezd   /   %d avtomobil" % number
+		readout.text="%d / %d   ·   %.0f kJ" % [s.broken,number,s.work/1000.0]
 	if selected==4:
 		vehicle_text.text="%s  ·  %d m  ·  %s"%[D.CARS[car][0],height_m,"Tom" if s.inverted else "G‘ildirak"]
 	if selected==4 and s.hits>0:
@@ -490,6 +631,12 @@ func _draw_frame(s:Dictionary, preview:=false) -> void:
 		readout.text="%s %.0f mm   /   %.0f kJ   /   %.0f kN"%["Tom" if s.inverted else "Taglik",(s.d.y+s.floor_d)*1000,s.work/1000,s.max_force/1000]
 	elif selected==4:readout.text="%.2f s    /    %.1f m    /    %.0f kJ" % [s.t,s.p.y,s.energy*0.001]
 	if s.get("cage_broken",0)>0:readout.text+="    /    karkas: %d bog‘lam uzildi"%s.cage_broken
+	if s.has("comparison"):
+		var other:Dictionary=s.comparison
+		vehicle_text.text="A  %s   /   B  %s" % [D.CARS[car][0],D.CARS[other.car][0]]
+		metric.text="A %d   /   B %d km/h" % [roundi(s.result if s.hits>0 else s.speed),roundi(other.result if other.hits>0 else other.speed)]
+		readout.text="Ezilish  A %.0f mm    B %.0f mm" % [s.d.x*1000.0,other.d.x*1000.0]
+		hint.text="IKKI ALOHIDA YO‘LAK"
 	cam_btn.text=("Kabina" if camera==5 else CAMS[camera])+"  C"
 	frame_btn.text="16:9  P" if portrait else "9:16  P"
 	replay_btn.disabled=history.size()<3 or state==State.LIVE
@@ -539,10 +686,17 @@ func _process(dt:float) -> void:
 	while carry>=1.0:
 		carry-=1.0
 		if state==State.LIVE:
-			d.step(gas,turn,brake)
-			history.append(d.sample())
+
+			if comparison_d!=null:
+				# Same clock and inputs on two separate rigid-barrier trials.
+				# Space still changes replay playback, not either trajectory.
+				d.step(0.0,0.0,false,false)
+				comparison_d.step(0.0,0.0,false,false)
+			else:
+				d.step(gas,turn,brake)
+			history.append(_snapshot())
 			cursor=history.size()-1
-			if d.done:
+			if d.done and (comparison_d==null or comparison_d.done):
 				_finish()
 				break
 		else:
@@ -571,7 +725,6 @@ func _input(e:InputEvent) -> void:
 		if key==KEY_ESCAPE:cancel=true
 		return
 	match key:
-		KEY_F8:_quit()
 		KEY_ESCAPE:
 			if state==State.SETUP:_quit()
 			else:_setup()
@@ -615,8 +768,12 @@ func _csv() -> void:
 	if not f:
 		notice.text="Fayl ochilmadi"
 		return
-	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J,post_z_m,front_z_minus90_to_plus90_m,loading_s,equilibrium_residual_N,suspension_m,damper_N,spring_J,damper_J")
+	f.store_line("test,car,mass_kg,gravity_m_s2,mu,sim_s,video_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,kinetic_J,crush_J,front_m,roof_m,side_m,force_N,pulse_g,hits,broken,front_excess_J,target_kmh,payload_kg,belt_m_s,wheel_rpm,train_m_s,press_height_m,drop_m,train_count,result,unit,rail_crush_m,pad_m,pad_J,drop_side,underbody_m,rebound_J,post_z_m,front_z_minus90_to_plus90_m,loading_s,equilibrium_residual_N,suspension_m,damper_N,spring_J,damper_J,train_models,comparison_car,comparison_target_kmh,comparison_crush_mm")
+	var train_ids:=PackedStringArray()
+	if selected==7:
+		for i in number:train_ids.append(D.CARS[d.rail_car(i)][1])
 	for s in history:
+		var other:Dictionary=s.get("comparison",{})
 		f.store_csv_line(PackedStringArray([
 			str(selected+1),D.CARS[car][1],str(d.mass),str(d.gravity),str(d.mu),
 			str(s.t),str(s.real_t),str(s.p.x),str(s.p.y),str(s.p.z),
@@ -624,7 +781,9 @@ func _csv() -> void:
 			str(s.d.x),str(s.d.y),str(s.d.z),str(s.force),str(s.g),str(s.hits),str(s.broken),str(s.unmodelled),
 			str(speed) if selected not in [3,4,11] else "",str(payload),str(s.belt) if selected==2 else "",
 			str(s.rpm) if selected==2 else "",str(s.mover_v) if selected==7 else "",str(s.machine) if selected==3 else "",
-			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else "",str(s.load_s),str(s.eq_N),str(-s.spring) if selected==3 else "",str(s.damper_N),str(s.spring_J),str(s.damper_J)]))
+			str(height_m) if selected==4 else "",str(number) if selected==7 else "",str(s.result),s.unit,JSON.stringify(Array(s.rail_depth)) if selected==7 else "",str(s.pad_x),str(s.pad_j),("roof" if s.inverted else "wheels") if selected==4 else "",str(s.floor_d),str(s.return_j),str(d.pole_z()) if s.post>0 else "",JSON.stringify(Array(s.depths)) if s.post>0 else "",str(s.load_s),str(s.eq_N),str(-s.spring) if selected==3 else "",str(s.damper_N),str(s.spring_J),str(s.damper_J),
+			JSON.stringify(Array(train_ids)) if selected==7 else "",str(D.CARS[other.car][1]) if not other.is_empty() else "",
+			str(speed if compare_same else compare_speed) if not other.is_empty() else "",str(other.d.x*1000.0) if not other.is_empty() else ""]))
 	f.close()
 	notice.text="CSV   ·   "+path
 	if selected==1 and d.contact_ticks>0 and not shot_mode:

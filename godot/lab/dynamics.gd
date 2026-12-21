@@ -68,6 +68,8 @@ const STEP_X := 0.68
 const STEP_H := 0.18
 const FINISH := 240.0
 const TRAIN_M := 78000.0
+const TRAIN_SPACING := 6.5
+const TRAIN_MAX_CARS := 10
 const RAMP := 0.44523
 var mode := 0
 var vehicle := 0
@@ -83,6 +85,8 @@ var _hop_speed := 0.0
 var gravity := 9.80665
 var planet := 1
 var count := 5
+var rail_roster := PackedInt32Array()
+var _captured_mass := 0.0
 var mass := 1265.0
 var rolling_radius:=0.32
 var tare := 1265.0 # cargo changes inertia, not sheet metal stiffness
@@ -281,7 +285,7 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 	rolling_radius=RADII[car]
 	target = speed
 	planet = world
-	count = cars
+	count = clampi(cars,1,TRAIN_MAX_CARS) if mode==7 else cars
 	height = drop
 	mass = CARS[car][2]
 	tare = mass
@@ -316,6 +320,54 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 		cage = Cage.new(car, length_m, roof, tare)
 		cage.select_section(mode==3,pole)
 		if mode==1 and fine_net:front_body=Soft.new(length_m,Cage.WIDTH[car],tare)
+
+## Unknown/empty slots repeat the leading model, matching existing railway tests.
+## Call once before stepping: the captured consist cannot change mid-run.
+func configure_rail(roster: PackedInt32Array) -> void:
+	if mode!=7 or t>0.0:
+		return
+	rail_roster.resize(count)
+	for i in count:
+		var id:=roster[i] if i<roster.size() else -1
+		rail_roster[i]=id if i>0 and id>=0 and id<CARS.size() else vehicle
+
+func rail_car(slot: int) -> int:
+	return rail_roster[slot] if slot>=0 and slot<rail_roster.size() else vehicle
+
+func rail_length(slot: int) -> float:
+	return CARS[rail_car(slot)][4]
+
+func _rail_impact(slot: int, edge: float) -> float:
+	var model:=rail_car(slot)
+	var contact:=TRAIN_SPACING*slot-rail_length(slot)*0.5
+	var total:=TRAIN_M+_captured_mass
+	# The UI applies the same chosen cargo to each of the parked cars.
+	var own_tare:float=CARS[model][2]
+	var next_mass:=own_tare+maxf(0.0,mass-tare)
+	var u:=mover_v
+	mover_v*=total/(total+next_mass)
+	var lost:=0.5*total*next_mass/(total+next_mass)*u*u
+	var work0:=absorbed
+	crush.x=0.0
+	# Use the struck car's own dimensions and mass in the existing
+	# irreversible-crush calculation, then restore the leading vehicle.
+	var primary_mass:=mass
+	var primary_tare:=tare
+	var primary_length:=length_m
+	mass=next_mass
+	tare=own_tare
+	length_m=rail_length(slot)
+	impact(mover_v,lost,0,Vector3(contact,0.81,0))
+	mass=primary_mass
+	tare=primary_tare
+	length_m=primary_length
+	_captured_mass+=next_mass
+	unmodelled_j+=maxf(0.0,lost-(absorbed-work0))
+	capture_x.append(contact)
+	capture_limit.append(crush.x)
+	var depth:=minf(crush.x,maxf(0.0,edge-contact))
+	capture_depth.append(depth)
+	return edge+rail_length(slot)-depth
 
 func speed_mps() -> float:
 	return absf(_last_spin) if mode == 2 else v.length()
@@ -622,21 +674,9 @@ func _rig(dt: float) -> void:
 			for i in broken:
 				var progress:=maxf(0.0,edge-capture_x[i])
 				capture_depth[i]=minf(capture_limit[i],progress)
-				edge+=length_m-capture_depth[i]
-			while broken<count and edge>=6.5*broken-length_m*0.5:
-				var contact:=6.5*broken-length_m*0.5
-				var total:=TRAIN_M+broken*mass
-				var u:=mover_v
-				mover_v*=total/(total+mass)
-				var lost:=0.5*total*mass/(total+mass)*u*u
-				var work0:=absorbed
-				crush.x=0
-				impact(mover_v,lost,0,Vector3(contact,0.81,0))
-				unmodelled_j+=maxf(0.0,lost-(absorbed-work0))
-				capture_x.append(contact)
-				capture_limit.append(crush.x)
-				capture_depth.append(minf(crush.x,edge-contact))
-				edge+=length_m-capture_depth[broken]
+				edge+=rail_length(i)-capture_depth[i]
+			while broken<count and edge>=TRAIN_SPACING*broken-rail_length(broken)*0.5:
+				edge=_rail_impact(broken,edge)
 				broken+=1
 			if broken>0:
 				crush.x=capture_depth[0]

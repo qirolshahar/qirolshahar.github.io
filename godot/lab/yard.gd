@@ -7,6 +7,8 @@ var cam: Camera3D
 var speed_readout:Label3D
 var speed_needle:Node3D
 var train := []
+const COMPARE_LANE := Vector3(0,0,3.05)
+var comparison: Auto
 var slabs := []
 var panels := []
 var hammers := []
@@ -281,7 +283,7 @@ func _storm(water:bool) -> void:
 		spray.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		dust.append(spray)
 
-func build(s:D) -> void:
+func build(s:D, comparison_vehicle: int = -1) -> void:
 	sim=s
 	_world()
 	var mode:=s.mode
@@ -553,7 +555,7 @@ func build(s:D) -> void:
 		for i in range(1,s.count):
 			var other:=Auto.new()
 			add_child(other)
-			other.build(s.vehicle,i)
+			other.build(s.rail_car(i),i)
 			train.append(other)
 	if mode==9:
 		for i in 6:
@@ -639,6 +641,13 @@ func build(s:D) -> void:
 		probe.intensity=1.12
 		add_child(probe)
 	if mode==1:actor.wall_face=D.WALL_X-0.5
+	if mode==1 and comparison_vehicle>=0:
+		comparison=Auto.new()
+		add_child(comparison)
+		comparison.build(comparison_vehicle,0)
+		comparison.wall_face=D.WALL_X-0.5
+		for i in 11:
+			box(Vector3(3.0*i,0.022,COMPARE_LANE.z*0.5),Vector3(1.46,0.008,0.055),white)
 	blast=node(Vector3(-s.length_m*0.5,0.4,0),actor)
 	if mode==13:
 		for z in [-0.56,0.56]:
@@ -676,6 +685,8 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		bellows.scale.x=1.0-s.pad_x/0.99
 		actor.wall_face=D.WALL_X-0.5+s.pad_x
 	actor.pose(s,Vector3.UP*lift)
+	if comparison!=null and s.has("comparison"):
+		comparison.pose(s.comparison,COMPARE_LANE)
 	if mode==7:actor.rotation.y=PI
 	var model:=actor as Auto
 	var grounded_hubs:=mode==1 and model.wheels.size()==4
@@ -721,16 +732,19 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 		if speed_readout.text!=reading:speed_readout.text=reading
 		var packed_end:=p.x+sim.length_m*0.5
 		for i in train.size():
-			var hit:bool=s.broken>i+1
-			var depth:float=s.rail_depth[i+1] if hit else 0.0
-			var x:float=packed_end+sim.length_m*0.5-depth if hit else (i+1)*6.5
+			var slot:=i+1
+			var size_x:=sim.rail_length(slot)
+			var parked_x:=slot*D.TRAIN_SPACING
+			var hit:bool=s.broken>slot
+			var depth:float=s.rail_depth[slot] if hit else 0.0
+			var x:float=packed_end+size_x*0.5-depth if hit else parked_x
 			var pose:=s.duplicate()
 			pose.d=Vector3(depth,0,0)
 			pose.p=Vector3(x,0.16,0)
 			pose.a=Vector3(0,PI,0)
-			pose.w=maxf(0.0,x-(i+1)*6.5)/sim.rolling_radius
+			pose.w=maxf(0.0,x-parked_x)/D.RADII[sim.rail_car(slot)]
 			train[i].pose(pose,Vector3.ZERO,true)
-			packed_end=x+sim.length_m*0.5
+			packed_end=x+size_x*0.5
 	if mode==16:
 		rig.position=Vector3(s.mover-3.4,5.33,0)
 		rig.rotation.z=-s.mover/5.33
@@ -844,4 +858,14 @@ func show_sample(s:Dictionary, preview:=false) -> void:
 	if mode==1 and sim.pole>0 and camera_mode==0:
 		look=Vector3(p.x+0.54,sim.roof*0.50,0)
 		cam.position=look+Vector3(3.65,3.10,5.3 if sim.pole not in [2,4] else -5.3)*wide*zoom
+	if comparison!=null and s.has("comparison"):
+		var other:Vector3=s.comparison.p
+		look=0.5*(p+other+COMPARE_LANE)+Vector3(0,0.68,0)
+		var spread:=maxf(0.0,absf(p.x-other.x)-2.0)
+		# Default camera looks diagonally down both lanes; the wide shot also
+		# stays on both cars when their chosen speeds are different.
+		var pair_views:=[Vector3(-8.4,6.3,5.1),Vector3(-10.2,4.4,0.15),Vector3(-3.4,5.0,10.2),Vector3(-1.6,14.4,0.02),Vector3(-8.4,5.7,4.3).rotated(Vector3.UP,orbit)]
+		var pair_view:Vector3=pair_views[clampi(camera_mode,0,4)]
+		cam.fov=57.0 if portrait else 47.0
+		cam.position=look+pair_view*(zoom*(1.23 if portrait else 1.0)+spread*0.072)
 	cam.look_at(look)
