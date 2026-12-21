@@ -51,13 +51,17 @@ void fragment() {
 		vec2 n2=texture(relief,alt).rg*2.0-1.0;
 		bump=mix(bump,vec2(n2.y,-n2.x),repair*0.72);
 		bump+=0.26*(texture(detail_normal,p/13.7).rg*2.0-1.0);
-		base*=vec3(0.55,0.55,0.54)*(0.88+0.25*dust-0.13*polish);
+		// Neutral mineral base, with warm debris confined to the gutter.
+		float grey=dot(base,vec3(0.2126,0.7152,0.0722));
+		base=mix(base,vec3(grey),0.74)*vec3(0.42,0.45,0.49);
+		float chips=texture(grain,vec2(p.x-p.y,p.y+p.x)/8.31).r;
+		base*=0.76+0.31*dust+0.17*chips-0.16*polish;
 		// Road grit pushed into the gutter, with a damp strip next to the kerb.
 		float gutter=(1.0-smoothstep(0.08,0.54+0.38*dust,abs(half_road-dist)))*junction;
 		float grit=smoothstep(0.42,0.74,texture(grain,p*0.84).r);
 		base=mix(base,vec3(0.19,0.145,0.093),0.37*gutter*grit);
 		damp=clamp(damp+wet*(0.37*gutter+0.09*polish),0.0,1.0);
-		rough=mix(0.93-0.14*polish,0.19,damp);
+		rough=mix(0.81-0.23*polish+0.13*(chips-0.5),0.19,damp);
 	}
 	// Water collects in lower, rough aggregate before smoother wheel paths.
 	float film=clamp(damp*(1.26-0.55*dust),0.0,1.0);

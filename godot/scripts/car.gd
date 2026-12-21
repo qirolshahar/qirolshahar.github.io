@@ -31,6 +31,7 @@ static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glo
 static var head_mats: Array = []        ## every headlight material, lit together at dusk
 static var _head_cache := {}
 var _shadow := true
+var _footprint: MeshInstance3D
 ## the driver's door (the model's D_L), swung on its hinge: 0 shut .. 1 open
 var door_open := 0.0
 var door_want := 0.0
@@ -141,6 +142,25 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		ground = minf(ground, centre.y - radius)
 	roof = box.end.y
 	floor_y = ground
+	if _wheels.size() == 4:
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(half_width * 2.0 + 1.1, length + 1.1)
+		var shade := ShaderMaterial.new()
+		shade.shader = preload("res://shaders/underbody.gdshader")
+		shade.set_shader_parameter("extent", Vector2(half_width, length * 0.5))
+		var hubs := PackedVector2Array()
+		for wh in _wheels:
+			var axle: Vector3 = wh.get_meta("axle_local") - box.get_center()
+			hubs.append(Vector2(axle.x, axle.z))
+		shade.set_shader_parameter("hub", hubs)
+		plane.material = shade
+		_footprint = MeshInstance3D.new()
+		_footprint.name = "UnderbodyShade"
+		_footprint.mesh = plane
+		_footprint.position = Vector3(box.get_center().x, ground + 0.016, box.get_center().z)
+		_footprint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_footprint.visibility_range_end = 35.0
+		add_child(_footprint)
 	# body collision: the hull from just above the wheels' contact to the roof
 	var cs := CollisionShape3D.new()
 	# Separate the greenhouse from the lower body. The roof no longer
@@ -185,8 +205,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 
 static func _meshes(n: Node) -> Array:
 	var out: Array = []
-	if n.name == &"Far":
-		return out   # the far copy is not part of the car's own model
+	if n.name == &"Far" or n.name == &"UnderbodyShade":
+		return out   # exclude auxiliary geometry from deformation and decals
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
 		out.append(n)
 	for ch in n.get_children():
@@ -295,8 +315,8 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				if painted:
 					sm.albedo_color = paint
 				# Preserve the factory black of the Gentra, including its rims.
-				sm.metallic = 0.32 if painted else 0.18
-				sm.roughness = 0.23 if painted else 0.19
+				sm.metallic = 0.41 if painted else 0.21
+				sm.roughness = 0.205 if painted else 0.18
 				sm.clearcoat_enabled = true
 				sm.clearcoat = 0.8
 				sm.clearcoat_roughness = 0.1
@@ -668,7 +688,25 @@ static func _puff_tex() -> Texture2D:
 	return _puff
 
 
-## Only nearby cars cast a shadow: a far car's shadow is a few pixels but costs as much as the car itself.
+## Keep the shade attached to the road as the suspension moves.
+func update_footprint() -> void:
+	if not _footprint:
+		return
+	if freeze:
+		_footprint.visible = global_basis.y.y > 0.78
+		_footprint.position.y = floor_y + 0.016
+		return
+	var count := 0
+	var height := 0.0
+	for wh in _wheels:
+		if wh.is_in_contact():
+			height += to_local(wh.get_contact_point()).y
+			count += 1
+	_footprint.visible = count >= 3 and global_basis.y.y > 0.65
+	if _footprint.visible:
+		_footprint.position.y = height / count + 0.024
+
+
 func set_shadow(on: bool) -> void:
 	if on == _shadow:
 		return

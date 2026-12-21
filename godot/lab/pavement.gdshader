@@ -31,7 +31,9 @@ void fragment(){
 	float grit=texture(grain,p/12.0).r;
 	float macro=texture(grain,p*vec2(0.023,0.032)).r;
 	float water=smoothstep(0.51,0.65,0.42*grit+0.58*macro);
-	float wet=frozen?0.92:0.31+0.67*water;
+	float fines=texture(grain,vec2(p.x-p.y,p.y+p.x)/8.31).r;
+	aggregate*=0.85+0.30*fines;
+	float wet=frozen?0.92:clamp(0.18+0.76*water+0.11*(fines-0.5),0.0,1.0);
 	float pools=smoothstep(0.51,0.65,macro*0.58+grit*0.42+0.04*(aggregate.r-0.4));
 	vec2 stone_n=texture(relief,uv).rg*2.0-1.0;
 	// Register the normal direction with the rotated repair texture.
@@ -87,7 +89,7 @@ void fragment(){
 	}
 	wet=clamp(wet,0.0,1.0);
 	ALBEDO=base*(1.0-0.33*rubber-0.26*seam)*(1.0-wet*0.38);
-	ROUGHNESS=mix(0.86,0.12,wet)+rubber*0.075;
+	ROUGHNESS=clamp(mix(0.83,0.12,wet)+rubber*0.075+0.14*(fines-0.5),0.1,0.98);
 	SPECULAR=0.38;
 	// Project the two lamps onto the wet aggregate at the reflected
 	// viewing angle. The glints travel with the car and die at impact.

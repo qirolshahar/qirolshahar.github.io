@@ -59,7 +59,7 @@ void fragment() {
 	float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
 	vec2 uv = vec2(atan(r.x, -r.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(r.y, -1.0, 1.0)) / 3.1415927);
 	// Broader paint reflections at normal incidence, crisp at grazing angles.
-	float blur=window_glass?0.68:mix(0.86,2.25,ndv);
+	float blur=window_glass?0.68:mix(0.56,1.68,ndv);
 	blur+=smoothstep(12.0,52.0,length(VERTEX))*1.15;
 	vec3 city = textureLod(city_refl, uv, max(0.45,blur-0.44*film)).rgb;
 	if(window_glass){
@@ -74,6 +74,11 @@ void fragment() {
 	vec3 room = mix(vec3(0.02), vec3(0.16), smoothstep(-0.2, 0.6, r.y));
 	float luma = dot(city, vec3(0.2126, 0.7152, 0.0722));
 	city = mix(city, vec3(luma) * vec3(0.93, 0.98, 1.06), overcast * 0.72);
+	// A sharper secondary reflection of the skyline on curved side panels.
+	float shoulder=1.0-smoothstep(0.03,0.53,abs(r.y));
+	if(!window_glass){
+		fres+=0.115*shoulder*(1.0-fres)*(1.0-0.65*overcast);
+	}
 	vec3 c = mix(room, city, outdoor) * (fres * (1.0 + 0.22 * film) + 0.14 * bead);
 	// the player: legs, body, head; hides what is behind them and shows their own dim colours
 	vec3 f = viewer;

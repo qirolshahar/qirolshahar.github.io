@@ -119,12 +119,12 @@ void fragment() {
 				vec3 reflected = reflect(-wv, glass_n);
 				vec2 pano_uv = vec2(atan(reflected.x, -reflected.z) / 6.2831853 + 0.5,
 					0.5 - asin(clamp(reflected.y, -1.0, 1.0)) / 3.1415927);
-				vec3 opposite = textureLod(panorama, pano_uv, 1.8).rgb;
+				vec3 opposite = textureLod(panorama, pano_uv, 1.12).rgb;
 				float horizon = 1.0 - smoothstep(0.12, 0.69, abs(reflected.y));
 				vec3 skyline = mix(sky_refl(reflected), opposite, horizon * 0.88);
 				float shade = hash(floor(vec2(m.x / bay,(m.y-ground_h) / floor_h)) + bid);
-				col *= mix(1.0, 0.58 + 0.47 * shade, glass);
-				emis += skyline * fres * glass * 0.69 * (1.0 - night * 0.88);
+				col *= mix(1.0, 0.40 + 0.43 * shade, glass);
+				emis += skyline * fres * glass * (0.46 + 0.24 * shade) * (1.0 - night * 0.88);
 				vec3 fe = texture(facade_emission, uv).rgb;
 				if (more_lit && night > 0.01) {
 					// v74: the photo repeats, so the same windows would be lit in every tile. Cut it into rooms

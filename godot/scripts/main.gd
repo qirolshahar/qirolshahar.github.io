@@ -911,8 +911,8 @@ func _environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.0
 	env.ssao_enabled = not _light()
-	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.6
+	env.ssao_radius = 0.94
+	env.ssao_intensity = 1.85
 	env.glow_enabled = true
 	env.glow_intensity = 0.35
 	env.glow_bloom = 0.04
@@ -924,8 +924,8 @@ func _environment() -> void:
 	env.fog_sky_affect = 0.25
 	env.adjustment_enabled = true
 	# a sunny, clean grade: a little more contrast and colour
-	env.adjustment_contrast = 1.14
-	env.adjustment_saturation = 1.22
+	env.adjustment_contrast = 1.075
+	env.adjustment_saturation = 0.97
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -951,7 +951,7 @@ func _apply_quality() -> void:
 	env.sdfgi_enabled = quality >= 3
 	env.sdfgi_use_occlusion = true
 	env.volumetric_fog_enabled = quality >= 3
-	env.volumetric_fog_density = 0.004
+	env.volumetric_fog_density = 0.0014
 	env.volumetric_fog_length = 180.0
 	env.glow_enabled = quality >= 1
 	if _light():
@@ -964,7 +964,7 @@ func _apply_quality() -> void:
 	sun.shadow_enabled = shadows
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [50.0, 65.0, 110.0, 200.0, 280.0][quality]
-	sun.directional_shadow_blend_splits = quality >= 4
+	sun.directional_shadow_blend_splits = quality >= 2
 	fog_base = [0.0016, 0.0012, 0.0009, 0.0007, 0.0006][quality]
 	env.fog_density = fog_base * (weather.fog_k() if weather else 1.0)
 	env.sdfgi_cascades = 6 if quality >= 4 else 4
@@ -1815,6 +1815,8 @@ func _physics_process(dt: float) -> void:
 	var shadow_d: float = [30.0, 40.0, 60.0, 90.0, 120.0][quality]
 	var shadow_pass := _beat % 15 == 0
 	for c in cars:
+		if c == car or (not c.freeze and c.global_position.distance_squared_to(focus) < 1600.0) or (shadow_pass and c.freeze):
+			c.update_footprint()
 		if shadow_pass:
 			c.set_shadow(c == car or c.global_position.distance_to(focus) < shadow_d)
 		if c == car or c.driver != null:
@@ -5612,6 +5614,9 @@ func _pick_renderer() -> bool:
 	var adapter := RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name()
 	var discrete := RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU
 	var pick := renderer_for(want, want_drv, adapter, discrete, OS.get_name() == "Windows")
+	if first and pick[0] == "forward_plus" and discrete and not cf.has_section_key("gfx2", "quality"):
+		cf.set_value("gfx2", "quality", 2)
+		cf.save("user://settings.cfg")
 	if pick[0] == "gl_compatibility" and (first or want == "forward_plus"):
 		# the light renderer chosen for this PC, or forced on it: keep the city light enough for built-in graphics
 		cf.load("user://settings.cfg")
