@@ -102,6 +102,8 @@ var _hint_last := ""
 var _aim_k := 0.0
 var test_cam := false        ## tests: leave the camera where the test put it
 var _prev_speed := 0.0
+var _boot_building := false
+var _boot_cover: CanvasLayer
 var _warming := false
 ## true once the first warm-up is over and the player is in the game
 var _played := false
@@ -141,6 +143,9 @@ func _ready() -> void:
 	if _boot_guard():
 		return
 	_start_watchdog()
+	_boot_building = true
+	_boot_cover = get_tree().get_first_node_in_group("qirol_loading_screen") as CanvasLayer
+	await _startup_stage("Samarqand qurilmoqda", 0.68)
 	_environment()
 	city = City.new()
 	city.light = _light()
@@ -150,6 +155,8 @@ func _ready() -> void:
 		traffic.prefetch_people()
 	city.build()
 	city.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_install_crash_gate()
+	await _startup_stage("Ko‘chalar va transport tayyorlanmoqda", 0.75)
 	hero = Hero.new()
 	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(hero)
@@ -180,6 +187,7 @@ func _ready() -> void:
 			mtn_traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
 			add_child(mtn_traffic)
 			mtn_traffic.setup_mountain(city.relief, traffic._car_scenes, _light())
+	await _startup_stage("O‘yin boshqaruvi tayyorlanmoqda", 0.83)
 	cam = Camera3D.new()
 	cam.fov = 62.0
 	cam.near = 0.05
@@ -310,6 +318,7 @@ func _ready() -> void:
 	radio.setup(self)
 	if _test_mode:
 		print("SELFTEST sound made in ", Time.get_ticks_msec() - t_snd, " ms")
+	_boot_building = false
 	_prewarm()
 	for n in ["door_open", "door_shut", "horn", "crash", "punch", "pistol", "rifle"]:
 		var own := {"horn": "res://sfx/horn_car.wav", "door_shut": "res://sfx/door_close.wav"}   # the owner's recordings
@@ -633,22 +642,25 @@ func _notification(what: int) -> void:
 			_boot_done()      # closed during loading on purpose: not a crash
 
 
+func _startup_stage(message: String, progress: float) -> void:
+	if not is_instance_valid(_boot_cover):
+		return
+	_boot_cover.call("set_stage", message, progress)
+	await get_tree().process_frame
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+
+
 ## Draws every pooled car and person once in front of the camera behind a loading screen, so the GPU driver
 ## compiles all their shaders now instead of the first time each one drives into view (a visible hitch).
 func _prewarm() -> void:
 	_warming = true
-	var layer := CanvasLayer.new()
-	layer.layer = 50
-	add_child(layer)
-	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.035, 0.045)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(bg)
-	var lb := Label.new()
-	lb.text = "Yuklanmoqda..."
-	lb.add_theme_font_size_override("font_size", 28)
-	lb.set_anchors_preset(Control.PRESET_CENTER)
-	layer.add_child(lb)
+	if not is_instance_valid(_boot_cover) and DisplayServer.get_name() != "headless":
+		# Opening the game scene directly in Godot still has a loading overlay.
+		_boot_cover = preload("res://scripts/loading_screen.gd").new()
+		add_child(_boot_cover)
+	if is_instance_valid(_boot_cover):
+		_boot_cover.call("set_stage", "Grafika va ovoz tayyorlanmoqda", 0.90)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var items := traffic.pooled()
@@ -721,6 +733,8 @@ func _prewarm() -> void:
 	# turn the camera round where the player stands: every material in view compiles its shaders (for the sun's
 	# shadow pass too) now, behind the loading screen, not later when the player first moves the mouse
 	await _spin_warm()
+	if is_instance_valid(_boot_cover):
+		_boot_cover.call("set_stage", "So‘nggi tekshiruvlar", 0.96)
 	# a slow PC: decide on shadows now, behind the loading screen. Switching them later, in play, makes the
 	# OpenGL renderer recompile every material on screen at once, and the picture freezes for seconds.
 	if shadows and _light() and not _shadows_user and not _test_mode:
@@ -739,7 +753,9 @@ func _prewarm() -> void:
 		_note = _heal_note
 		_note_t = 9.0
 	_gov_hold = 25.0
-	layer.queue_free()
+	if is_instance_valid(_boot_cover):
+		_boot_cover.call("finish")
+		_boot_cover = null
 
 
 func _spin_warm() -> void:
@@ -1494,6 +1510,10 @@ func _play(n: String, at: Vector3) -> void:
 
 # ---------------------------------------------------------------- loop
 var _lab: CanvasLayer
+const LAB_PATH := "res://lab/lab.gd"
+const Gate := preload("res://scripts/crash_gate.gd")
+var crash_gate: Node3D
+var _lab_transition_busy := false
 
 # F7 cycles standard framing, a clean wide frame and a portrait lens.
 # The usual camera collision sweep remains active at all three settings.
@@ -1575,21 +1595,70 @@ func _sync_focus() -> void:
 	_sharpen.material=_focus_mat
 
 
-func _open_lab() -> void:
-	if _warming or is_instance_valid(_lab):
+func _install_crash_gate() -> void:
+	crash_gate = Gate.new()
+	crash_gate.name = "Avtopoligon"
+	# A dedicated north-side approach, one avenue east of the ring-road ramp.
+	var x := City.gl(7)
+	var z := City.ORG - City.RH - 0.7
+	crash_gate.position = Vector3(x, City.hy(x, z), z)
+	add_child(crash_gate)
+
+
+func _open_lab_gate() -> void:
+	if _warming or _lab_transition_busy or is_instance_valid(_lab) or get_tree().paused:
 		return
-	var session := preload("res://lab/lab.gd").new()
-	_lab = session
+	_lab_transition_busy = true
 	_show_menu(true)
-	menu.visible = false
+	menu.hide()
+	var cover := preload("res://scripts/loading_screen.gd").new()
+	cover.gate_mode = true
+	add_child(cover)
+	cover.set_stage("Avtopoligon fayllari yuklanmoqda", 0.14)
+	var tree := get_tree()
+	await tree.process_frame
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	var lab_script: Script
+	if ResourceLoader.has_cached(LAB_PATH):
+		lab_script = load(LAB_PATH) as Script
+	elif ResourceLoader.load_threaded_request(LAB_PATH, "Script", false) == OK:
+		var progress: Array = []
+		while is_inside_tree():
+			var result := ResourceLoader.load_threaded_get_status(LAB_PATH, progress)
+			if result == ResourceLoader.THREAD_LOAD_LOADED:
+				lab_script = ResourceLoader.load_threaded_get(LAB_PATH) as Script
+				break
+			if result != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				break
+			if not progress.is_empty():
+				cover.set_stage("Avtopoligon fayllari yuklanmoqda", 0.14 + 0.59 * float(progress[0]))
+			await tree.process_frame
+	if lab_script == null:
+		cover.queue_free()
+		_lab_transition_busy = false
+		crash_gate.call("reset_tracking")
+		_show_menu(false)
+		_note = "Avtopoligon ochilmadi. Orqaga chiqib, qayta kirib ko‘ring."
+		_note_t = 6.0
+		push_error("Crash lab failed to load")
+		return
+	cover.set_stage("Sinov maydoni tayyorlanmoqda", 0.82)
+	await tree.process_frame
+	var session: CanvasLayer = lab_script.new() as CanvasLayer
+	_lab = session
 	hud_layer.visible = false
 	visible = false
-	session.leave.connect(func():
+	session.connect("leave", func():
 		visible = true
 		hud_layer.visible = true
 		_lab = null
+		crash_gate.call("reset_tracking")
 		_show_menu(false))
 	add_child(session)
+	await tree.process_frame
+	cover.finish()
+	_lab_transition_busy = false
 
 var drive_view:=0
 var _return_sky:=Vector2i(-1,-1)
@@ -1608,6 +1677,8 @@ func _rainy_night() -> void:
 	_refresh_menu()
 
 func _unhandled_input(e: InputEvent) -> void:
+	if _boot_building or _lab_transition_busy:
+		return
 	if is_instance_valid(_lab):
 		return
 	if car and e is InputEventKey and e.pressed and not e.echo and not get_tree().paused and not _warming:
@@ -1622,9 +1693,6 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F7 and not get_tree().paused and not _warming:
 		_set_lens((photo_lens+1)%3)
-		return
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F8:
-		_open_lab()
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		# mouse right turns right, mouse down looks down (unless the player chose inverted in the menu)
@@ -1688,10 +1756,17 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	if _boot_building:
+		return
 	_beat += 1
 	_phase = "physics"
 	if get_tree().paused:
 		return
+	if not _warming and not _lab_transition_busy and is_instance_valid(crash_gate):
+		var player_at := car.global_position if is_instance_valid(car) else hero.global_position
+		if crash_gate.call("track", player_at):
+			_open_lab_gate.call_deferred()
+			return
 	Ped.player_pos = hero.global_position if car == null else Vector3(1e9, 0, 0)
 	if car:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
@@ -1754,6 +1829,8 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
+	if _boot_building:
+		return
 	if not _lens_hidden.is_empty(): _restore_people()
 	_beat += 1
 	_phase = "process"
@@ -2333,12 +2410,10 @@ func _hud() -> void:
 	box.add_child(actions)
 	resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(resume)
-	var lab_button := Button.new()
-	lab_button.text = "QIROL TEST   F8"
-	lab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lab_button.add_theme_color_override("font_color", Color("ffc25e"))
-	lab_button.pressed.connect(_open_lab)
-	actions.add_child(lab_button)
+	var lab_tip := Label.new()
+	lab_tip.text = "AVTOPOLIGON · shimoliy chekka"
+	lab_tip.add_theme_color_override("font_color", Color("ffc25e"))
+	box.add_child(lab_tip)
 	var ql := Label.new()
 	ql.name = "QL"
 	box.add_child(ql)

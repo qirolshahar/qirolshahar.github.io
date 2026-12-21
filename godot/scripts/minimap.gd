@@ -133,6 +133,13 @@ func _draw_map() -> void:
 	var g: Variant = main.missions.goal_for_map()
 	if g != null:
 		_pin(_to_screen(g, c), Color(0.3, 0.75, 1.0), true)
+	# The testing gate is a persistent marker, kept on the rim off-screen.
+	if is_instance_valid(main.crash_gate):
+		var gate := _to_screen(main.crash_gate.global_position, c)
+		var ray := gate - Vector2(R, R)
+		if ray.length() > R - 16.0:
+			gate = Vector2(R, R) + ray.normalized() * (R - 16.0)
+		_icon(gate, Color("f0a73d"), "T")
 	# the police
 	for u in main.police.units:
 		var pc: Node3D = u.car
