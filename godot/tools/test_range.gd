@@ -16,6 +16,11 @@ func finish(d: D) -> D:
 	return d
 
 func _initialize() -> void:
+	# These checks cover the stroke, energy and loads of all 42 vehicles. The
+	# dense front net (lab/softbody.gd) does not change any of them and has
+	# its own tests (test_softbody, test_gentra_parts); leaving it out keeps
+	# this sweep inside its time limit.
+	D.fine_net=false
 	var mix:=preload("res://lab/acoustics.gd").new()
 	var guided:=D.new(1,0,110)
 	guided.padded=true
