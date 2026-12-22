@@ -110,7 +110,10 @@ func build(id: int,serial:=0) -> void:
 	car_id=id
 	if serial==0:_fit_beams()
 	add_child(pivot)
-	body=(load("res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
+	# A car with a baked crush (tools/crush_morph_350z.mjs) uses that copy here: dense front sheet metal
+	# whose folded shape is a blend shape, instead of the coarse cage moving sparse vertices.
+	var baked:="res://lab/cars/"+str(spec[1])+"_crush.glb"
+	body=(load(baked if ResourceLoader.exists(baked) else "res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
 	pivot.add_child(body)
 	var box := AABB()
 	var first := true
@@ -208,6 +211,9 @@ func build(id: int,serial:=0) -> void:
 				if key in ["Body_Glass","Lamp_White"]:lamp_surfaces.append(mat)
 				m.set_surface_override_material(i,mat)
 				materials.append(mat)
+	crush_meshes.clear()
+	for m in Car._meshes(body):
+		if (m as MeshInstance3D).mesh.get_blend_shape_count()>0:crush_meshes.append(m)
 	_plates(id,serial)
 	if id==0:_airbags()
 	car_id=id
@@ -287,6 +293,10 @@ static func loose_wheel(start:Vector3,velocity:Vector3,age:float,floor_y:float,l
 	p.y=maxf(floor_y,p.y)
 	return p
 
+## meshes carrying the baked "crush_front" blend shape, and the crush in metres at its full weight
+var crush_meshes:Array=[]
+const CRUSH_REF:=0.75
+
 func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void:
 	_update_beams(s,duplicate_car)
 	var d: Vector3 = s.d
@@ -306,7 +316,9 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	var field:=PackedFloat32Array()
 	# A drop on the wheels collapses the floor under an intact cabin. That
 	# load case keeps its measured floor profile; the cage takes the rest.
-	var use_cage:=caged and underside<=0.0
+	var use_cage:=caged and underside<=0.0 and crush_meshes.is_empty()
+	for m in crush_meshes:
+		(m as MeshInstance3D).set_blend_shape_value(0,clampf(maxf(d.x,0.0)/CRUSH_REF,0.0,1.25) if not duplicate_car else 0.0)
 	var front_detail:bool=gentra_front_detail_enabled and car_id==0 and s.mode==1 and not duplicate_car and not press
 	if caged:
 		for mat in materials: mat.set_shader_parameter("caged",use_cage)
@@ -325,6 +337,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			soft_texture.update(soft_image)
 		for mat in materials: mat.set_shader_parameter("soft_on",on)
 	var shade_d:=Vector3.ZERO if use_cage else d
+	if not crush_meshes.is_empty():shade_d.x=0.0   # the blend shape carries the frontal crush
 	var shade_sides:=Vector2.ZERO if use_cage else sides
 	var shade_floor:=0.0 if use_cage else underside
 	var shade_depths:=depths
@@ -403,7 +416,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		if not depths.is_empty():
 			var u:=clampf(base.z/0.225+4.0,0,8)
 			local_depth=lerpf(depths[int(u)],depths[mini(8,int(u)+1)],u-floorf(u))
-		if item[2] and field.is_empty(): hub.position.x-=local_depth*0.61
+		if item[2] and field.is_empty(): hub.position.x-=local_depth*(0.72 if not crush_meshes.is_empty() else 0.61)
 		if field.is_empty(): hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
 		hub.rotation=Vector3((d.z*0.7+local_depth*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,0.0)
 		var hinge_lean:=0.0

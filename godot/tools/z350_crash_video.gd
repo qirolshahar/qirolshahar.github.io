@@ -50,6 +50,19 @@ func run() -> void:
 		plan.append([i, 0])
 	for i in range(maxi(0, hit - 24), mini(lab.history.size(), hit + 96)):
 		plan.append([i, 2])
+	if args.size() > 3 and args[3] == "preview":
+		lab.exporting = true
+		lab.state = Lab.State.EXPORT
+		lab._layout()
+		for k in [hit - 6, hit + 20, hit + 60, lab.history.size() - 1]:
+			for cam in [0, 2]:
+				lab.camera = cam
+				lab._draw_frame(lab.history[clampi(k, 0, lab.history.size() - 1)])
+				await RenderingServer.frame_post_draw
+				lab.view.get_texture().get_image().save_jpg(String(args[0]).path_join("p%03d_c%d.jpg" % [k, cam]), 0.9)
+		print("Z350_VIDEO preview d=", lab.history[-1].d)
+		quit(0)
+		return
 	var writer := Movie.new()
 	var path := String(args[0]).path_join("350Z-krash-1080x1920.avi")
 	if not writer.start(path, 1080, 1920):
