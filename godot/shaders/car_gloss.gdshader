@@ -88,13 +88,18 @@ void fragment() {
 	float occlusion=1.0;
 	if(multi_layer){
 		occlusion=clamp(COLOR.r,0.12,1.0);
-		vec3 sharp=textureLod(city_refl,uv,1.55+smoothstep(8.0,30.0,length(VERTEX))).rgb;
-		float sky=smoothstep(-0.08,0.22,r.y);
-		float haze=mix(0.15,0.7,overcast);
-		vec3 coat=mix(sharp*sharp,sharp,haze);
-		city=mix(city,coat,sky*0.72);
-		fres=mix(0.045,0.96,pow(1.0-ndv,4.4))+0.23*shoulder+0.075*sky;
-		fres=min(0.91,fres);
+		// Integrate the reflection over the pixel footprint on curved panels.
+		float spread=max(length(dFdx(r)),length(dFdy(r)));
+		float lod=clamp(log2(max(spread*315.0,1.0)),.72,4.8);
+		vec3 env=textureLod(city_refl,uv,lod).rgb;
+		float sky=smoothstep(-.12,.28,r.y);
+		float facing=pow(1.0-ndv,4.6);
+		float reflection=dot(env,vec3(.2126,.7152,.0722));
+		float peak=smoothstep(.59,.98,reflection);
+		vec3 varnish=env*env*(.54+.77*peak);
+		varnish=mix(varnish,vec3(.035,.04,.048),1.0-smoothstep(-.46,-.10,r.y));
+		city=mix(varnish,city,.18+.56*overcast);
+		fres=clamp(.069+.73*facing+.24*shoulder+.074*sky+.065*peak,.04,.83);
 	}
 	vec3 c = mix(room, city, outdoor) * (fres * (1.0 + 0.22 * film) + 0.14 * bead);
 	// the player: legs, body, head; hides what is behind them and shows their own dim colours

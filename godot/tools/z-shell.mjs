@@ -1,3 +1,4 @@
+import {refinePanel} from './z-finish.mjs';
 // Near 350Z shell. Coordinates in metres, nose along +X, driver on -Z.
 export function shellZ(doc){
  const root=doc.getRoot(),buf=root.listBuffers()[0],body=root.listNodes().find(n=>n.getName()==='Body').getMesh();
@@ -26,6 +27,7 @@ export function shellZ(doc){
   if(!['Body','D_L','D_R'].includes(node.getName()))continue;
   const offset=node.getTranslation();
   for(const prim of node.getMesh().listPrimitives()){
+   if(["Body","Body_Glass","Lens_Clear"].includes(prim.getMaterial().getName()))refinePanel(prim);
    const pos=prim.getAttribute('POSITION').getArray(),nor=prim.getAttribute('NORMAL').getArray();
    if(node.getName()==='Body' && prim.getMaterial().getName()==='Black_Matte'){
     // Remove the high flat cabin plug. Retain wheel tubs and undertray.
@@ -72,10 +74,13 @@ export function shellZ(doc){
  const interp=(path,t)=>{const k=t*(path.length-1),i=Math.min(Math.floor(k),path.length-2);return path[i].map((v,j)=>v+(k-i)*(path[i+1][j]-v))};
  for(const side of [-1,1]){
   // The lower sill narrows beneath the door before kicking up towards the rear arch.
-  const sill=(u,v)=>{const x=-.927+1.897*u,tip=.058*bell(u/.115)+.026*bell((u-1)/.1);
+  const sill=(u,v)=>{const x=-.898+1.833*u,tip=.058*bell(u/.115)+.026*bell((u-1)/.1);
    const [w,y]=interp([[.858,.245],[.897,.229],[.912,.203],[.927,.171],[.918,.158],[.852,.164]],v);
-   return [x,y+tip,side*(w+.014*cos(tau*u))]};
-  grid(shell,36,10,sill,side>0);
+   return [x,y+tip,side*(w+.005*cos(tau*u)-.034*pow(abs(2*u-1),12))]};
+  grid(shell,48,20,sill,side>0);
+  for(const end of [0,1])grid(carbon,10,1,(u,v)=>{
+   const [x,y,z]=sill(end,u);return [x,y,z-side*v*.063];
+  },(end===0)!==(side>0));
   grid(carbon,36,6,(u,v)=>{const [x,y,z]=sill(u,.8);const [a,b]=interp([[-.04,.019],[.012,.01],[.014,-.004],[.007,-.012],[-.093,-.01]],v);return [x,y+b,z+side*a]},side>0);
   // Twin-section front splitter and raised outer winglets.
   const nose=[[2.17,0],[2.162,.19],[2.131,.349],[2.093,.48],[2.035,.598],[1.956,.696],[1.896,.758],[1.821,.841],[1.745,.872]];
@@ -96,6 +101,24 @@ export function shellZ(doc){
   for(const w of [.12,.26,.40])grid(carbon,10,6,(u,v)=>{const [z,y]=interp([[-.006,.29],[-.003,.194],[.003,.194],[.006,.29]],v);return [-2.109+.28*u+.118*w*w,y+.030*u,side*(w+z)]},side<0);
  }
  flush(body);
+ // Follow the glass edge rather than the straight chord between the A pillars.
+ function seal(points,radius){
+  const path=points.map(p=>sculpt(...p));
+  grid(dark,(points.length-1)*3,8,(u,v)=>{
+   const center=interp(path,u);
+   const tangent=unit(sub(interp(path,Math.min(1,u+.001)),interp(path,Math.max(0,u-.001))));
+   const a=unit(cross(tangent,[0,1,0])),b=cross(tangent,a);
+   return center.map((c,k)=>c+radius*(a[k]*cos(tau*v)+b[k]*sin(tau*v)));
+  },true);
+ }
+ for(const s of [-1,1]){
+  seal([[.135,1.323,0],[.133,1.323,.143],[.123,1.32,.276],[.104,1.311,.41],[.082,1.301,.51],[.06,1.291,.611],[.062,1.285,.631],[.155,1.234,.658],[.251,1.176,.694],[.353,1.111,.728],[.453,1.036,.758],[.57,.946,.789]].map(([x,y,z])=>[x,y,z*s]),.008);
+  seal([[-.804,1.293,0],[-.804,1.293,.134],[-.804,1.29,.267],[-.804,1.28,.4],[-.804,1.269,.498],[-.916,1.241,.496],[-1.044,1.204,.494],[-1.168,1.166,.489],[-1.257,1.137,.484],[-1.391,1.093,.477],[-1.499,1.066,.444],[-1.529,1.065,.366],[-1.545,1.063,.299],[-1.564,1.064,0]].map(([x,y,z])=>[x,y,z*s]),.006);
+  // Deep recess around the amber bumper reflector.
+  const outer=[[1.898,.509,.722],[1.906,.487,.723],[1.912,.454,.719],[1.919,.412,.714],[1.922,.377,.709],[1.926,.339,.703],[1.926,.309,.696]];
+  const inner=[[1.94,.52,.708],[1.944,.487,.707],[1.948,.454,.704],[1.951,.412,.698],[1.954,.378,.693],[1.957,.339,.687],[1.961,.301,.68]];
+  seal([...outer,...inner.reverse(),outer[0]].map(([x,y,z])=>[x+.0015,y,z*s]),.0036);
+ }
  // Rounded leather pads, mouldings and switchgear. Local axes before rotation.
  function pad(m,[x,y,z],[a,b,c],power=.35,rz=0,rx=0,N=16){
   grid(m,N,N/2,(u,v)=>{

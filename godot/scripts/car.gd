@@ -339,10 +339,10 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 					sm.albedo_color = _z_tint(paint)
 					sm.cull_mode = BaseMaterial3D.CULL_BACK
 					sm.vertex_color_use_as_albedo = true
-					sm.metallic = 0.665
-					sm.roughness = 0.31
-					sm.clearcoat = 0.47
-					sm.clearcoat_roughness = 0.145
+					sm.metallic = 0.73
+					sm.roughness = 0.275
+					sm.clearcoat = 0.31
+					sm.clearcoat_roughness = 0.105
 				sm.next_pass = CarGloss.zcoat() if z_car else CarGloss.mat()
 			elif z_car and nm == "Lens_Clear":
 				sm.cull_mode = BaseMaterial3D.CULL_BACK
@@ -621,7 +621,7 @@ func repair() -> void:
 static func _z_tint(c: Color) -> Color:
 	# Preserve neutral colours and deepen the metallic copper finish.
 	var copper := smoothstep(.12,.45,c.r-c.b)*smoothstep(.05,.23,c.g-c.b)
-	return c * Color("cecfce").lerp(Color("bc824e"),copper)
+	return c * Color("cecfce").lerp(Color("a66a37"),copper)
 
 
 func repaint(c: Color) -> void:
