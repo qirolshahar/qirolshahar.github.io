@@ -98,9 +98,59 @@ export function shellZ(doc){
    return [x-r*(1-u),y-.042*u,side*(w+r*u)];
   },side<0);
   // Satin rear diffuser strakes.
-  for(const w of [.12,.26,.40])grid(carbon,10,6,(u,v)=>{const [z,y]=interp([[-.006,.29],[-.003,.194],[.003,.194],[.006,.29]],v);return [-2.109+.28*u+.118*w*w,y+.030*u,side*(w+z)]},side<0);
+  for(const w of [.078,.195,.31])grid(carbon,10,6,(u,v)=>{const [z,y]=interp([[-.006,.29],[-.004,.205],[.004,.205],[.006,.29]],v);return [-2.109+.28*u+.118*w*w,y+.030*u,side*(w+z)]},side<0);
  }
  flush(body);
+ // Separate the two bumper inserts from the front lights and upper stop array.
+ // Keep the lens coordinates so the lab deforms each insert with the bumper.
+ const marker=mat('BumperPrism',[.24,.025,.014],.17,.24);
+ const steel=mat('ExhaustSteel',[.55,.56,.57],.9,.18);
+ const soot=mat('ExhaustInner',[.003,.003,.004],.08,.88);
+ const surround=mat('Valance',[.012,.015,.018],.23,.39);
+ for(const part of body.listPrimitives()){
+  const name=part.getMaterial().getName();
+  if(!['Lamp_White','Lamp_Red','Chrome_Satin','Lens_Clear'].includes(name))continue;
+  const xyz=part.getAttribute('POSITION').getArray(),ids=part.getIndices().getArray(),keep=[],inset=[];
+  for(let i=0;i<ids.length;i+=3){
+   const a=3*ids[i];
+   if(name==='Chrome_Satin'&&xyz[a]<-1.94&&xyz[a+1]<.38)continue;
+   const tailCover=name==='Lens_Clear' && xyz[a]<0;
+   const dest=tailCover||(xyz[a]<-1.94&&xyz[a+1]>.55&&xyz[a+1]<.64)?inset:keep;
+   dest.push(ids[i],ids[i+1],ids[i+2]);
+  }
+  if(inset.length){
+   const piece=doc.createPrimitive().setMaterial(marker).setIndices(acc(new Uint16Array(inset),'SCALAR'));
+   for(const sem of part.listSemantics())piece.setAttribute(sem,part.getAttribute(sem));
+   body.addPrimitive(piece);
+  }
+  part.getIndices().setArray(new Uint16Array(keep));
+ }
+ for(const side of [-1,1]){
+  // Rolled stainless tips, a tapered inner sleeve and a recessed dark bore.
+  const tube=(material,path)=>{
+   grid(material,64,path.length-1,(u,v)=>{
+    const a=tau*u,[x,r]=interp(path,v);
+    return [x-.082*r*cos(a),.283+r*cos(a),side*(.425+r*sin(a))];
+   },side<0);
+  };
+  grid(surround,40,8,(u,v)=>{
+   const a=(u-.5)*PI*1.29;
+   const [x,r]=interp([[-2.106,.093],[-2.154,.083],[-2.155,.072],[-2.141,.068]],v);
+   return [x+.008*sin(a),.283+r*cos(a),side*(.425+r*sin(a))];
+  },side<0);
+  tube(surround,[[-2.085,.076],[-2.147,.074],[-2.152,.071],[-2.152,.063],[-2.142,.06]]);
+  tube(steel,[[-2.064,.056],[-2.148,.058],[-2.175,.058],[-2.179,.057],[-2.181,.054],[-2.18,.051],[-2.175,.049],[-2.161,.049]]);
+  tube(soot,[[-2.162,.0495],[-2.154,.049],[-2.153,.045],[-2.153,.0001]]);
+  // Recessed horizontal rib and lip across the bumper below the plate.
+  grid(surround,36,6,(u,v)=>{
+   const w=.369*u, [x,y]=interp([[-2.152,.339],[-2.16,.33],[-2.156,.319],[-2.143,.29]],v);
+   return [x+.116*w*w,y+.008*smooth(.82,1,u),side*w];
+  },side<0);
+  grid(carbon,32,4,(u,v)=>{
+   const w=.358*u,[x,y]=interp([[-2.094,.253],[-2.142,.242],[-2.14,.231],[-2.084,.23]],v);
+   return [x+.115*w*w,y+.016*u*u,side*w];
+  },side<0);
+ }
  // Follow the glass edge rather than the straight chord between the A pillars.
  function seal(points,radius){
   const path=points.map(p=>sculpt(...p));

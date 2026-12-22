@@ -311,6 +311,8 @@ static var grip_k := 1.0           ## less grip on wet roads (set by Weather)   
 
 ## paint, glass and lamp materials; shared between cars of the same model and colour (fewer GPU state changes)
 static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
+	var rear: ShaderMaterial
+	var centre_lights: Array[StandardMaterial3D] = []
 	for mi in _meshes(root):
 		var m: MeshInstance3D = mi
 		for s in m.mesh.get_surface_count():
@@ -319,6 +321,16 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				continue
 			var nm := String(mat.resource_name)
 			var z_car := holder is Car and (holder as Car).model_id == "nissan_350z_2003"
+			var rear_z: bool = z_car or holder.get("model_id") == "nissan_350z_2003"
+			if rear_z and nm in ["Lens_Red", "BumperPrism"]:
+				if not rear:
+					rear = ShaderMaterial.new()
+					rear.shader = preload("res://shaders/z_tail.gdshader")
+					rear.set_shader_parameter("running", night_k)
+					rear.set_shader_parameter("braking",0.0)
+					holder.set_meta("z_tail",rear)
+				m.set_surface_override_material(s,rear)
+				continue
 			var painted := nm == "Body" or nm == "Body_Alt"
 			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html() if painted else "fixed"]
 			if z_car: key += "|Z"
@@ -412,12 +424,26 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.emission_enabled = true
 				sm.emission = Color(1, 0.1, 0.06)
 				sm.emission_energy_multiplier = 0.0
-				holder.set_meta("brake_mat", sm)
+				if rear_z:
+					centre_lights.append(sm)
+					holder.set_meta("z_stops",centre_lights)
+				else:
+					holder.set_meta("brake_mat", sm)
 			else:
 				continue
 			if nm != "Lamp_Red":
 				_mat_cache[key] = sm
 			m.set_surface_override_material(s, sm)
+
+
+static func set_z_stop(holder:Object,on:bool,reverse_on:bool=false) -> void:
+	if not holder.has_meta("z_tail"): return
+	var tail := holder.get_meta("z_tail") as ShaderMaterial
+	tail.set_shader_parameter("braking",1.0 if on else 0.0)
+	tail.set_shader_parameter("running",night_k)
+	tail.set_shader_parameter("reverse_on",reverse_on)
+	for led in holder.get_meta("z_stops",[]):
+		led.emission_energy_multiplier = 3.8 if on else 0.0
 
 
 func speed_kmh() -> float:
@@ -499,11 +525,13 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	if up.y > 0.3:
 		var lean := up.cross(Vector3.UP)
 		apply_torque(lean * mass * 9.0 * (1.0 if up.y < 0.97 else 0.4))
+	if has_meta("z_tail"): set_z_stop(self,brk > 3.0 or handbrake,throttle < -.01 and v <= 1.0)
 	if has_meta("brake_mat"):
 		(get_meta("brake_mat") as StandardMaterial3D).emission_energy_multiplier = 4.0 if (brk > 3.0 or handbrake) else 0.4 + night_k * 1.4
 
 
 func idle() -> void:
+	if has_meta("z_tail"): set_z_stop(self,false)
 	_drive_force = 0.0
 	_steer = move_toward(_steer, 0.0, 0.05)
 	braking = 0.0

@@ -200,6 +200,7 @@ func build(id: int,serial:=0) -> void:
 				var lens := is_z and key=="Lens_Clear"
 				mat.shader=Parts.glazing(Shell) if (id==0 and key=="Tint_Black") or lens else Shell
 				mat.set_shader_parameter("clear_lens",lens)
+				mat.set_shader_parameter("z_rear",is_z and key in ["Lens_Red","BumperPrism"])
 				mat.set_shader_parameter("z_bonnet",is_z and paint and part_name=="Body")
 				mat.set_shader_parameter("panorama",panorama)
 				mat.set_shader_parameter("grain",grain)

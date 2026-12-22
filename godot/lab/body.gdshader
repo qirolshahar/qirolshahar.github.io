@@ -16,6 +16,8 @@ uniform float rough;
 uniform bool glazing;
 uniform bool clear_lens;
 uniform bool z_bonnet;
+uniform bool z_rear;
+#include "res://shaders/z_tail.gdshaderinc"
 uniform bool side_window;
 uniform bool gentra_lens;
 uniform vec3 panes;
@@ -480,6 +482,13 @@ void fragment(){
 		line*=smoothstep(.63,.695,p0.y)*(1.-smoothstep(1.005,1.04,p0.y));
 		ALBEDO*=1.-.8*line;
 		EMISSION*=1.-.8*line;
+	}
+	if(z_rear){
+		vec3 base_z,light_z;
+		z_rear_light((from_body*vec4(rest,1.)).xyz,braking?1.:0.,.2,base_z,light_z);
+		ALBEDO=base_z;
+		EMISSION=light_z*(1.-smoothstep(.025,.42,strain));
+		ROUGHNESS=.21+.36*strain;
 	}
 #ifdef CABIN_GLASS
 	// The side panes and laminated windshield transmit the cabin behind them.

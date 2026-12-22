@@ -56,6 +56,7 @@ func _ready() -> void:
 		for i in mi.mesh.get_surface_count():
 			var base=mi.get_active_material(i)
 			if not base is StandardMaterial3D:continue
+			if base in vehicle.get_meta("z_stops",[]):continue
 			var m:StandardMaterial3D=base.duplicate()
 			if m.clearcoat_enabled or m.next_pass is ShaderMaterial:
 				var coat:=ShaderMaterial.new()
@@ -79,6 +80,19 @@ func _ready() -> void:
 
 var cabin_view := false
 var glance := Vector2.ZERO
+
+var brake_preview := false
+
+func toggle_brake() -> void:
+	brake_preview = not brake_preview
+	Car.set_z_stop(vehicle,brake_preview)
+	if brake_preview:
+		auto_turn = false
+		cabin_view = false
+		yaw = -2.82
+		elevation = .075
+		distance_m = 5.95
+		aim()
 
 func toggle_door() -> void:
 	vehicle.set_door(vehicle.door_want < .5)

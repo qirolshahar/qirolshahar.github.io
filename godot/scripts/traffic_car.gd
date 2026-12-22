@@ -201,6 +201,7 @@ func tick(dt: float, light: String) -> bool:
 		return true
 	for w in _wheels:
 		(w as Node3D).rotate_object_local(Vector3(0, 0, 1), -step / _wheel_r)
+	if has_meta("z_tail"): Car.set_z_stop(self,target < speed - 0.5 or speed < 0.3)
 	if has_meta("brake_mat"):
 		(get_meta("brake_mat") as StandardMaterial3D).emission_energy_multiplier = 3.5 if (target < speed - 0.5 or speed < 0.3) else 0.3 + Car.night_k * 1.4
 	return true
