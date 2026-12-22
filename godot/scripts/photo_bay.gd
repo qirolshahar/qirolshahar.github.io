@@ -77,7 +77,33 @@ func _ready() -> void:
 	cam.far=75.
 	aim()
 
+var cabin_view := false
+var glance := Vector2.ZERO
+
+func toggle_door() -> void:
+	vehicle.set_door(vehicle.door_want < .5)
+
+func toggle_cabin() -> void:
+	cabin_view = not cabin_view
+	auto_turn = false
+	glance = Vector2.ZERO
+	aim()
+
+func spin() -> void:
+	cabin_view = false
+	auto_turn = not auto_turn
+	aim()
+
 func aim() -> void:
+	if cabin_view:
+		cam.near = .035
+		cam.position = Vector3(-.37,1.115,.424)
+		cam.look_at(Vector3(-.18,.842,-.40))
+		cam.rotate_y(glance.x)
+		cam.rotate_object_local(Vector3.RIGHT,glance.y)
+		cam.fov = 62.
+		return
+	cam.near = .12
 	var target:=Vector3(0,.71,0)
 	cam.position=target+Vector3(sin(yaw)*cos(elevation),sin(elevation),-cos(yaw)*cos(elevation))*distance_m
 	cam.look_at(target)
@@ -91,11 +117,19 @@ func _process(dt:float)->void:
 
 func orbit(delta:Vector2)->void:
 	auto_turn=false
+	if cabin_view:
+		glance.x = clampf(glance.x+delta.x*.005,-1.75,1.75)
+		glance.y = clampf(glance.y+delta.y*.004,-.66,.61)
+		aim()
+		return
 	yaw+=delta.x*.006
 	elevation=clampf(elevation+delta.y*.004,-.035,.68)
 	aim()
 
 func zoom(ratio:float)->void:
+	if cabin_view:
+		cam.fov = clampf(cam.fov*ratio,35.,80.)
+		return
 	distance_m=clampf(distance_m*ratio,3.1,10.)
 	aim()
 

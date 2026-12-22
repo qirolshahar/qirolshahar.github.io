@@ -365,6 +365,10 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 					head_mats.append(sm)
 				m.set_surface_override_material(s, _head_cache[mat.get_instance_id()])
 				continue
+			elif z_car and nm in ["CaliperRed", "Brake_Disc"]:
+				sm.metallic = .44 if nm == "CaliperRed" else .68
+				sm.roughness = .30 if nm == "CaliperRed" else .37
+				sm.vertex_color_use_as_albedo = false
 			elif z_car and nm == "Tire":
 				var rubber := ShaderMaterial.new()
 				rubber.shader = preload("res://lab/tyre.gdshader")
@@ -389,7 +393,7 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.next_pass = CarGloss.zglass() if z_car else CarGloss.glass()
 			elif nm.contains("Glass") and not nm.contains("Mirror"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				sm.albedo_color = Color(0.038, 0.061, 0.082, 0.65) if z_car else Color(0.1, 0.15, 0.2, 0.42)
+				sm.albedo_color = Color(0.035, 0.058, 0.072, 0.39) if z_car else Color(0.1, 0.15, 0.2, 0.42)
 				sm.metallic = 0.2
 				sm.roughness = 0.06
 				sm.next_pass = CarGloss.zglass() if z_car else CarGloss.glass()

@@ -24,7 +24,7 @@ func _ready() -> void:
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bar.offset_bottom = -16
 	bar.offset_top = -62
-	for label in ["Ortga", "Rang", "Aylantirish", "−", "+"]:
+	for label in ["Ortga", "Rang", "Aylantirish", "−", "+", "Eshik", "Salon"]:
 		var button := Button.new()
 		button.text = label
 		button.custom_minimum_size = Vector2(58,44)
@@ -33,7 +33,9 @@ func _ready() -> void:
 		match label:
 			"Ortga": button.pressed.connect(queue_free)
 			"Rang": button.pressed.connect(bay.change_color)
-			"Aylantirish": button.pressed.connect(func(): bay.auto_turn = not bay.auto_turn)
+			"Aylantirish": button.pressed.connect(bay.spin)
+			"Eshik": button.pressed.connect(bay.toggle_door)
+			"Salon": button.pressed.connect(bay.toggle_cabin)
 			"−": button.pressed.connect(bay.zoom.bind(1.1))
 			"+": button.pressed.connect(bay.zoom.bind(0.91))
 

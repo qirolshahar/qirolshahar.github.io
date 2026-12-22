@@ -43,6 +43,7 @@ void fragment(){
 	// display gamma correction on the compatibility path.
 	float wear=0.032*shoulder+0.021*bead+0.027*dust+0.016*ridges;
 	vec3 pigment=vec3(0.064,0.069,0.075)+vec3(wear);
+	if(radius>.36)pigment+=vec3(.034,.034,.032)*(1.0-.6*shoulder);
 	if(!OUTPUT_IS_SRGB)pigment=pow(pigment,vec3(2.0));
 	ALBEDO=pigment*mix(0.5,1.0,COLOR.r)*(1.0-grooves*0.64)*(1.0-contact*0.44);
 	ROUGHNESS=0.87-0.19*shoulder+0.12*grooves;

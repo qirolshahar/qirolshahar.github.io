@@ -1,3 +1,4 @@
+import {shellZ} from './z-shell.mjs';
 import {bakeZ} from './z-occlusion.mjs';
 import {detailZ} from "./z-detail.mjs";
 import {trackMap} from "./track-map.mjs";
@@ -48,7 +49,7 @@ for(const [src,dst] of jobs){
   if(isZ||src.endsWith('.glb')&&buf.includes('KHR_draco_mesh_compression')){
     const doc=await io.readBinary(buf);
     for(const e of doc.getRoot().listExtensionsUsed())if(e instanceof KHRDracoMeshCompression)e.dispose();
-    if(isZ){detailZ(doc);bakeZ(doc);}
+    if(isZ){detailZ(doc);bakeZ(doc);shellZ(doc);}
     fs.writeFileSync(dst,await io.writeBinary(doc));dec++;
   }else fs.copyFileSync(src,dst);
   n++;
