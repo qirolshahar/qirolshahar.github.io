@@ -2,6 +2,9 @@ extends SceneTree
 const D = preload("res://lab/dynamics.gd")
 var errors := 0
 var checks := 0
+## "-- 2/4" sweeps every fourth vehicle from the second on, so that four runs side by side cover them all.
+var part := 0
+var parts := 1
 
 func check(ok: bool, description: String) -> void:
 	checks += 1
@@ -21,6 +24,10 @@ func _initialize() -> void:
 	# its own tests (test_softbody, test_gentra_parts); leaving it out keeps
 	# this sweep inside its time limit.
 	D.fine_net=false
+	for arg in OS.get_cmdline_user_args():
+		if "/" in arg:
+			part=int(arg.get_slice("/",0))-1
+			parts=int(arg.get_slice("/",1))
 	var mix:=preload("res://lab/acoustics.gd").new()
 	var guided:=D.new(1,0,110)
 	guided.padded=true
@@ -42,7 +49,7 @@ func _initialize() -> void:
 		pull.step(1.0)
 		if pull.gear>0 and pull.shift_left>0:upshift=true
 	check(upshift and pull.engine_rpm>1500.0,"loaded upshift")
-	for car in D.CARS.size():
+	for car in range(part,D.CARS.size(),parts):
 		var sound_test:=D.new(1,car,72.0)
 		sound_test.configure_post(3)
 		var quiet:=mix.pcm(sound_test.sample(),800,24000)
@@ -60,6 +67,7 @@ func _initialize() -> void:
 		check(bang!=quiet and names==["collision","crease","snap"],"post contact layers "+str(names))
 		mix.stop()
 		var model:=sound_test.solver
+		if not model:continue     # the 350Z has a computed run for every post, see below
 		var last:=0.0
 		for x in [0.1,0.4,0.6,0.9,1.4,1.8]:
 			model.evaluate(x-0.00001)
@@ -69,7 +77,7 @@ func _initialize() -> void:
 			model.evaluate(x)
 			check(absf(model.force-gradient)<0.1 and model.residual<0.001 and model.work>last,"post equilibrium and work gradient")
 			last=model.work
-	for car in D.CARS.size():
+	for car in range(part,D.CARS.size(),parts):
 		for speed in [35,72,110,300,1000]:
 			var pair:=PackedFloat32Array()
 			for choice in [1,2,3]:
@@ -77,6 +85,13 @@ func _initialize() -> void:
 				rig.configure_post(choice)
 				var start:=rig.sample()
 				finish(rig)
+				if not rig.solver:
+					var brought:=0.5*rig.mass*rig.contact_speed**2
+					check(rig.crush.x>0 and absf(brought-rig.absorbed-rig.unmodelled_j-rig.return_energy-rig.swing_j)<0.5,"computed post work balance %d/%d/%d"%[car,speed,choice])
+					check(rig.hits==1 and absf(rig.events[0][1].z-rig.pole_z())<0.001,"contact locus")
+					if choice==2:pair=[rig.crush.x,rig.angle.y]
+					if choice==3:check(is_equal_approx(pair[0],rig.crush.x) and absf(pair[1]+rig.angle.y)<1e-4,"computed post mirror")
+					continue
 				var depths:=rig.profile()
 				var target:=0.5*rig.mass*(rig.contact_speed**2-minf(rig.contact_speed*0.1,8.0)**2)
 				check(rig.solver.finished and rig.solver.duration>0 and rig.solver.residual<0.001,"post equilibrium")
@@ -94,7 +109,7 @@ func _initialize() -> void:
 	var detail:=load("res://assets/tex/track_grain.png") as Texture2D
 	check(detail!=null and detail.get_width()==4096 and detail.get_height()==4096,"4K surface map")
 	for i in D.NAMES.size():
-		for id in D.CARS.size():
+		for id in range(part,D.CARS.size(),parts):
 			var d := finish(D.new(i,id,float(D.DEFAULT[i])))
 			if i == 3:
 				check(d.sample().detach.is_empty(),"press must not eject a wheel %d"%id)
@@ -174,7 +189,7 @@ func _initialize() -> void:
 		var jump := finish(D.new(17,0,90.0,300.0,planet))
 		check(jump.result>0 and jump.result<last,"gravity order")
 		last=jump.result
-	for id in D.CARS.size():
+	for id in range(part,D.CARS.size(),parts):
 		var decel:=D.new(1,id,75.0)
 		for j in 16: decel.step(0,0,true,false)
 		check(decel.lean.x< -0.02 and decel.sample().braking,"brake pitch %d"%id)
@@ -195,7 +210,7 @@ func _initialize() -> void:
 			var sides:Vector2=slide.sample().sides
 			check(slide.hits==1 and slide.v.z*direction<0 and (sides.y-sides.x)*direction>0,"side %s/%d"%[direction,id])
 			check(absf(slide.absorbed+slide.unmodelled_j-0.48*slide.mass*64)<0.1,"lateral energy %d"%id)
-	for id in D.CARS.size():
+	for id in range(part,D.CARS.size(),parts):
 		for kph in [25,60,110,300,1000]:
 			var buffered:=D.new(1,id,float(kph))
 			buffered.padded=true
@@ -219,7 +234,7 @@ func _initialize() -> void:
 		var point:Vector3=vehicle.loose_wheel(Vector3(0,0.33,0),Vector3(8,4,1),j*0.01,0.33,1.4)
 		rolled=rolled and point.y>=0.32999 and point.x<=1.40001 and point.is_finite()
 	check(rolled,"detached wheel contact")
-	for id in D.CARS.size():
+	for id in range(part,D.CARS.size(),parts):
 		for elevation in D.DROP_HEIGHTS:
 			for roof_down in [false,true]:
 				var drop:=D.new(4,id,0.0,float(elevation))

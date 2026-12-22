@@ -3,8 +3,8 @@
 import numpy as np, trimesh, sys, pymeshlab
 from scipy.spatial import cKDTree
 case, out = sys.argv[1], sys.argv[2]
-FINE = {'front': 0.018, 'side': 0.020, 'press': 0.023, 'drop': 0.024, 'tail': 0.019, 'ctrl': 0.020}[case]
-BASE = {'front': 0.036, 'side': 0.034, 'press': 0.034, 'drop': 0.034, 'tail': 0.036, 'ctrl': 0.022}[case]
+FINE = {'front': 0.018, 'side': 0.020, 'press': 0.023, 'drop': 0.024, 'tail': 0.019, 'flank': 0.024, 'ctrl': 0.020}[case]
+BASE = {'front': 0.036, 'side': 0.034, 'press': 0.034, 'drop': 0.034, 'tail': 0.036, 'flank': 0.036, 'ctrl': 0.022}[case]
 import os
 if not os.path.exists('outer.ply'):
     S = trimesh.load('car_wrap.ply', process=False)
@@ -32,7 +32,7 @@ O = trimesh.load('outer.ply', process=False)
 ms = pymeshlab.MeshSet(); ms.add_mesh(pymeshlab.Mesh(O.vertices, O.faces))
 ms.apply_coord_taubin_smoothing(stepsmoothnum=8)
 ms.meshing_isotropic_explicit_remeshing(targetlen=pymeshlab.PureValue(BASE), iterations=8, featuredeg=60)
-cond = {'front': '(x0>0.62)||(x1>0.62)||(x2>0.62)', 'side': '((z0<-0.30)&&(x0>-1.25)&&(x0<1.05))', 'press': '(y0>0.60)', 'drop': '((x0>0.4)&&(x0<1.9))||(y0<0.45)', 'tail': '(x0<-1.0)||(x1<-1.0)||(x2<-1.0)', 'ctrl': '(x0>0.62)'}[case]
+cond = {'front': '(x0>0.62)||(x1>0.62)||(x2>0.62)', 'side': '((z0<-0.30)&&(x0>-1.25)&&(x0<1.05))', 'press': '(y0>0.60)', 'drop': '((x0>0.4)&&(x0<1.9))||(y0<0.45)', 'tail': '(x0<-1.0)||(x1<-1.0)||(x2<-1.0)', 'flank': '(z0<-0.50)', 'ctrl': '(x0>0.62)'}[case]
 ms.compute_selection_by_condition_per_face(condselect=cond)
 ms.meshing_isotropic_explicit_remeshing(targetlen=pymeshlab.PureValue(FINE), iterations=6, featuredeg=60, selectedonly=True)
 ms.set_selection_none() if hasattr(ms, 'set_selection_none') else None

@@ -259,6 +259,7 @@ func build(id: int,serial:=0) -> void:
 				m.set_surface_override_material(i,mat)
 				materials.append(mat)
 	_plates(id,serial)
+	if fe.has("shade"):_fe_shade()
 	if id==0:_airbags()
 	car_id=id
 	caged=Cage.uses(id)
@@ -364,6 +365,25 @@ func _fe_wheel_finish(m:MeshInstance3D,origin:Vector3,group:Array)->void:
 		m.set_surface_override_material(i,mat)
 		group.append(mat)
 
+## Shadows come from the computed surface, which has a tenth of the visible model's triangles and one surface
+## where the model has a hundred. The wheels, which leave the car, keep their own.
+func _fe_shade()->void:
+	for m in Car._meshes(body):(m as GeometryInstance3D).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var caster:=MeshInstance3D.new()
+	caster.mesh=FeCase.shade(fe)
+	caster.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	caster.extra_cull_margin=3.0
+	pivot.add_child(caster)
+	caster.transform=Transform3D(Basis.from_scale(body.scale),body.position)
+	for i in fe.shade.size():
+		var mat:=ShaderMaterial.new()
+		mat.shader=preload("res://lab/fe_shade.gdshader")
+		mat.set_shader_parameter("fe_origin",Vector3.ZERO)
+		mat.set_shader_parameter("fe_rows",int(fe.rows))
+		mat.set_shader_parameter("fe_gap",0.045)
+		caster.set_surface_override_material(i,mat)
+		fe_mats.append([mat,int(fe.shade[i].group)])
+
 func _fe_bind(mat:ShaderMaterial,names:Array)->void:
 	mat.set_shader_parameter("fe_slots",names.size())
 	var keys:=Vector3.ONE
@@ -374,7 +394,8 @@ func _fe_bind(mat:ShaderMaterial,names:Array)->void:
 		keys[i]=float(c.k)
 	mat.set_shader_parameter("fe_keys",keys)
 
-func _fe_depth(mat:ShaderMaterial,on:bool,level:Vector3,plate:float)->void:
+func _fe_depth(mat:ShaderMaterial,on:bool,level:Vector3,plate:float,road:Vector4)->void:
+	mat.set_shader_parameter("fe_road",road)
 	mat.set_shader_parameter("fe_floor",float(fe.origin[1])+0.004)
 	mat.set_shader_parameter("fe_plate",plate)
 	mat.set_shader_parameter("fe_on",on)
@@ -383,7 +404,7 @@ func _fe_depth(mat:ShaderMaterial,on:bool,level:Vector3,plate:float)->void:
 ## Everything the computed cases decide about the car's shape: panels, glass frames, wheels, the loose bumper.
 func _fe_pose(s:Dictionary,sides:Vector2,underside:float,offset:Vector3,copy:bool)->void:
 	var d:Vector3=s.d
-	var now:=FeCase.depths(fe,d if not copy else Vector3(d.x,0,0),underside if not copy else 0.0,sides if not copy else Vector2.ZERO,float(s.get("drop_speed",0.0)),body.scale,float(s.get("tail",0.0)) if not copy else 0.0,int(s.get("post",0)))
+	var now:=FeCase.depths(fe,d if not copy else Vector3(d.x,0,0),underside if not copy else 0.0,sides if not copy else Vector2.ZERO,float(s.get("drop_speed",0.0)),body.scale,float(s.get("tail",0.0)) if not copy else 0.0,int(s.get("post",0)),int(s.get("mode",0)) in D.FALLS)
 	var names:Array=now.keys().slice(0,3)
 	if names!=fe_bound:
 		fe_bound=names
@@ -393,8 +414,15 @@ func _fe_pose(s:Dictionary,sides:Vector2,underside:float,offset:Vector3,copy:boo
 	var level:=Vector3.ZERO
 	for i in names.size():level[i]=now[names[i]]/FeCase.maximum(fe.cases[names[i]])
 	var plate:=float(fe.origin[1])+float(fe.size[1])-float(now.press) if now.has("press") else 1.0e6
+	var road:=Vector4(0.0,0.0,0.0,1.0)
+	if s.get("flying",false) and not copy:
+		# nothing is drawn under the road, however the car comes down on it
+		var place:=(pivot.global_transform if is_inside_tree() else transform*pivot.transform)*Transform3D(Basis.from_scale(body.scale),body.position)
+		var up:=Vector3(place.basis.x.y,place.basis.y.y,place.basis.z.y)
+		var size:=up.length()
+		road=Vector4(up.x/size,up.y/size,up.z/size,(place.origin.y-offset.y-float(s.ground)-0.004)/size)
 	for item in fe_mats:
-		_fe_depth(item[0],not names.is_empty(),level,plate)
+		_fe_depth(item[0],not names.is_empty(),level,plate,road)
 		if D.FE_PANELS.has(item[1]):
 			var loose:Transform3D=s.get("fe_panels",{}).get(item[1],Transform3D.IDENTITY) if not copy else Transform3D.IDENTITY
 			var seat:=Transform3D(Basis.from_scale(body.scale),body.position)
@@ -434,7 +462,7 @@ func _fe_pose(s:Dictionary,sides:Vector2,underside:float,offset:Vector3,copy:boo
 			var seat:Transform3D=gone.car*Transform3D(Basis.IDENTITY,base)
 			var moved:=Transform3D(to[1]*Basis(Vector3.BACK,to[2]),to[0])*Transform3D(from[1]*Basis(Vector3.BACK,from[2]),from[0]).affine_inverse()
 			hub.global_transform=Transform3D(Basis.IDENTITY,offset)*moved*seat
-		for mat in fe_wheels[k][1]:_fe_depth(mat,bent,at,plate)
+		for mat in fe_wheels[k][1]:_fe_depth(mat,bent,at,plate,road if bent and not off.has(code) else Vector4(0.0,0.0,0.0,1.0))
 
 func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void:
 	_update_beams(s,duplicate_car)

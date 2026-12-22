@@ -101,6 +101,25 @@ for (const node of R.listNodes()) {
     verts += n; tris += prim.getIndices().getCount() / 3; groups[g] = (groups[g] || 0) + n;
   });
 }
+// one surface per material and panel group instead of one per part of the original: fewer draw calls
+let before = 0, after = 0;
+for (const mesh of R.listMeshes()) {
+  const sets = new Map();
+  for (const p of mesh.listPrimitives()) { const id = p.getMaterial()?.getName() + '|' + p.listSemantics().sort().join(); if (!sets.has(id)) sets.set(id, []); sets.get(id).push(p); before++; }
+  for (const [, list] of sets) {
+    after++; if (list.length < 2) continue;
+    const counts = list.map(p => p.getAttribute('POSITION').getCount()), total = counts.reduce((a, b) => a + b);
+    for (const s of list[0].listSemantics()) {
+      const first = list[0].getAttribute(s), n = first.getElementSize(), all = new (first.getArray().constructor)(total * n); let at = 0;
+      for (const p of list) { const a = p.getAttribute(s); if (a.getElementSize() !== n || a.getArray().constructor !== all.constructor) throw new Error(s + ' differs'); all.set(a.getArray(), at); at += a.getArray().length; }
+      first.setArray(all);
+    }
+    const idx = new Uint32Array(list.reduce((a, p) => a + p.getIndices().getCount(), 0)); let at = 0, shift = 0;
+    list.forEach((p, i) => { for (const k of p.getIndices().getArray()) idx[at++] = k + shift; shift += counts[i]; });
+    list[0].getIndices().setArray(total > 65535 ? idx : Uint16Array.from(idx)); list.slice(1).forEach(p => { mesh.removePrimitive(p); p.dispose(); });
+  }
+}
+console.log('surfaces', before, '->', after);
 for (const m of R.listMaterials()) if (!m.listParents().some(p => p.propertyType === 'Primitive')) m.dispose();
 for (const a of R.listAccessors()) if (!a.listParents().some(p => p.propertyType !== 'Root')) a.dispose();
 console.log('triangles', base, '->', tris, 'vertices', verts, 'further than 5 cm from the surface', far, groups);

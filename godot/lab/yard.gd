@@ -122,6 +122,7 @@ func drum(p:Vector3,r:float,h:float,m:Material,parent:Node=null,rot:=0.0) -> Mes
 	c.bottom_radius=r
 	c.height=h
 	c.radial_segments=36
+	c.rings=0
 	var inst:=piece(c,p,m,parent)
 	inst.rotation.x=rot
 	return inst
@@ -176,6 +177,9 @@ func _world() -> void:
 	sun.light_energy=1.18
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=92.0
+	# two cascades: the near one reaches past the car, the far one holds the still scenery (four drew it all twice more)
+	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1=0.16
 	sun.shadow_bias=0.08
 	sun.shadow_normal_bias=2.2       # lower values stripe the floor: the sun stands low
 	sun.shadow_blur=1.12

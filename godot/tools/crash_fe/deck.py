@@ -351,7 +351,7 @@ grnod(3, 'masters', masters);
 def rbody(rid, name, mst, gid, ms=0.0, J_=(0, 0, 0)):
     w(f'/RBODY/{rid}\n{name}\n#  node_ID   sens_ID   Skew_ID    Ispher                Mass   grnd_ID     Ikrem      ICoG   surf_ID\n{mst:10d}         0         0         0{ms:20g}{gid:10d}         0         0         0\n{J_[0]:20g}{J_[1]:20g}{J_[2]:20g}\n                   0                   0                   0\n         0         0\n')
 for i, (c, mm) in enumerate(zip(clusters, masters)): grnod(100 + i, f'weld{i}', c); rbody(100 + i, f'weld{i}', mm, 100 + i)
-VEL = {'front': (V0, 0, 0), 'offset': (V0, 0, 0), 'post': (V0, 0, 0), 'post_l': (V0, 0, 0), 'tail': (-V0, 0, 0), 'side': (0, 0, 0), 'press': (0, 0, 0), 'drop': (0, -V0, 0)}[case]
+VEL = {'front': (V0, 0, 0), 'offset': (V0, 0, 0), 'post': (V0, 0, 0), 'post_l': (V0, 0, 0), 'tail': (-V0, 0, 0), 'side': (0, 0, 0), 'flank': (0, 0, -V0), 'press': (0, 0, 0), 'drop': (0, -V0, 0)}[case]
 if any(VEL):
     for i, g in enumerate((1, 3), 1): w(f'/INIVEL/TRA/{i}\nspeed{i}\n{VEL[0]:20g}{VEL[1]:20g}{VEL[2]:20g}{g:10d}         0\n')
 if case in ('offset', 'post', 'post_l'):
@@ -363,9 +363,10 @@ def rwall(i, name, m_, m1, fric, node=0):
     w(f'/RWALL/PLANE/{i}\n{name}\n#  node_ID     Slide grnod_ID1 grnod_ID2\n{node:10d}         2         1         0\n#           D_search                fric            Diameter                ffac       ifq\n{5.0:20g}{fric:20g}{0:20g}{0:20g}         0\n')
     w(f'{0 if node else m_[0]:20g}{0 if node else m_[1]:20g}{0 if node else m_[2]:20g}{0 if node else "":>20}\n{m1[0]:20g}{m1[1]:20g}{m1[2]:20g}\n')
 xt = float(P[:, 0].min() - 0.003)
-rwall(1, 'ground', (0, GROUND, 0), (0, GROUND + 1, 0), 0.7)
+low = GROUND - (4 if case == 'flank' else 0); rwall(1, 'ground', (0, low, 0), (0, low + 1, 0), 0.7)
 if case == 'front': rwall(2, 'barrier', (xw, 0.5, 0), (xw - 1, 0.5, 0), 0.40)
 if case == 'tail': rwall(2, 'barrier', (xt, 0.5, 0), (xt + 1, 0.5, 0), 0.40)
+if case == 'flank': zl = float(P[:, 2].min() - 0.003); rwall(2, 'road', (0, 0.5, zl), (0, 0.5, zl + 1), 0.45)   # the car comes down on its left side
 if case == 'press':
     y0 = nodes[extra['platen'] - 1][1]; rwall(2, 'platen', None, (0, y0 - 1, 0), 0.25, int(extra['platen']))
     grnod(7, 'platen', [extra['platen']]); w('/BCS/2\nplaten guide\n#  Tra rot   skew_ID  grnod_ID\n   101 111         0         7\n/FUNCT/2\nconst\n#                  X                   Y\n                   0                   1\n                  10                   1\n')
@@ -377,9 +378,9 @@ w('/INTER/TYPE7/1\nself contact\n#  Slav_id   Mast_id      Istf      Ithe      I
 w(f'#              Stmin               Stmax          %mesh_size               dtmin  Irem_gap   Irem_i2\n                   0                   0                   0                   0         0         0\n#              Stfac                Fric              Gapmin              Tstart               Tstop\n{1.0:20g}{0.2:20g}{0.0012:20g}{0:20g}{0:20g}\n')
 w('#      IBC                        Inacti                VisS                VisF              Bumult\n       000                             1                   0                   0                   0\n#    Ifric    Ifiltr               Xfreq     Iform   sens_ID   fct_IDf             AscaleF   fric_ID\n         0         0                   0         0         0         0                   0         0\n')
 w('/TH/RWALL/1\nwall\n#     var1      var2\nDEF\n#     Obj1\n         1\n/END\n'); f.close()
-DT = {'front': 2.2e-6, 'offset': 2.2e-6, 'post': 2.2e-6, 'post_l': 2.2e-6, 'tail': 2.4e-6, 'side': 2.4e-6, 'press': 2.5e-6, 'drop': 2.5e-6}[case]
+DT = {'front': 2.2e-6, 'offset': 2.2e-6, 'post': 2.2e-6, 'post_l': 2.2e-6, 'tail': 2.4e-6, 'side': 2.4e-6, 'flank': 2.4e-6, 'press': 2.5e-6, 'drop': 2.5e-6}[case]
 open(out + '_0001.rad', 'w').write(f'/RUN/Z350/1\n{TEND:20g}\n/ANIM/DT\n{0:20g}{TEND / 24:20g}\n/ANIM/ELEM/EPSP\n/ANIM/VECT/DISP\n/TFILE/0\n{0.0005:20g}\n/PRINT/-200\n/DT/NODA/CST/0\n0.67 {DT:g}\n/END\n')
-json.dump(dict(case=case, V0=V0, nodes=len(P), xw=xw, xt=xt, ground=GROUND, extra={k: int(v) for k, v in extra.items()}, cab=int(len(P) + 1),
+json.dump(dict(case=case, V0=V0, nodes=len(P), xw=xw, xt=xt, ground=GROUND, zl=float(P[:, 2].min() - 0.003), extra={k: int(v) for k, v in extra.items()}, cab=int(len(P) + 1),
     parts={k: dict(pid=p['pid'], prop=p['prop'], nodes=[int(i) for i in np.unique(p['nodes'])]) for k, p in parts.items()},
     springs=[dict(name=n, prop=pr, a=a, b=b, dmax=FN[pr][4]) for n, pr, a, b in springs], hubs={w_: [int(i) for i in h['rigid']] for w_, h in hubs.items()},
     faces={k: [list(map(int, q)) for q in p['tri'] + p['quad']] for k, p in parts.items()}), open(out + '_meta.json', 'w'))

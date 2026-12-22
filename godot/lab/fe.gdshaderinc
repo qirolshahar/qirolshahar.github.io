@@ -11,6 +11,7 @@ uniform vec3 fe_depth=vec3(0.0);         // depth now, as a fraction of the deep
 uniform vec3 fe_origin;                  // node position in the model
 uniform float fe_floor=-1.0e6;           // the ground, and a press plate above: no part goes through them
 uniform float fe_plate=1.0e6;
+uniform vec4 fe_road=vec4(0.0,0.0,0.0,1.0);   // the road as a plane in the model, for a car that comes down in any attitude
 uniform mat4 fe_part=mat4(1.0);          // rigid motion after the panel's joints have failed (model space)
 uniform sampler2D fe_u0:filter_nearest,repeat_disable;
 uniform sampler2D fe_n0:filter_nearest,repeat_disable;
@@ -69,6 +70,7 @@ void fe_deform(inout vec3 vertex,inout vec3 normal,vec4 bind,out vec3 rest_at,ou
 	p+=u;
 	p.y=max(min(p.y,fe_plate),min(rest_at.y,fe_floor));
 	p=(fe_part*vec4(p,1.0)).xyz;
+	p+=fe_road.xyz*max(0.0,-dot(fe_road,vec4(p,1.0)));
 	normal=normalize(mat3(fe_part)*normal);
 	vertex=p-fe_origin;
 }

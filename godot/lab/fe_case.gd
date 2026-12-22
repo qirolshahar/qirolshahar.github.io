@@ -1,7 +1,7 @@
 extends RefCounted
 ## Finite-element load cases of a car (tools/crash_fe): what the crash range knows about them.
-## front, offset, post, post_l, post_r, tail, press, drop, slam, side_l and side_r each hold the car's deformation at
-## several crush depths, the depth at which every breakable joint failed, and the state of the glass.
+## front, offset, post, post_l, post_r, tail, press, drop, slam, side_l, side_r (a ram at the door), flank_l and
+## flank_r (flat on its side) each hold the car's deformation at several crush depths, the depth at which every breakable joint failed, and the state of the glass.
 ## The file is a JSON header and one compressed block per case, read when a test first needs that case.
 static var _cache:={}
 
@@ -64,6 +64,29 @@ static func texture(fe:Dictionary,c:Dictionary,which:int)->ImageTexture:
 		if which==1:c.images[1]=null     # only the displacements are read again
 	return c[key]
 
+## The computed surface as a mesh for shadows: positions in the model, tied to its own nodes, one surface per cover.
+static func shade(fe:Dictionary)->ArrayMesh:
+	if not fe.has("shade_mesh"):
+		var mesh:=ArrayMesh.new()
+		var file:=FileAccess.open(fe.path,FileAccess.READ)
+		for part in fe.shade:
+			var n:=int(part.nodes)
+			file.seek(int(fe.base)+int(part.offset))
+			var raw:=file.get_buffer(int(part.bytes)).decompress(n*28+int(part.corners)*4,FileAccess.COMPRESSION_GZIP)
+			var arrays:=[]
+			arrays.resize(Mesh.ARRAY_MAX)
+			var points:=PackedByteArray()
+			points.resize(8)
+			points.encode_u32(0,TYPE_PACKED_VECTOR3_ARRAY)
+			points.encode_u32(4,n)
+			points.append_array(raw.slice(0,n*12))
+			arrays[Mesh.ARRAY_VERTEX]=bytes_to_var(points)
+			arrays[Mesh.ARRAY_CUSTOM0]=raw.slice(n*12,n*28).to_float32_array()
+			arrays[Mesh.ARRAY_INDEX]=raw.slice(n*28).to_int32_array()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_CUSTOM_RGBA_FLOAT<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		fe.shade_mesh=mesh
+	return fe.shade_mesh
+
 ## Load the cases a test can need before it starts.
 static func warm(fe:Dictionary,names:Array)->void:
 	for name in names:
@@ -81,6 +104,19 @@ static func moved(fe:Dictionary,c:Dictionary,node:int,depth:float)->Vector3:
 	if i>=int(c.k):return Vector3(a.r,a.g,a.b)
 	var b:=img.get_pixel(node%w,node/w+(i+1)*int(fe.rows))
 	return Vector3(a.r,a.g,a.b).lerp(Vector3(b.r,b.g,b.b),u-i)
+
+## The same for a list of nodes, scaled to the drawn car.
+static func moved_all(fe:Dictionary,c:Dictionary,nodes:PackedInt32Array,depth:float,scale:Vector3)->PackedVector3Array:
+	var out:=PackedVector3Array()
+	var img:=image(fe,c,0)
+	var u:=clampf(depth/maximum(c),0.0,1.0)*float(c.k)
+	var i:=mini(int(u),int(c.k)-1)
+	var w:=int(fe.width)
+	var rows:=int(fe.rows)
+	for node in nodes:
+		var a:=img.get_pixel(node%w,node/w+i*rows).lerp(img.get_pixel(node%w,node/w+(i+1)*rows),u-i)
+		out.append(Vector3(a.r,a.g,a.b)*scale)
+	return out
 
 ## Rigid pose of a wheel carrier (rotation by rows, then position) at the stored depth nearest to `depth`.
 static func nearest_hub(c:Dictionary,wheel:String,depth:float)->Array:
@@ -142,14 +178,15 @@ static func nose(fe:Dictionary,pole:int)->String:
 	return name if fe.cases.has(name) else "front"
 
 ## Crush depths in model units for a state of the range: {case: depth}.
-static func depths(fe:Dictionary,crush:Vector3,floor_crush:float,sides:Vector2,drop_speed:float,scale:Vector3,tail:=0.0,pole:=0)->Dictionary:
+static func depths(fe:Dictionary,crush:Vector3,floor_crush:float,sides:Vector2,drop_speed:float,scale:Vector3,tail:=0.0,pole:=0,lying:=false)->Dictionary:
 	var out:={}
 	if crush.x>0.001:out[nose(fe,pole)]=crush.x/scale.x
 	if crush.y>0.001:out.press=crush.y/scale.y
 	if floor_crush>0.0005:out[fall(fe,drop_speed)]=floor_crush/scale.y
 	if tail>0.001:out.tail=tail/scale.x
-	if sides.x>0.001:out.side_l=sides.x/scale.z
-	if sides.y>0.001:out.side_r=sides.y/scale.z
+	var side:="flank_" if lying else "side_"     # flat on the road, or a ram at the door
+	if sides.x>0.001:out[side+"l"]=sides.x/scale.z
+	if sides.y>0.001:out[side+"r"]=sides.y/scale.z
 	for name in out.keys():
 		if not fe.cases.has(name):out.erase(name)
 	return out

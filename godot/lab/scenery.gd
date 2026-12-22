@@ -5,18 +5,29 @@ var rng:=RandomNumberGenerator.new()
 var batches: Dictionary={}
 static var ridge_meshes:Dictionary={}
 
-func emit(parent:Node3D,mesh:Mesh,material:Material,xforms:Array,cast:=false) -> void:
-	if xforms.is_empty():return
-	var mm:=MultiMesh.new()
-	mm.transform_format=MultiMesh.TRANSFORM_3D
-	mm.mesh=mesh
-	mm.instance_count=xforms.size()
-	for i in xforms.size():mm.set_instance_transform(i,xforms[i])
-	var obj:=MultiMeshInstance3D.new()
-	obj.multimesh=mm
-	obj.material_override=material
-	if not cast:obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(obj)
+const CELL:=64.0
+## One group per stretch of road, so that what is far away is drawn from its coarser versions and what is out of
+## sight not at all.
+func emit(parent:Node3D,mesh:Mesh,material:Material,xforms:Array,cast:=false,reach:=0.0) -> void:
+	var cells:={}
+	for xform in xforms:
+		var cell:=floori(xform.origin.x/CELL)
+		if not cells.has(cell):cells[cell]=[]
+		cells[cell].append(xform)
+	for cell in cells:
+		var mm:=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.mesh=mesh
+		mm.instance_count=cells[cell].size()
+		for i in mm.instance_count:mm.set_instance_transform(i,cells[cell][i])
+		var obj:=MultiMeshInstance3D.new()
+		obj.multimesh=mm
+		obj.material_override=material
+		if not cast:obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if reach>0.0:
+			obj.visibility_range_end=reach
+			obj.visibility_range_end_margin=10.0
+		parent.add_child(obj)
 
 func mountain(parent:Node3D,side:int,noise:FastNoiseLite,rock:Material) -> void:
 	if not ridge_meshes.has(side):
@@ -188,6 +199,7 @@ func build(yard:Node3D,h:float) -> void:
 	cylinder.bottom_radius=1.0
 	cylinder.height=1.0
 	cylinder.radial_segments=18
+	cylinder.rings=0     # straight sides: more rows would only cost triangles
 	for mat in batches:emit(yard,cylinder,mat,batches[mat],true)
 
 # Place imported textured props in the service lane, outside the swept lane.
@@ -212,10 +224,7 @@ func service_bays(yard:Node3D,h:float) -> void:
 			var local_xf:=Car._rel_xform(obj,model)
 			var placements:Array=[]
 			for transform in bays[key]:placements.append(transform*local_xf)
-			emit(yard,obj.mesh,null,placements,true)
-			var group:=yard.get_child(-1) as MultiMeshInstance3D
-			group.visibility_range_end=108.0
-			group.visibility_range_end_margin=10.0
+			emit(yard,obj.mesh,null,placements,true,108.0+CELL*0.5)
 		model.free()
 
 func add_prop(bays:Dictionary,key:String,p:Vector3,yaw:float,roll:=0.0) -> void:

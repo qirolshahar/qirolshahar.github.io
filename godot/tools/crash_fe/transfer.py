@@ -28,6 +28,11 @@ elif case == 'side':
     ref = np.concatenate([at('floor'), at('sill'), at('roofrail')]); ref = ref[X[ref, 2] > 0.15]
     for s in range(S): R, T = fit(X[ref], pos[s, ref]); U[s] = (pos[s] - T) @ R - X
     h = at('hammer'); hz = np.median(U[:, h, 2], axis=1); depth = np.maximum(hz - 0.02, 0)
+elif case == 'flank':
+    # flat on its side: the far half of the floor and roof keeps its shape; the depth is what it has come closer to the road
+    ref = np.concatenate([at('floor'), at('sill'), at('roofrail')]); ref = ref[X[ref, 2] > 0.15]; c0 = np.array([-0.05, 0.6, 0.0]); trav = np.zeros(S)
+    for s in range(S): R, T = fit(X[ref], pos[s, ref]); U[s] = (pos[s] - T) @ R - X; trav[s] = -(R @ c0 + T - c0)[2]
+    depth = np.maximum(trav - 0.003, 0)
 elif case == 'press':
     depth = np.maximum(M['V0'] * t - 0.004, 0)
 else:
@@ -122,6 +127,6 @@ path = {}
 if case in ('offset', 'post', 'post_l'):
     r = np.gradient(way, t, axis=0)[min(im + 1, S - 1)]     # still turning when the nose has stopped
     path = dict(yaw=[round(float(interp(way[:, 2], k)), 4) for k in keys], drift=[round(float(interp(way[:, 1], k)), 4) for k in keys], swing=[round(float(r[2]), 3), round(float(r[1]), 3)])
-json.dump(dict(path, case=case, speed=M['V0'], keys=[round(float(k), 4) for k in keys], t=[round(float(v), 5) for v in t], depth=[round(float(v), 4) for v in depth], fail=fail, hub=hub, hub0=hub0, wheel=wheel, load=load, work=work, take=by_work(depth, work, keys) if case == 'drop' else take(run, t, depth, keys), crack=crack, shattered=gl), open(out + '.json', 'w'))
+json.dump(dict(path, case=case, speed=M['V0'], keys=[round(float(k), 4) for k in keys], t=[round(float(v), 5) for v in t], depth=[round(float(v), 4) for v in depth], fail=fail, hub=hub, hub0=hub0, wheel=wheel, load=load, work=work, take=by_work(depth, work, keys) if case == 'drop' else take(run, t, depth, keys, case, M["V0"]), crack=crack, shattered=gl), open(out + '.json', 'w'))
 np.savez_compressed(out + '.npz', u=UK.astype(np.float32), n=NK, w=W)
 print('wheel', wheel); print('keys', np.round(keys, 3)); print('failed joints', {k: v['depth'] for k, v in fail.items() if v['depth'] >= 0}); print('cracks', crack); print('shattered', gl); print('max |u|', np.abs(UK).max().round(3))
