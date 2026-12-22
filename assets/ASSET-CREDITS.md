@@ -194,3 +194,8 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   NHTSA NCAP 56 km/h full-width rigid barrier, 2004 Chevrolet Malibu, report CAL-04-01 (maximum static crush 585 mm,
   crush profile 335/407/484/487/427/368 mm); IIHS moderate overlap 64 km/h test of the 2005 Suzuki Forenza, the US
   twin of the Chevrolet Lacetti/Gentra (footwell 10-16 cm, instrument panel 3-5 cm, steering column 5 cm, A-pillar 6 cm).
+- v108: the desktop game's Nissan 350Z (`godot/models/vehicles/nissan_350z_2003.glb`) is "Nissan 350z Rocket Bunny"
+  by Black Snow (https://sketchfab.com/BlackSnow02), https://sketchfab.com/3d-models/nissan-350z-rocket-bunny-c881a7e4285c42c2b359abf525fa7c95,
+  licensed CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). Changes: parts regrouped into the game's
+  Body / W_<axle>_<side> / D_L / D_R nodes and turned to the game's axes, body colour set to green; geometry,
+  materials and textures otherwise as published. The far copy in `godot/cars_far/` is a simplified derivative.
