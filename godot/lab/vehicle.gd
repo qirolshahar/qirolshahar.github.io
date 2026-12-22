@@ -110,7 +110,7 @@ func build(id: int,serial:=0) -> void:
 	car_id=id
 	if serial==0:_fit_beams()
 	add_child(pivot)
-	# A car with a baked crush (tools/crush_morph_350z.mjs) uses that copy here: dense front sheet metal
+	# A car with a baked crush (tools/crash_fe, tools/fe_morph_350z.mjs) uses that copy here: dense front sheet metal
 	# whose folded shape is a blend shape, instead of the coarse cage moving sparse vertices.
 	var baked:="res://lab/cars/"+str(spec[1])+"_crush.glb"
 	body=(load(baked if ResourceLoader.exists(baked) else "res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
@@ -295,6 +295,33 @@ static func loose_wheel(start:Vector3,velocity:Vector3,age:float,floor_y:float,l
 
 ## meshes carrying the baked "crush_front" blend shape, and the crush in metres at its full weight
 var crush_meshes:Array=[]
+
+# A finite-element crush (tools/fe_morph_350z.mjs) has one blend shape per crush depth, named
+# "fe_<mm>"; the two keys around the measured depth are blended. An older single-shape bake
+# ("crush_front") is scaled by depth/CRUSH_REF.
+func _crush_pose(m:MeshInstance3D,depth:float)->void:
+	var keys:PackedFloat32Array=m.get_meta("crush_keys",PackedFloat32Array())
+	if keys.is_empty():
+		for i in m.mesh.get_blend_shape_count():
+			var nm:=String(m.mesh.get_blend_shape_name(i))
+			if nm.begins_with("fe_"):keys.append(nm.substr(3).to_float()/1000.0)
+		m.set_meta("crush_keys",keys)
+	if keys.is_empty():
+		m.set_blend_shape_value(0,clampf(depth/CRUSH_REF,0.0,1.25))
+		return
+	var n:=keys.size()
+	for i in n:m.set_blend_shape_value(i,0.0)
+	if depth>=keys[n-1]:
+		m.set_blend_shape_value(n-1,1.0)
+		return
+	var lo:=0.0
+	for i in n:
+		if depth<=keys[i]:
+			var f:=(depth-lo)/maxf(1e-6,keys[i]-lo)
+			m.set_blend_shape_value(i,f)
+			if i>0:m.set_blend_shape_value(i-1,1.0-f)
+			return
+		lo=keys[i]
 const CRUSH_REF:=0.75
 
 func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void:
@@ -318,7 +345,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	# load case keeps its measured floor profile; the cage takes the rest.
 	var use_cage:=caged and underside<=0.0 and crush_meshes.is_empty()
 	for m in crush_meshes:
-		(m as MeshInstance3D).set_blend_shape_value(0,clampf(maxf(d.x,0.0)/CRUSH_REF,0.0,1.25) if not duplicate_car else 0.0)
+		_crush_pose(m as MeshInstance3D,0.0 if duplicate_car else maxf(d.x,0.0)/maxf(0.01,body.scale.x))
 	var front_detail:bool=gentra_front_detail_enabled and car_id==0 and s.mode==1 and not duplicate_car and not press
 	if caged:
 		for mat in materials: mat.set_shader_parameter("caged",use_cage)
@@ -377,6 +404,8 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	var origin:=Transform3D()
 	if loose: origin=Transform3D(Basis.from_euler(event.a),event.p+offset)
 	var detached:=false
+	# Baked crush: the rails fold ahead of the axle, so the suspension only shifts back a little.
+	var wheel_back:=0.22 if not crush_meshes.is_empty() else 0.61
 	for item in wheels:
 		var hub:Node3D=item[0]
 		var base:Vector3=item[1]
@@ -416,7 +445,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		if not depths.is_empty():
 			var u:=clampf(base.z/0.225+4.0,0,8)
 			local_depth=lerpf(depths[int(u)],depths[mini(8,int(u)+1)],u-floorf(u))
-		if item[2] and field.is_empty(): hub.position.x-=local_depth*(0.72 if not crush_meshes.is_empty() else 0.61)
+		if item[2] and field.is_empty(): hub.position.x-=local_depth*wheel_back
 		if field.is_empty(): hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
 		hub.rotation=Vector3((d.z*0.7+local_depth*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,0.0)
 		var hinge_lean:=0.0
@@ -456,7 +485,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			# Fold the trapped wheel outward and back, relative to its own arch.
 			var outward:=signf(base.z)
 			hub.position.z+=outward*bind*0.19
-			hub.position.x=minf(hub.position.x,base.x-local_depth*0.63)
+			hub.position.x=minf(hub.position.x,base.x-local_depth*(wheel_back if not crush_meshes.is_empty() else 0.63))
 			hub.rotation.x=outward*bind*0.26
 			hub.rotation.y=outward*bind*0.34
 			hub.scale.x*=1.0-0.19*bind
