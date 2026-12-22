@@ -101,6 +101,36 @@ func _plates(id:int,serial:int) -> void:
 		mat.set_shader_parameter("plate",true)
 		panel.material_override=mat
 		materials.append(mat)
+		if not fe.is_empty() and fe.has("plates"):_fe_carry(panel,sheet,mat,1 if side==1 else 7)
+
+## A number plate that rides on the bumper cover: its columns follow five points of the cover behind it.
+func _fe_carry(panel:MeshInstance3D,sheet:PlaneMesh,mat:ShaderMaterial,group:int)->void:
+	var points:Array=fe.plates[str(group)].n
+	var to_node:Transform3D=Transform3D(Basis.from_scale(body.scale),body.position).affine_inverse()*panel.transform
+	var arrays:=sheet.get_mesh_arrays()
+	var at:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+	var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+	var bind:=PackedFloat32Array()
+	for i in at.size():
+		at[i]=to_node*at[i]
+		at[i].x=fe.plates[str(group)].x
+		normals[i]=(to_node.basis*normals[i]).normalized()
+		var u:=clampf((at[i].z+0.26)/0.13,0.0,3.999)
+		var k:=int(u)
+		var share:=roundi((u-k)*2047.0)
+		bind.append_array(PackedFloat32Array([points[k],points[k+1],points[k],share]))
+	arrays[Mesh.ARRAY_VERTEX]=at
+	arrays[Mesh.ARRAY_NORMAL]=normals
+	arrays[Mesh.ARRAY_CUSTOM0]=bind
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_CUSTOM_RGBA_FLOAT<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	panel.mesh=mesh
+	panel.transform=Transform3D(Basis.from_scale(body.scale),body.position)
+	mat.set_shader_parameter("to_body",panel.transform)
+	mat.set_shader_parameter("from_body",panel.transform.affine_inverse())
+	mat.set_shader_parameter("fe_origin",Vector3.ZERO)
+	mat.set_shader_parameter("fe_rows",int(fe.rows))
+	fe_mats.append([mat,group])
 
 func build(id: int,serial:=0) -> void:
 	var spec: Array = D.CARS[id]
@@ -110,10 +140,14 @@ func build(id: int,serial:=0) -> void:
 	car_id=id
 	if serial==0:_fit_beams()
 	add_child(pivot)
-	# A car with a baked crush (tools/crash_fe, tools/fe_morph_350z.mjs) uses that copy here: dense front sheet metal
-	# whose folded shape is a blend shape, instead of the coarse cage moving sparse vertices.
-	var baked:="res://lab/cars/"+str(spec[1])+"_crush.glb"
-	body=(load(baked if ResourceLoader.exists(baked) else "res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
+	# A car with finite-element load cases (tools/crash_fe, tools/fe_bind_350z.mjs) uses the copy of its model whose
+	# vertices are tied to the computed surface; every crash of the range is then shown from those results.
+	var computed:="res://lab/cars/"+str(spec[1])+"_fe.glb"
+	fe=FeCase.of(spec[1]) if ResourceLoader.exists(computed) else {}
+	fe_mats.clear()
+	fe_wheels.clear()
+	fe_bound=[]
+	body=(load(computed if not fe.is_empty() else "res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
 	pivot.add_child(body)
 	var box := AABB()
 	var first := true
@@ -144,6 +178,10 @@ func build(id: int,serial:=0) -> void:
 			var spinner:=Node3D.new()
 			var tyres:Array[ShaderMaterial]=[]
 			hub.add_child(spinner)
+			if not fe.is_empty():
+				var group:=[]
+				for mesh in Car._meshes(part):_fe_wheel_finish(mesh as MeshInstance3D,part.position,group)
+				fe_wheels.append([FE_WHEEL.get(part_name,"FL"),group])
 			part.reparent(spinner,false)
 			part.transform=Transform3D(original.basis,Vector3.ZERO)
 			if id==0 and part is MeshInstance3D:
@@ -186,11 +224,20 @@ func build(id: int,serial:=0) -> void:
 			for i in m.mesh.get_surface_count():
 				var src:=m.mesh.surface_get_material(i) as StandardMaterial3D
 				if not src: continue
-				var key:=src.resource_name
+				var key:=src.resource_name.get_slice("#",0)
 				var paint:=key in ["Body","Body_Alt","Body_Black"]
-				var glass: bool=("Glass" in key or key=="Tint_Black") and not "Mirror" in key
+				var glass: bool=("Glass" in key or key=="Tint_Black" or "glass_int" in key) and not "Mirror" in key
 				var mat:=ShaderMaterial.new()
-				mat.shader=Parts.glazing(Shell) if id==0 and key=="Tint_Black" else Shell
+				# See-through panes and lamp covers keep the transparency the model was made with.
+				var clear:=not fe.is_empty() and src.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED
+				mat.shader=Parts.glazing(Shell) if clear or (id==0 and key=="Tint_Black") else Shell
+				if "carbon" in key:mat.set_shader_parameter("lacquer",1.0)
+				if clear:mat.set_shader_parameter("clear_alpha",src.albedo_color.a)
+				if not fe.is_empty():
+					mat.set_shader_parameter("fe_origin",part.position)
+					mat.set_shader_parameter("fe_rows",int(fe.rows))
+					mat.set_shader_parameter("fe_gap",0.045)
+					fe_mats.append([mat,int(src.resource_name.get_slice("#fe",1)) if "#fe" in src.resource_name else 0])
 				mat.set_shader_parameter("panorama",panorama)
 				mat.set_shader_parameter("grain",grain)
 				mat.set_shader_parameter("brake_lamp",key=="Lamp_Red")
@@ -198,7 +245,7 @@ func build(id: int,serial:=0) -> void:
 				mat.set_shader_parameter("from_body",xf.affine_inverse())
 				mat.set_shader_parameter("roof",roof)
 				mat.set_shader_parameter("nose",length_m*0.5)
-				mat.set_shader_parameter("tint",Color("182b36") if glass else (spec[7] if paint else src.albedo_color))
+				mat.set_shader_parameter("tint",Color("182b36") if glass and not clear else (spec[7] if paint else src.albedo_color))
 				if src.albedo_texture and not glass: mat.set_shader_parameter("original",src.albedo_texture)
 				mat.set_shader_parameter("metal",0.34 if paint else (0.16 if glass else src.metallic))
 				mat.set_shader_parameter("rough",0.20 if paint else (0.065 if glass else src.roughness))
@@ -211,9 +258,6 @@ func build(id: int,serial:=0) -> void:
 				if key in ["Body_Glass","Lamp_White"]:lamp_surfaces.append(mat)
 				m.set_surface_override_material(i,mat)
 				materials.append(mat)
-	crush_meshes.clear()
-	for m in Car._meshes(body):
-		if (m as MeshInstance3D).mesh.get_blend_shape_count()>0:crush_meshes.append(m)
 	_plates(id,serial)
 	if id==0:_airbags()
 	car_id=id
@@ -293,36 +337,104 @@ static func loose_wheel(start:Vector3,velocity:Vector3,age:float,floor_y:float,l
 	p.y=maxf(floor_y,p.y)
 	return p
 
-## meshes carrying the baked "crush_front" blend shape, and the crush in metres at its full weight
-var crush_meshes:Array=[]
+const FeCase:=preload("res://lab/fe_case.gd")
+const WheelFe:=preload("res://lab/wheel_fe.gdshader")
+const FE_WHEEL:={"W_0_1":"FL","W_0_0":"FR","W_1_1":"RL","W_1_0":"RR"}
+var fe:={}                 # finite-element cases of this car (lab/fe_case.gd), empty for cars without them
+var fe_mats:=[]            # [material, panel group]
+var fe_wheels:=[]          # per wheel: [name, materials]
+var fe_bound:=[]           # cases whose textures are bound to the shader's slots
 
-# A finite-element crush (tools/fe_morph_350z.mjs) has one blend shape per crush depth, named
-# "fe_<mm>"; the two keys around the measured depth are blended. An older single-shape bake
-# ("crush_front") is scaled by depth/CRUSH_REF.
-func _crush_pose(m:MeshInstance3D,depth:float)->void:
-	var keys:PackedFloat32Array=m.get_meta("crush_keys",PackedFloat32Array())
-	if keys.is_empty():
-		for i in m.mesh.get_blend_shape_count():
-			var nm:=String(m.mesh.get_blend_shape_name(i))
-			if nm.begins_with("fe_"):keys.append(nm.substr(3).to_float()/1000.0)
-		m.set_meta("crush_keys",keys)
-	if keys.is_empty():
-		m.set_blend_shape_value(0,clampf(depth/CRUSH_REF,0.0,1.25))
-		return
-	var n:=keys.size()
-	for i in n:m.set_blend_shape_value(i,0.0)
-	if depth>=keys[n-1]:
-		m.set_blend_shape_value(n-1,1.0)
-		return
-	var lo:=0.0
-	for i in n:
-		if depth<=keys[i]:
-			var f:=(depth-lo)/maxf(1e-6,keys[i]-lo)
-			m.set_blend_shape_value(i,f)
-			if i>0:m.set_blend_shape_value(i-1,1.0-f)
-			return
-		lo=keys[i]
-const CRUSH_REF:=0.75
+func _fe_wheel_finish(m:MeshInstance3D,origin:Vector3,group:Array)->void:
+	m.extra_cull_margin=3.0
+	for i in m.mesh.get_surface_count():
+		var src:=m.mesh.surface_get_material(i) as StandardMaterial3D
+		if not src:continue
+		var mat:=ShaderMaterial.new()
+		mat.shader=WheelFe
+		mat.set_shader_parameter("tint",src.albedo_color)
+		if src.albedo_texture:mat.set_shader_parameter("albedo_map",src.albedo_texture)
+		if src.roughness_texture:mat.set_shader_parameter("orm_map",src.roughness_texture)
+		mat.set_shader_parameter("metal",src.metallic)
+		mat.set_shader_parameter("rough",src.roughness)
+		mat.set_shader_parameter("rubber","Scene" in src.resource_name)
+		mat.set_shader_parameter("fe_origin",origin)
+		mat.set_shader_parameter("fe_rows",int(fe.rows))
+		mat.set_shader_parameter("fe_gap",0.045)
+		m.set_surface_override_material(i,mat)
+		group.append(mat)
+
+func _fe_bind(mat:ShaderMaterial,names:Array)->void:
+	mat.set_shader_parameter("fe_slots",names.size())
+	var keys:=Vector3.ONE
+	for i in names.size():
+		var c:Dictionary=fe.cases[names[i]]
+		mat.set_shader_parameter("fe_u%d"%i,FeCase.texture(fe,c,0))
+		mat.set_shader_parameter("fe_n%d"%i,FeCase.texture(fe,c,1))
+		keys[i]=float(c.k)
+	mat.set_shader_parameter("fe_keys",keys)
+
+func _fe_depth(mat:ShaderMaterial,on:bool,level:Vector3,plate:float)->void:
+	mat.set_shader_parameter("fe_floor",float(fe.origin[1])+0.004)
+	mat.set_shader_parameter("fe_plate",plate)
+	mat.set_shader_parameter("fe_on",on)
+	mat.set_shader_parameter("fe_depth",level)
+
+## Everything the computed cases decide about the car's shape: panels, glass frames, wheels, the loose bumper.
+func _fe_pose(s:Dictionary,sides:Vector2,underside:float,offset:Vector3,copy:bool)->void:
+	var d:Vector3=s.d
+	var now:=FeCase.depths(fe,d if not copy else Vector3(d.x,0,0),underside if not copy else 0.0,sides if not copy else Vector2.ZERO,float(s.get("drop_speed",0.0)),body.scale,float(s.get("tail",0.0)) if not copy else 0.0,int(s.get("post",0)))
+	var names:Array=now.keys().slice(0,3)
+	if names!=fe_bound:
+		fe_bound=names
+		for item in fe_mats:_fe_bind(item[0],names)
+		for wheel in fe_wheels:
+			for mat in wheel[1]:_fe_bind(mat,names)
+	var level:=Vector3.ZERO
+	for i in names.size():level[i]=now[names[i]]/FeCase.maximum(fe.cases[names[i]])
+	var plate:=float(fe.origin[1])+float(fe.size[1])-float(now.press) if now.has("press") else 1.0e6
+	for item in fe_mats:
+		_fe_depth(item[0],not names.is_empty(),level,plate)
+		if D.FE_PANELS.has(item[1]):
+			var loose:Transform3D=s.get("fe_panels",{}).get(item[1],Transform3D.IDENTITY) if not copy else Transform3D.IDENTITY
+			var seat:=Transform3D(Basis.from_scale(body.scale),body.position)
+			item[0].set_shader_parameter("fe_part",Projection(seat.affine_inverse()*loose*seat))
+	var off:Dictionary=s.get("fe_loose",{}) if not copy else {}
+	for k in wheels.size():
+		var hub:Node3D=wheels[k][0]
+		var base:Vector3=wheels[k][1]
+		var rolling:Node3D=wheels[k][3]
+		var code:String=fe_wheels[k][0]
+		hub.position=base
+		hub.scale=Vector3.ONE
+		hub.rotation=Vector3(0.0,-s.steer if wheels[k][2] else 0.0,0.0)
+		rolling.rotation.z=s.w*D.RADII[car_id]/maxf(0.23,base.y)
+		var away:=0.0
+		var shift:=Vector3.ZERO
+		for n in names:
+			var c:Dictionary=fe.cases[n]
+			var depth:float=now[n]
+			away=maxf(away,FeCase.at_depth(c,c.wheel[code],depth))
+			shift+=FeCase.hub_shift(c,code,depth)*body.scale
+		var bent:=away>0.012 or off.has(code)
+		if bent:
+			# From here on the wheel stands where and as the computation left it.
+			hub.rotation=Vector3.ZERO
+			rolling.rotation.z=0.0
+		else:hub.position+=shift
+		var at:=level
+		if off.has(code):
+			var gone:Dictionary=off[code]
+			at=Vector3.ZERO
+			for i in names.size():
+				if names[i]==gone.case:at[i]=gone.depth/FeCase.maximum(fe.cases[names[i]])
+			var path:RefCounted=gone.release
+			var from:Array=path.at(0.0)
+			var to:Array=path.at(s.t-float(gone.time))
+			var seat:Transform3D=gone.car*Transform3D(Basis.IDENTITY,base)
+			var moved:=Transform3D(to[1]*Basis(Vector3.BACK,to[2]),to[0])*Transform3D(from[1]*Basis(Vector3.BACK,from[2]),from[0]).affine_inverse()
+			hub.global_transform=Transform3D(Basis.IDENTITY,offset)*moved*seat
+		for mat in fe_wheels[k][1]:_fe_depth(mat,bent,at,plate)
 
 func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void:
 	_update_beams(s,duplicate_car)
@@ -343,9 +455,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	var field:=PackedFloat32Array()
 	# A drop on the wheels collapses the floor under an intact cabin. That
 	# load case keeps its measured floor profile; the cage takes the rest.
-	var use_cage:=caged and underside<=0.0 and crush_meshes.is_empty()
-	for m in crush_meshes:
-		_crush_pose(m as MeshInstance3D,0.0 if duplicate_car else maxf(d.x,0.0)/maxf(0.01,body.scale.x))
+	var use_cage:=caged and underside<=0.0 and fe.is_empty()
 	var front_detail:bool=gentra_front_detail_enabled and car_id==0 and s.mode==1 and not duplicate_car and not press
 	if caged:
 		for mat in materials: mat.set_shader_parameter("caged",use_cage)
@@ -364,7 +474,6 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			soft_texture.update(soft_image)
 		for mat in materials: mat.set_shader_parameter("soft_on",on)
 	var shade_d:=Vector3.ZERO if use_cage else d
-	if not crush_meshes.is_empty():shade_d.x=0.0   # the blend shape carries the frontal crush
 	var shade_sides:=Vector2.ZERO if use_cage else sides
 	var shade_floor:=0.0 if use_cage else underside
 	var shade_depths:=depths
@@ -404,9 +513,8 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 	var origin:=Transform3D()
 	if loose: origin=Transform3D(Basis.from_euler(event.a),event.p+offset)
 	var detached:=false
-	# Baked crush: the rails fold ahead of the axle, so the suspension only shifts back a little.
-	var wheel_back:=0.22 if not crush_meshes.is_empty() else 0.61
-	for item in wheels:
+	if not fe.is_empty():_fe_pose(s,sides,underside,offset,duplicate_car)
+	for item in (wheels if fe.is_empty() else []):
 		var hub:Node3D=item[0]
 		var base:Vector3=item[1]
 		hub.position=base
@@ -445,7 +553,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 		if not depths.is_empty():
 			var u:=clampf(base.z/0.225+4.0,0,8)
 			local_depth=lerpf(depths[int(u)],depths[mini(8,int(u)+1)],u-floorf(u))
-		if item[2] and field.is_empty(): hub.position.x-=local_depth*wheel_back
+		if item[2] and field.is_empty(): hub.position.x-=local_depth*0.61
 		if field.is_empty(): hub.position.z+=sides.x*smoothstep(-0.8,0.8,-base.z)-sides.y*smoothstep(-0.8,0.8,base.z)
 		hub.rotation=Vector3((d.z*0.7+local_depth*0.23) if item[2] else 0.0,-s.steer if item[2] else 0.0,0.0)
 		var hinge_lean:=0.0
@@ -485,7 +593,7 @@ func pose(s: Dictionary, offset := Vector3.ZERO, duplicate_car := false) -> void
 			# Fold the trapped wheel outward and back, relative to its own arch.
 			var outward:=signf(base.z)
 			hub.position.z+=outward*bind*0.19
-			hub.position.x=minf(hub.position.x,base.x-local_depth*(wheel_back if not crush_meshes.is_empty() else 0.63))
+			hub.position.x=minf(hub.position.x,base.x-local_depth*0.63)
 			hub.rotation.x=outward*bind*0.26
 			hub.rotation.y=outward*bind*0.34
 			hub.scale.x*=1.0-0.19*bind

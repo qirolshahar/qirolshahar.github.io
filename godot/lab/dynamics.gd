@@ -245,10 +245,15 @@ func configure_post(choice:int) -> void:
 	pad_stroke=0.4 if choice==4 else PAD_STROKE
 	if cage: cage.select_section(false,pole)
 	solver=null
-	if pole>0:
+	if pole>0 and _own_nose():padded=false
+	elif pole>0:
 		padded=false
 		# 4: 40% offset face over the driver's side, with an estimated crush cartridge.
 		solver=PostSolver.new([4,4,2,6,1][pole],tare,length_m,1 if pole==4 else 0)
+
+## The computed run of this obstacle bends the car itself; without one the nose is nine coupled strips.
+func _own_nose()->bool:
+	return fe.has("cases") and (pole==0 or FeCase.nose(fe,pole)!="front")
 
 func profile() -> PackedFloat32Array:
 	return PackedFloat32Array(Array(solver.depth)) if solver else PackedFloat32Array()
@@ -316,6 +321,7 @@ func _init(test := 0, car := 0, speed := 300.0, drop := 300.0, world := 1, cars 
 		pos.y = STEP_H * 1000.0
 	peak_speed = speed_mps()
 	_powertrain(0.0,0.0)
+	_fe_setup()
 	if Cage.uses(car):
 		cage = Cage.new(car, length_m, roof, tare)
 		cage.select_section(mode==3,pole)
@@ -397,10 +403,28 @@ func _end(msg: String, delay := 1.25) -> void:
 # F(d)=yield + rate*d. Integrate F over permanent displacement. The excess
 # beyond the crush stroke is NOT assigned to the body as recoverable energy.
 func deform(work: float, axis: int) -> void:
+	if axis==1 and mode not in [3,4] and fe.has("cases") and fe.cases.has("drop") and grounded_side():
+		_sag(work)
+		return
 	var before := crush[axis]
 	var yield_n := [155000.0,46000.0,79000.0][axis] as float
 	var rate := [390000.0,123000.0,215000.0][axis] as float
 	var limit := [length_m * 0.44,roof * 0.79,0.78][axis] as float
+	if not fe.is_empty():
+		# the shapes this car can take are computed up to these depths
+		if axis==0:
+			yield_n=nose_yield*1350.0
+			rate=nose_rate*1350.0
+			limit=nose_stroke
+		elif axis==1 and fe.cases.has("press"):
+			# work and depth go together as they did under the computed plate; the metal needs time to fold
+			var c:Dictionary=fe.cases.press
+			var from:=FeCase.energy(c,maxf(before,_roof_goal)/fe_scale.y)
+			_roof_goal=maxf(_roof_goal,FeCase.depth_for(c,from+work/mass)*fe_scale.y)
+			absorbed+=mass*(FeCase.energy(c,_roof_goal/fe_scale.y)-from)
+			max_force=maxf(max_force,mass*FeCase.resistance(c,_roof_goal/fe_scale.y)/fe_scale.y)
+			return
+		elif axis==2 and fe.cases.has("side_l"):limit=minf(limit,FeCase.maximum(fe.cases.side_l)*fe_scale.z)
 	yield_n *= tare / 1350.0
 	rate *= tare / 1350.0
 	var f := yield_n + rate * before
@@ -501,6 +525,9 @@ func _compress(dt:float) -> void:
 				_folding=false
 				v.x=0.0
 			return
+	if _own_nose():
+		_fe_fold(dt)
+		return
 	if solver:
 		solver.set_scale(section_factor*tare/1350.0)
 		solver.advance(minf(dt,t-_body_time),mass,_body_speed,_rebound)
@@ -524,12 +551,12 @@ func _compress(dt:float) -> void:
 		var budget:=0.5*mass*(_body_speed**2-_rebound**2)
 		var remaining:=maxf(0.0,budget-absorbed+_work0)
 		var speed:=sqrt(2.0*remaining/(mass*ratio))
-		var rate:=390000.0*tare/1350.0*section_factor
-		var load:=(155000.0*tare/1350.0*section_factor+rate*crush.x)
+		var rate:=nose_rate*tare*section_factor
+		var load:=(nose_yield*tare*section_factor+rate*crush.x)
 		var freq:=sqrt(rate/(mass*ratio))
 		var stop:=atan2(speed*freq*mass*ratio,load)
 		var theta:=minf(stop,minf(dt,t-_body_time)*freq)
-		var dx:=minf(length_m*0.44-crush.x,load/rate*(cos(theta)-1.0)+speed/freq*sin(theta))
+		var dx:=minf(nose_stroke-crush.x,load/rate*(cos(theta)-1.0)+speed/freq*sin(theta))
 		absorbed+=minf(remaining,dx*(load+0.5*rate*dx))
 		crush.x+=dx
 		pos.x=_face+pad_x-length_m*0.5+crush.x
@@ -538,21 +565,21 @@ func _compress(dt:float) -> void:
 		peak_g=maxf(peak_g,last_g)
 		_suspension(dt,-force/mass,0.0)
 		v.x=speed*cos(theta)-load/(mass*ratio*freq)*sin(theta)
-		if theta>=stop or crush.x>=length_m*0.44-0.000001:
+		if theta>=stop or crush.x>=nose_stroke-0.000001:
 			_folding=false
 			unmodelled_j+=maxf(0.0,budget-absorbed+_work0)
 			v.x=-_rebound
 			spring_v=0.64
 		return
-	var f := 155000.0*tare/1350.0
-	var k := 390000.0*tare/1350.0
+	var f := nose_yield*tare
+	var k := nose_rate*tare
 	var e := _rebound/maxf(0.0001,_body_speed)
 	var w := sqrt(k/(mass*(1.0-e*e)))
 	var a := f/k+_nose0
 	var b := _body_speed/w
 	var end_phase := atan2(b,a)
 	var phase := minf((t-_body_time)*w,end_phase)
-	var stroke := length_m*0.44
+	var stroke := nose_stroke
 	var x := clampf(a*cos(phase)+b*sin(phase)-f/k,_nose0,stroke)
 	absorbed = _work0+(f+0.5*k*(x+_nose0))*(x-_nose0)
 	crush.x = x
@@ -569,6 +596,49 @@ func _compress(dt:float) -> void:
 		v.x=-_rebound
 		spring_v=0.64
 		spring=0.0
+
+## The nose folds as in the finite-element run: at every depth the metal has taken the work it took there. Off the
+## middle line the car swings round what it hit.
+func _fe_fold(dt:float)->void:
+	var c:Dictionary=fe.cases[FeCase.nose(fe,pole)]
+	var deepest:=FeCase.maximum(c)*fe_scale.x
+	var share:=tare/mass                 # the load pushes, only the car gives way
+	var ratio:=1.0-(_rebound/maxf(0.0001,_body_speed))**2
+	var start:=0.5*_body_speed*_body_speed*ratio+share*FeCase.energy(c,_nose0/fe_scale.x)
+	var x:=crush.x
+	var speed:=sqrt(2.0*maxf(0.0,start-share*FeCase.energy(c,x/fe_scale.x))/ratio)
+	var hold:=share*FeCase.resistance(c,x/fe_scale.x)/fe_scale.x/ratio
+	var h:=minf(dt,t-_body_time)
+	var stopped:=speed<=hold*h
+	x=minf(deepest,x+(speed*speed/(2.0*maxf(1.0,hold)) if stopped else speed*h-0.5*hold*h*h))
+	if stopped or share*FeCase.energy(c,x/fe_scale.x)>=start:
+		# the depth at which the metal has taken all of the energy
+		stopped=true
+		x=clampf(FeCase.depth_for(c,start/share)*fe_scale.x,crush.x,deepest)
+	var left:=maxf(0.0,start-share*FeCase.energy(c,x/fe_scale.x))
+	absorbed+=mass*share*(FeCase.energy(c,x/fe_scale.x)-FeCase.energy(c,crush.x/fe_scale.x))
+	if c.has("yaw"):
+		angle.y+=FeCase.at_depth(c,c.yaw,x/fe_scale.x)-FeCase.at_depth(c,c.yaw,crush.x/fe_scale.x)
+		pos.z+=(FeCase.at_depth(c,c.drift,x/fe_scale.x)-FeCase.at_depth(c,c.drift,crush.x/fe_scale.x))*fe_scale.z
+	crush.x=x
+	pos.x=_face+pad_x-length_m*0.5+crush.x
+	v.x=sqrt(2.0*left/ratio)
+	force=mass*hold
+	last_g=hold/G[1]
+	peak_g=maxf(peak_g,last_g)
+	_suspension(dt,-hold,0.0)
+	if stopped or left<=0.0 or x>=deepest-0.000001:
+		_folding=false
+		if x>=deepest-0.000001:unmodelled_j+=mass*left
+		v.x=-_rebound
+		spring_v=0.64
+		if c.has("swing"):
+			# it was still turning when the nose had stopped
+			_swung=true
+			omega.y=float(c.swing[0])*_body_speed/float(c.speed)
+			v.z=float(c.swing[1])*_body_speed/float(c.speed)
+
+var _swung:=false                        # turned by the obstacle: it slides on sideways until its tyres hold
 
 # Displacement-controlled platen. The four corners are lumped into a
 # single vertical spring/damper at static ride height. No pitching moment
@@ -587,6 +657,7 @@ func bump_travel()->float:
 # Proxy peak only. Central platen, hinge depths and post-peak curve are
 # artistic approximations, not the angled IIHS test or measured samples.
 func roof_load(depth:float)->float:
+	if fe.has("cases") and fe.cases.has("press"):return mass*FeCase.resistance(fe.cases.press,depth/fe_scale.y)/fe_scale.y
 	if vehicle!=0:return (46000.0+123000.0*depth)*tare/1350.0*section_factor
 	var peak:=5.07*tare*G[1]
 	var rise:=smoothstep(0.0,0.092,depth)
@@ -634,6 +705,7 @@ func _press_step(dt:float)->void:
 		force=load
 		return
 	var budget:=(29000.0 if vehicle==0 else 52000.0*maxf(1.0,tare*roof/3800.0))*dt
+	if not fe.is_empty():budget=260000.0*dt     # a baler: the caged roof takes 2.5 MN at the end
 	var delta:=minf(0.62*dt,machine-limit)
 	var end_load:=roof_load(crush.y+delta)
 	if 0.5*(load+end_load)*delta>budget:
@@ -685,6 +757,10 @@ func _rig(dt: float) -> void:
 				wheel=maxf(0.0,pos.x)/rolling_radius
 			if broken >= count: _end("Tarkib bilan to‘qnashuv",0.85)
 		11:
+			if fe_fall:
+				_falling(dt)
+				return
+			crush.y=move_toward(crush.y,maxf(crush.y,_roof_goal),7.0*dt)
 			var h := maxf(0.75,10.0-pos.y-roof)
 			var magnetic := minf(6.0*mass*gravity,1900000.0/(h*h)) if t<3.2 else 0.0
 			force = magnetic
@@ -694,8 +770,11 @@ func _rig(dt: float) -> void:
 				if not _pressed:
 					impact(v.y,0.5*mass*v.y*v.y,1,pos+Vector3.UP*roof)
 					_pressed = true
-				pos.y = 10.0-roof
+				pos.y = 10.0-roof+(0.0 if fe.is_empty() else crush.y)
 				v.y = minf(0.0,v.y)
+				if t>3.2 and fe.has("cases") and fe.cases.has("press"):
+					_start_fall()
+					return
 			if pos.y <= 0.0:
 				pos.y = 0.0
 				if t>3.2 or magnetic < mass*gravity:
@@ -707,22 +786,26 @@ func _rig(dt: float) -> void:
 			_max_y = maxf(_max_y,pos.y)
 
 func _loop(dt: float) -> void:
-	var u := v.length()
-	u = maxf(0.0,u - (gravity*sin(ring)+0.014*gravity + 0.6125*cda*u*u/mass)*dt)
+	# v along the track; below the axis a car that has run out of speed rolls back down
+	var u := v.dot(Vector3(cos(ring),sin(ring),0))
+	var drag := (0.014*gravity+0.6125*cda*u*u/mass)*dt
+	u = move_toward(u,0.0,drag)-gravity*sin(ring)*dt
 	ring += u*dt/RADIUS
 	var load_g := u*u/(gravity*RADIUS)+cos(ring)
 	peak_g = maxf(peak_g,load_g)
-	pos = Vector3(LOOP_START+RADIUS*sin(ring), RADIUS*(1.0-cos(ring)),0)
+	# both axles stand on the curve, so the middle of the car is a little inside it
+	var r := lerpf(RADIUS,sqrt(RADIUS*RADIUS-0.25*wheelbase*wheelbase),minf(1.0,minf(ring,TAU-ring)/0.12))
+	pos = Vector3(LOOP_START+r*sin(ring),RADIUS-r*cos(ring),0)
 	angle.z = ring
 	v = Vector3(cos(ring)*u,sin(ring)*u,0)
 	wheel -= u*dt/rolling_radius
-	if ring >= TAU:
+	if ring >= TAU or ring<=0.0:
+		_end("Halqa to‘liq o‘tildi" if ring>=TAU else "Halqadan qaytib tushdi",0.8)
 		angle.z = 0
 		pos.y = 0.0
 		v.y = 0
 		ring = -2.0
-		_end("Halqa to‘liq o‘tildi",0.8)
-	elif load_g <= 0.0 or u < 0.1:
+	elif load_g <= 0.0:
 		air_start = t
 		omega.z = u/RADIUS
 		ring = -2.0
@@ -759,6 +842,10 @@ func _drop(dt:float) -> void:
 	var f:float=(46000.0 if inverted else 102000.0)*tare/1350.0
 	var k:float=(123000.0 if inverted else 510000.0)*tare/1350.0
 	var limit:=roof*(0.72 if inverted else 0.51)
+	if not fe.is_empty() and fe.cases.has("press" if inverted else "drop"):
+		if inverted:_computed_roof(dt)
+		else:_computed_landing(dt)
+		return
 	var w:=sqrt(k/mass)
 	var a:float=(f-mass*gravity)/k
 	var b:=first_speed/w
@@ -781,8 +868,269 @@ func _drop(dt:float) -> void:
 		v.y=_hop_speed
 		_release=t
 
+## The car stands on its wheels (not on its roof) when the ground strikes it.
+func grounded_side()->bool:
+	return cos(angle.x)*cos(angle.z)>0.0 and mode not in [10,11,16]
+
+## Landing on the roof: posts and cage give way with the force they had under the computed plate.
+func _computed_roof(dt:float)->void:
+	var c:Dictionary=fe.cases.press
+	var deepest:=FeCase.maximum(c)*fe_scale.y
+	var start:=0.5*first_speed*first_speed
+	var x:=crush.y
+	var down:=sqrt(maxf(0.0,2.0*(start+gravity*x-FeCase.energy(c,x/fe_scale.y))))
+	var hold:=FeCase.resistance(c,x/fe_scale.y)/fe_scale.y
+	var give:=down*dt-0.5*(hold-gravity)*dt*dt
+	x=minf(deepest,x+maxf(0.0,give))
+	var left:=maxf(0.0,start+gravity*x-FeCase.energy(c,x/fe_scale.y))
+	absorbed+=mass*(FeCase.energy(c,x/fe_scale.y)-FeCase.energy(c,crush.y/fe_scale.y))
+	crush.y=x
+	v.y=-sqrt(2.0*left)
+	last_g=hold/gravity
+	force=mass*hold
+	peak_g=maxf(peak_g,last_g)
+	if give<=0.0 or left<0.02 or x>=deepest-0.0005:
+		unmodelled_j=mass*left
+		return_energy=minf(absorbed*0.014,mass*0.85)
+		absorbed-=return_energy
+		_hop_speed=sqrt(2.0*return_energy/mass)
+		v.y=_hop_speed
+		_release=t
+
+const FeFall:=preload("res://lab/fe_fall.gd")
+const HALF_WIDTH:=0.94                  # of the model at the doors
+var fe_fall:RefCounted                   # the car while it flies and comes down in any attitude
+var tail_crush:=0.0
+var _roof_goal:=0.0                      # how far the roof is going to give way under the work done on it
+var _fall_end:=0.0
+
+## The road under the car: the river bed once the bridge has let it go, the inside of the loop.
+func floor_y()->float:
+	if mode==5 and fe_fall:return -42.0
+	if mode==12 and fe_fall:
+		var off:=clampf(absf(pos.x-LOOP_START),0.0,RADIUS)
+		return RADIUS-sqrt(RADIUS*RADIUS-off*off)
+	return ground(pos.x)
+
+func _start_fall()->void:
+	fe_fall=FeFall.new()
+	if mode==12:fe_fall.bowl=Vector3(LOOP_START,RADIUS,RADIUS)
+	fe_fall.build(fe,fe_scale,Vector3(length_m,roof,2.0*HALF_WIDTH*fe_scale.z),Transform3D(Basis.from_euler(angle),pos),v,omega,PackedFloat32Array([crush.x,tail_crush,crush.y,bottom_crush,side_left,side_right]))
+
+func fe_ready()->bool:
+	return fe.has("cases") and fe.cases.has("tail")
+
+## The wave front: its pressure on the tail folds it until the metal holds, and carries the car along.
+const FOAM:=600.0                       # kg/m3, water full of air
+func _wave(dt:float)->void:
+	mover+=mover_v*dt
+	if mover<pos.x-1.6 or fe_fall==null:return
+	var over:float=mover_v-fe_fall.v.x
+	var push:=0.5*FOAM*2.0*over*absf(over)/mass
+	fe_fall.v.x+=push*dt
+	fe_fall.lean_on(FeFall.TAIL,push,dt)
+
+## Free flight and landing in any attitude.
+func _falling(dt:float)->void:
+	if mode==18:
+		var r:=Vector3(pos.x-44.0,0,pos.z)
+		var power:=clampf(1.0-r.length()/36.0,0,1)
+		if power>0.25 and t<7.5 and not fe_fall.touched:
+			var wind:=Vector3(-r.z,0,r.x).normalized()*58.0-r*1.3
+			fe_fall.v+=(wind-fe_fall.v)*power*dt*2.0
+			fe_fall.v.y+=power*dt*(56.0-pos.y*1.8)
+			fe_fall.w=fe_fall.w.lerp(Vector3(1.2,2.0,0.75)*power,minf(1.0,3.0*dt))
+	var before:bool=fe_fall.touched
+	var was:float=fe_fall.taken
+	var surface:=floor_y()
+	fe_fall.step(dt,gravity,surface,0.0 if mode==17 else 0.6125*cda/mass)
+	var at:Transform3D=fe_fall.pose()
+	pos=at.origin
+	angle=at.basis.get_euler()
+	v=fe_fall.v
+	omega=fe_fall.w
+	crush.x=fe_fall.crush[FeFall.NOSE]
+	tail_crush=fe_fall.crush[FeFall.TAIL]
+	crush.y=fe_fall.crush[FeFall.ROOF]
+	bottom_crush=fe_fall.crush[FeFall.WHEELS]
+	side_left=fe_fall.crush[FeFall.LEFT]
+	side_right=fe_fall.crush[FeFall.RIGHT]
+	crush.z=maxf(side_left,side_right)
+	absorbed+=mass*(fe_fall.taken-was)
+	last_g=fe_fall.load/G[1]
+	force=mass*fe_fall.load
+	peak_g=maxf(peak_g,last_g)
+	max_force=maxf(max_force,force)
+	_max_y=maxf(_max_y,pos.y)
+	if fe_fall.touched and not before:
+		first_speed=fe_fall.speed
+		hits+=1
+		_landing=true
+		events.append([t,Vector3(pos.x,surface,pos.z),fe_fall.speed,"metal",real_t])
+		_last_fx=t
+		if _auto_slow and fe_fall.speed>4.0:slow=1.25
+		if mode in [13,17]:progress=maxf(0.0,pos.x-30.0)
+		finish_time=-1.0
+		_end("Yerga tushdi" if mode==11 else "Qo‘nish",2.0)
+		_fall_end=t+9.0
+	elif fe_fall.taken-was>1.5 and t-_last_fx>0.12:
+		# the next side comes down
+		events.append([t,Vector3(pos.x,surface,pos.z),maxf(2.0,sqrt(2.0*(fe_fall.taken-was))),"metal",real_t])
+		_last_fx=t
+	if fe_fall.touched and t<_fall_end and (v.length()>0.5 or omega.length()>0.5):finish_time=maxf(finish_time,t+1.3)     # still tumbling
+	elif fe_fall.quiet>0.25:_end("Qo‘nish",1.0)
+	if fe_fall.drivable() and mode!=11:
+		grounded=true
+		angle=Vector3(0.0,angle.y,0.0)
+		surface=ground(pos.x)
+		spring=clampf(pos.y-surface,-0.095,0.055)
+		spring_v=-minf(1.2,maxf(0.0,first_speed)*0.2) if fe_fall.touched else 0.0
+		pos.y=surface
+		v.y=0.0
+		omega=Vector3.ZERO
+		if mode==12:_end("Halqadan qaytib tushdi",0.8)
+		fe_fall=null
+
+const HALF_DOOR:=0.925                  # model half width where the ram's face meets the car
+var _sag_goal:=0.0                      # how far the last landing on the wheels squashes the car
+
+## A landing on the wheels outside the drop test: the computed fall gives the sag for the energy.
+func _sag(work:float)->void:
+	var c:Dictionary=fe.cases.drop
+	var own:=work/mass
+	absorbed+=work
+	if own<12.0:return                   # tyres and springs take it
+	for i in c.work.size():
+		if float(c.work[i])>=own or i==c.work.size()-1:
+			_sag_goal=maxf(_sag_goal,float(c.depth[i])*fe_scale.y)
+			return
+
+# Pendulum rams (mode 9) against a car with computed cases. The ram is far heavier than the car and keeps its swing;
+# the door gives way with the resistance found in the finite-element run and the car is carried along until it is as
+# fast as the ram.
+# In that run a 1500 kg ram at 18 m/s went 0.34 m into a 1545 kg car: 238 m/s2 on average.
+const SIDE_YIELD:=100.0
+const SIDE_RATE:=810.0
+const RAM_R:=1.03
+const RAM_FACE:=1.47
+var _ram:={}
+var _ram_gap:=PackedFloat32Array([9,9,9,9,9,9])
+
+func _rams(dt:float)->void:
+	if not _ram.is_empty():
+		var at:=hammer(_ram.i,t)
+		_ram.time+=dt
+		if _ram.nose:
+			# nose first into the side of the ram
+			if v.x>0.0 and crush.x<nose_stroke:
+				crush.x=minf(nose_stroke,crush.x+v.x*dt)
+				var a:=nose_yield+nose_rate*crush.x/fe_scale.x
+				force=mass*a
+				last_g=a/gravity
+				peak_g=maxf(peak_g,last_g)
+				absorbed+=mass*a*v.x*dt
+				v.x=maxf(0.0,v.x-a*dt)
+			elif v.x>0.0:v.x=0.0
+			v.z=move_toward(v.z,(at.y-_ram.last)/dt*0.6,30.0*dt)
+			_ram.last=at.y
+			return
+		# door and sill give way under the ram: closing speed eaten by the car's resistance, both from the computed side run
+		var x:float=side_left if _ram.dir>0.0 else side_right
+		var limit:=FeCase.maximum(fe.cases["side_l" if _ram.dir>0.0 else "side_r"])*fe_scale.z
+		var closing:float=_ram.dir*((at.y-_ram.last)/dt-v.z)
+		_ram.last=at.y
+		_ram.arm=pos.x-(24.0+20.0*int(_ram.i))
+		if closing<=0.0 or absf(_ram.arm)>length_m*0.5+RAM_R or _ram.dir*(pos.z-at.y)-RAM_FACE-HALF_DOOR*fe_scale.z+x>0.03:return # the car slides on by itself
+		var a:=SIDE_YIELD+SIDE_RATE*x
+		if x>=limit:a=600.0
+		a=minf(a,closing/dt)
+		if x<limit:
+			var give:=minf(limit-x,closing*dt)
+			x+=give
+			absorbed+=mass*a*give
+		if _ram.dir>0.0:side_left=x
+		else:side_right=x
+		crush.z=maxf(side_left,side_right)
+		v.z+=_ram.dir*a*dt
+		omega.y+=_ram.dir*a*dt*clampf(_ram.arm,-1.4,1.4)/1.7
+		force=mass*a
+		last_g=a/gravity
+		peak_g=maxf(peak_g,last_g)
+		return
+	for i in 6:
+		var at:=hammer(i,t)
+		var speed:=(hammer(i,t+dt).y-at.y)/dt
+		var along:=pos.x-(24.0+20.0*i)
+		var was:float=_ram_gap[i]
+		var gap:=absf(at.y-pos.z)-RAM_FACE-HALF_DOOR*fe_scale.z
+		_ram_gap[i]=gap
+		if at.x-RAM_R>roof*0.75 or gap>0.0 or absf(along)>length_m*0.5+RAM_R*0.9:continue
+		var side:=signf(pos.z-at.y)
+		var closing:=side*(speed-v.z)
+		if was>0.0 and closing>0.5 and absf(along)<length_m*0.5+0.2:
+			_ram={"i":i,"dir":side,"time":0.0,"arm":along,"nose":false,"last":at.y}
+		elif along<-length_m*0.5 and v.x>0.5:
+			_ram={"i":i,"dir":side,"time":0.0,"arm":0.0,"nose":true,"last":at.y}
+			closing=v.x
+		else:continue
+		if first_speed<0:first_speed=v.length()
+		hits+=1
+		events.append([t,pos+Vector3(length_m*0.5,0.7,0) if _ram.nose else Vector3(24.0+20.0*i,0.75,pos.z-side*HALF_DOOR),closing,"metal",real_t])
+		_last_fx=t
+		if hits==1 and _auto_slow:slow=1.25
+		_end("Bolg‘a zarbasi")
+		return
+
+func _fe_panel_poses()->Dictionary:
+	var out:={}
+	for group in fe_panels:out[group]=fe_panels[group].relative(_fe_car())
+	return out
+
+## A landing on the wheels follows the time history of a finite-element run. At another speed the depth reached is
+## the one between the runs (FeCase.fall_depth), the floor starts to give way at the speed of the landing, and the
+## work done is the same share of the car's energy. The runs hold the wheels rigidly; the travel of the suspension and
+## the tyres comes on top of the distance in which the cabin is stopped.
+const LANDING_TRAVEL:=0.09
+func _computed_landing(_dt:float)->void:
+	var c:Dictionary=fe.cases[FeCase.fall(fe,first_speed)]
+	var ratio:=first_speed/float(c.speed)
+	var reach:=FeCase.fall_depth(fe,first_speed)
+	var stretch:=reach/FeCase.maximum(c)
+	var softer:=1.0+LANDING_TRAVEL/(reach*fe_scale.y)
+	var time:=(t-_touch)*ratio/stretch/softer
+	var x:=minf(reach,stretch*FeCase.at_time(c,"depth",time))
+	var own:=0.5*first_speed*first_speed+gravity*x*fe_scale.y
+	var ended:=time>=float(c.t[c.t.size()-1]) or x>=reach*0.999
+	var done_work:=FeCase.at_time(c,"work",time)*ratio*ratio
+	bottom_crush=maxf(bottom_crush,x*fe_scale.y)
+	done_work=minf(done_work,own)
+	var cabin:=FeCase.cabin(c,time)
+	v.y=-maxf(0.0,cabin.x*ratio)
+	last_g=maxf(0.0,cabin.y*fe_scale.y*ratio*ratio/(stretch*softer)/gravity+1.0)
+	force=last_g*mass*gravity
+	absorbed=mass*done_work
+	peak_g=maxf(peak_g,last_g)
+	if ended:
+		unmodelled_j=maxf(0.0,mass*(own-done_work))
+		return_energy=minf(absorbed*0.014,mass*0.85)
+		absorbed-=return_energy
+		_hop_speed=sqrt(2.0*return_energy/mass)
+		v.y=_hop_speed
+		_release=t
+
 func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 	if pole>0:turn=0.0
+	if not _ram.is_empty():
+		gas=0.0
+		turn=0.0
+		brake=true
+	if not grounded and ring<0.0 and fe_fall==null and fe.has("cases") and fe.cases.has("press"):_start_fall()
+	if fe_fall:
+		_falling(dt)
+		if mode==10:_wave(dt)
+		return
+	bottom_crush=move_toward(bottom_crush,maxf(bottom_crush,_sag_goal),6.0*dt)
+	crush.y=move_toward(crush.y,maxf(crush.y,_roof_goal),7.0*dt)
 	var initial := pos
 	var speed := v.length()
 	var g := gravity
@@ -816,7 +1164,11 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 		v.z += ay*dt
 		if absf(v.z)>absf(lateral_start):
 			u=signf(u)*sqrt(maxf(0.0,u*u+lateral_start*lateral_start-v.z*v.z))
-		angle.y = lerp_angle(angle.y,-atan2(v.z,maxf(absf(v.x),1.0)),dt*5.0)
+		if _ram.is_empty() and not _swung:angle.y = lerp_angle(angle.y,-atan2(v.z,maxf(absf(v.x),1.0)),dt*5.0)
+		else:
+			# knocked sideways: it spins freely and its tyres scrub
+			angle.y+=omega.y*dt
+			omega.y=move_toward(omega.y,0.0,mu*g*1.3*dt)
 		_suspension(dt,ax,ay)
 		var resistance := (0.0 if mode==17 else 0.6125*cda*u*absf(u)/mass) + signf(u)*minf(0.014*g,absf(u)/dt)
 		if gas!=0 or turn!=0 or brake: guided=false
@@ -929,6 +1281,10 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 			_pressed=true
 		force=280000.0*bite
 		deform(force*dt*0.8,2)
+		if not fe.is_empty():
+			# squeezed between the two rollers: each door takes half of it
+			side_left=crush.z*0.5
+			side_right=crush.z*0.5
 		deform(force*dt*0.55,0)
 		if bite>=1.0:
 			v.x=0
@@ -941,7 +1297,8 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 			if step_index%32==1:
 				impact(0.65,mass*gravity*STEP_H*0.3,1,pos)
 		if step_index>=1000: _end("Zinalar tugadi")
-	if mode==9:
+	if mode==9 and fe.has("cases") and fe.cases.has("side_l"):_rams(dt)
+	elif mode==9:
 		for i in 6:
 			if i<=_last_hammer: continue
 			if initial.x < 24.0+20.0*i and pos.x>=24.0+20.0*i:
@@ -959,14 +1316,21 @@ func _drive(dt: float, gas: float, turn: float, brake: bool) -> void:
 					v.z=signf(cos(2.45*t+i*1.92))*9.0
 					omega.x=2.2
 					_end("Bolg‘a zarbasi")
-		if pos.x>142: _end("Bolg‘alar ortda qoldi")
+	if mode==9 and pos.x>142: _end("Bolg‘alar ortda qoldi")
 	if mode in [10,16]:
 		mover+=mover_v*dt
 		if mover>=pos.x-1.6:
 			if not _pressed:
 				_pressed=true
-				impact(absf(mover_v-v.x),0.35*mass*(mover_v-v.x)**2,1,pos)
-				_end("To‘lqin yetib oldi" if mode==10 else "Shina zarbasi")
+				if mode==10 and fe.has("cases") and fe.cases.has("tail"):
+					# the water folds the tail and throws the car up: _wave
+					hits+=1
+					first_speed=maxf(first_speed,v.length())
+					events.append([t,pos-Vector3(length_m*0.5,-0.7,0.0),absf(mover_v-v.x),"metal",real_t])
+					_last_fx=t
+					if hits==1 and _auto_slow:slow=1.25
+				else:impact(absf(mover_v-v.x),0.35*mass*(mover_v-v.x)**2,1,pos)
+				_end("To‘lqin yetib oldi" if mode==10 else "Shina zarbasi",3.0 if fe_ready() and mode==10 else 1.25)
 				v.x*=0.5
 				if mode==10:
 					v.y=9.0
@@ -1021,7 +1385,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 		var previous_x:=pos.x
 		_motion_tick+=1
 		# Switch the remaining substeps to slow motion on first drop contact.
-		if mode==4 and slow>0:dt=0.22/float(HZ*SUB)
+		if mode in [4,9] and slow>0:dt=0.22/float(HZ*SUB)
 		t+=dt
 		force=0.0
 		last_g=0.0
@@ -1053,7 +1417,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 			_damage_parts()
 			if mode==1:_front_hubs(pos.x-previous_x,was_folding)
 		_powertrain(dt,gas)
-		if pole==0 and not (mode==1 and cage!=null) and mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
+		if fe.is_empty() and pole==0 and not (mode==1 and cage!=null) and mode not in [3,4,7] and _detachment.is_empty() and (crush.x>1.22 or crush.z>0.56 or crush.y>roof*0.65):
 			_detachment={"time":t,"v":v,"p":pos,"a":angle,"d":crush,"ground":ground(pos.x)}
 		frame_peak=maxf(frame_peak,last_g)
 		frame_force=maxf(frame_force,absf(force))
@@ -1065,6 +1429,7 @@ func step(gas := 0.0, turn := 0.0, brake := false, auto_slow := true) -> void:
 	if not fixed:
 		_update_cage()
 		_damage_parts()
+	_fe_panel()
 	if real_t>=END:
 		done=true
 		if status=="": status="Vaqt tugadi"
@@ -1119,7 +1484,7 @@ func _update_cage(ticks:=SUB) -> void:
 		if pole==3:lanes.reverse()
 		front_body.advance(front,lanes,cage.data,grid[0],grid[1],decel,elapsed)
 		soft_ms+=(Time.get_ticks_usec()-t0)/1000.0
-	if mode in [1,3]: section_factor=cage.resistance()*(Cage.FRONT_CALIBRATION if mode==1 and vehicle==0 else 1.0)
+	if mode in [1,3] and fe.is_empty(): section_factor=cage.resistance()*(Cage.FRONT_CALIBRATION if mode==1 and vehicle==0 else 1.0)
 	if mode==1 and vehicle==0 and front_body and front_body.started:
 		var nose:=length_m*0.5
 		var latch_stroke:float=nose-front_body.face_now(0.0)
@@ -1203,7 +1568,8 @@ func sample() -> Dictionary:
 		"pressure_loss":pressure_loss,"panes":panes,"glass_time":glass_time,"glass_origins":glass_origins.duplicate(),"mode":mode,"car":vehicle,"padded":padded,"impact_v":contact_speed,"load_s":float(contact_ticks)/(HZ*SUB) if mode==1 else 0.0,"eq_N":solver.residual if solver else 0.0,"post":pole,"depths":profile(),"inverted":inverted,"floor_d":bottom_crush,"drop_speed":first_speed,"return_j":return_energy,"pad_x":pad_x,"pad_j":pad_j,"lean":lean,"braking":braking,"sides":Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),"press":mode==3,"rail_depth":capture_depth.duplicate(),"door_events":door_events.duplicate(),"detach":_detachment.duplicate(),"unmodelled":unmodelled_j,"t":t,"real_t":real_t,"p":pos,"v":v,"a":angle,"w":wheel,"steer":steer,"d":crush,
 		"spring":spring,"damper_N":damper_force,"spring_J":spring_j,"damper_J":damper_j,"broken":broken,"machine":machine,"mover":mover,"mover_v":mover_v,
 		"rpm":absf(_last_spin if mode==2 else v.x)*60.0/(TAU*rolling_radius),"belt":belt_speed,"speed":speed_mps()*3.6,"result":result,"unit":unit,"slow":slow,"g":frame_peak,"force":frame_force,
-		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":ground(pos.x),"hits":hits,
+		"peak":peak_g,"max_force":max_force,"work":absorbed,"energy":energy(),"ground":floor_y(),"tail":tail_crush,"hits":hits,
+		"fe_panels":_fe_panel_poses(),"fe_loose":fe_loose.duplicate(),
 		"cage":cage.data.duplicate() if cage else PackedFloat32Array(),"cage_broken":cage.broken if cage else 0,"cage_max":cage.max_disp if cage else 0.0,
 		"soft":front_body.data.duplicate() if front_body else PackedFloat32Array(),"soft_active":front_body.active if front_body else false,"soft_steps":front_body.steps_run if front_body else 0,"parts":part_events.duplicate(true),"contact_t":contact_time}
 
@@ -1287,30 +1653,184 @@ func _front_parts()->void:
 			_part("tyre_L" if side==0 else "tyre_R",Vector3(nose-clearance-rolling_radius,rolling_radius,z),depth-clearance)
 			pressure_loss[side]=1.0
 
+## Finite-element load cases of this car (lab/fe_case.gd): which joints have failed, the glass, and the rigid
+## bodies those failures set free. Empty for cars without them.
+const FeCase:=preload("res://lab/fe_case.gd")
+const LoosePanel:=preload("res://lab/loose_panel.gd")
+var fe:={}
+var fe_scale:=Vector3.ONE
+# resistance of the nose per kilogram of car, F/m = yield + rate x, and the crush it can take
+var nose_yield:=155000.0/1350.0
+var nose_rate:=390000.0/1350.0
+var nose_stroke:=0.0
+var _fe_origin:=Vector3.ZERO            # model point that sits at the car's origin
+var fe_panels:={}                       # panel group -> LoosePanel, for covers whose clips have failed
+var _fe_total:=0.0                      # sum of the case depths when they were last being crushed
+var fe_loose:={}                        # wheel -> {time, release, depth}
+var _fe_clock:=-1.0
+
+func _fe_setup()->void:
+	fe=FeCase.of(CARS[vehicle][1])
+	nose_stroke=length_m*0.44
+	if fe.is_empty():return
+	_fe_origin=Vector3(fe.origin[0],fe.origin[1],fe.origin[2])
+	fe_scale=Vector3(length_m/float(fe.size[0]),roof/float(fe.size[1]),length_m/float(fe.size[0]))
+	if fe.cases.has("front"):
+		nose_yield=maxf(20.0,float(fe.cases.front.load[0]))
+		nose_rate=maxf(50.0,float(fe.cases.front.load[1]))/fe_scale.x
+		nose_stroke=FeCase.maximum(fe.cases.front)*fe_scale.x
+
+## The car as it is drawn (vehicle.gd): upside down when it landed on its roof.
+func _fe_car()->Transform3D:
+	var e:=angle
+	var p:=pos
+	if inverted:
+		e.x=PI
+		p.y+=roof-crush.y
+	var b:=Basis.from_euler(e)
+	return Transform3D(b,p+b.y*spring)
+
+## Cases a test of this kind can call for; they are loaded before it starts.
+func fe_names()->Array:
+	if fe.is_empty():return []
+	match mode:
+		1:return [FeCase.nose(fe,pole)]
+		3:return ["press"]
+		4:return ["press"] if inverted else [FeCase.fall(fe,sqrt(2.0*gravity*maxf(0.0,pos.y)))]
+		5,10,11,12,13,17,18:return ["front","tail","press","drop","slam","side_l","side_r"]
+		6,9:return ["front","side_l","side_r"]
+	return ["front"]
+
+func fe_depths()->Dictionary:
+	return FeCase.depths(fe,crush,bottom_crush,Vector2(side_left,side_right if side_left>0 or side_right>0 else crush.z),first_speed,fe_scale,tail_crush,pole)
+
+func _fe_parts()->void:
+	if fe.is_empty():return
+	var now:=fe_depths()
+	for name in now:
+		var c:Dictionary=fe.cases[name]
+		var depth:float=now[name]
+		for joint in c.fail:
+			var f:Dictionary=c.fail[joint]
+			var at:=Vector3(f.a[0],f.a[1],f.a[2])
+			if float(f.depth)>=0.0 and depth>=float(f.depth):
+				_part("fe "+joint,(at-_fe_origin)*fe_scale,depth)
+		panes.x=maxf(panes.x,smoothstep(0.01,0.35,FeCase.at_depth(c,c.crack.screen,depth)))
+		for i in 2:
+			var pane:String=["glass_l","glass_r"][i]
+			# Toughened glass goes as a whole once the first piece has failed.
+			if FeCase.at_depth(c,c.shattered[pane],depth)>0.012:panes[i+1]=1.0
+		for i in 4:
+			# a tyre folded this far has lost its air
+			pressure_loss[i]=maxf(pressure_loss[i],smoothstep(0.09,0.20,FeCase.at_depth(c,c.wheel[["FL","FR","RL","RR"][i]],depth)))
+	# all links of a wheel gone: it leaves the car
+	if fe_loose.is_empty() or fe_loose.size()<4:
+		for name in now:
+			for w in ["FL","FR","RL","RR"]:
+				if fe_loose.has(w):continue
+				var held:=0
+				for joint in fe.cases[name].fail:
+					if joint.begins_with(w+" ") and not joint.ends_with("strut") and not part_events.has("fe "+joint):held+=1
+				if held==0 and mode!=3:_fe_wheel_off(w,name,now[name])
+
+func _fe_wheel_off(w:String,name:String,depth:float)->void:
+	var h:Array=FeCase.nearest_hub(fe.cases[name],w,depth)
+	var car_xf:=_fe_car()
+	var local:=(Vector3(h[9],h[10],h[11])-_fe_origin)*fe_scale
+	var turn:=Basis(Vector3(h[0],h[3],h[6]),Vector3(h[1],h[4],h[7]),Vector3(h[2],h[5],h[8])).orthonormalized()
+	var basis:=car_xf.basis*turn
+	var side:=-1.0 if w.ends_with("L") else 1.0
+	var arm:=car_xf.basis*local
+	var path:=WheelRelease.new()
+	path.build(pos+arm,basis,v+omega.cross(arm)+car_xf.basis*Vector3(0,0,side*0.8),omega-basis.z*(v.x/maxf(0.2,rolling_radius))*0.5,0.0,0.352*fe_scale.y,0.17,floor_y(),WALL_X-0.5+pad_x if mode==1 else 1.0e6,0.0,6.2)
+	fe_loose[w]={"time":t,"release":path,"case":name,"depth":depth,"car":_fe_car()}
+
+## The bumper covers: once enough clips are gone a cover hangs on the rest of them, or drops.
+const FE_PANELS:={1:"bumper clip",7:"rear clip"}
+
+func _fe_panel()->void:
+	if fe.is_empty():return
+	var span:=t-_fe_clock if _fe_clock>=0.0 else 0.0
+	_fe_clock=t
+	var now:=fe_depths()
+	if now.is_empty() or mode==3:return
+	var total:=0.0
+	for name in now:total+=now[name]
+	if _folding or total>_fe_total+0.004:
+		# still being crushed: the finite-element shape carries them
+		_fe_total=total
+		fe_panels.clear()
+		return
+	var car_xf:=_fe_car()
+	for group in FE_PANELS:
+		if fe_panels.has(group):
+			fe_panels[group].step(span,car_xf,v,omega,floor_y(),WALL_X-0.5+pad_x if mode==1 and pole==0 else 1.0e6)
+			continue
+		var held:=[]
+		var gone:=0
+		var shape:=""
+		var most:=0
+		for name in now:
+			var broken:=0
+			for joint in fe.cases[name].fail:
+				if joint.begins_with(FE_PANELS[group]) and part_events.has("fe "+joint):broken+=1
+			if broken>most:
+				most=broken
+				shape=name
+		if shape=="":continue
+		var clips:Dictionary=fe.cases[shape].fail
+		for joint in clips:
+			if not joint.begins_with(FE_PANELS[group]):continue
+			if part_events.has("fe "+joint):gone+=1
+			else:held.append(joint)
+		if gone*5<(gone+held.size())*2:continue
+		var nodes:Array=fe.panels[str(group)]
+		var at:float=now[shape]
+		var seats:=PackedVector3Array()
+		var rest:=PackedVector3Array()
+		for node in nodes:
+			var p:=Vector3(node.x[0],node.x[1],node.x[2])
+			rest.append((p-_fe_origin)*fe_scale)
+			seats.append((p+FeCase.moved(fe,fe.cases[shape],int(node.n),at)-_fe_origin)*fe_scale)
+		var pins:=[]
+		for joint in held:
+			var a:Array=clips[joint].a
+			var q:=(Vector3(a[0],a[1],a[2])-_fe_origin)*fe_scale
+			var best:=0
+			for k in rest.size():
+				if rest[k].distance_to(q)<rest[best].distance_to(q):best=k
+			pins.append(seats[best])
+		var panel:=LoosePanel.new()
+		panel.facing=1.0 if group==1 else -1.0
+		panel.build(seats,pins,car_xf,v,omega)
+		fe_panels[group]=panel
+
 func _damage_parts()->void:
 	_front_parts()
+	_fe_parts()
 	if hits==0 and mode!=3:return
 	var roof_load:=crush.y/roof
 	var intrusion:=Vector2(crush.x,crush.x)
 	if solver:
 		intrusion=Vector2(solver.depth[1],solver.depth[7])
 	var front:=maxf(intrusion.x,intrusion.y)
-	panes.x=maxf(panes.x,maxf(smoothstep(0.36,1.03,maxf(front,crush.x*0.76)),smoothstep(0.045,0.32,roof_load)))
+	var guess:=1.0 if fe.is_empty() else 0.0     # with computed cases the glass follows them alone
+	panes.x=maxf(panes.x,guess*maxf(smoothstep(0.36,1.03,maxf(front,crush.x*0.76)),smoothstep(0.045,0.32,roof_load)))
 	# Laminated windscreen: it cracks (and stays in the frame) when the
 	# passenger bag unfolds against it, about 20 ms after firing, and when
 	# the cowl under its lower edge is pushed back by the engine bay.
 	# Dual-stage inflators fire their second, harder stage only in a severe
 	# crash (here above 32 km/h); only that bag strikes hard enough.
-	if part_events.has("airbag") and contact_speed>=9.0 and t>=float(part_events.airbag.time)+0.02:
+	if part_events.has("airbag") and contact_speed>=9.0 and fe.is_empty() and t>=float(part_events.airbag.time)+0.02:
 		panes.x=maxf(panes.x,0.42)
 	if cage and mode==1:
 		var cowl:Vector4=Cage.field(cage.data,Vector3(0.75,1.0,0.0),Cage.lattice(vehicle,length_m,roof)[0],Cage.lattice(vehicle,length_m,roof)[1])
-		panes.x=maxf(panes.x,smoothstep(0.02,0.12,Vector3(cowl.x,cowl.y,cowl.z).length()))
+		panes.x=maxf(panes.x,guess*smoothstep(0.02,0.12,Vector3(cowl.x,cowl.y,cowl.z).length()))
 	for i in 2:
 		var side:=side_left if i==0 else side_right
 		if side_left==0 and side_right==0:side=crush.z
 		var frame:=maxf(smoothstep(0.75,1.37,intrusion[i]),smoothstep(0.065,0.40,side))
-		panes[i+1]=maxf(panes[i+1],maxf(frame,smoothstep(0.075,0.33,roof_load)))
+		panes[i+1]=maxf(panes[i+1],guess*maxf(frame,smoothstep(0.075,0.33,roof_load)))
 		if panes[i+1]>=0.64 and glass_time[i]<0:
 			glass_time[i]=t
 			glass_origins[i]=pos+Basis.from_euler(angle)*Vector3(-0.18,minf(roof*0.75,roof-crush.y-0.05)+spring,-0.78 if i==0 else 0.78)

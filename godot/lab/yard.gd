@@ -176,8 +176,8 @@ func _world() -> void:
 	sun.light_energy=1.18
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=92.0
-	sun.shadow_bias=0.035
-	sun.shadow_normal_bias=0.29
+	sun.shadow_bias=0.08
+	sun.shadow_normal_bias=2.2       # lower values stripe the floor: the sun stands low
 	sun.shadow_blur=1.12
 	add_child(sun)
 	cam=Camera3D.new()
@@ -186,12 +186,12 @@ func _world() -> void:
 	add_child(cam)
 	cam.make_current()
 
-# Frontal test lane as crash labs build it: a light, smooth concrete pad
+# Frontal test lane as crash labs build it: a smooth concrete pad
 # with painted guide and distance lines, and two lighting towers aimed at
 # the impact point for the high-speed cameras. The lights cast no shadows,
 # which keeps the cost on built-in Intel graphics low.
 func _crash_hall() -> void:
-	var concrete:=mat("7f7d78",0.0,0.66)
+	var concrete:=surface("ph_asphalt","6f7378",3.1,0.74)
 	var paint_y:=mat("e8b21a",0.0,0.5)
 	var paint_w:=mat("eeeeea",0.0,0.5)
 	var dark:=mat("1c1d1f",0.3,0.5)
@@ -207,14 +207,18 @@ func _crash_hall() -> void:
 	for side in [-1,1]:
 		box(Vector3((start+stop)*0.5,0.0075,side*3.75),Vector3(stop-start,0.003,0.1),paint_w)
 		var foot:=Vector3(D.WALL_X-6.5,0,side*5.8)
-		box(foot+Vector3(0,2.9,0),Vector3(0.16,5.8,0.16),dark)
-		box(foot+Vector3(0,0.05,0),Vector3(0.9,0.1,0.9),dark)
+		var mast:=node(foot)
+		box(Vector3(0,2.9,0),Vector3(0.16,5.8,0.16),dark,mast)
+		box(Vector3(0,0.05,0),Vector3(0.9,0.1,0.9),dark,mast)
 		var head:=node(foot+Vector3(0,5.6,0))
 		head.look_at_from_position(head.position,Vector3(D.WALL_X-2.6,0.6,0),Vector3.UP)
 		box(Vector3(0,0,0.05),Vector3(1.9,0.9,0.12),dark,head)
 		for i in 3:
 			for j in 2:
 				box(Vector3(-0.6+i*0.6,-0.2+j*0.4,-0.02),Vector3(0.5,0.32,0.02),lamp,head)
+		# the low sun would draw the mast as a dark stripe across the car
+		for part in mast.get_children()+head.get_children():
+			part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var flood:=SpotLight3D.new()
 		head.add_child(flood)
 		flood.position=Vector3(0,0,-0.3)
@@ -617,6 +621,7 @@ func build(s:D, comparison_vehicle: int = -1) -> void:
 	actor=Auto.new()
 	add_child(actor)
 	actor.build(s.vehicle)
+	Auto.FeCase.warm(actor.fe,s.fe_names())
 	# Capture local walls, railings and lights once. Exclude the moving car
 	# from its own reflection, keeping its camera visibility on layer 2.
 	if mode in [1,2,3,6,9]:

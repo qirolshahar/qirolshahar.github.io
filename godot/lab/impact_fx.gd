@@ -9,6 +9,8 @@ var smoke_mat: ShaderMaterial
 var sparks: Array[StandardMaterial3D]=[]
 var shard_meshes: Array[Mesh]=[]
 var panel_mesh: Mesh
+var flake_meshes: Array[Mesh]=[]
+const PartFX=preload("res://lab/part_fx.gd")
 var sim:D
 
 func plume(a:Color,b:Color) -> ShaderMaterial:
@@ -55,10 +57,16 @@ func build(model:D) -> void:
 		fire.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 		fire.albedo_color=Color(col)
 		sparks.append(fire)
+	if not sim.fe.is_empty():
+		# torn flakes of thin moulded panel instead of solid chips
+		for i in 8:flake_meshes.append(PartFX.fragment_mesh(i+2,0.5))
+		metal.cull_mode=BaseMaterial3D.CULL_DISABLED
+		metal.metallic=0.0
+		metal.roughness=0.42
 	for i in 120:
 		var chip:=MeshInstance3D.new()
 		add_child(chip)
-		chip.mesh=panel_mesh if i%4<2 else shard_meshes[i%8]
+		chip.mesh=panel_mesh if i%4<2 else (flake_meshes[(i/4)%8] if i%4==3 and not flake_meshes.is_empty() else shard_meshes[i%8])
 		chip.material_override=sparks[i%3] if i%4<2 else (glass if i%4==2 else metal)
 		chip.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		chip.visible=false
@@ -178,6 +186,11 @@ func update_at(s: Dictionary) -> float:
 				if index%4==2:sz*=0.35
 				if panel and j%4==3:sz=0.39
 				n.scale=Vector3(sz,sz*(0.12 if index%4==2 else 0.48),sz*1.8)*fade
+				if not flake_meshes.is_empty():
+					if index%4==3:
+						if index%12!=3:continue
+						n.scale=Vector3.ONE*(0.03+0.07*absf(cos(k*9.43)))*fade
+					else:n.scale=Vector3.ONE*(0.010+0.012*absf(cos(k*9.43)))*fade
 			n.visible=true
 	for n in [dust_mat,smoke_mat]:n.set_shader_parameter("phase",plume_age)
 	return age

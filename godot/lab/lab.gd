@@ -562,7 +562,7 @@ func _finish() -> void:
 	banner.text="T   Qayta ko‘rish      C   Rakurs      V   9:16 video      R   Qayta sinash"
 	if selected==4:
 		report.text+="\n%s  %.0f mm    /    Qaytish %.1f kJ"%["Tom" if d.inverted else "Taglik",(d.crush.y+d.bottom_crush)*1000,d.return_energy/1000]
-	if d.pole>0:
+	if d.pole>0 and d.solver:
 		var profile:=d.profile()
 		report.text+="\n−45 / 0 / +45 sm     %.0f / %.0f / %.0f mm"%[profile[2]*1000,profile[4]*1000,profile[6]*1000]
 	if d.padded or d.pole==4:

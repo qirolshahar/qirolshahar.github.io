@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+#include "res://lab/fe.gdshaderinc"
 uniform vec4 tint : source_color = vec4(1.0);
 uniform sampler2D original : source_color, hint_default_white, filter_linear_mipmap_anisotropic;
 uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
@@ -104,12 +105,26 @@ vec4 soft_at(vec3 p){
 }
 uniform float post_depth[9];
 varying float depth_front;
+uniform float clear_alpha=-1.0;
+uniform float lacquer=0.0;
 void vertex(){
 	vec3 p=(to_body*vec4(VERTEX,1.0)).xyz;
 	rest=p;
 	front_sheet_fold=0.0;
 	rest_n=normalize((to_body*vec4(NORMAL,0.0)).xyz);
-	if(caged){
+	if(fe_on){
+	// Computed offline with explicit finite elements; nothing is added to the shape here.
+	vec3 fp=VERTEX,fn=NORMAL,fr;
+	float fw;
+	fe_deform(fp,fn,CUSTOM0,fr,fw,FE_SUN);
+	VERTEX=fp;
+	NORMAL=fn;
+	fe_rest=fr;
+	fe_work=fw;
+	depth_front=0.0;
+	crease=glazing?0.0:0.40*smoothstep(0.12,0.85,fe_work);
+	strain=glazing?0.0:0.55*smoothstep(0.05,0.80,fe_work);
+	}else if(caged){
 	// The lattice carries the gross shape. Plastic strain adds the sheet
 	// metal scale the coarse nodes cannot hold: folds across the load path,
 	// hinge lines and pleats, all fixed to the rest position.
@@ -315,8 +330,10 @@ void vertex(){
 	if(platen) p.y=clamp(p.y,press_bounds.x,press_bounds.y);
 	VERTEX=(from_body*vec4(p,1.0)).xyz;
 	}
+	FE_SHADE;
 }
 void fragment(){
+	if(fe_on&&fe_torn(dFdx(fe_rest),dFdy(fe_rest),dFdx(VERTEX),dFdy(VERTEX),glazing?1.35:2.1))discard;
 	vec3 base=texture(original,UV).rgb*tint.rgb;
 	vec2 local_uv=vec2(rest.x+0.43*rest.z,rest.y+0.76*rest.z);
 	float grit=texture(grain,local_uv*0.86).r;
@@ -327,7 +344,8 @@ void fragment(){
 	bool projector=gentra_lens && rest.x>1.68 && rest.y>0.49;
 	bool side_pane=side_window || (abs(rest.z)>0.645 && abs(rest.x)<nose*0.55);
 	float damage=side_pane?(rest.z<0.0?panes.y:panes.z):panes.x;
-	if(rest.x<-nose*0.35 && !side_pane)damage*=0.18;
+	if(fe_on && !side_pane)damage=clamp(fe_work*(rest.x<0.0?3.0:1.0),0.0,1.0);      // cracked where the computed pane has yielded
+	else if(rest.x<-nose*0.35 && !side_pane)damage*=0.18;
 	if(glazing && !projector && damage>0.015){
 		vec2 pane=side_pane?vec2(rest.x,rest.y):vec2(rest.z,rest.y+0.36*rest.x);
 		vec2 crack=fracture(pane*vec2(13.0,15.0)+0.065*sin(pane.yx*62.0));
@@ -346,7 +364,7 @@ void fragment(){
 			float rays=abs(sin(phase))*dist;
 			float width=max(0.002,fwidth(rays));
 			float star=(1.0-smoothstep(0.002,0.004+width,rays))*min(1.0,0.012/width);
-			float front=1.0-smoothstep(damage*0.82,damage*1.21+0.04,dist);
+			float front=fe_on?smoothstep(0.08,0.42,damage+0.25*(grit-0.5)):1.0-smoothstep(damage*0.82,damage*1.21+0.04,dist);
 			split=front*max(star,fault*0.74)*smoothstep(0.02,0.28,damage);
 			base+=vec3(0.028,0.037,0.042)*front*damage;
 		}
@@ -354,7 +372,7 @@ void fragment(){
 	vec3 face=cross(dFdx(VERTEX),dFdy(VERTEX));
 	face=face/max(0.00000001,length(face));
 	if(dot(face,NORMAL)<0.0)face=-face;
-	NORMAL=normalize(mix(NORMAL,face,max(strain*0.82,0.97*smoothstep(0.02,0.30,front_sheet_fold))));
+	if(!fe_on)NORMAL=normalize(mix(NORMAL,face,max(strain*0.82,0.97*smoothstep(0.02,0.30,front_sheet_fold))));
 	// Fine paint texture and torn clear coat follow the rest surface.
 	vec2 chip_uv=local_uv*vec2(8.6,17.0);
 	float flake=texture(grain,chip_uv).r;
@@ -377,7 +395,7 @@ void fragment(){
 	float wrap=smoothstep(-0.23,0.49,n.y);
 	float strip=exp(-abs(r.y-0.095)*13.0);
 	env+=vec3(0.13,0.16,0.19)*wrap+vec3(0.17,0.19,0.21)*strip;
-	float coat=paint?0.102+0.32*fres:(glazing?0.185+0.39*fres:0.0);
+	float coat=paint?0.102+0.32*fres:(glazing?0.185+0.39*fres:lacquer*(0.045+0.30*fres));
 	float wheel_spray=(1.0-smoothstep(0.07,0.54,rest.y))*smoothstep(0.32,0.56,texture(grain,local_uv*vec2(1.1,3.3)).r);
 	if(paint) {
 		dirt=max(dirt,wheel_spray*0.81);
@@ -414,7 +432,7 @@ void fragment(){
 	ALBEDO=mix(ALBEDO,vec3(0.34,0.33,0.31),cut*0.78);
 	ROUGHNESS=clamp(rough+0.27*strain+0.23*dirt+0.12*scrape+0.08*(grit-0.5),0.04,1.0);
 	METALLIC=mix(metal,0.87,cut);
-	CLEARCOAT=paint?0.86*(1.0-cut)*(1.0-strain):(glazing?0.54:0.03);
+	CLEARCOAT=paint?0.86*(1.0-cut)*(1.0-strain):(glazing?0.54:max(0.03,0.80*lacquer*(1.0-strain)));
 	// Dust scatters the coat. Scratches expose substrate and interrupt reflections.
 	float scuff=clamp(0.55*scrape+0.84*cut+0.52*abrasion,0.0,1.0);
 	CLEARCOAT_ROUGHNESS=paint?clamp(0.085+0.28*dirt+0.56*scuff,0.085,0.94):0.12;
@@ -470,7 +488,7 @@ void fragment(){
 #ifdef CABIN_GLASS
 	// The side panes and laminated windshield transmit the cabin behind them.
 	// Keep headlight covers, mirrors and the metal shell in the opaque pass.
-	float tint_alpha=side_pane?0.70:0.52;
+	float tint_alpha=clear_alpha>=0.0?clear_alpha:(side_pane?0.70:0.52);
 	ALPHA=clamp(tint_alpha+fres*0.31+split*0.48+damage*0.16,0.0,1.0);
 #endif
 }
