@@ -69,6 +69,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	continuous_cd = true
 	model.rotation.y = -PI / 2.0
 	add_child(model)
+	if model_id == "nissan_350z_2003":
+		preload("res://scripts/z_insert.gd").attach(model)
 	_mis = _meshes(model)
 	for mi in _mis:
 		if model_id == "nissan_350z_2003":
@@ -334,21 +336,22 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				sm.clearcoat = 0.8
 				sm.clearcoat_roughness = 0.1
 				if z_car and painted:
-					sm.albedo_color = Color(paint.r * 0.86, paint.g * 0.63, paint.b * 0.49)
+					sm.albedo_color = _z_tint(paint)
 					sm.cull_mode = BaseMaterial3D.CULL_BACK
 					sm.vertex_color_use_as_albedo = true
-					sm.metallic = 0.56
-					sm.roughness = 0.265
-					sm.clearcoat_roughness = 0.09
+					sm.metallic = 0.665
+					sm.roughness = 0.31
+					sm.clearcoat = 0.47
+					sm.clearcoat_roughness = 0.145
 				sm.next_pass = CarGloss.zcoat() if z_car else CarGloss.mat()
 			elif z_car and nm == "Lens_Clear":
 				sm.cull_mode = BaseMaterial3D.CULL_BACK
 				sm.next_pass = CarGloss.zglass() if z_car else CarGloss.glass()
 			elif z_car and nm == "Reflector":
-				sm.albedo_color = Color("aab1b7")
-				sm.metallic = 0.81
-				sm.roughness = 0.24
-				sm.vertex_color_use_as_albedo = false
+				var reflector := CarGloss.optic()
+				_mat_cache[key] = reflector
+				m.set_surface_override_material(s, reflector)
+				continue
 			elif z_car and nm == "DaylightRing":
 				sm.emission_enabled = true
 				sm.emission = Color(0.83,0.91,1.0)
@@ -611,6 +614,12 @@ func repair() -> void:
 
 
 ## a new colour from the workshop
+static func _z_tint(c: Color) -> Color:
+	# Preserve neutral colours and deepen the metallic copper finish.
+	var copper := smoothstep(.12,.45,c.r-c.b)*smoothstep(.05,.23,c.g-c.b)
+	return c * Color("cecfce").lerp(Color("bc824e"),copper)
+
+
 func repaint(c: Color) -> void:
 	paint_color = c
 	if _far and is_instance_valid(_far):
@@ -623,7 +632,7 @@ func repaint(c: Color) -> void:
 			var cur := m.get_surface_override_material(si)
 			if cur is StandardMaterial3D and (cur as StandardMaterial3D).clearcoat_enabled:
 				var nm := (cur as StandardMaterial3D).duplicate() as StandardMaterial3D
-				nm.albedo_color = c
+				nm.albedo_color = _z_tint(c) if model_id == "nissan_350z_2003" else c
 				m.set_surface_override_material(si, nm)
 
 

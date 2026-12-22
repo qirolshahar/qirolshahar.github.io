@@ -112,6 +112,9 @@ func build(id: int,serial:=0) -> void:
 	add_child(pivot)
 	body=(load("res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
 	pivot.add_child(body)
+	var is_z:bool = spec[1]=="nissan_350z_2003"
+	if is_z:
+		preload("res://scripts/z_insert.gd").attach(body)
 	var box := AABB()
 	var first := true
 	for m in Car._meshes(body):
@@ -194,7 +197,10 @@ func build(id: int,serial:=0) -> void:
 				var paint:=key in ["Body","Body_Alt","Body_Black"]
 				var glass: bool=("Glass" in key or key=="Tint_Black") and not "Mirror" in key
 				var mat:=ShaderMaterial.new()
-				mat.shader=Parts.glazing(Shell) if id==0 and key=="Tint_Black" else Shell
+				var lens := is_z and key=="Lens_Clear"
+				mat.shader=Parts.glazing(Shell) if (id==0 and key=="Tint_Black") or lens else Shell
+				mat.set_shader_parameter("clear_lens",lens)
+				mat.set_shader_parameter("z_bonnet",is_z and paint and part_name=="Body")
 				mat.set_shader_parameter("panorama",panorama)
 				mat.set_shader_parameter("grain",grain)
 				mat.set_shader_parameter("brake_lamp",key=="Lamp_Red")
@@ -208,11 +214,11 @@ func build(id: int,serial:=0) -> void:
 				mat.set_shader_parameter("rough",0.20 if paint else (0.065 if glass else src.roughness))
 				mat.set_shader_parameter("paint",paint)
 				mat.set_shader_parameter("targets",paint and serial==0)
-				mat.set_shader_parameter("glazing",glass)
+				mat.set_shader_parameter("glazing",glass or lens)
 				mat.set_shader_parameter("gentra_lens",id==0 and key=="Body_Glass")
 				mat.set_shader_parameter("side_window",part_name in ["D_L","D_R"])
-				mat.set_shader_parameter("lamp",key=="Lamp_White")
-				if key in ["Body_Glass","Lamp_White"]:lamp_surfaces.append(mat)
+				mat.set_shader_parameter("lamp",key=="Lamp_White" or (is_z and key in ["Projector","DaylightRing"]))
+				if key in ["Body_Glass","Lamp_White"] or (is_z and key in ["Projector","DaylightRing"]):lamp_surfaces.append(mat)
 				m.set_surface_override_material(i,mat)
 				materials.append(mat)
 	_plates(id,serial)

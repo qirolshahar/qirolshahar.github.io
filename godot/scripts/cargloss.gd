@@ -5,6 +5,7 @@ class_name CarGloss
 static var _mat: ShaderMaterial = null
 static var _glass: ShaderMaterial = null
 static var _zglass: ShaderMaterial = null
+static var _optic: ShaderMaterial
 static var _zcoat: ShaderMaterial = null
 static var enabled := true
 static var wetness := 0.0
@@ -34,6 +35,14 @@ static func mat() -> ShaderMaterial:
 	return _mat
 
 
+static func optic() -> ShaderMaterial:
+	if not _optic:
+		_optic = ShaderMaterial.new()
+		_optic.shader = preload("res://shaders/z_optics.gdshader")
+		_optic.set_shader_parameter("street",load("res://textures/env/street.jpg"))
+	return _optic
+
+
 static func zcoat() -> ShaderMaterial:
 	var source := mat()
 	if not source:
@@ -42,7 +51,11 @@ static func zcoat() -> ShaderMaterial:
 		_zcoat = source.duplicate() as ShaderMaterial
 		_zcoat.set_shader_parameter("multi_layer", true)
 		_zcoat.set_shader_parameter("city_refl",load("res://textures/env/street.jpg"))
-		_zcoat.set_shader_parameter("strength", 0.97)
+		_zcoat.set_shader_parameter("strength", 0.82)
+		var lines := ShaderMaterial.new()
+		lines.shader = preload("res://shaders/z_panel.gdshader")
+		lines.render_priority = 3
+		_zcoat.next_pass = lines
 	return _zcoat
 
 
@@ -72,6 +85,7 @@ static func glass() -> ShaderMaterial:
 
 ## daylight 1 .. night 0 (the street mirrored at night is mostly dark, with the lamps' glow)
 static func set_light(day: float) -> void:
+	if _optic: _optic.set_shader_parameter("daylight", day)
 	for m in [_mat, _glass, _zcoat, _zglass]:
 		if m:
 			(m as ShaderMaterial).set_shader_parameter("light_k", lerpf(0.32, 1.0, day))

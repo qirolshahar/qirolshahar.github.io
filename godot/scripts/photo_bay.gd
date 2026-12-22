@@ -63,6 +63,8 @@ func _ready() -> void:
 				coat.set_shader_parameter("pano",tex)
 				coat.set_shader_parameter("glass",not m.clearcoat_enabled)
 				coat.render_priority=2
+				if m.clearcoat_enabled and m.next_pass:
+					coat.next_pass=m.next_pass.next_pass
 				m.next_pass=coat
 			if m.clearcoat_enabled:
 				m.metallic=.48

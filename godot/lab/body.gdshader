@@ -14,6 +14,8 @@ uniform float roof;
 uniform float metal;
 uniform float rough;
 uniform bool glazing;
+uniform bool clear_lens;
+uniform bool z_bonnet;
 uniform bool side_window;
 uniform bool gentra_lens;
 uniform vec3 panes;
@@ -467,10 +469,22 @@ void fragment(){
 		if(lamp) EMISSION=vec3(0.81,0.92,1.0)*power*2.05*circuit;
 		if(brake_lamp) EMISSION=vec3(1.0,0.022,0.005)*power*(braking?3.6:0.13);
 	}
+// Sample the undeformed body coordinates so the joint follows the crushed bonnet.
+	if(z_bonnet){
+		vec3 p0=(from_body*vec4(rest,1.)).xyz;
+		float x=p0.x, w=abs(p0.z);
+		float side=w-(.715-.141*(x-.70)-.067*(x-.70)*(x-.70));
+		float edge=abs(max(max(x-(2.03-.296*w*w),side),.805-.173*w*w-x));
+		float pixel=max(.0004,fwidth(edge));
+		float line=(1.-smoothstep(.00065,.00215+pixel*.47,edge))*clamp(.006/pixel,0.,1.);
+		line*=smoothstep(.63,.695,p0.y)*(1.-smoothstep(1.005,1.04,p0.y));
+		ALBEDO*=1.-.8*line;
+		EMISSION*=1.-.8*line;
+	}
 #ifdef CABIN_GLASS
 	// The side panes and laminated windshield transmit the cabin behind them.
 	// Keep headlight covers, mirrors and the metal shell in the opaque pass.
-	float tint_alpha=side_pane?0.70:0.52;
+	float tint_alpha=clear_lens?0.16:(side_pane?0.70:0.52);
 	ALPHA=clamp(tint_alpha+fres*0.31+split*0.48+damage*0.16,0.0,1.0);
 #endif
 }
