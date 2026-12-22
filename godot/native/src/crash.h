@@ -21,6 +21,7 @@ struct Tune {
 	float susX = 52e3f, susZ = 38e3f, susT = 3000.0f, susBreak = 0.17f, susGone = 0.34f;    // N, N, N m; m the joints give before they part; m the wheel may be pushed from its place in the car
 	float stiff = 1.0f, crumple = 0.42f, floor = 0.3f; int fold = 6, off = 0;
 	float post = 0.50f;    // rad: a roof post bent further than this in a fast hit comes off
+	float lever = 0.08f;   // m: how far below its centre of mass a wall may push a car that runs into it head-on: a chosen value, about half a metre above the road
 	float thaw = 1.1f;     // m/s: a slower touch does not bend sheet metal
 	Tune();
 };
@@ -103,7 +104,7 @@ struct Car {
 	std::vector<uint8_t> moved, inEng, isPane;
 	V3 lo, hi; float R0 = 3;
 	Setup set; Controls ctl; float steer = 0, rpm = 0, gearRatio = 0; bool reverse = false; float driveT = 0, drift = 0, grip_ = 1, aimYaw = 0, lastHit = -9; bool aimed = false;
-	float force = 0, peak = 0, g = 0, peakG = 0, work = 0; V3 Jsum{0, 0, 0}, vPrev{0, 0, 0}; bool topo = false; float firstHit = -1, hitSpeed = 0; int brokenBeams = 0; bool glassGone[G_COUNT] = {}; float glassCrack[G_COUNT] = {}; int glassEdges[G_COUNT] = {};
+	float force = 0, peak = 0, g = 0, peakG = 0, work = 0; V3 Jsum{0, 0, 0}, vPrev{0, 0, 0}, wallJ{0, 0, 0}, wallM{0, 0, 0}; bool topo = false; float firstHit = -1, hitSpeed = 0; int brokenBeams = 0; bool glassGone[G_COUNT] = {}; float glassCrack[G_COUNT] = {}; int glassEdges[G_COUNT] = {};
 	V3 engL{0, 0, 0}; Q engQ = qid(); Q fitQ = qid(); V3 fitC{0, 0, 0}; std::vector<uint8_t> hullNear; float pieces = 0, residual = 0; int islands = 1; V3 cabRest{0, 0, 0}; float cabM = 0; float doorOpen = 0; int partsOff = 0;
 
 	std::vector<V3> pushed; std::vector<float> pushWork; std::vector<struct Event> said; std::vector<float> h0r; std::vector<Q> nq; V3 seatC{0, 0, 0}; float payload = 0;   // reactions on the obstacles; turned nodes for the display; the car frame's origin in hull axes
@@ -122,6 +123,8 @@ struct Car {
 	void wheelOff(World &W, int k); void wheels(World &W, float dt); void drive(World &W, float dt); void anchorOf(int k, Anchor &A); void anchorForce(int k, const Anchor &A, V3 F, V3 at, V3 tq);
 	void depths(const float *p, float out[4]) const;      // of nodes() places: front, rear, side (left below zero), top, m
 	void fit(); void state(std::vector<float> &out); void nodes(float *pos, float *turn); void field(World &W, float dt); void bounds(); void feel(int id, V3 J, float work = 0) { pushed[id] += J; pushWork[id] += work; }
+	bool tall(const Shape &s) const { return s.kind == Shape::FIXED && (s.type == Shape::BOX || s.type == Shape::CYL) && s.R.r[1].y > 0.95f && (float)(s.c.y - O.y) + s.h.y > H.x.y + 0.25f; }      // a wall or a post, not a kerb
+	void push(V3 J, V3 p) { wallJ += J; wallM += cross(p - H.x, J); }
 	void say(const World &W, int kind, V3 p, V3 v, float s);
 	V3 place(int i) const { return soft || island[i] ? xyz(X[i]) : H.x + mul(mat(H.q), loc[i]); }
 	V3 com() const { return H.x; }

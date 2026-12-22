@@ -16,4 +16,7 @@ off. Once the wreck lies still it is one body again. No dent is drawn beforehand
   pictures of one: `godot --path godot -s tools/crash_live/drive.gd -- TEST CAR KMH SECONDS near=30`.
 * `tools/crash_live/cal.py` compares the 350Z with its finite-element runs (OpenRadioss, `tools/crash_fe`): at 64, 100
   and 270 km/h into a flat wall the front rails end within a few centimetres of each other, up to 0.4 m for the cell at 270.
+* `Tune::lever`: the frame alone would take a head-on blow too low and throw the tail up (50 degrees at 110 km/h). The turning
+  moment of a wall or a post is therefore held to a push 8 cm below the centre of mass (a chosen value, about half a metre
+  above the road); over the 42 cars the tail now rises 2 degrees at 60 km/h and 15 at 110 on average, 36 at most. `rig NET wall 110 1 out.bin` prints the pitch.
 * `gdextension_interface.h` is Godot's own header (MIT, godotengine.org/license). The rest was written for this game.

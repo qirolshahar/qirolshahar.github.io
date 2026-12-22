@@ -92,13 +92,13 @@ void Car::nodeShapes(World &W, float dt) {
 	V3 sum = {0, 0, 0};
 	for (size_t k = 0; k < near.size(); k++) {
 		Shape &s = W.shapes[near[k].id]; if (!s.on) continue;
-		V3 c = s.c - O, n; float d; V3 J = {0, 0, 0}; float work = 0;
+		V3 c = s.c - O, n; float d; V3 J = {0, 0, 0}; float work = 0; bool wall = tall(s);
 		for (int i : cand[k]) {
 			if (!nodeOn[i] || !probe(s, c, xyz(X[i]), 0.004f, n, d)) continue;
 			V3 p = xyz(X[i]), u = surfaceVel(s, p - c), r = xyz(V[i]) - u; float vn = dot(r, n), want = bias(d, dt), m = mass[i];
 			if (vn >= want) continue;
 			float j = want - vn; V3 t = r - n * vn; float tl = len(t), fr = std::min(s.rub() * j, tl); V3 dv = n * j; if (tl > 1e-6f) dv -= t * (fr / tl);
-			add(V[i], dv); J += dv * m; work += m * vn * vn * 0.5f;
+			add(V[i], dv); J += dv * m; if (wall) push(dv * m, p); work += m * vn * vn * 0.5f;
 		}
 		if (len2(J) > 0) { feel(near[k].id, -J, work); sum += J; }
 	}
@@ -113,7 +113,7 @@ void Car::rigidShapes(World &W, Rigid &b, V3 half, float gap, float dt) {
 		for (int k = 0; k < 8; k++) {
 			V3 p = b.x + mul(R, v3(k & 1 ? half.x : -half.x, k & 2 ? half.y : -half.y, k & 4 ? half.z : -half.z)); V3 n; float d; if (!probe(s, c, p, gap, n, d)) continue;
 			V3 r = p - b.x, u = b.at(p) - surfaceVel(s, p - c); float vn = dot(u, n) - bias(d, dt);
-			if (vn < 0) { V3 rn = cross(r, n); float w = 1 / b.m + dot(rn, b.invI(rn)); float j = -vn / w; V3 t = u - n * dot(u, n); float tl = len(t); V3 J = n * j; if (tl > 1e-5f) J -= t * (std::min(s.rub() * j, tl / (w + 1e-9f) * 0.5f) / tl); b.kick(J, p); feel(nl.id, -J); Jsum += J; (J.y > 0 ? engLow : engTop) += std::fabs(J.y); }
+			if (vn < 0) { V3 rn = cross(r, n); float w = 1 / b.m + dot(rn, b.invI(rn)); float j = -vn / w; V3 t = u - n * dot(u, n); float tl = len(t); V3 J = n * j; if (tl > 1e-5f) J -= t * (std::min(s.rub() * j, tl / (w + 1e-9f) * 0.5f) / tl); b.kick(J, p); feel(nl.id, -J); Jsum += J; if (tall(s)) push(J, p); (J.y > 0 ? engLow : engTop) += std::fabs(J.y); }
 		}
 	}
 }
@@ -275,7 +275,7 @@ void Car::wheels(World &W, float dt) {
 				V3 fw = norm(cross(h.n, ax)), sd = cross(fw, h.n); float vf = dot(b.v - h.vs, fw), sx = dot(vp, fw), sy = dot(vp, sd), ref = std::max(std::fabs(vf), 3.0f); float cx = sx / ref, cy = sy / ref, sl = std::sqrt(cx * cx + cy * cy) + 1e-9f, mu = h.mu * set.mu * (w.flat ? 0.65f : 1.0f), g_ = grip(sl / 0.115f) * mu * N; float vs = std::sqrt(sx * sx + sy * sy), cap = vs * 0.45f / dt / (1 / b.m + w.r * w.r / w.spinI); g_ = std::min(g_, cap);
 				F_ -= (fw * cx + sd * cy) * (g_ / sl); if (h.n.y > 0.5f || N > w.load) { w.ground = true; w.load = N; w.slip = cx; w.slipA = cy; w.at = h.p; w.surf = ids[i]; } float roll = 0.012f * N * r; float sp = dot(b.w, ax); b.t -= ax * (sp > 0 ? std::min(roll, sp * w.spinI / dt * 0.5f) : -std::min(roll, -sp * w.spinI / dt * 0.5f));
 			} else { V3 t = vp - h.n * vn; float tl = len(t); if (tl > 1e-5f) F_ -= t * (std::min(0.6f * h.mu * N, tl * 0.3f * b.m / dt) / tl); }
-			b.force(F_, h.p); feel(ids[i], F_ * -dt); if (h.n.y < 0.7f) Jsum += F_ * dt;
+			b.force(F_, h.p); feel(ids[i], F_ * -dt); if (h.n.y < 0.7f) Jsum += F_ * dt; if (w.on && h.n.y < 0.3f && tall(W.shapes[ids[i]])) push(F_ * dt, h.p);
 		}
 		b.step(dt); w.turn += dot(b.w - (w.on ? A.w : v3(0, 0, 0)), ax) * dt;
 		if (!okv(b.x) || !okv(b.v)) { b.x = w.on ? seat : H.x; b.v = v3(0, 0, 0); b.w = v3(0, 0, 0); b.q = qid(); }
