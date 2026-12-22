@@ -87,8 +87,9 @@ void fragment(){
 	}
 	wet=clamp(wet,0.0,1.0);
 	ALBEDO=base*(1.0-0.33*rubber-0.26*seam)*(1.0-wet*0.38);
-	ROUGHNESS=mix(0.86,0.12,wet)+rubber*0.075;
-	SPECULAR=0.38;
+	// matt: a film of water and scratched ice shine, they do not dazzle
+	ROUGHNESS=(frozen?mix(0.66,0.30,wet):mix(0.88,0.24,wet))+rubber*0.075;
+	SPECULAR=frozen?0.24:0.32;
 	// Project the two lamps onto the wet aggregate at the reflected
 	// viewing angle. The glints travel with the car and die at impact.
 	vec2 lamp_ray=local*(ray.xz*(q.y+0.63)/max(0.09,ray.y)-q.xz);

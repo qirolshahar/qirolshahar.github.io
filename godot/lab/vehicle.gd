@@ -45,6 +45,7 @@ func _update_beams(s:Dictionary,duplicate_car:bool)->void:
 		for mat in lamp_surfaces:mat.set_shader_parameter("lamp_power",state)
 
 var _net:=PackedFloat32Array()
+var live:=false            # shaped by the running solver (lab/live_car.gd), not by the cases below
 var soft_texture: ImageTexture
 var car_id := 0
 var caged := false
@@ -143,11 +144,12 @@ func build(id: int,serial:=0) -> void:
 	# A car with finite-element load cases (tools/crash_fe, tools/fe_bind_350z.mjs) uses the copy of its model whose
 	# vertices are tied to the computed surface; every crash of the range is then shown from those results.
 	var computed:="res://lab/cars/"+str(spec[1])+"_fe.glb"
-	fe=FeCase.of(spec[1]) if ResourceLoader.exists(computed) else {}
+	var as_made:=ResourceLoader.exists(computed)
+	fe=FeCase.of(spec[1]) if as_made and not live else {}
 	fe_mats.clear()
 	fe_wheels.clear()
 	fe_bound=[]
-	body=(load(computed if not fe.is_empty() else "res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
+	body=(load(computed if as_made else "res://assets/vehicles/"+str(spec[1])+".glb") as PackedScene).instantiate()
 	pivot.add_child(body)
 	var box := AABB()
 	var first := true
@@ -229,7 +231,7 @@ func build(id: int,serial:=0) -> void:
 				var glass: bool=("Glass" in key or key=="Tint_Black" or "glass_int" in key) and not "Mirror" in key
 				var mat:=ShaderMaterial.new()
 				# See-through panes and lamp covers keep the transparency the model was made with.
-				var clear:=not fe.is_empty() and src.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED
+				var clear:=as_made and src.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED
 				mat.shader=Parts.glazing(Shell) if clear or (id==0 and key=="Tint_Black") else Shell
 				if "carbon" in key:mat.set_shader_parameter("lacquer",1.0)
 				if clear:mat.set_shader_parameter("clear_alpha",src.albedo_color.a)
@@ -262,7 +264,7 @@ func build(id: int,serial:=0) -> void:
 	if fe.has("shade"):_fe_shade()
 	if id==0:_airbags()
 	car_id=id
-	caged=Cage.uses(id)
+	caged=Cage.uses(id) and not live
 	if caged:
 		var grid:Array=Cage.lattice(id,length_m,roof)
 		cage_from=grid[0]

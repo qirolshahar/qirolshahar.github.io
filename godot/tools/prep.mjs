@@ -8,7 +8,7 @@ import draco3d from 'draco3dgltf';
 const G=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),R=path.resolve(G,'..'),OUT=path.join(G,'assets');
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'draco3d.decoder':await draco3d.createDecoderModule()});
 const best=rel=>fs.existsSync(path.join(R,'hd',rel))?path.join(R,'hd',rel):path.join(R,rel);
-const jobs=[];
+const jobs=[],f_=p=>path.basename(p);
 const add=(rel,dst)=>jobs.push([best(rel),path.join(OUT,dst||rel.replace(/^assets\//,''))]);
 const list=d=>fs.readdirSync(path.join(R,d)).filter(f=>!f.startsWith('.'));
 for(const f of list('assets/models/modern-city'))if(f.endsWith('.glb'))add('assets/models/modern-city/'+f,'buildings/'+f);
@@ -36,6 +36,45 @@ for(const f of list('vox'))if(f.endsWith('.mp3'))jobs.push([path.join(R,'vox',f)
 for(const f of list('assets/music'))if(/\.(mp3|ogg)$/.test(f))jobs.push([path.join(R,'assets/music',f),path.join(OUT,'music',f)]);
 /* every decal the web game has: taxi, police, ambulance and riot-police liveries, the advert vans */
 
+/* A tyre modelled as two side walls only (the Malibu's) gets the running surface between them: a wheel that has come
+   off in a crash is seen from every side. */
+function treads(doc){
+  const buffer=doc.getRoot().listBuffers()[0];let added=0;
+  const attr=(data,type)=>doc.createAccessor().setArray(data).setType(type).setBuffer(buffer);
+  for(const node of doc.getRoot().listNodes()){
+    if(!node.getName().startsWith('W_')||!node.getMesh())continue;
+    for(const prim of node.getMesh().listPrimitives()){
+      const pos=prim.getAttribute('POSITION'),ix=prim.getIndices();
+      if(prim.getMaterial()?.getName()!=='Tire'||!pos||!ix)continue;
+      const at=[];let R=0;
+      for(let i=0;i<pos.getCount();i++){const v=pos.getElement(i,[]);at.push(v);R=Math.max(R,Math.hypot(v[0],v[1]));}
+      let left=-9,right=9,area=0;
+      for(const v of at)if(Math.hypot(v[0],v[1])>.985*R){if(v[2]<0)left=Math.max(left,v[2]);else right=Math.min(right,v[2]);}
+      for(let t=0;t<ix.getCount();t+=3){
+        const [a,b,c]=[0,1,2].map(k=>at[ix.getScalar(t+k)]),u=b.map((x,k)=>x-a[k]),w=c.map((x,k)=>x-a[k]);
+        const m=[0,1].map(k=>(a[k]+b[k]+c[k])/3),r=Math.hypot(...m),s=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];
+        const out=Math.abs(s[0]*m[0]+s[1]*m[1])/r/2;
+        if(r>.93*R&&out>.3*Math.hypot(...s))area+=out;
+      }
+      if(right-left<.06||right-left>.6||area>.3*2*Math.PI*R*(right-left))continue;
+      const half=(right-left)/2,mid=(right+left)/2,S=56,rows=[[-1,0],[-.86,.0022]],P=[],N=[],I=[];
+      for(const z of [-.52,-.17,.17,.52])rows.push([z-.055,.0032],[z-.035,-.0033],[z+.035,-.0033],[z+.055,.0032]);
+      rows.push([.86,.0022],[1,0]);
+      for(let k=0;k+1<rows.length;k++){
+        const [z0,h0]=rows[k],[z1,h1]=rows[k+1],dz=(z1-z0)*half,dh=h1-h0,l=Math.hypot(dz,dh),s=P.length/3;
+        for(let q=0;q<=S;q++){const c=Math.cos(2*Math.PI*q/S),e=Math.sin(2*Math.PI*q/S);
+          for(const [z,h] of [[z0,h0],[z1,h1]]){P.push(c*(R+h),e*(R+h),mid+z*half);N.push(c*dz/l,e*dz/l,-dh/l);}}
+        for(let q=0;q<S;q++){const i=s+2*q;I.push(i,i+2,i+1,i+1,i+2,i+3);}
+      }
+      const band=doc.createPrimitive().setMaterial(prim.getMaterial()).setIndices(attr(new Uint16Array(I),'SCALAR'))
+        .setAttribute('POSITION',attr(new Float32Array(P),'VEC3')).setAttribute('NORMAL',attr(new Float32Array(N),'VEC3'));
+      node.getMesh().addPrimitive(band);added++;
+      break;
+    }
+  }
+  return added;
+}
+
 let n=0,dec=0;
 for(const [src,dst] of jobs){
   fs.mkdirSync(path.dirname(dst),{recursive:true});
@@ -44,6 +83,7 @@ for(const [src,dst] of jobs){
   if(src.endsWith('.glb')&&buf.includes('KHR_draco_mesh_compression')){
     const doc=await io.readBinary(buf);
     for(const e of doc.getRoot().listExtensionsUsed())if(e instanceof KHRDracoMeshCompression)e.dispose();
+    if(path.basename(path.dirname(dst))==='vehicles'){const t=treads(doc);if(t)console.log(`${f_(dst)}: ${t} tyres given a tread`);}
     fs.writeFileSync(dst,await io.writeBinary(doc));dec++;
   }else fs.copyFileSync(src,dst);
   n++;

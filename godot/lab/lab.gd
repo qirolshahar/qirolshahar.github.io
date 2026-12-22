@@ -33,6 +33,7 @@ var speed:=300
 var height_m:=300
 var world:=1
 var number:=5
+var count_key:="rail_count"
 var rail_models:=PackedInt32Array()
 var compare_enabled:=false
 var compare_car:=1
@@ -103,8 +104,8 @@ func _ready() -> void:
 	board.load(SAVE)
 	selected=clampi(int(board.get_value("setup","test",0)),0,D.NAMES.size()-1)
 	car=clampi(int(board.get_value("setup","car",0)),0,D.CARS.size()-1)
-	speed=D.DEFAULT[selected]
-	number=clampi(int(board.get_value("setup","rail_count",5)),1,D.TRAIN_MAX_CARS)
+	speed=_first_speed(selected)
+	number=clampi(int(board.get_value("setup",count_key,number)),1,D.TRAIN_MAX_CARS)
 	rail_models.resize(D.TRAIN_MAX_CARS)
 	rail_models.fill(-1)
 	var saved_roster:Variant=board.get_value("setup","rail_models",PackedInt32Array())
@@ -324,7 +325,7 @@ func _layout() -> void:
 	footer.position=Vector2(maxf(5,(size.x-footer.get_combined_minimum_size().x*scale_k)*0.5),size.y-46)
 	report.position=Vector2(8,size.y*0.22)
 	report.size=Vector2(size.x-16,84)
-	banner.position=Vector2(13,size.y-85)
+	banner.position=Vector2(31,size.y-85)
 	notice.position=Vector2(6,size.y-136)
 	notice.size=Vector2(size.x-12,60)
 
@@ -386,9 +387,11 @@ func _set_rail_model(model_item: int, slot: int) -> void:
 func _is_comparison() -> bool:
 	return selected==1 and compare_enabled
 
+func _first_speed(i:int) -> int:return D.DEFAULT[i]
+
 func _select(i:int) -> void:
 	selected=i
-	speed=D.DEFAULT[i]
+	speed=_first_speed(i)
 	_setup()
 
 func _extra(i:int) -> void:
@@ -536,7 +539,7 @@ func _run() -> void:
 	_record_label()
 	board.set_value("setup","test",selected)
 	board.set_value("setup","car",car)
-	board.set_value("setup","rail_count",number)
+	board.set_value("setup",count_key,number)
 	board.set_value("setup","rail_models",rail_models)
 	board.set_value("setup","compare_enabled",compare_enabled)
 	board.set_value("setup","compare_car",compare_car)

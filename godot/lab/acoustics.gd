@@ -57,7 +57,44 @@ func stop() -> void:
 	levels.clear()
 	voices.clear()
 
+## Six loaded and six coasting bands of the engine, mixed by its speed and by how hard it pulls.
+func _engine(bank:String,rpm:float,thrust:float,available:float,slow:float)->Array:
+	var tracks:=[]
+	var band:=0
+	while band<RPM_BANDS.size()-2 and rpm>RPM_BANDS[band+1]:band+=1
+	var blend:=clampf(inverse_lerp(RPM_BANDS[band],RPM_BANDS[band+1],rpm),0.0,1.0)
+	for j in RPM_BANDS.size():
+		var weight:=0.0
+		if j==band:weight=cos(PI*0.5*blend)
+		elif j==band+1:weight=sin(PI*0.5*blend)
+		var pitch:=clampf(rpm/RPM_BANDS[j],0.58,1.65)*slow
+		var volume:=weight*available*(0.16+0.11*thrust)
+		for side in ["on","off"]:
+			var drive:=sqrt(thrust) if side=="on" else sqrt(1.0-thrust)*0.74
+			tracks.append(["engines/%s/engine_%s_%d"%[bank,side,RPM_BANDS[j]],volume*drive,pitch])
+	return tracks
+
+## The live range: the player drives, and what is heard is what the solver says the wheels and the metal do.
+func _live_layers(s:Dictionary)->Array:
+	var bank:String=D.ENGINES[s.car]
+	var speed:float=s.speed
+	var slow:=0.71 if s.slow>0 else 1.0
+	var rolling:=clampf(speed/95.0,0,1)*float(s.contact)
+	var rpm:float=s.engine_rpm
+	var available:float=s.alive
+	if bank=="ev":
+		rpm=clampf(800.0+rpm*0.47,800.0,6200.0)
+		available*=0.63*smoothstep(0.03,4.0,speed)
+	elif bank=="ds8":available*=1.08
+	var tracks:=_engine(bank,rpm,s.engine_load,available,slow)
+	tracks.append(["pump",0.105+0.05*s.press,0.93-0.07*s.press] if s.press>0.0 else ["road",0.067*rolling,(0.74+rolling*0.38)*slow])
+	tracks.append(["wind",minf(0.30,0.041*pow(clampf(speed/95.0,0.0,3.0),2.0)+0.22*s.storm),slow*(1.0+0.12*s.storm)])
+	tracks.append(["skid",0.19*s.skid,slow*(0.86+0.2*rolling)])
+	tracks.append(["scrape",0.34*s.scrape,slow*(0.80+0.28*rolling)])
+	return tracks
+
 func layers(s:Dictionary) -> Array:
+	if s.has("live"):return _live_layers(s)
 	var bank:String=D.ENGINES[s.car]
 	var speed:float=s.speed
 	var slow:=0.71 if s.slow>0 else 1.0
@@ -75,19 +112,7 @@ func layers(s:Dictionary) -> Array:
 		available*=0.63*smoothstep(0.03,4.0,speed)
 	elif bank=="ds8":
 		available*=1.08
-	var tracks:=[]
-	var band:=0
-	while band<RPM_BANDS.size()-2 and rpm>RPM_BANDS[band+1]:band+=1
-	var blend:=clampf(inverse_lerp(RPM_BANDS[band],RPM_BANDS[band+1],rpm),0.0,1.0)
-	for j in RPM_BANDS.size():
-		var weight:=0.0
-		if j==band:weight=cos(PI*0.5*blend)
-		elif j==band+1:weight=sin(PI*0.5*blend)
-		var pitch:=clampf(rpm/RPM_BANDS[j],0.58,1.65)*slow
-		var volume:=weight*available*(0.16+0.11*thrust)
-		for side in ["on","off"]:
-			var drive:=sqrt(thrust) if side=="on" else sqrt(1.0-thrust)*0.74
-			tracks.append(["engines/%s/engine_%s_%d"%[bank,side,RPM_BANDS[j]],volume*drive,pitch])
+	var tracks:=_engine(bank,rpm,thrust,available,slow)
 	var scrape:=jam*smoothstep(0.2,8.0,s.speed) if hit else 0.0
 	tracks.append(["pump",0.105+0.043*load_ratio if s.machine>D.CARS[s.car][5]*0.23+0.0001 else 0.0,0.93-0.045*load_ratio] if s.mode==3 else ["road",0.067*rolling,(0.74+rolling*0.38)*slow])
 	tracks.append(["wind",0.041*rolling*rolling,slow])
@@ -97,6 +122,7 @@ func layers(s:Dictionary) -> Array:
 	return tracks
 
 func impact(s:Dictionary) -> Array:
+	if s.has("live"):return s.shots
 	var out:=_main_hit(s)
 	if last_gear>0 and s.gear!=last_gear and s.hits==0 and D.ENGINES[s.car]!="ev" and s.mode not in [2,3,4,7,11]:
 		out.append(["gear",0.082 if s.gear>last_gear else 0.053,0.86 if D.ENGINES[s.car]=="ds8" else 1.0])

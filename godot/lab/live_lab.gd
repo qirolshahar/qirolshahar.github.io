@@ -1,0 +1,441 @@
+extends "res://lab/lab.gd"
+## The crash range one drives oneself: a long road closed on both sides, the car standing at its start. Nothing is driven
+## or crashed for the player, nothing ends by itself; the camera turns freely at any time. The bodies are computed while
+## one plays (native/, live.gd). Without the solver's library the game opens lab.gd, the older range.
+const Solver:=preload("res://lab/live_solver.gd")
+const LiveYard:=preload("res://lab/live_yard.gd")
+const Session:=preload("res://lab/live.gd")
+const Eye:=preload("res://lab/live_eye.gd")
+const HINTS:=[
+	"100 ta yengil devor yo‘lni to‘liq yopgan. Tezlik oling va nechtasini yorib o‘tishingizni ko‘ring.",
+	"Uzun yo‘l oxirida beton devor. O‘zingiz haydab urasiz: to‘g‘ri, burchak bilan yoki yonboshlab — qayeridan ursangiz, o‘sha joyi eziladi.",
+	"Teskari yuradigan lenta. Ustiga chiqing va gazni qo‘yib yubormang, aks holda orqaga uloqtiradi.",
+	"Press ostiga kirib to‘xtang: plita o‘zi tushadi. Keyin haydab chiqishga urinib ko‘ring.",
+	"Balandlikdan tashlash: o‘zingiz haydab sakraysiz yoki kran g‘ildirak / tom bilan tashlaydi.",
+	"Ko‘prikka kirganingizdan keyin plitalar birma-bir qulaydi. Ulgurib o‘ting.",
+	"Ikki val mashinani o‘ziga tortadi. Sekin kiring.",
+	"Poyezd ro‘paradan keladi. Qochib ulgurasizmi yoki to‘qnashasizmi — o‘zingiz hal qilasiz.",
+	"180 metr balandlikdan 1 000 ta zina. Haydab tushing.",
+	"Olti bolg‘a yo‘lni kesib tebranadi. Oralig‘idan o‘ting — yonboshdan ursa, eshigi va tomi eziladi.",
+	"Orqangizdan suv devori keladi. Marragacha qoching.",
+	"Magnit ostida to‘xtang: ko‘taradi va 7 metrdan tashlab yuboradi.",
+	"Chap yo‘lakdan tekis kiring. Tezlik yetmasa, tepadan yiqilasiz.",
+	"Tramplin va raketa. Shift — qo‘shimcha kuch.",
+	"Muzli dovon: 210 m qiyalik. Gazni sekin bering, drift qiling.",
+	"Muz ustida tormoz masofasi. Chiziqdan keyin S bosing, rul bilan ushlang.",
+	"Orqangizdan 26 tonnalik g‘ildirak dumalab keladi. Qoching yoki ostida qoling.",
+	"Tramplin: Oy, Yer yoki Yupiter tortishish kuchida.",
+	"Girdob yo‘lni kesib yuradi. Yaqinidan o‘tsangiz, ko‘tarib ketadi."]
+const KEYS:="W / S  Gaz va tormoz (orqaga ham)   ·   A / D  Rul\nSpace  Qo‘l tormozi, drift   ·   Shift  Nitro\nQ  Sekin harakat   ·   C  Kamera   ·   R  Qaytadan\nSichqoncha bosib torting — kamera aylanadi,\ng‘ildirakchasi — yaqin / uzoq. T  Takror ko‘rish\nNatijalar hisoblangan, zavod sinovi emas."
+const PACE:=[300,110,250,100,120,120,30,120,60,100,140,60,130,200,110,80,110,110,110]      # what a test starts with, km/h
+var session:=Session.new()
+var eye:=Eye.new()
+var solver:RefCounted
+var built:=""
+var calm_for:=0.0
+var fall:=0                        # test 5: 0 over the edge, 1 crane on the wheels, 2 crane on the roof
+var best:=-1.0
+var dreamy:=false
+var paused:=false
+var replay_at:=0.0
+var pointer:=0                     # mouse button held over the picture
+var cover:ColorRect
+var wait_text:Label
+var place:LiveYard
+# a slow graphics chip: the road and the car are drawn with fewer points before the game starts to stutter
+const FINE:=[1.0,0.86,0.74,0.63]
+var rough:=0                       # which of these
+var pace_t:=0.0
+var pace_n:=0
+var pace_was:=0.0                  # ms per picture before the last change, 0: no change on trial
+var pace_set:=false                # drawing coarser did not help here, or finer was too much: leave it
+
+func _init()->void:
+	number=1
+	count_key="live_count"
+
+func _first_speed(i:int)->int:return PACE[i]
+
+func _ready()->void:
+	solver=Solver.world() if Solver.available() else null
+	super._ready()
+
+func _ui()->void:
+	super._ui()
+	for obj in config.get_children():
+		if obj is Label and (obj as Label).text.begins_with("W / S"):(obj as Label).text=KEYS
+	drop_side.clear()
+	for item in ["Haydab borib sakrash","Kran · g‘ildirak bilan tushish","Kran · tom bilan tushish"]:drop_side.add_item(item)
+	for link in drop_side.item_selected.get_connections():drop_side.item_selected.disconnect(link.callable)
+	drop_side.item_selected.connect(func(i:int):fall=i;_setup())
+	cover=ColorRect.new()
+	cover.color=Color("080e17e6")
+	root.add_child(cover)
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	wait_text=label(cover,"Sinov maydoni tayyorlanmoqda…",22,GOLD)
+	wait_text.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	wait_text.grow_horizontal=Control.GROW_DIRECTION_BOTH
+	cover.hide()
+
+func _speed_label()->void:
+	var name_:="Lenta tezligi" if selected==2 else ("Poyezd tezligi" if selected==7 else ("To‘lqin tezligi" if selected==10 else ("G‘ildirak tezligi" if selected==16 else "Eng katta tezlik")))
+	speed_title.text=name_+"   %d km/soat"%speed
+
+func _record_label()->void:
+	super._record_label()
+	last_key="live_"+last_key
+	if selected==4:last_key=last_key.replace("_wheels","").replace("_roof","")+"_%d"%fall
+	best=float(board.get_value("values",last_key,-1.0))
+	record.text="Shaxsiy rekord    "+str(board.get_value("records",last_key,"—"))
+
+## The place is built anew only when something about it changes; otherwise the same road starts from the beginning.
+func _reset_sim()->void:
+	var other:=compare_car if _is_comparison() else -1
+	var pace:=speed
+	if selected in [3,4,11]:pace=120 if selected!=4 else clampi(speed,40,400)
+	if selected in [2,7,10,16]:pace=maxi(speed,60)
+	var want:=str([selected,car,pace,height_m if selected==4 else 0,fall if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,rail_models if selected==7 else 0,grip if selected in [14,15] else 0,payload,padded if selected==1 else false,pole if selected==1 else 0,other])
+	history=[{}]
+	cursor=0
+	if want!=built or not is_instance_valid(place):
+		built=want
+		session.close()
+		if yard:yard.free()
+		place=LiveYard.new()
+		yard=place
+		view.add_child(place)
+		var ok:=place.make(solver,{car=car,mode=selected,top=pace/3.6,height=height_m,fall=fall,world=world,number=number,row=rail_models,ice=grip/1000.0,payload=payload,padded=padded and other<0,pole=0 if other>=0 else pole,other=other})
+		if not ok:push_error("live range: a car would not load")
+		session.open(solver,place)
+	session.restart()
+	eye.reset(place)
+	eye.portrait=portrait
+	eye.zoom=1.0
+	calm_for=0.0
+	dreamy=false
+	paused=false
+	audio.stop()
+
+func _setup()->void:
+	if exporting:return
+	_store()
+	super._setup()
+	info.text=("%s  ·  %.2f m  ·  %d kg\n"%[{"ds8":"Dizel","ev":"Elektr"}.get(D.ENGINES[car],"Benzin"),D.CARS[car][4],roundi(D.CARS[car][2])])+HINTS[selected]
+	drop_side.select(fall)
+	slider.visible=selected not in [3,11] and not (selected==4 and fall>0)
+	speed_title.visible=slider.visible
+	compare_lock.visible=false
+	compare_speed_row.visible=false
+	slider.max_value=300 if selected in [7,10,16] else (60 if selected==6 else 1000)
+	speed=mini(speed,int(slider.max_value))
+	eye.fresh=true
+
+func _run()->void:
+	if exporting:return
+	_store()
+	var fresh:=state==State.SETUP
+	if fresh and not shot_mode and DisplayServer.get_name()!="headless":
+		cover.show()
+		await RenderingServer.frame_post_draw
+	compare_same=true
+	super._run()
+	cover.hide()
+	camera=0
+	banner.text="W / S  Gaz, tormoz     A / D  Rul     Space  Drift     Shift  Nitro     Q  Sekin     Sichqoncha  Kamera"
+
+func _exit_tree()->void:session.close()
+
+## The best result of this set of choices.
+func _store()->void:
+	if not is_instance_valid(place) or state!=State.LIVE or session.frames.size()<2:return
+	var got:=place.result
+	if selected==15:
+		if place.phase!=2:return
+		if best>=0.0 and got>=best:return
+	elif got<=best or got<=0.0:return
+	best=got
+	board.set_value("values",last_key,got)
+	board.set_value("records",last_key,"%.1f %s"%[got,place.unit])
+	board.save(SAVE)
+
+func _ease(dt:float)->void:
+	if pace_set or dt>0.4 or cover.visible:return
+	pace_t+=dt
+	pace_n+=1
+	if pace_t<1.5 or pace_n<8:return
+	var ms:=pace_t*1000.0/pace_n
+	pace_t=0.0
+	pace_n=0
+	var to:=rough
+	if pace_was>0.0:
+		if to>0 and ms>0.94*pace_was:      # it is not the picture that takes the time
+			to-=1
+			pace_set=true
+		pace_was=0.0
+	if not pace_set and ms>26.0 and to<FINE.size()-1:
+		to+=1
+		pace_was=ms
+	if to==rough:return
+	rough=to
+	view.scaling_3d_scale=FINE[rough]
+	view.msaa_3d=Viewport.MSAA_2X if rough<3 else Viewport.MSAA_DISABLED
+
+func pressed(a:int,b:int=KEY_NONE)->bool:
+	return Input.is_physical_key_pressed(a) or (b!=KEY_NONE and Input.is_physical_key_pressed(b))
+
+func _process(dt:float)->void:
+	if shot_mode or exporting or not is_instance_valid(place):return
+	_ease(dt)
+	var t:=minf(dt,0.1)
+	if state==State.SETUP:
+		eye.turntable(place.cars[0],t)
+		return
+	if state==State.REPLAY:
+		if not paused:
+			replay_at+=t*(0.2 if dreamy else 1.0)
+			while cursor<session.frames.size()-1 and session.frames[cursor].real_t<replay_at:cursor+=1
+			if cursor>=session.frames.size()-1:
+				_live_again()
+				return
+		_draw_frame(session.frames[cursor])
+		eye.follow(place.cars[0],0.0 if paused else t,true)
+		return
+	session.gas=float(pressed(KEY_W,KEY_UP))
+	session.brake=float(pressed(KEY_S,KEY_DOWN))
+	session.steer=float(pressed(KEY_D,KEY_RIGHT))-float(pressed(KEY_A,KEY_LEFT))
+	session.hand=float(pressed(KEY_SPACE))
+	session.boost=float(pressed(KEY_SHIFT))
+	var got:=session.frame(t,dreamy)
+	if not got.is_empty():_draw_frame(got)
+	var hit:bool=session.rest<t*1.5
+	if hit:eye.jolt=minf(1.0,eye.jolt+0.35+float(session.worst.get("v",0.0))*0.02)
+	eye.follow(place.cars[0],t*clampf(session.lag,0.1,1.0)*(0.14 if dreamy else (0.30 if session.slow>0.0 else 1.0)),session.hits>0)
+	calm_for=calm_for+t if session.calm() and session.hits>0 else 0.0
+	if calm_for>0.5:report.text=session.verdict()+"\nKamerani aylantirib ko‘ring   ·   T  Takror   ·   R  Qaytadan"
+	elif not session.calm():report.text=""
+	notice.text=place.note
+
+func _live_again()->void:
+	audio.stop()
+	state=State.LIVE
+	paused=false
+	cursor=session.frames.size()-1
+	session.show(session.frames[cursor])
+	_draw_frame(session.frames[cursor])
+
+func _snapshot()->Dictionary:return {}
+func _finish()->void:pass
+
+func _draw_frame(f:Dictionary,preview:=false)->void:
+	if not is_instance_valid(place) or place.cars.is_empty():return
+	if f.is_empty():
+		if session.frames.is_empty():return
+		f=session.frames[-1]
+	session.show(f)
+	var o:PackedFloat32Array=f.state
+	var h:=Session.HEAD
+	var v:=Vector3(o[h+8],o[h+9],o[h+10])
+	var kmh:=v.length()*3.6
+	var hot:bool=o[h+21]<0.5 and session.gas>0.1 and (place.rocket>2.5 or session.boost>0.1) and kmh<speed*1.7 and o[h+24]<0.5
+	place.blaze(hot and state==State.LIVE,f.real_t)
+	place.shade_under(place.cars[0],session.brake>0.1 or session.hand>0.1)
+	if place.speed_readout:
+		var i:=0
+		for k in int(o[3]):
+			if int(o[h+120*int(o[2])+12*k])==place.ids.train:i=h+120*int(o[2])+12*k
+		var pace:=absf(o[i+9])*3.6 if i>0 else 0.0
+		place.speed_readout.text="%03d"%roundi(pace)
+		place.speed_needle.rotation.x=lerpf(-2.3,2.3,clampf(pace/500.0,0,1))
+	lens.set_shader_parameter("smear",Vector2.ZERO)
+	lens.set_shader_parameter("focus",0.0)
+	badge.text="QIROL   /   TEST     %02d"%(selected+1)
+	vehicle_text.text=D.CARS[car][0]+"    ·    "+D.NAMES[selected]
+	if _is_comparison():vehicle_text.text="A  %s   /   B  %s"%[D.CARS[car][0],D.CARS[compare_car][0]]
+	metric.text="%03d  km/soat"%roundi(kmh)
+	gauge.size=Vector2(gauge_bg.size.x*clampf(kmh/maxf(speed,1),0,1),gauge_bg.size.y)
+	gauge.color=Color("ff7247") if f.slow>0 or dreamy else GOLD
+	var line:="%.1f s"%f.t
+	if f.gauge!="":line+="   /   "+f.gauge
+	elif f.result>0.0 and selected!=1:line+="   /   %.1f %s"%[f.result,place.unit] if place.unit!="ta devor" else "   /   %d %s"%[roundi(f.result),place.unit]
+	if o[h+28]>0.0:line+="   /   zarba %d km/soat, %d g"%[roundi(o[h+28]*3.6),roundi(o[h+16])]
+	readout.text=line
+	var lines:=PackedStringArray()
+	for i in range(maxi(0,int(f.news)-5),int(f.news)):lines.append(session.news[i][1])
+	hint.text=("TAKROR   %.1f s\n"%f.t if state==State.REPLAY else ("SEKIN\n" if f.slow>0 or dreamy else ""))+"\n".join(lines)
+	hint.position.y=view.size.y-(218 if portrait or exporting else 96)-24*maxi(0,lines.size()-2)
+	cam_btn.text=Eye.VIEWS[eye.view]+"  C"
+	frame_btn.text="16:9  P" if portrait else "9:16  P"
+	replay_btn.disabled=session.frames.size()<10
+	csv_btn.disabled=session.frames.size()<10
+	movie_btn.text="Video  V"
+	if not exporting and not shot_mode and state in [State.LIVE,State.REPLAY] and not paused:audio.live(f.voice)
+
+func _camera()->void:
+	if exporting:return
+	eye.next()
+	cam_btn.text=Eye.VIEWS[eye.view]+"  C"
+
+func _frame()->void:
+	if exporting:return
+	portrait=not portrait
+	eye.portrait=portrait
+	_layout()
+
+func _replay()->void:
+	if exporting or state==State.SETUP or session.frames.size()<10:return
+	if state==State.REPLAY:
+		_live_again()
+		return
+	session._wait()
+	audio.stop()
+	state=State.REPLAY
+	report.text=""
+	notice.text="Space  To‘xtatish     ← →  Kadrlar     Q  Sekin     T  Davom etish"
+	paused=false
+	# from shortly before the first hit
+	cursor=0
+	var from:=0.0
+	if session.worst.has("t"):
+		for i in session.frames.size():
+			if session.frames[i].t>session.worst.t-1.6:
+				cursor=i
+				break
+	from=session.frames[cursor].real_t
+	replay_at=from
+
+func _input(e:InputEvent)->void:
+	if shot_mode or not is_instance_valid(place):return
+	if e is InputEventMouseButton and not exporting:
+		var over:=picture.get_global_rect().has_point(e.position) and not (state==State.SETUP and panel.get_global_rect().has_point(e.position))
+		if e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE]:
+			if not e.pressed:pointer=0
+			elif over and not footer.get_global_rect().has_point(e.position):pointer=e.button_index
+		elif e.pressed and over and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			eye.closer(0.9 if e.button_index==MOUSE_BUTTON_WHEEL_UP else 1.11)
+	if e is InputEventMouseMotion and pointer!=0 and not exporting:
+		if pointer==MOUSE_BUTTON_MIDDLE or e.shift_pressed and state!=State.LIVE:eye.slide(e.relative)
+		else:eye.drag(e.relative)
+	if e is InputEventMagnifyGesture:eye.closer(1.0/maxf(0.2,e.factor))
+	if not e is InputEventKey:return
+	if exporting:
+		if e.pressed and e.keycode==KEY_ESCAPE:cancel=true
+		get_viewport().set_input_as_handled()
+		return
+	if not e.pressed:return
+	get_viewport().set_input_as_handled()
+	var key:int=e.keycode
+	if state==State.REPLAY and key in [KEY_LEFT,KEY_RIGHT]:
+		paused=true
+		cursor=clampi(cursor+(1 if key==KEY_RIGHT else -1),0,session.frames.size()-1)
+		replay_at=session.frames[cursor].real_t
+		return
+	if e.echo:return
+	match key:
+		KEY_ESCAPE:
+			if state==State.SETUP:_quit()
+			else:_setup()
+		KEY_ENTER,KEY_KP_ENTER,KEY_R:_run()
+		KEY_SPACE:
+			if state==State.REPLAY:
+				paused=not paused
+				if paused:audio.stop()
+			elif state==State.SETUP:_run()
+		KEY_Q:dreamy=not dreamy
+		KEY_C:_camera()
+		KEY_H:_toggle_hud()
+		KEY_F:film.visible=not film.visible
+		KEY_P:_frame()
+		KEY_T:_replay()
+		KEY_V:_capture()
+		KEY_EQUAL,KEY_KP_ADD:eye.closer(0.85)
+		KEY_MINUS,KEY_KP_SUBTRACT:eye.closer(1.18)
+
+func _toggle_hud()->void:
+	if exporting:return
+	telemetry.visible=not telemetry.visible
+	banner.visible=telemetry.visible
+	notice.visible=telemetry.visible
+	report.visible=telemetry.visible
+
+func _capture()->void:
+	if exporting or session.frames.size()<30:return
+	if state==State.SETUP:
+		_run()
+		return
+	_export()
+
+## The pictures kept so far as a video, seen through the camera as it stands now.
+func _export()->void:
+	session._wait()
+	writer=Movie.new()
+	var path:=_path("avi")
+	if not writer.start(path,export_size.x,export_size.y):
+		notice.text="Videoni yozib bo‘lmadi"
+		return
+	exporting=true
+	cancel=false
+	audio.stop()
+	report.text=""
+	banner.text=""
+	eye.portrait=true
+	view.scaling_3d_scale=1.0
+	view.msaa_3d=Viewport.MSAA_2X
+	_layout()
+	var frames:=session.frames
+	var at:float=frames[0].real_t
+	var i:=0
+	if session.worst.has("t"):
+		while i<frames.size()-2 and frames[i].t<session.worst.t-4.0:i+=1
+		at=frames[i].real_t
+	eye.fresh=true
+	while i<frames.size()-1:
+		var shots:=[]
+		while i<frames.size()-1 and frames[i].real_t<at:
+			i+=1
+			shots.append_array(frames[i].shots)
+		at+=1.0/Movie.FPS
+		_draw_frame(frames[i])
+		eye.follow(place.cars[0],1.0/Movie.FPS,session.hits>0 and frames[i].t>session.worst.get("t",0.0))
+		notice.text="Video   %d%%    /    Esc  Bekor qilish"%int(100.0*i/frames.size())
+		await RenderingServer.frame_post_draw
+		var voice:Dictionary=frames[i].voice.duplicate()
+		voice.shots=shots
+		if cancel or not writer.append(view.get_texture().get_image(),voice):
+			cancel=true
+			break
+	var ok:=writer.finish() and not cancel
+	writer=null
+	if not ok:DirAccess.remove_absolute(path)
+	exporting=false
+	view.scaling_3d_scale=FINE[rough]
+	view.msaa_3d=Viewport.MSAA_2X if rough<3 else Viewport.MSAA_DISABLED
+	eye.portrait=portrait
+	state=State.LIVE
+	_layout()
+	_live_again()
+	report.text=("Video saqlandi   ·   "+path) if ok else "Video saqlanmadi"
+
+func _csv()->void:
+	if exporting or session.frames.size()<10:return
+	var path:=_path("csv")
+	var f:=FileAccess.open(path,FileAccess.WRITE)
+	if not f:
+		notice.text="Fayl ochilmadi"
+		return
+	f.store_line("test,car,t_s,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_kmh,g,force_N,peak_g,crush_work_J,broken_members,pieces,wheels_on,roof_on")
+	var h:=Session.HEAD
+	for s in session.frames:
+		var o:PackedFloat32Array=s.state
+		var on:=0
+		for w in 4:on+=int(o[h+40+18*w+7]>0.5)
+		f.store_csv_line(PackedStringArray([str(selected+1),D.CARS[car][1],"%.4f"%s.t]+[36,37,38,8,9,10].map(func(i:int)->String:return "%.4f"%o[h+i])+[
+			"%.2f"%(Vector3(o[h+8],o[h+9],o[h+10]).length()*3.6),"%.2f"%o[h+14],"%.0f"%o[h+15],"%.2f"%o[h+16],"%.0f"%o[h+18],str(int(o[h+22])),str(int(o[h+23])),str(on),str(int(o[h+25]<0.5))]))
+	f.close()
+	report.text="CSV   ·   "+path
+
+func _quit()->void:
+	if exporting:return
+	_store()
+	session.close()
+	super._quit()

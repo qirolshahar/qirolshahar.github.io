@@ -1514,7 +1514,9 @@ func _play(n: String, at: Vector3) -> void:
 
 # ---------------------------------------------------------------- loop
 var _lab: CanvasLayer
-const LAB_PATH := "res://lab/lab.gd"
+const LAB_DRIVEN := "res://lab/live_lab.gd"
+const LAB_OLDER := "res://lab/lab.gd"        # where the live solver has no library for the machine
+const LiveSolver := preload("res://lab/live_solver.gd")
 const Gate := preload("res://scripts/crash_gate.gd")
 var crash_gate: Node3D
 var _lab_transition_busy := false
@@ -1624,14 +1626,15 @@ func _open_lab_gate() -> void:
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 	var lab_script: Script
-	if ResourceLoader.has_cached(LAB_PATH):
-		lab_script = load(LAB_PATH) as Script
-	elif ResourceLoader.load_threaded_request(LAB_PATH, "Script", false) == OK:
+	var lab_path := LAB_DRIVEN if LiveSolver.available() else LAB_OLDER
+	if ResourceLoader.has_cached(lab_path):
+		lab_script = load(lab_path) as Script
+	elif ResourceLoader.load_threaded_request(lab_path, "Script", false) == OK:
 		var progress: Array = []
 		while is_inside_tree():
-			var result := ResourceLoader.load_threaded_get_status(LAB_PATH, progress)
+			var result := ResourceLoader.load_threaded_get_status(lab_path, progress)
 			if result == ResourceLoader.THREAD_LOAD_LOADED:
-				lab_script = ResourceLoader.load_threaded_get(LAB_PATH) as Script
+				lab_script = ResourceLoader.load_threaded_get(lab_path) as Script
 				break
 			if result != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				break
@@ -2575,6 +2578,35 @@ func _show_menu(on: bool) -> void:
 
 
 # ---------------------------------------------------------------- automated check (godot -- --selftest)
+## The driven crash range as shipped: the solver's library loads, a car meets the wall at 100 km/h and its nose gives way.
+func _live_range_test() -> void:
+	if not LiveSolver.available():
+		print("LIVETEST ok=false why=", LiveSolver.why)
+		return
+	var lab: CanvasLayer = (load(LAB_DRIVEN) as Script).new()
+	lab.set("shot_mode", true)
+	add_child(lab)
+	lab.set("selected", 1)
+	lab.set("car", 0)
+	lab.call("_setup")
+	var place: Node3D = lab.get("place")
+	var session: RefCounted = lab.get("session")
+	place.call("start_near", 14.0, 100.0 / 3.6)
+	session.call("restart")
+	session.set("gas", 1.0)
+	var from := Time.get_ticks_msec()
+	for i in 60:
+		var shown: Dictionary = session.call("advance", 1.0 / 60.0)
+		if not shown.is_empty():
+			lab.call("_draw_frame", shown)
+	var nose: float = place.get("cars")[0].depth[0]
+	var state: PackedFloat32Array = session.call("main")
+	print("LIVETEST ok=", int(session.get("hits")) > 0 and nose > 0.6 and nose < 1.8, " nose_m=", snappedf(nose, 0.01), " peak_g=", roundi(state[16]),
+		" wheels_on=", [state[47], state[65], state[83], state[101]], " ms_per_second=", Time.get_ticks_msec() - from)
+	lab.call("_quit")
+	lab.queue_free()
+
+
 func _selftest() -> void:
 	var tree := get_tree()
 	if OS.get_cmdline_user_args().has("--soak"):
@@ -2595,6 +2627,7 @@ func _selftest() -> void:
 	if not renderer_test():
 		tree.quit(3)      # never ship a build that would start the full renderer on built-in graphics
 		return
+	_live_range_test()
 	for i in 30:
 		await tree.physics_frame
 	var p0 := hero.global_position

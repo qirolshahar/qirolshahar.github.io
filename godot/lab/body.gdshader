@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 #include "res://lab/fe.gdshaderinc"
+#include "res://lab/live.gdshaderinc"
 uniform vec4 tint : source_color = vec4(1.0);
 uniform sampler2D original : source_color, hint_default_white, filter_linear_mipmap_anisotropic;
 uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
@@ -65,6 +66,26 @@ vec2 fracture(vec2 p){
 	}
 	return vec2(sqrt(d2)-sqrt(d1),pick);
 }
+// The tilt of the facet at p, fading out towards its edges.
+vec3 facet(vec2 p){
+	vec2 id=floor(p);
+	vec2 q=fract(p);
+	float d1=9.0;
+	float d2=9.0;
+	vec3 tilt=vec3(0.0);
+	for(int y=-1;y<=1;y++){
+		for(int x=-1;x<=1;x++){
+			vec2 cell=vec2(float(x),float(y));
+			vec2 key=id+cell;
+			vec3 j=fract(sin(vec3(dot(key,vec2(27.51,86.23)),dot(key,vec2(39.23,11.1)),dot(key,vec2(61.7,23.9))))*13757.33);
+			vec2 delta=cell+0.12+j.xy*0.76-q;
+			float d=dot(delta,delta);
+			if(d<d1){d2=d1;d1=d;tilt=j.zxy-0.5;}
+			else{d2=min(d2,d);}
+		}
+	}
+	return tilt*smoothstep(0.0,0.20,sqrt(d2)-sqrt(d1));
+}
 uniform bool localized;
 // Node-beam cage (cage.gd): 7 x 3 x 5 nodes, one texel each, xyz = node
 // displacement in body space, w = plastic strain of the beams at the node.
@@ -112,7 +133,22 @@ void vertex(){
 	rest=p;
 	front_sheet_fold=0.0;
 	rest_n=normalize((to_body*vec4(NORMAL,0.0)).xyz);
-	if(fe_on){
+	if(live_on){
+	// The solver runs while the car is driven; these meshes are already in the car's own metres.
+	vec3 lp=VERTEX,ln=normalize(NORMAL);
+	float wear;
+	live_deform(lp,ln,CUSTOM0,wear);
+	live_moved=lp-VERTEX;
+	live_corner=live_moved;
+	live_home=p;
+	VERTEX=live_keep(lp,MODEL_MATRIX);
+	NORMAL=ln;
+	fe_rest=p;
+	fe_work=wear;
+	depth_front=0.0;
+	crease=glazing?0.0:0.40*smoothstep(0.12,0.85,wear);
+	strain=glazing?0.0:0.55*smoothstep(0.05,0.80,wear);
+	}else if(fe_on){
 	// Computed offline with explicit finite elements; nothing is added to the shape here.
 	vec3 fp=VERTEX,fn=NORMAL,fr;
 	float fw;
@@ -333,7 +369,8 @@ void vertex(){
 	FE_SHADE;
 }
 void fragment(){
-	if(fe_on&&fe_torn(dFdx(fe_rest),dFdy(fe_rest),dFdx(VERTEX),dFdy(VERTEX),glazing?1.35:2.1))discard;
+	if((fe_on||live_on)&&fe_torn(dFdx(fe_rest),dFdy(fe_rest),dFdx(VERTEX),dFdy(VERTEX),glazing?1.35:2.1))discard;
+	if(live_on&&(fe_work>4.0||live_parted(fe_rest)))discard;
 	vec3 base=texture(original,UV).rgb*tint.rgb;
 	vec2 local_uv=vec2(rest.x+0.43*rest.z,rest.y+0.76*rest.z);
 	float grit=texture(grain,local_uv*0.86).r;
@@ -344,7 +381,7 @@ void fragment(){
 	bool projector=gentra_lens && rest.x>1.68 && rest.y>0.49;
 	bool side_pane=side_window || (abs(rest.z)>0.645 && abs(rest.x)<nose*0.55);
 	float damage=side_pane?(rest.z<0.0?panes.y:panes.z):panes.x;
-	if(fe_on && !side_pane)damage=clamp(fe_work*(rest.x<0.0?3.0:1.0),0.0,1.0);      // cracked where the computed pane has yielded
+	if((fe_on||live_on) && !side_pane)damage=clamp(fe_work*(rest.x<0.0?3.0:1.0),0.0,1.0);      // cracked where the computed pane has yielded
 	else if(rest.x<-nose*0.35 && !side_pane)damage*=0.18;
 	if(glazing && !projector && damage>0.015){
 		vec2 pane=side_pane?vec2(rest.x,rest.y):vec2(rest.z,rest.y+0.36*rest.x);
@@ -364,7 +401,7 @@ void fragment(){
 			float rays=abs(sin(phase))*dist;
 			float width=max(0.002,fwidth(rays));
 			float star=(1.0-smoothstep(0.002,0.004+width,rays))*min(1.0,0.012/width);
-			float front=fe_on?smoothstep(0.08,0.42,damage+0.25*(grit-0.5)):1.0-smoothstep(damage*0.82,damage*1.21+0.04,dist);
+			float front=fe_on||live_on?smoothstep(0.08,0.42,damage+0.25*(grit-0.5)):1.0-smoothstep(damage*0.82,damage*1.21+0.04,dist);
 			split=front*max(star,fault*0.74)*smoothstep(0.02,0.28,damage);
 			base+=vec3(0.028,0.037,0.042)*front*damage;
 		}
@@ -372,12 +409,18 @@ void fragment(){
 	vec3 face=cross(dFdx(VERTEX),dFdy(VERTEX));
 	face=face/max(0.00000001,length(face));
 	if(dot(face,NORMAL)<0.0)face=-face;
-	if(!fe_on)NORMAL=normalize(mix(NORMAL,face,max(strain*0.82,0.97*smoothstep(0.02,0.30,front_sheet_fold))));
+	if(!fe_on&&!live_on)NORMAL=normalize(mix(NORMAL,face,max(strain*0.82,0.97*smoothstep(0.02,0.30,front_sheet_fold))));
 	// Fine paint texture and torn clear coat follow the rest surface.
 	vec2 chip_uv=local_uv*vec2(8.6,17.0);
 	float flake=texture(grain,chip_uv).r;
 	float cut=smoothstep(0.24,0.81,strain)*smoothstep(0.52,0.68,0.6*grit+0.4*flake);
 	float bump=(paint?0.00008:0.0)*(flake-0.5)+0.0017*cut;
+	if(live_on&&!glazing&&fe_work>0.02){
+		// Folds finer than the net: sheet that has yielded lies in flat facets between sharp creases.
+		vec3 tilt=facet(local_uv*9.0)*0.62+facet(local_uv.yx*21.0+3.7)*0.24;
+		tilt=mat3(VIEW_MATRIX)*(mat3(MODEL_MATRIX)*tilt);
+		NORMAL=normalize(NORMAL+smoothstep(0.03,0.60,fe_work)*(tilt-NORMAL*dot(tilt,NORMAL)));
+	}
 	vec3 dx=dFdx(VERTEX),dy=dFdy(VERTEX);
 	vec3 bx=cross(dy,NORMAL),by=cross(NORMAL,dx);
 	float area=dot(dx,bx);

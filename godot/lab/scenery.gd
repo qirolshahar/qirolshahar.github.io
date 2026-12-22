@@ -4,6 +4,7 @@ extends RefCounted
 var rng:=RandomNumberGenerator.new()
 var batches: Dictionary={}
 static var ridge_meshes:Dictionary={}
+var lane:=0.0               # half the width of a road that brings its own fence and shoulders (live_yard.gd)
 
 const CELL:=64.0
 ## One group per stretch of road, so that what is far away is drawn from its coarser versions and what is out of
@@ -129,7 +130,7 @@ func build(yard:Node3D,h:float) -> void:
 	rock.set_shader_parameter("grain",load("res://assets/tex/track_grain.png"))
 	for side in [-1,1]:mountain(yard,side,noise,rock)
 	trees(yard,h)
-	service_bays(yard,h)
+	if lane<=0.0:service_bays(yard,h)
 	var steel:Material=yard.industrial("35444a",0.58,0.41)
 	var alloy:Material=yard.industrial("969fa0",0.55,0.38)
 	var orange:Material=yard.industrial("b75420",0.33,0.51)
@@ -176,8 +177,8 @@ func build(yard:Node3D,h:float) -> void:
 					yard.box(c,Vector3(11.9,2.68,2.5),red if row else steel)
 					for n in 38:
 						yard.box(c+Vector3(n*0.307-5.73,0,-side*1.26),Vector3(0.087,2.58,0.08),red if row else steel)
-		for i in range(-9,103):
-			var x:=i*6.0
+		for i in (range(-9,103) if lane<=0.0 else []):
+			var x:float=i*6.0
 			var z:float=side*10.4
 			yard.box(Vector3(x,h+1.35,z),Vector3(0.083,2.7,0.083),steel)
 			for y in [0.39,1.77,2.62]:
