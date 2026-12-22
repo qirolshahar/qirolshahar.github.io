@@ -143,6 +143,11 @@ func _park_car(u: Dictionary) -> void:
 	c.visible = false
 	c.process_mode = Node.PROCESS_MODE_DISABLED
 	c.global_position = Vector3(0, -500.0 - _car_pool.size() * 10.0, 0)
+	# a cruiser wrecked in one chase comes to the next one repaired, not with a dead engine
+	if c.damage > 0.0 or c.engine_wear > 0.0:
+		c.repair()
+	if Chase.is_spiked(c):
+		Chase.unspike(c)
 	_car_pool.append({"car": c, "bar": u.bar, "siren": u.siren})
 
 
@@ -444,7 +449,7 @@ func _pit(u: Dictionary, c: Car, pc: Car, dt: float) -> bool:
 	var th := clampf((want - speed) * 0.35, -1.0, 1.0)
 	c.drive(dt, th, steer, false)
 	# alongside the rear wheel, close enough to touch: the nudge
-	if u.pit_t <= 0.0 and a.along > -3.4 and a.along < 0.6 and absf(a.across) < 2.7 and a.across * a.side > 0.8:
+	if u.pit_t <= 0.0 and a.along > -3.4 and a.along < 0.6 and absf(a.across) < float(a.gap) + 0.6 and a.across * a.side > 0.8:
 		Chase.pit_push(c, pc, a.side, a.fwd, a.left)
 		u.pit_t = Chase.PIT_COOL
 		pit_count += 1

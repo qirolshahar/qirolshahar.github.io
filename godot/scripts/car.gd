@@ -30,6 +30,7 @@ var _drive_force := 0.0
 var _brk_now := 0.0            ## brake pressure as it builds up and lets go
 var handbraking := false
 var _mis: Array = []
+var _model: Node3D = null
 var _far: MeshInstance3D = null      ## the one-draw copy shown from far away (attach_far)
 static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glow, headlights are on
 static var head_mats: Array = []        ## every headlight material, lit together at dusk
@@ -106,6 +107,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		if ch is Node3D and ch.name.begins_with("W_"):
 			wheel_nodes.append(ch)
 	tune_materials(model, color, self)
+	_model = model
 	_far = Car.attach_far(model, model_id, color, _mis)
 	side = Seat.side_of(model_id)
 	_door = model.get_node_or_null("D_L" if side > 0.0 else "D_R") as Node3D
@@ -228,7 +230,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 
 static func _meshes(n: Node) -> Array:
 	var out: Array = []
-	if n.name == &"Far" or n.name == &"Shade":
+	if n.name.begins_with("Far") or n.name.begins_with("Shade"):
 		return out   # the light copies are not part of the car's own model
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
 		out.append(n)
@@ -319,7 +321,9 @@ static func detach_far(far: MeshInstance3D, meshes: Array) -> void:
 			for mi in meshes:
 				if is_instance_valid(mi):
 					(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		sh.name = "ShadeGone"
 		sh.queue_free()
+	far.name = "FarGone"
 	far.queue_free()
 
 
@@ -644,6 +648,11 @@ func repair() -> void:
 	door_sprung = false
 	if has_node("Damage"):
 		(get_node("Damage") as CarDamage).repair()
+	# whole again: its light copies are right for it again
+	if _far == null and _model and is_instance_valid(_model):
+		_far = Car.attach_far(_model, model_id, paint_color, _mis)
+		_shadow = not _shadow
+		set_shadow(not _shadow)
 	_damage_look()
 
 

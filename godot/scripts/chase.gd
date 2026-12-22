@@ -150,8 +150,10 @@ static func pit_aim(cop: Car, tgt: Car, side: float) -> Dictionary:
 	var along := rel.dot(fwd)
 	var across := rel.dot(left)
 	var back := 1.2 if across * side > 0.8 else 7.0
-	var aim := tgt.global_position + left * side * 2.1 - fwd * back + tgt.linear_velocity * 0.35
-	return {"aim": aim, "side": side, "along": along, "across": across, "fwd": fwd, "left": left}
+	# beside it with a hand's breadth between the two, however wide they are
+	var gap := maxf(2.1, cop.half_width + tgt.half_width + 0.2)
+	var aim := tgt.global_position + left * side * gap - fwd * back + tgt.linear_velocity * 0.35
+	return {"aim": aim, "side": side, "along": along, "across": across, "fwd": fwd, "left": left, "gap": gap}
 
 
 ## the side to come up on: away from the middle of the road (avenues have a planted median there), towards the kerb
