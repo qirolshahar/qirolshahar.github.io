@@ -52,7 +52,7 @@ func _run() -> void:
 		car.rotation.y = -PI / 2.0
 		root.add_child(car)
 	else:
-		car = Car.create(model, -1, Color(0.62, 0.05, 0.05))
+		car = Car.create(model, -1, Color("1c8a27"))
 		root.add_child(car)
 	car.global_position = Vector3(0, 0.05, 0)
 	for i in 90: await physics_frame   # let the springs settle so the wheels sit in their arches

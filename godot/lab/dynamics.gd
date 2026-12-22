@@ -10,7 +10,7 @@ const CARS := [
 	["Malibu 2","chevrolet_malibu_2022",1530.0,2.83,4.93,1.45,0.62,Color("3a5267")],
 	["Tahoe","chevrolet_tahoe_2007",2470.0,2.95,5.13,2.0,1.13,Color("f3f1ea")],
 	["G-Class","mercedes_g_class_2008",2520.0,2.85,4.7,1.95,1.22,Color("515b4b")],
-	["350Z","nissan_350z_2003",1470.0,2.65,4.35,1.30,0.63,Color("de6329")],
+	["350Z","nissan_350z_2003",1470.0,2.65,4.35,1.30,0.63,Color("1c8a27")],
 	# Additional GLB envelopes and axle spacing. Tare and drag are gameplay estimates.
 	["Corolla","toyota_corolla_2014",1290.0,2.7,4.606,1.463,0.656,Color("afb7be")],
 	["Tucson","hyundai_tucson_2015",1580.0,2.673,4.535,1.659,0.951,Color("204657")],

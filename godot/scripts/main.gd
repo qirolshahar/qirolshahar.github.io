@@ -608,7 +608,7 @@ func _save_test() -> void:
 	var first := money
 	money = 1234
 	engine_level = 2
-	set_owned_car("nissan_350z_2003", Color(0.6, 0.06, 0.06))
+	set_owned_car("nissan_350z_2003", Color("1c8a27"))
 	set_look("rb_m15")
 	await get_tree().create_timer(5.0).timeout
 	var cf := ConfigFile.new()
@@ -3136,7 +3136,7 @@ func _shots(dir: String) -> void:
 		["uy_garaj", func():
 			interiors.stand_up()
 			interiors.set_home_owned(true)
-			var gc := Car.create("nissan_350z_2003", -1, Color(0.6, 0.06, 0.06))
+			var gc := Car.create("nissan_350z_2003", -1, Color("1c8a27"))
 			add_child(gc)
 			gc.global_transform = interiors.garage_xf()
 			gc.reset_physics_interpolation()
@@ -4379,7 +4379,7 @@ func _wet_shots(dir: String) -> void:
 		DisplayServer.window_set_size(Vector2i(1600,900))
 		for i in 4:await tree.process_frame
 		test_cam=false
-		var coupe:=Car.create("nissan_350z_2003",-1,Color("f15a16"))
+		var coupe:=Car.create("nissan_350z_2003",-1,Color("1c8a27"))
 		if coupe==null:
 			tree.quit(1)
 			return
@@ -4744,7 +4744,7 @@ func _home_test() -> void:
 		await tree.create_timer(3.2).timeout
 		res.g_at = root.to_local(hero.global_position).snappedf(0.1)
 		res.gdoor_deg = int(round(rad_to_deg((pl.gdoor as Node3D).rotation.x)))
-		var gc := Car.create("nissan_350z_2003", -1, Color(0.6, 0.06, 0.06))
+		var gc := Car.create("nissan_350z_2003", -1, Color("1c8a27"))
 		if gc:
 			add_child(gc)
 			gc.global_transform = interiors.garage_xf()
@@ -4758,7 +4758,7 @@ func _home_test() -> void:
 		else:
 			res.car_ok = false
 		# driving in: the owner's car comes off the road, over the pavement and in through the door as it rises
-		var dc := Car.create("nissan_350z_2003", -1, Color(0.6, 0.06, 0.06))
+		var dc := Car.create("nissan_350z_2003", -1, Color("1c8a27"))
 		res.drove_in = false
 		if dc:
 			add_child(dc)

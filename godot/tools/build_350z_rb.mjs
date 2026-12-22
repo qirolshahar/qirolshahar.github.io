@@ -24,9 +24,10 @@ const mats=Object.fromEntries(R.listMaterials().map(m=>[m.getName(),m]));
 const ren={Nis350Z_body:'Body',Nis350Z_glass_int_black:'Body_Glass',Nis350Z_headglass_black:'Tint_Black',
   Nis350Z_lowbeam:'Lamp_White',Nis350Z_taillight_R:'Lamp_Red','Scene_-_Root.002':'Tire',
   'amdb11_brake.002':'Brake_Disc',Nis350Z_headglass:'Lens_Clear',Nis350Z_tailglass:'Lens_Red',mirror:'Mirror_Glass'};
-if(ASIS){for(const k in ren)delete ren[k];}
+// as published: only the names the game reads (paint, headlights, brake lights)
+if(ASIS){for(const k in ren)if(!['Nis350Z_body','Nis350Z_lowbeam','Nis350Z_taillight_R'].includes(k))delete ren[k];ren.Nis350Z_highbeam='Lamp_White';}
 for(const [a,b] of Object.entries(ren)) mats[a]?.setName(b);
-const merge=ASIS?{}:{Nis350Z_highbeam:'Nis350Z_lowbeam',Nis350Z_chmsl:'Nis350Z_taillight_R'};
+const merge=ASIS?{Nis350Z_chmsl:'Nis350Z_taillight_R'}:{Nis350Z_highbeam:'Nis350Z_lowbeam',Nis350Z_chmsl:'Nis350Z_taillight_R'};
 if(ASIS){mats.Nis350Z_body.setBaseColorFactor([0.012,0.25,0.02,1]);}else{
 mats.mirror.setBaseColorFactor([0.9,0.92,0.95,1]).setMetallicFactor(1).setRoughnessFactor(0.04);
 mats['Scene_-_Root.002'].setBaseColorFactor([0.035,0.035,0.035,1]).setRoughnessFactor(0.85);

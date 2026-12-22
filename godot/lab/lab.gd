@@ -25,6 +25,7 @@ var cursor:=0
 var carry:=0.0
 var camera:=0
 var portrait:=false
+var export_size:=Vector2i(720,1280)   ## size of a saved video (tools may ask for full HD)
 var manual_slow:=false
 var selected:=0
 var car:=0
@@ -292,7 +293,7 @@ func _layout() -> void:
 	picture.size=Vector2(maxf(size.x-left,2),maxf(size.y-(0 if menu_on else 60),2))
 	var w:=clampi(int(picture.size.x),720,1920)
 	var h:=clampi(int(picture.size.y),405,1080)
-	view.size=Vector2i(720,1280) if vertical else Vector2i(w,h)
+	view.size=(export_size if exporting else Vector2i(720,1280)) if vertical else Vector2i(w,h)
 	if shot_mode and not vertical and not menu_on: view.size=Vector2i(1152,648)
 	if yard:yard.portrait=vertical
 	var dim:=Vector2(view.size)
@@ -810,7 +811,7 @@ func _export() -> void:
 	if exporting or history.size()<3:return
 	writer=Movie.new()
 	var path:=_path("avi")
-	if not writer.start(path,720,1280):
+	if not writer.start(path,export_size.x,export_size.y):
 		notice.text="Videoni yozib bo‘lmadi"
 		return
 	exporting=true
