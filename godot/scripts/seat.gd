@@ -4,6 +4,8 @@ extends Node
 ## the hands on the wheel (turning it with the steering), and the reverse on the way out. Laid over the motion
 ## capture every frame with two-bone IK; main drives the blends (sit, duck, hand targets) through the steps.
 
+const PLACES := preload("res://scripts/seat_places.gd").PLACES
+
 var hero: Hero
 var car: Car = null            ## the car the body is posed against; null: nothing to do
 var sit := 0.0                 ## 0 standing .. 1 seated
@@ -59,21 +61,40 @@ func active() -> bool:
 # ---------------------------------------------------------------- the car's driving position, in the car's frame
 ## hip point on the driver's seat (the door side is +X)
 static func hip_local(c: Car) -> Vector3:
+	var p: Array = PLACES.get(c.model_id, [])
+	if not p.is_empty():
+		return Vector3(p[2], c.floor_y + p[3], p[0] - 0.44)
 	var h := c.roof - c.floor_y
-	var y := c.floor_y + clampf(h * 0.36, 0.48, 0.95)
-	# A low coupe has a recessed bucket seat and a sloping roof.
-	if c.model_id=="nissan_350z_2003":y-=0.108
+	var y := c.floor_y + clampf(h * 0.36, 0.44, 0.95)
 	var z := (c._hinge.z - c._door_len * 0.74) if c._door else -0.03 * c.length
-	return Vector3(c.half_width * 0.4, y, z)
+	return Vector3(minf(c.half_width * 0.4, 0.4), y, z)
 
 
 static func wheel_local(c: Car) -> Vector3:
+	var p: Array = PLACES.get(c.model_id, [])
+	if not p.is_empty():
+		return Vector3(p[2], c.floor_y + p[1], p[0])
 	return hip_local(c) + Vector3(0.0, 0.36, 0.44)
+
+
+## 1 when the driver sits on the left, -1 on the right
+static func side_of(id: String) -> float:
+	return -1.0 if PLACES.has(id) and PLACES[id][2] < 0.0 else 1.0
+
+
+## how far out the skin of the driver's door is
+static func door_out(c: Car) -> float:
+	return PLACES[c.model_id][5] if PLACES.has(c.model_id) else c.half_width - 0.06
+
+
+## the underside of the roof over the driver's head
+static func ceiling(c: Car) -> float:
+	return c.floor_y + PLACES[c.model_id][4] if PLACES.has(c.model_id) else c.roof - 0.05
 
 
 static func pedal_local(c: Car) -> Vector3:
 	var hp := hip_local(c)
-	return Vector3(hp.x, c.floor_y + 0.2, hp.z + 0.72)
+	return Vector3(hp.x, minf(c.floor_y + 0.2, hp.y - 0.12) if hp.y - c.floor_y < 0.8 else hp.y - 0.42, hp.z + 0.72)
 
 
 ## where the driver's door handle is now (follows the door as it swings), in world space
@@ -81,11 +102,11 @@ static func handle_world(c: Car) -> Vector3:
 	var hp := hip_local(c)
 	if c._door:
 		var e := c.door_open * c.door_open * (3.0 - 2.0 * c.door_open)
-		var rest := Vector3(c.half_width - 0.02, hp.y + 0.38, c._hinge.z - c._door_len * 0.88)
+		var rest := Vector3(c.side * door_out(c), minf(hp.y + 0.38, c.floor_y + 1.35), c._hinge.z - c._door_len * 0.88)
 		var arm := rest - c._hinge
-		var rot := Basis(Vector3.UP, -Car.DOOR_ANGLE * e) * arm
+		var rot := Basis(Vector3.UP, -c.side * Car.DOOR_ANGLE * e) * arm
 		return c.global_transform * (c._hinge + rot)
-	return c.global_transform * Vector3(c.half_width, hp.y + 0.38, hp.z - 0.3)
+	return c.global_transform * Vector3(c.side * c.half_width, hp.y + 0.38, hp.z - 0.3)
 
 
 ## the inside of the door, where the hand pulls it shut from the seat
@@ -93,10 +114,10 @@ static func inner_handle_world(c: Car) -> Vector3:
 	var hp := hip_local(c)
 	if c._door:
 		var e := c.door_open * c.door_open * (3.0 - 2.0 * c.door_open)
-		var rest := Vector3(c.half_width - 0.15, hp.y + 0.3, c._hinge.z - c._door_len * 0.45)
-		var rot := Basis(Vector3.UP, -Car.DOOR_ANGLE * e) * (rest - c._hinge)
+		var rest := Vector3(c.side * (door_out(c) - 0.12), hp.y + 0.3, c._hinge.z - c._door_len * 0.45)
+		var rot := Basis(Vector3.UP, -c.side * Car.DOOR_ANGLE * e) * (rest - c._hinge)
 		return c.global_transform * (c._hinge + rot)
-	return c.global_transform * Vector3(c.half_width - 0.15, hp.y + 0.3, hp.z + 0.25)
+	return c.global_transform * Vector3(c.side * (c.half_width - 0.15), hp.y + 0.3, hp.z + 0.25)
 
 
 ## the car's tilt (pitch and roll) without its heading
@@ -166,16 +187,15 @@ func _process(dt: float) -> void:
 				# no leg moved in (sitting down outside the car): feet forward in front of the lowered hips
 				outside = outside.lerp(hip_w + F * 0.62 - UP * 0.38, sit)
 			# inside: first just over the sill in front of the seat, then out to the pedals as the hips arrive
-			var lat := Vector3(-0.13 if s > 0.0 else 0.13, 0.0, 0.0) + Vector3(0.06, 0.0, 0.0)
-			var sill := Vector3(hp.x + 0.12, c.floor_y + 0.3, hp.z + 0.42) + lat
+			var lat := Vector3(-0.13 if s > 0.0 else 0.13, 0.0, 0.0) + Vector3(0.06 * c.side, 0.0, 0.0)
+			var sill := Vector3(hp.x + 0.12 * c.side, minf(c.floor_y + 0.3, hp.y), hp.z + 0.42) + lat
 			var inside := xf * sill.lerp(pedal_local(c) + lat, place)
 			var foot := outside.lerp(inside, k) + UP * sin(clampf(k, 0.0, 1.0) * PI) * 0.3
 			_two_bone(hip_b, _b[side + "Leg"], _b[side + "Foot"], foot, hip_w + F * 1.0 + UP * 0.6 + R * s * 0.15, 1.0)
 	# the head must stay under the roof: lean back further (and sink the hips a little) until it does
 	if place > 0.9 and duck < 0.15 and _b.Head >= 0:
 		var head_w := _sk.global_transform * _sk.get_bone_global_pose(_b.Head).origin + UP * 0.2
-		var clearance:=0.17 if c.model_id=="nissan_350z_2003" else 0.11
-		var over := (xf.affine_inverse() * head_w).y - (c.roof - clearance)
+		var over := (xf.affine_inverse() * head_w).y - (ceiling(c) - 0.05)
 		if over > 0.0:
 			if _recline < 0.42:
 				_recline = minf(_recline + minf(over * 2.0, 0.04), 0.42)

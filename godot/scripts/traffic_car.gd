@@ -7,7 +7,7 @@ extends AnimatableBody3D
 const LANE := 2.6
 
 var model_id := ""
-var paint := Color.BLACK
+var paint := Car.AS_MADE
 var livery := ""
 var axis := 0          ## 0: road runs along x (z fixed), 1: road runs along z (x fixed)
 var line := 0          ## index of the road line, its coordinate is City.gl(line)
@@ -84,7 +84,7 @@ func _setup(model: Node3D) -> void:
 			_wheels.append(ch)
 			var wb := AABB()
 			for mi in Car._meshes(ch):
-				wb = (mi as MeshInstance3D).mesh.get_aabb()
+				wb = Transform3D((ch as Node3D).basis) * (mi as MeshInstance3D).mesh.get_aabb()
 			_wheel_r = maxf(0.25, wb.size.y / 2.0)
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
@@ -201,8 +201,7 @@ func tick(dt: float, light: String) -> bool:
 		return true
 	for w in _wheels:
 		(w as Node3D).rotate_object_local(Vector3(0, 0, 1), -step / _wheel_r)
-	if has_meta("brake_mat"):
-		(get_meta("brake_mat") as StandardMaterial3D).emission_energy_multiplier = 3.5 if (target < speed - 0.5 or speed < 0.3) else 0.3 + Car.night_k * 1.4
+	Car.set_brake_lamps(self, 3.5 if (target < speed - 0.5 or speed < 0.3) else 0.3 + Car.night_k * 1.4)
 	return true
 
 

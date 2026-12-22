@@ -4,6 +4,8 @@ render_mode cull_disabled;
 uniform vec4 tint:source_color=vec4(1.0);
 uniform sampler2D albedo_map:source_color,hint_default_white,filter_linear_mipmap_anisotropic;
 uniform sampler2D orm_map:hint_default_white,filter_linear_mipmap;
+uniform sampler2D relief:hint_normal,filter_linear_mipmap_anisotropic;
+uniform float relief_depth=0.0;
 uniform float metal=0.0;
 uniform float rough=0.6;
 uniform float shine=0.5;
@@ -48,6 +50,16 @@ void fragment(){
 	METALLIC=metal*orm.b;
 	ROUGHNESS=clamp(rough*orm.g+0.25*bent*step(0.3,metal),0.05,1.0);
 	SPECULAR=shine;
+	if(relief_depth>0.0){
+		vec3 bump=texture(relief,UV).xyz*2.0-1.0;
+		bump.xy*=relief_depth;
+		bump.z=sqrt(max(0.0,1.0-dot(bump.xy,bump.xy)));
+		vec3 dx=dFdx(VERTEX),dy=dFdy(VERTEX),bx=cross(dy,NORMAL),by=cross(NORMAL,dx);
+		vec2 u=dFdx(UV),v=dFdy(UV);
+		vec3 t=bx*u.x+by*v.x,b=bx*u.y+by*v.y;
+		float size=sign(dot(dx,bx))*inversesqrt(max(1e-20,max(dot(t,t),dot(b,b))));
+		NORMAL=normalize(t*size*bump.x-b*size*bump.y+NORMAL*bump.z);
+	}
 	float up=0.5+0.5*(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).y;
 	EMISSION=ALBEDO*mix(0.10,0.05,up)*(1.0+3.0*METALLIC);
 }

@@ -13,7 +13,7 @@ var node_image:Image
 var node_texture:ImageTexture
 var live_mats:Array[ShaderMaterial]=[]
 var skins:Array[MeshInstance3D]=[]
-var rims:=[]                      # per wheel: [hub, wheel number, materials, offset]
+var rims:=[]                      # per wheel: [hub, wheel of the solver, materials, offset from it, spinner, place in the car]
 var last:=PackedFloat32Array()
 var reach:=AABB()                 # of everything drawn, pieces that came off too
 var whole:=AABB()                 # of what still holds together
@@ -56,9 +56,9 @@ func _dress(id:int)->void:
 			var door:=0
 			for d in doors:
 				if d[0]==m or (d[0] as Node).is_ancestor_of(m):door=2 if d[2]==0 else 4
-			var key:=str([src.get_instance_id() if src else mat.get_instance_id(),door,mat.shader.get_instance_id()])
+			var key:=str([mat.get_instance_id(),door])
 			if not groups.has(key):
-				groups[key]={mat=mat,parts=[],kind=door+(1 if mat.get_shader_parameter("glazing")==true and not plate else 0),plate=plate!=null}
+				groups[key]={mat=mat,parts=[],kind=door+(1 if mat.get_shader_parameter("glazing")==true and not plate else 0)}
 				order.append(key)
 			groups[key].parts.append([m,i,xf])
 	if not _baked.has(id):_baked[id]=_bake(id,groups,order)
@@ -72,9 +72,8 @@ func _dress(id:int)->void:
 		skin.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pivot.add_child(skin)
 		skins.append(skin)
-		g.mat.set_shader_parameter("to_body",Transform3D.IDENTITY)
-		g.mat.set_shader_parameter("from_body",Transform3D.IDENTITY)
-		live_mats.append(g.mat)
+		g.mat.set_shader_parameter("pane_low",baked.pane_low)
+		if not g.mat in live_mats:live_mats.append(g.mat)
 	for obj in Car._meshes(pivot):
 		if known.has((obj as MeshInstance3D).material_override) and not obj in skins:obj.queue_free()
 	body.queue_free()
@@ -98,17 +97,15 @@ func _bake(id:int,groups:Dictionary,order:Array)->Dictionary:
 	var nt:=int(rest[1])
 	var at:=Solver.vectors(rest.slice(2,2+3*ns))
 	var tri:=rest.slice(2+3*ns,2+3*ns+4*nt).to_byte_array().to_int32_array()
-	# how far the bumpers reach where the plates sit
+	# The glass of lamps lies lower than the windows of the doors. It belongs to the sheet around it, not to a pane.
+	var sills:=PackedFloat32Array()
 	for key in order:
 		var g:Dictionary=groups[key]
-		if not g.plate:continue
-		var panel:MeshInstance3D=g.parts[0][0]
-		var side:=signf(panel.position.x)
-		var reach:=-1.0
-		for p in at:
-			if absf(p.z)<0.30 and absf(p.y-panel.position.y)<0.09:reach=maxf(reach,p.x*side)
-		if reach>0.5:panel.position.x=side*(reach+0.014)
-		g.parts[0][2]=panel.transform
+		if g.kind<3:continue
+		for part in g.parts:
+			for p in part[2]*((part[0] as MeshInstance3D).mesh.surface_get_arrays(part[1])[Mesh.ARRAY_VERTEX] as PackedVector3Array):sills.append(p.y)
+	sills.sort()
+	out.pane_low=(sills[int(sills.size()*0.03)] if sills.size()>50 else 0.52*roof)-0.10
 	for key in order:
 		var g:Dictionary=groups[key]
 		var places:=PackedVector3Array()
@@ -138,24 +135,36 @@ func _bake(id:int,groups:Dictionary,order:Array)->Dictionary:
 		if index.size()<3:
 			out.groups.append(null)
 			continue
+		var mesh:=ArrayMesh.new()
+		var pieces:=[[g.kind,index]]
+		if g.kind==1:
+			var pane:=PackedInt32Array()
+			var lens:=PackedInt32Array()
+			var edge:float=3.0*out.pane_low
+			for k in range(0,index.size(),3):
+				var low:bool=places[index[k]].y+places[index[k+1]].y+places[index[k+2]].y<edge
+				var to:=lens if low else pane
+				to.append(index[k])
+				to.append(index[k+1])
+				to.append(index[k+2])
+			pieces=[[1,pane],[0,lens]]
 		var head:=PackedFloat32Array([1,0,0,0,1,0,0,0,1,0,0,0])
 		head.append_array(places.to_byte_array().to_float32_array())
-		var ints:=PackedInt32Array([model,g.kind,0])
-		ints.append_array(index)
-		var made:PackedFloat32Array=solver.run(Solver.MESH,head,ints)
-		if made.size()<2 or made[0]<3:
-			out.groups.append(null)
-			continue
-		var fine:=[]
-		fine.resize(Mesh.ARRAY_MAX)
-		fine[Mesh.ARRAY_VERTEX]=Solver.vectors(solver.run(Solver.ATTR,places.to_byte_array().to_float32_array(),PackedInt32Array([3,0])))
-		fine[Mesh.ARRAY_NORMAL]=Solver.vectors(solver.run(Solver.ATTR,normals.to_byte_array().to_float32_array(),PackedInt32Array([3,1])))
-		fine[Mesh.ARRAY_TEX_UV]=Solver.pairs(solver.run(Solver.ATTR,uvs.to_byte_array().to_float32_array(),PackedInt32Array([2,0])))
-		fine[Mesh.ARRAY_CUSTOM0]=solver.run(Solver.TIE,Solver.NO_FLOATS,Solver.NO_INTS)
-		fine[Mesh.ARRAY_INDEX]=(solver.run(Solver.INDEX,Solver.NO_FLOATS,Solver.NO_INTS) as PackedFloat32Array).to_byte_array().to_int32_array()
-		var mesh:=ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,fine,[],{},Mesh.ARRAY_CUSTOM_RGBA_FLOAT<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-		out.groups.append(mesh)
+		for piece in pieces:
+			if piece[1].size()<3:continue
+			var ints:=PackedInt32Array([model,piece[0],0])
+			ints.append_array(piece[1])
+			var made:PackedFloat32Array=solver.run(Solver.MESH,head,ints)
+			if made.size()<2 or made[0]<3:continue
+			var fine:=[]
+			fine.resize(Mesh.ARRAY_MAX)
+			fine[Mesh.ARRAY_VERTEX]=Solver.vectors(solver.run(Solver.ATTR,places.to_byte_array().to_float32_array(),PackedInt32Array([3,0])))
+			fine[Mesh.ARRAY_NORMAL]=Solver.vectors(solver.run(Solver.ATTR,normals.to_byte_array().to_float32_array(),PackedInt32Array([3,1])))
+			fine[Mesh.ARRAY_TEX_UV]=Solver.pairs(solver.run(Solver.ATTR,uvs.to_byte_array().to_float32_array(),PackedInt32Array([2,0])))
+			fine[Mesh.ARRAY_CUSTOM0]=solver.run(Solver.TIE,Solver.NO_FLOATS,Solver.NO_INTS)
+			fine[Mesh.ARRAY_INDEX]=(solver.run(Solver.INDEX,Solver.NO_FLOATS,Solver.NO_INTS) as PackedFloat32Array).to_byte_array().to_int32_array()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,fine,[],{},Mesh.ARRAY_CUSTOM_RGBA_FLOAT<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		out.groups.append(mesh if mesh.get_surface_count()>0 else null)
 	# where every node was, for the shaders
 	var all:PackedFloat32Array=solver.run(Solver.REST,Solver.NO_FLOATS,PackedInt32Array([model,1]))
 	var nn:=all.size()/3
@@ -198,7 +207,7 @@ func _rims()->void:
 		var mats:=[]
 		for obj in Car._meshes(hub):
 			var m:=obj as MeshInstance3D
-			var xf:=Car._rel_xform(m,hub)
+			var xf:=Car._rel_xform(m,w[3])
 			for i in m.mesh.get_surface_count():
 				var src:=m.get_active_material(i)
 				if not src is StandardMaterial3D:continue
@@ -208,6 +217,10 @@ func _rims()->void:
 				mat.set_shader_parameter("tint",std.albedo_color)
 				if std.albedo_texture:mat.set_shader_parameter("albedo_map",std.albedo_texture)
 				if std.roughness_texture:mat.set_shader_parameter("orm_map",std.roughness_texture)
+				elif std.metallic_texture:mat.set_shader_parameter("orm_map",std.metallic_texture)
+				if std.normal_enabled and std.normal_texture:
+					mat.set_shader_parameter("relief",std.normal_texture)
+					mat.set_shader_parameter("relief_depth",std.normal_scale)
 				mat.set_shader_parameter("metal",std.metallic)
 				mat.set_shader_parameter("rough",std.roughness)
 				mat.set_shader_parameter("shine",std.metallic_specular)
@@ -217,7 +230,7 @@ func _rims()->void:
 				m.set_surface_override_material(i,mat)
 				mats.append(mat)
 		var home:=Vector3(net[8+5*k],net[8+5*k+1],net[8+5*k+2])
-		rims.append([hub,k,mats,w[1]-home])
+		rims.append([hub,k,mats,w[1]-home,w[3],w[1]])
 
 # -------------------------------------------------------------------------------------------------- every frame
 ## The nodes' texture (half floats, see live.gdshaderinc). Empty: the car as it was made, drawn without the net.
@@ -263,12 +276,21 @@ func show_state(o:PackedFloat32Array,at:int)->void:
 		var b:int=at+40+18*int(r[1])
 		var turn:=Basis(spin(o,b+3))
 		var hub:Node3D=r[0]
-		hub.transform=Transform3D(turn,Vector3(o[b],o[b+1],o[b+2])+turn*r[3])
+		# how it stands to the car, and apart from that how far it has rolled: a wheel that leans does not wobble
+		var to_car:=pivot.transform.basis.inverse()*turn
+		var q:=to_car.get_rotation_quaternion()
+		var rolled:=Quaternion(0,0,q.z,q.w) if q.z*q.z+q.w*q.w>1e-4 else Quaternion.IDENTITY
+		rolled=rolled.normalized()
+		var stands:=pivot.transform.basis*Basis(q*rolled.inverse())
+		(r[4] as Node3D).basis=Basis(rolled)
+		var centre:=Vector3(o[b],o[b+1],o[b+2])
+		if r[3].length()>0.3 and o[b+7]<0.5:hub.transform=pivot.transform*Transform3D(Basis.IDENTITY,r[5])      # the second axle of a pair, its neighbour is off
+		else:hub.transform=Transform3D(stands,centre+(stands if o[b+7]>0.5 else turn)*r[3])
 		var crushed:float=o[b+9]
 		var soft:bool=o[b+8]>0.5
 		var up:=pivot.transform.basis.y if o[b+16]>0.5 and pivot.transform.basis.y.y>0.5 else Vector3.UP
 		var low:=net[8+5*int(r[1])+3]-crushed-(0.055 if soft else 0.012)
-		var foot:=Vector3(o[b],o[b+1],o[b+2])-up*low
+		var foot:=centre-up*low
 		var plane:=Vector4(up.x,up.y,up.z,-up.dot(foot)) if o[b+16]>0.5 else Vector4(0,1,0,1000)
 		for mat in r[2]:
 			mat.set_shader_parameter("dent",crushed)
@@ -276,6 +298,12 @@ func show_state(o:PackedFloat32Array,at:int)->void:
 			mat.set_shader_parameter("dent_side",Vector3(o[b+10],o[b+11],o[b+12]))
 			mat.set_shader_parameter("road",plane)
 	last=o.slice(at,at+120)
+
+func stop_lights(on:bool)->void:
+	if on==_stopping:return
+	_stopping=on
+	for mat in live_mats:mat.set_shader_parameter("braking",on)
+var _stopping:=false
 
 ## Planes of the world nothing of the car is drawn beyond (normal towards the car, distance): the road, and what it is pressed against.
 func keep(road:Vector4,block:Vector4)->void:

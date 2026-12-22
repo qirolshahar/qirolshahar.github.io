@@ -249,10 +249,12 @@ func _tick_repair(dt: float, pp: Vector3) -> void:
 		main.money -= cost
 		c.repair()
 		Chase.unspike(c)
-		c.repaint(Car.PAINTS[_rng.randi() % Car.PAINTS.size()])
+		var painted := c.paintable()
+		if painted:
+			c.repaint(Car.PAINTS[_rng.randi() % Car.PAINTS.size()])
 		if wanted:
 			main.police.reset()
-		main.show_msg("Mashina ta'mirlandi" + (", yangi shinalar qo'yildi" if flat else "") + " va bo'yaldi: -$%d" % cost + ("  ·  politsiya izingizni yo'qotdi" if wanted else ""), 4.0)
+		main.show_msg("Mashina ta'mirlandi" + (", yangi shinalar qo'yildi" if flat else "") + (" va bo'yaldi" if painted else "") + ": -$%d" % cost + ("  ·  politsiya izingizni yo'qotdi" if wanted else ""), 4.0)
 		return
 
 

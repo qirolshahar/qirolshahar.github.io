@@ -25,7 +25,7 @@ const NY := 3
 const NZ := 5
 const N := NX * NY * NZ
 ## Body widths in metres, same order as dynamics.gd CARS.
-const WIDTH := [1.725, 1.735, 1.662, 1.854, 2.009, 1.76, 1.815, 1.78, 1.85, 1.82, 1.82, 1.88, 1.97, 1.83, 1.96, 1.86, 1.69, 1.76, 1.85, 1.89, 1.84, 2.2, 1.99, 2.05, 2.0, 2.04, 1.7, 1.69, 2.53, 1.56, 1.71, 1.69, 1.9, 1.62, 1.7, 1.68, 1.87, 1.73, 1.76, 1.67, 2.01, 1.78]
+const WIDTH := [1.70, 1.71, 1.77, 1.85, 2.00, 2.01, 1.815, 1.81, 1.86, 1.75, 1.52, 1.69, 2.34, 1.81, 1.93, 1.81, 1.67, 2.13, 1.86, 1.89, 1.98, 2.12, 2.02, 2.16, 1.72, 2.16, 3.06, 1.88, 2.58, 1.56, 1.70, 1.80, 1.84, 1.60, 1.76, 1.78, 1.98, 1.74, 1.78, 2.06, 1.43, 1.84]
 ## Plan-view set-back of the nose corners behind the bumper centre (m),
 ## per column across the car. A flat barrier crushes the corners by that
 ## much less, which gives the measured static crush profile: NHTSA NCAP

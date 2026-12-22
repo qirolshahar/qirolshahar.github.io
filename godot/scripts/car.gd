@@ -6,6 +6,8 @@ extends VehicleBody3D
 const PAINTS := [Color(0.08, 0.08, 0.09), Color(0.85, 0.86, 0.87), Color(0.55, 0.56, 0.58), Color(0.6, 0.06, 0.06),
 	Color(0.07, 0.17, 0.4), Color(0.9, 0.9, 0.92), Color(0.2, 0.22, 0.2), Color(0.45, 0.35, 0.22)]
 
+const AS_MADE := Color(0, 0, 0, 0)     ## no paint of our own: the car keeps the colour its model was published with
+
 var model_id := ""
 var livery := ""               ## the picture on its sides: "taxi", "police", "amb", an advert, or nothing
 var paint_color := Color.BLACK
@@ -21,6 +23,8 @@ var roof := 1.45               ## top of the body, in the car's frame
 var floor_y := 0.0             ## the ground under the tyres, in the car's frame
 var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
+var _leans: Array = []         ## [wheel, its model, lean]: a lowered car's wheels stand tilted (camber), as it was built
+const ACROSS := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))     ## the models' axes in the car's: -90 degrees about up
 var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
 var _drive_force := 0.0
 var _brk_now := 0.0            ## brake pressure as it builds up and lets go
@@ -31,15 +35,37 @@ static var night_k := 0.0               ## 0 by day, 1 at night: tail lights glo
 static var head_mats: Array = []        ## every headlight material, lit together at dusk
 static var _head_cache := {}
 var _shadow := true
-## the driver's door (the model's D_L), swung on its hinge: 0 shut .. 1 open
+## the driver's door (the model's D_L, or D_R where the wheel is on the right), swung on its hinge: 0 shut .. 1 open
 var door_open := 0.0
 var door_want := 0.0
+var side := 1.0                       ## which side the driver sits on: 1 left, -1 right
 var _door: Node3D = null
 var _door_rest := Basis()
 var _hinge := Vector3.ZERO            ## the door's hinge in the car's frame
 var _door_len := 1.1
 var _door_shut_t := -1.0              ## seconds until the door swings shut by itself (swing_door)
 const DOOR_ANGLE := 1.1               ## about 63 degrees
+
+
+## The models in the streets this time: the ones every Uzbek street is full of, and some of the others, drawn anew each
+## start. All of them at once would fill the memory of a small computer.
+const USUAL := ["chevrolet_cobalt_2014", "chevrolet_gentra", "daewoo_nexia_2", "generic_van_1992", "toyota_corolla_2014",
+	"mercedes_sprinter_2006"]
+static var _today: Array = []
+
+
+static func todays(pool: Array, light: bool, always_same: bool) -> Array:
+	if _today.is_empty():
+		var rng := RandomNumberGenerator.new()
+		if always_same:
+			rng.seed = 77
+		else:
+			rng.randomize()
+		var others: Array = pool.filter(func(id): return not id in USUAL)
+		_today = USUAL.duplicate()
+		for k in mini(12 if light else 20, others.size()):
+			_today.append(others.pop_at(rng.randi() % others.size()))
+	return _today
 
 
 static func create(id: String, paint := -1, color := Color(0, 0, 0, 0), dress := "") -> Car:
@@ -70,7 +96,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	for mi in _mis:
 		(mi as GeometryInstance3D).visibility_range_end = Car.draw_range
 		(mi as GeometryInstance3D).visibility_range_end_margin = 20.0
-	var color: Color = forced if forced.a > 0.0 else PAINTS[paint if paint >= 0 else randi() % PAINTS.size()]
+	# the colour its author gave it, unless one was chosen
+	var color: Color = forced if forced.a > 0.0 else (PAINTS[paint % PAINTS.size()] if paint >= 0 else AS_MADE)
 	paint_color = color
 	var box := AABB()
 	var first := true
@@ -80,7 +107,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 			wheel_nodes.append(ch)
 	tune_materials(model, color, self)
 	_far = Car.attach_far(model, model_id, color, _mis)
-	_door = model.get_node_or_null("D_L") as Node3D
+	side = Seat.side_of(model_id)
+	_door = model.get_node_or_null("D_L" if side > 0.0 else "D_R") as Node3D
 	if _door:
 		_door_rest = _door.basis
 		_hinge = _rel_xform(_door, self).origin
@@ -107,7 +135,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		var wmesh_box := AABB()
 		var f2 := true
 		for mi in _meshes(wn):
-			var b2: AABB = _rel_xform(mi, wn) * mi.mesh.get_aabb()
+			var b2: AABB = Transform3D((wn as Node3D).basis) * _rel_xform(mi, wn) * mi.mesh.get_aabb()
 			wmesh_box = b2 if f2 else wmesh_box.merge(b2)
 			f2 = false
 		radius = maxf(0.25, wmesh_box.size.y / 2.0)
@@ -136,9 +164,21 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		wn.get_parent().remove_child(wn)
 		vw.add_child(wn)
 		(wn as Node3D).position = Vector3.ZERO
+		var lean := (wn as Node3D).basis.orthonormalized()
 		(wn as Node3D).rotation = Vector3(0, -PI / 2.0, 0)
 		_wheels.append(vw)
+		if not lean.is_equal_approx(Basis.IDENTITY):
+			_leans.append([vw, wn, ACROSS * lean * ACROSS.inverse(), Basis.IDENTITY])
 		ground = minf(ground, centre.y - radius)
+	# a lorry with two axles at the back: that pair shares the load of one, so the cab end keeps its share
+	if _wheels.size() > 4:
+		var behind: Array = _wheels.filter(func(w): return not w.use_as_steering)
+		for w in behind:
+			var share := 2.0 / behind.size()
+			w.suspension_stiffness *= share
+			w.damping_compression *= share
+			w.damping_relaxation *= share
+	set_physics_process(not _leans.is_empty())
 	roof = box.end.y
 	floor_y = ground
 	# body collision: the hull from just above the wheels' contact to the roof
@@ -181,12 +221,15 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		if spec[1]==model_id:
 			mass=spec[2]
 			break
+	# springs strong enough for a lorry's weight as well
+	for w in _wheels:
+		w.suspension_max_force = maxf(w.suspension_max_force, mass * 12.0)
 
 
 static func _meshes(n: Node) -> Array:
 	var out: Array = []
-	if n.name == &"Far":
-		return out   # the far copy is not part of the car's own model
+	if n.name == &"Far" or n.name == &"Shade":
+		return out   # the light copies are not part of the car's own model
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
 		out.append(n)
 	for ch in n.get_children():
@@ -208,6 +251,9 @@ static func _rel_xform(n: Node, ancestor: Node) -> Transform3D:
 static var _mat_cache := {}
 ## past this many metres a car is drawn as its one-draw far copy (cars_far/, tools/make_car_proxies.gd)
 const FAR_FROM := 32.0
+## and past this many it throws no shadow
+const SHADE_TO := 70.0
+static var _shade_mat: ShaderMaterial = null
 static var far_on := OS.get_environment("QS_NOFAR") == ""
 static var _far_mats := {}
 
@@ -226,7 +272,7 @@ static func attach_far(model: Node3D, id: String, paint: Color, meshes: Array) -
 	var p := MeshInstance3D.new()
 	p.name = "Far"
 	p.mesh = mesh
-	p.material_override = far_mat(paint)
+	p.material_override = far_mat(shown_paint(id.get_file(), paint))
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.visibility_range_begin = FAR_FROM
 	p.visibility_range_begin_margin = 3.0
@@ -234,6 +280,19 @@ static func attach_far(model: Node3D, id: String, paint: Color, meshes: Array) -
 	p.visibility_range_end_margin = 20.0
 	model.add_child(p)
 	link_far(p, meshes)
+	# the light copy also throws the near car's shadow: one draw instead of every part of a very detailed model
+	if _shade_mat == null:
+		_shade_mat = ShaderMaterial.new()
+		_shade_mat.shader = preload("res://shaders/car_shade.gdshader")
+	var sh := MeshInstance3D.new()
+	sh.name = "Shade"
+	sh.mesh = mesh
+	sh.material_override = _shade_mat
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	sh.visibility_range_end = SHADE_TO
+	model.add_child(sh)
+	for mi in meshes:
+		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return p
 
 
@@ -253,6 +312,14 @@ static func detach_far(far: MeshInstance3D, meshes: Array) -> void:
 	for mi in meshes:
 		if is_instance_valid(mi):
 			(mi as Node3D).visibility_parent = NodePath()
+	# from here on its own parts throw the shadow again
+	var sh := far.get_parent().get_node_or_null("Shade") as Node3D
+	if sh:
+		if sh.visible:
+			for mi in meshes:
+				if is_instance_valid(mi):
+					(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		sh.queue_free()
 	far.queue_free()
 
 
@@ -276,8 +343,26 @@ static var draw_range := 260.0
 static var grip_k := 1.0           ## less grip on wet roads (set by Weather)   ## how far cars are drawn (shorter on weak PCs)
 
 
-## paint, glass and lamp materials; shared between cars of the same model and colour (fewer GPU state changes)
+## what the paint of a model looks like when nobody chose another (lab/dynamics.gd keeps it for all of them)
+static func shown_paint(id: String, paint: Color) -> Color:
+	if paint.a > 0.0:
+		return paint
+	for spec in preload("res://lab/dynamics.gd").CARS:
+		if spec[1] == id:
+			return spec[7]
+	return Color(0.6, 0.6, 0.62)
+
+
+## a pane: every model's glass has "glass" in its name (mirrors are metal)
+static func glassy(nm: String) -> bool:
+	return nm.containsn("glass") and not nm.containsn("mirror")
+
+
+## Lamps, glass and paint; everything else stays exactly as its author made it. The materials are shared between cars
+## of the same model and colour (fewer GPU state changes). "Body" is plain paint, "Skin_..." paint with a picture on it.
 static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
+	var brakes: Array = []
+	var own := {}
 	for mi in _meshes(root):
 		var m: MeshInstance3D = mi
 		m.layers = CarProbe.CAR_LAYER   # drawn as usual, but left out of the reflections cars show (CarProbe)
@@ -287,41 +372,18 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				continue
 			var nm := String(mat.resource_name)
 			var painted := nm == "Body" or nm == "Body_Alt"
-			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html() if painted else "fixed"]
-			if nm != "Lamp_Red" and _mat_cache.has(key):
-				m.set_surface_override_material(s, _mat_cache[key])
+			if nm.begins_with("Lamp_Red"):
+				# tail lamps: this car's own, they brighten when it brakes
+				if not own.has(mat):
+					var rm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					rm.emission_enabled = true
+					rm.emission = Color(1, 0.1, 0.06)
+					rm.emission_energy_multiplier = 0.0
+					own[mat] = rm
+					brakes.append(rm)
+				m.set_surface_override_material(s, own[mat])
 				continue
-			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-			if painted or nm == "Body_Black":
-				if painted:
-					sm.albedo_color = paint
-				# Preserve the factory black of the Gentra, including its rims.
-				sm.metallic = 0.32 if painted else 0.18
-				sm.roughness = 0.23 if painted else 0.19
-				sm.clearcoat_enabled = true
-				sm.clearcoat = 0.8
-				sm.clearcoat_roughness = 0.1
-				sm.next_pass = CarGloss.mat()
-			elif nm == "Tire":
-				sm.metallic = 0.0
-				sm.metallic_specular = 0.24
-				sm.roughness = 0.84
-			elif nm in ["Rim", "Brake_Disc", "Chrome_Satin"]:
-				sm.metallic = 0.86
-				sm.roughness = 0.41 if nm == "Brake_Disc" else (0.3 if nm == "Rim" else 0.23)
-			elif nm in ["Trim_Black", "Black_Plastic", "Grey_Plastic", "Seat_Fabric"]:
-				sm.metallic = 0.0
-				sm.roughness = 0.91 if nm == "Seat_Fabric" else 0.58
-			elif nm == "Tint_Black":
-				sm.roughness = 0.09
-				sm.next_pass = CarGloss.glass()
-			elif nm.contains("Glass") and not nm.contains("Mirror"):
-				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				sm.albedo_color = Color(0.1, 0.15, 0.2, 0.42)
-				sm.metallic = 0.2
-				sm.roughness = 0.06
-				sm.next_pass = CarGloss.glass()
-			elif nm == "Lamp_White":
+			if nm.begins_with("Lamp_White"):
 				# headlights: one shared copy of each model's lamp material, lit by DayNight
 				if not _head_cache.has(mat.get_instance_id()):
 					var hm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
@@ -332,16 +394,61 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 					head_mats.append(hm)
 				m.set_surface_override_material(s, _head_cache[mat.get_instance_id()])
 				continue
-			elif nm == "Lamp_Red":
-				sm.emission_enabled = true
-				sm.emission = Color(1, 0.1, 0.06)
-				sm.emission_energy_multiplier = 0.0
-				holder.set_meta("brake_mat", sm)
-			else:
+			var key := "%d|%s" % [mat.get_instance_id(), paint.to_html() if painted and paint.a > 0.0 else "fixed"]
+			if _mat_cache.has(key):
+				m.set_surface_override_material(s, _mat_cache[key])
 				continue
-			if nm != "Lamp_Red":
-				_mat_cache[key] = sm
+			if not (painted or nm.begins_with("Skin") or glassy(nm)):
+				continue
+			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+			if painted or nm.begins_with("Skin"):
+				if painted and paint.a > 0.0:
+					sm.albedo_color = paint
+				# lacquer over a glossy paint only: a matt or a rusty one keeps none
+				if sm.roughness < 0.5 and sm.roughness_texture == null:
+					sm.metallic = minf(sm.metallic, 0.5)
+					sm.roughness = maxf(sm.roughness, 0.2)
+					sm.clearcoat_enabled = true
+					sm.clearcoat = 0.8
+					sm.clearcoat_roughness = 0.1
+					sm.next_pass = CarGloss.mat()
+				if painted:
+					sm.set_meta("paint", true)
+			else:
+				sm.roughness = maxf(sm.roughness, 0.05)
+				sm.next_pass = CarGloss.glass()
+			_mat_cache[key] = sm
 			m.set_surface_override_material(s, sm)
+	holder.set_meta("brake_mats", brakes)
+
+
+## how brightly its tail lamps shine
+static func set_brake_lamps(holder: Object, energy: float) -> void:
+	if holder.has_meta("brake_mats"):
+		for m in holder.get_meta("brake_mats"):
+			(m as StandardMaterial3D).emission_energy_multiplier = energy
+
+
+## a bent rim: tilted inside the spinning wheel's own frame, so it wobbles as it turns
+func bend_wheel(wi: int, bend: Basis) -> void:
+	for l in _leans:
+		if l[0] == _wheels[wi]:
+			l[3] = bend
+			return
+	var vw: VehicleWheel3D = _wheels[wi]
+	if vw.get_child_count() > 0:
+		(vw.get_child(0) as Node3D).basis = bend * ACROSS
+
+
+## The tilt of a wheel stays with the car while the wheel turns inside it.
+func _physics_process(_dt: float) -> void:
+	for l in _leans:
+		var vw: VehicleWheel3D = l[0]
+		var wn: Node3D = l[1]
+		if not is_instance_valid(wn) or wn.get_parent() != vw:
+			continue
+		var roll_on := Basis(Vector3.UP, vw.steering).inverse() * vw.basis.orthonormalized()
+		wn.basis = roll_on.inverse() * (l[2] as Basis) * roll_on * (l[3] as Basis) * ACROSS
 
 
 func speed_kmh() -> float:
@@ -423,8 +530,7 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	if up.y > 0.3:
 		var lean := up.cross(Vector3.UP)
 		apply_torque(lean * mass * 9.0 * (1.0 if up.y < 0.97 else 0.4))
-	if has_meta("brake_mat"):
-		(get_meta("brake_mat") as StandardMaterial3D).emission_energy_multiplier = 4.0 if (brk > 3.0 or handbrake) else 0.4 + night_k * 1.4
+	set_brake_lamps(self, 4.0 if (brk > 3.0 or handbrake) else 0.4 + night_k * 1.4)
 
 
 func idle() -> void:
@@ -455,8 +561,8 @@ func tyre_slip() -> float:
 ## where a driver gets in / out: beside the driver's door, just behind where it swings open
 func door_point() -> Vector3:
 	if _door:
-		return global_transform * Vector3(half_width + 0.5, 0.0, _hinge.z - _door_len * 0.95)
-	return global_transform * Vector3(half_width + 0.7, 0.0, length * 0.08)
+		return global_transform * Vector3(side * (half_width + 0.5), 0.0, _hinge.z - _door_len * 0.95)
+	return global_transform * Vector3(side * (half_width + 0.7), 0.0, length * 0.08)
 
 
 ## open the driver's door, and shut it again after hold seconds (someone pulled out or pushed out)
@@ -481,7 +587,7 @@ func _process(dt: float) -> void:
 	door_open = move_toward(door_open, door_want, dt * (2.2 if door_want > door_open else 3.4))
 	var e := door_open * door_open * (3.0 - 2.0 * door_open) if door_want > 0.5 else door_open * (2.0 - door_open)
 	if _door:
-		_door.basis = Basis(Vector3.UP, -DOOR_ANGLE * e) * _door_rest
+		_door.basis = Basis(Vector3.UP, -side * DOOR_ANGLE * e) * _door_rest
 	if door_open == door_want and _door_shut_t < 0.0:
 		set_process(false)
 
@@ -542,6 +648,17 @@ func repair() -> void:
 
 
 ## a new colour from the workshop
+## has it plain paint a sprayer can change? (a car whose paint is a picture keeps it)
+func paintable() -> bool:
+	for mi in _mis:
+		if is_instance_valid(mi):
+			for si in (mi as MeshInstance3D).mesh.get_surface_count():
+				var cur := (mi as MeshInstance3D).get_surface_override_material(si)
+				if cur and cur.has_meta("paint"):
+					return true
+	return false
+
+
 func repaint(c: Color) -> void:
 	paint_color = c
 	if _far and is_instance_valid(_far):
@@ -552,9 +669,10 @@ func repaint(c: Color) -> void:
 		var m: MeshInstance3D = mi
 		for si in m.mesh.get_surface_count():
 			var cur := m.get_surface_override_material(si)
-			if cur is StandardMaterial3D and (cur as StandardMaterial3D).clearcoat_enabled:
+			if cur is StandardMaterial3D and cur.has_meta("paint"):
 				var nm := (cur as StandardMaterial3D).duplicate() as StandardMaterial3D
 				nm.albedo_color = c
+				nm.set_meta("paint", true)
 				m.set_surface_override_material(si, nm)
 
 
@@ -674,21 +792,30 @@ func set_shadow(on: bool) -> void:
 	if on == _shadow:
 		return
 	_shadow = on
-	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _far and is_instance_valid(_far):
+		var sh := _far.get_parent().get_node_or_null("Shade") as Node3D
+		if sh:
+			sh.visible = on
+			return
 	for mi in _mis:
 		(mi as GeometryInstance3D).cast_shadow = mode
-	if _far and is_instance_valid(_far):
-		_far.cast_shadow = mode
 
 # Temporary race finish. Each car owns its materials, with the original
 # shared gloss pass last. The decal follows the actual deformed vertices.
 var club_finish:=false
 var _factory_color:Color
+var _factory:Array=[]       # [part, surface, material] as the car came
 func toggle_club() -> void:
 	if not club_finish:_factory_color=paint_color
 	club_finish=not club_finish
 	var tint:=Color("9aaabe") if club_finish else _factory_color
 	paint_color=tint
+	if not club_finish:
+		for row in _factory:
+			if is_instance_valid(row[0]):(row[0] as MeshInstance3D).set_surface_override_material(row[1],row[2])
+		_factory.clear()
+		return
 	for item in _mis:
 		var mi:=item as MeshInstance3D
 		if not is_instance_valid(mi):continue
@@ -697,15 +824,14 @@ func toggle_club() -> void:
 			if not source or not Livery._paint_surface(source.resource_name):continue
 			var paint:=mi.get_surface_override_material(i) as StandardMaterial3D
 			if not paint:continue
+			_factory.append([mi,i,paint])
 			var copy:=paint.duplicate() as StandardMaterial3D
 			copy.albedo_color=tint
-			copy.metallic=0.59 if club_finish else 0.32
-			copy.roughness=0.185 if club_finish else 0.23
-			copy.next_pass=CarGloss.mat()
-			if club_finish:
-				var band:=ShaderMaterial.new()
-				band.shader=preload("res://shaders/club.gdshader")
-				band.set_shader_parameter("to_car",Car._rel_xform(mi,self))
-				band.next_pass=CarGloss.mat()
-				copy.next_pass=band
+			copy.metallic=0.59
+			copy.roughness=0.185
+			var band:=ShaderMaterial.new()
+			band.shader=preload("res://shaders/club.gdshader")
+			band.set_shader_parameter("to_car",Car._rel_xform(mi,self))
+			band.next_pass=CarGloss.mat()
+			copy.next_pass=band
 			mi.set_surface_override_material(i,copy)

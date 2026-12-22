@@ -5,7 +5,7 @@ extends Node
 ## wind, tyre squeal when the car slides or brakes hard, brake squeal as it stops, a clunk at each gear change,
 ## metal scraping along walls, crashes that grow with the impact, the thud of hitting a person, bumps,
 ## the engines of the cars driving past, the city's hum, distant horns, birds by day, crickets at night, footsteps.
-## Each car model has its own engine (ENGINE_OF, sfx/engines/<set>/, from tools/import_engine.py); the other vehicle and
+## Each car model has its own engine (lab/dynamics.gd ENGINES, sfx/engines/<set>/, from tools/import_engine.py); the other vehicle and
 ## impact sounds are made by tools/make_sfx.py (in sfx/); the ambience is synthesized while the game loads.
 
 const RATE := 22050
@@ -14,19 +14,7 @@ const GEARS := [0.0, 8.5, 16.0, 24.0, 33.0, 44.0, 60.0]   ## m/s where each gear
 ## Which engine each car model has (sfx/engines/<set>/). The recorded sets are from Stunt Rally 3 (CryHam, CC BY 4.0,
 ## made in engine-sim); "dd" is the sedan from Drive & Destroy SFX (Rasterloom, tools/import_dd.py); "ev" is an electric motor made by tools/make_sfx.py. Models not listed get DEFAULT_ENGINE.
 const DEFAULT_ENGINE := "dd"
-const ENGINE_OF := {
-	"chevrolet_malibu_2022":"tsp", "chevrolet_tahoe_2007":"ct-v8", "hyundai_tucson_2015":"tsu",
-	"generic_hatchback_2007":"su-mid", "generic_sedan_1991":"su-low", "generic_sedan_1995":"su-mid",
-	"mercedes_sl65amg_2008_black": "v12d", "audi_q7_2015": "b-v8", "mercedes_g_class_2008": "b-v8",
-	"generic_suv_1965": "gv8", "generic_wagon_1980": "ct-v8", "mazda_titan_1992": "ds8",
-	"bmw_x4_2014": "b-i6r", "nissan_skyline_gtr_1989": "b-i6r", "volvo_v60_polestar_2013": "b-i6r",
-	"nissan_350z_2003": "b-i6r", "generic_sedan_1999": "dd", "generic_sedan_2003": "dd", "audi_tt_2014_roadster": "tsp", "honda_prelude_1983": "su-low",
-	"mini_countryman_2017": "tsp", "chevrolet_cobalt_2014": "dd", "dacia_duster_2010": "dd",
-	"generic_sedan_1990": "dd", "generic_sedan_1994": "dd", "generic_sedan_1998": "dd",
-	"fiat_ducato_2014": "ds8", "iveco_daily_1982": "ds8", "iveco_daily_2019": "ds8", "mercedes_sprinter_2006": "ds8",
-	"mitsubishi_delica_1986": "ds8", "shacman_x6000_2019": "ds8", "generic_van_1992": "ds8",
-	"tesla_model3_2017": "ev", "hyundai_ioniq_5_2022": "ev", "volvo_ex30_2024": "ev", "gmc_hummer_2021": "ev",
-}
+const Roster := preload("res://lab/dynamics.gd")      ## CARS and ENGINES: which engine each model has
 
 var main: Node
 var _on: Array[AudioStreamPlayer] = []      ## engine layers, throttle open
@@ -166,7 +154,10 @@ func _sfx(n: String) -> AudioStream:
 
 
 static func engine_of(model: String) -> String:
-	return ENGINE_OF.get(model, DEFAULT_ENGINE)
+	for i in Roster.CARS.size():
+		if Roster.CARS[i][1] == model:
+			return Roster.ENGINES[i]
+	return DEFAULT_ENGINE
 
 
 func _engine_sfx(set_name: String, kind: String, rpm: float) -> AudioStream:

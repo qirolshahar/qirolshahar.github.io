@@ -199,3 +199,54 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   licensed CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). Changes: parts regrouped into the game's
   Body / W_<axle>_<side> / D_L / D_R nodes and turned to the game's axes, body colour set to green; geometry,
   materials and textures otherwise as published. The far copy in `godot/cars_far/` is a simplified derivative.
+
+## Desktop game: photoreal car models (v114)
+- The desktop game's other 41 cars (`godot/models/vehicles/*.glb`) were replaced by the models below, all published on Sketchfab
+  under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/) as stated by their uploaders. The file names are the game's old
+  car slots, so some of them now hold a different car.
+  Changes made to each: turned and scaled to the game's axes, parts regrouped into the Body / W_<axle>_<side> / D_L / D_R nodes,
+  steered wheels set straight, plain-coloured parts merged onto one colour swatch, textures recompressed (WebP), very dense meshes
+  thinned within fractions of a millimetre (the Audi TT by up to about 1.2 mm), a few colours the export had lost restored, number
+  plates replaced by the game's fictional ones where one fits. Otherwise shape, materials and textures are as published.
+  The far copies in `godot/cars_far/` and the crash nets in `godot/lab/cars/` are simplified derivatives of the same models.
+  - `chevrolet_gentra` (Gentra Tuning): "Gentra" by uzb_rx7 (https://sketchfab.com/uzbek_supra), https://sketchfab.com/3d-models/gentra-99f158337e2741ac9af2848675f9128a, CC-BY-4.0
+  - `chevrolet_cobalt_2014` (Cobalt): "Chevrolet Cobalt LTZ 2014" by Q.SARDOR (https://sketchfab.com/qsardor57913), https://sketchfab.com/3d-models/chevrolet-cobalt-ltz-2014-f91cbef731444f939e263041400216ca, CC-BY-4.0
+  - `daewoo_nexia_2` (Nexia 2 Tuning): "Daewoo Nexia 2" by Q.SARDOR (https://sketchfab.com/qsardor57913), https://sketchfab.com/3d-models/daewoo-nexia-2-d416e61d3df443d8b021c094a54b6839, CC-BY-4.0
+  - `chevrolet_malibu_2022` (Malibu 2): "2021 Chevrolet Malibu 2LZ Premier" by twr422 (https://sketchfab.com/twr422), https://sketchfab.com/3d-models/2021-chevrolet-malibu-2lz-premier-c1e8e127ce114b14a166e93100642424, CC-BY-4.0
+  - `chevrolet_tahoe_2007` (Tahoe Z71): "2021 Unmarked Chevrolet Tahoe Z71 Premier Unit" by Emmanual Robinson, Jr. (https://sketchfab.com/3001105), https://sketchfab.com/3d-models/2021-unmarked-chevrolet-tahoe-z71-premier-unit-298b079768eb47948421a40a3311868b, CC-BY-4.0
+  - `mercedes_g_class_2008` (G-Class): "Mercedes-Benz G-Class 2021" by ItsDiyor (https://sketchfab.com/ItsDiyor), https://sketchfab.com/3d-models/mercedes-benz-g-class-2021-1768618c049b49fcb0d09a86d6f67c8d, CC-BY-4.0
+  - `toyota_corolla_2014` (Corolla): "2014 Toyota Corolla E180 EU (with interior)" by Armored Wave (https://sketchfab.com/armoredwave), https://sketchfab.com/3d-models/2014-toyota-corolla-e180-eu-with-interior-36f95efb0585464cae43a25a3b3392e8, CC-BY-4.0
+  - `hyundai_tucson_2015` (Tucson L): "2022 Hyundai Tucson L 270T" by 007 (https://sketchfab.com/tangwang920), https://sketchfab.com/3d-models/2022-hyundai-tucson-l-270t-bc6ece4e0c044c07bbb6c61f0c582e49, CC-BY-4.0
+  - `dacia_duster_2010` (Duster): "Renault Duster" by ANDREO12 (https://sketchfab.com/ANDREO12), https://sketchfab.com/3d-models/renault-duster-a253d913f99d4611860e8dd955c476d7, CC-BY-4.0
+  - `mini_countryman_2017` (Mini Cooper S Classic): "Mini Cooper S" by kowalski_30 (https://sketchfab.com/kowalski_30), https://sketchfab.com/3d-models/mini-cooper-s-f4eaecb588254bfabf295fedfdf01775, CC-BY-4.0
+  - `bmw_x4_2014` (BMW M3 E30): "\[FREE\] BMW M3 E30" by Martin Trafas (https://sketchfab.com/Bexxie), https://sketchfab.com/3d-models/free-bmw-m3-e30-ac3c7013434e403e8faff87948caf422, CC-BY-4.0
+  - `audi_q7_2015` (Audi RS Q e-tron Dakar): "Audi RS Q e-tron" by Ander Artola (https://sketchfab.com/artola3d), https://sketchfab.com/3d-models/audi-rs-q-e-tron-b115a32f65704139b79d7e4643fbc5d2, CC-BY-4.0
+  - `audi_tt_2014_roadster` (Audi TT Roadster): "Audi TT Roadster S Line" by SLB (https://sketchfab.com/SLBofficial), https://sketchfab.com/3d-models/audi-tt-roadster-s-line-6970857a156049b6b9a1f95d0bee12cc, CC-BY-4.0
+  - `mercedes_sl65amg_2008_black` (Mercedes-AMG GT): "Mercedes-Benz AMG-GT 2015" by Márcio Meireles (https://sketchfab.com/marciomeireles), https://sketchfab.com/3d-models/mercedes-benz-amg-gt-2015-4d9e0a8cf9a844149bf6630da83eb97b, CC-BY-4.0
+  - `volvo_v60_polestar_2013` (Volvo V60 Polestar): "Volvo V60 Polestar (2013)" by Myedsu (https://sketchfab.com/myedsu), https://sketchfab.com/3d-models/volvo-v60-polestar-2013-504ce39150fe49c7979f702d5f0f8580, CC-BY-4.0
+  - `honda_prelude_1983` (Toyota AE86 Trueno): "Toyota AE86 Sprinter Trueno Zenki" by Martin Trafas (https://sketchfab.com/Bexxie), https://sketchfab.com/3d-models/toyota-ae86-sprinter-trueno-zenki-a5737bf3cc9b4179a6e5ebe173ff70d9, CC-BY-4.0
+  - `nissan_skyline_gtr_1989` (GT-R Liberty Walk): "Nissan GTR R35 Liberty Walk" by Jan Esch (https://sketchfab.com/Njan), https://sketchfab.com/3d-models/nissan-gtr-r35-liberty-walk-6c207e792ecf48039d1ebbb4fb8e51bb, CC-BY-4.0
+  - `tesla_model3_2017` (Tesla Model 3): "Tesla M3 model" by wintrez (https://sketchfab.com/wintrez), https://sketchfab.com/3d-models/tesla-m3-model-3a602469d7874d1397efa67182198705, CC-BY-4.0
+  - `hyundai_ioniq_5_2022` (IONIQ 5): "2022+ Hyundai+IONIQ+5" by qkralsgur310 (https://sketchfab.com/qkralsgur310), https://sketchfab.com/3d-models/2022-hyundaiioniq5-b2fca33744e44313b2330044b4b87d01, CC-BY-4.0
+  - `volvo_ex30_2024` (Hyundai N Vision 74): "HyundaiNV74" by BenSloane (https://sketchfab.com/bensloane), https://sketchfab.com/3d-models/hyundainv74-533816faf41649fea2d6700f4576c1ba, CC-BY-4.0
+  - `gmc_hummer_2021` (Hummer EV): "GMC Hummer EV 2022" by Unn Interativa (https://sketchfab.com/unninterativa), https://sketchfab.com/3d-models/gmc-hummer-ev-2022-b686365d37a94cbdbb3a01d169f5a0de, CC-BY-4.0
+  - `mercedes_sprinter_2006` (Sprinter): "Mercedes Benz Sprinter 2006" by Max (https://sketchfab.com/Max-5532), https://sketchfab.com/3d-models/mercedes-benz-sprinter-2006-f69de1315bb049c8946d57f6006acd73, CC-BY-4.0
+  - `fiat_ducato_2014` (Step-Van Lowrider): "Step-Van Lowrider" by Andre_Rmntc (https://sketchfab.com/Andre_rmntc), https://sketchfab.com/3d-models/step-van-lowrider-2b6b8fed30534f22bb92d430f3452828, CC-BY-4.0
+  - `iveco_daily_1982` (Iveco Daily 1990): "Iveco Daily 2nd gen" by Randonavt (https://sketchfab.com/Randonavt), https://sketchfab.com/3d-models/iveco-daily-2nd-gen-3f7d73f4cddf40ef8c00d2d35513baa7, CC-BY-4.0
+  - `iveco_daily_2019` (Iveco Daily 2014): "Iveco Daily Van 2014" by Max (https://sketchfab.com/Max-5532), https://sketchfab.com/3d-models/iveco-daily-van-2014-30003fba5b074d6eb7bc74fd5e1e7d19, CC-BY-4.0
+  - `mazda_titan_1992` (KamAZ Dekotora): "Kamaz dekotora" by own.guest (https://sketchfab.com/own.guest), https://sketchfab.com/3d-models/kamaz-dekotora-247cf361620c409aacbaef098b2cefbc, CC-BY-4.0
+  - `mitsubishi_delica_1986` (Volkswagen T3): "Volkswagen T3 - Commercial" by datavis3d (https://sketchfab.com/oladoto), https://sketchfab.com/3d-models/volkswagen-t3-commercial-440b67b7d22f4d6b8436196a084741b6, CC-BY-4.0
+  - `shacman_x6000_2019` (Shacman X6000): "shacman x6000 Highpoly" by mormphy (https://sketchfab.com/mormphy), https://sketchfab.com/3d-models/shacman-x6000-highpoly-86b9646fe142444fa259bd4594018f7b, CC-BY-4.0
+  - `generic_compact_2007` (Fiat 500 Outlaw): "Fiat 500 x Outlaw" by Subin (https://sketchfab.com/subink), https://sketchfab.com/3d-models/fiat-500-x-outlaw-f412bdec4b494692b9d5d9c03f4178ad, CC-BY-4.0
+  - `generic_hatchback_2007` (Golf R32): "Golf R32" by Nick Broad (https://sketchfab.com/nickbroad), https://sketchfab.com/3d-models/golf-r32-8171332b39be45e896a7fdf3c3e66354, CC-BY-4.0
+  - `generic_hatchback_2011` (Toyota Supra): "Toyota Supra MK IV (1994)" by Martin Trafas (https://sketchfab.com/Bexxie), https://sketchfab.com/3d-models/toyota-supra-mk-iv-1994-eb9bb1eb41db431cb078088ae1ce45f8, CC-BY-4.0
+  - `generic_sedan_1990` (Volga GAZ-3102): "Volga GAZ 3102" by Pipin (https://sketchfab.com/artemfesenko7), https://sketchfab.com/3d-models/volga-gaz-3102-156d3329c0644057b9becce591b98fa2, CC-BY-4.0
+  - `generic_sedan_1991` (VAZ-2101 Rat Look): "VAZ 2101 Rat Look" by Terllok (https://sketchfab.com/terllok), https://sketchfab.com/3d-models/vaz-2101-rat-look-65c16bf7805d4e5d9d8073af60b10397, CC-BY-4.0
+  - `generic_sedan_1994` (BMW E34 Stance): "BMW E34 \[stance style\]" by Myedsu (https://sketchfab.com/myedsu), https://sketchfab.com/3d-models/bmw-e34-stance-style-ffe1a3a1bcb34e0bb80f1aa41c9edb46, CC-BY-4.0
+  - `generic_sedan_1995` (Honda Civic Type R): "Honda Civic Type R -98 (Free Asset)" by tiedtke (https://sketchfab.com/tiedtke), https://sketchfab.com/3d-models/honda-civic-type-r-98-free-asset-b9604dd71c6546ec842702682019492a, CC-BY-4.0
+  - `generic_sedan_1998` (BMW E38 Cyberbody): "BMW e38 Cyberbody" by INANIS (https://sketchfab.com/inanis_exe), https://sketchfab.com/3d-models/bmw-e38-cyberbody-ff3d4b9cc7b6425f86cd7bca9c5f7ac6, CC-BY-4.0
+  - `generic_sedan_1999` (Datsun 280Z Widebody): "\[FREE\] Datsun 280Z" by Martin Trafas (https://sketchfab.com/Bexxie), https://sketchfab.com/3d-models/free-datsun-280z-0789ab2ece9442de94b3c41595e0ecbd, CC-BY-4.0
+  - `generic_sedan_2003` (BMW M3 E46): "BMW M3 E46" by Márcio Meireles (https://sketchfab.com/marciomeireles), https://sketchfab.com/3d-models/bmw-m3-e46-f1b00ff37d504629b10031da32bc7497, CC-BY-4.0
+  - `generic_suv_1965` (UAZ Hunter): "UAZ Hunter expedition" by zhe_kan (https://sketchfab.com/zhe_kan), https://sketchfab.com/3d-models/uaz-hunter-expedition-e6db8a23a6c8406a8ad876f1c7a3290f, CC-BY-4.0
+  - `generic_van_1992` (Damas): "Chevrolet Damas" by own.guest (https://sketchfab.com/own.guest), https://sketchfab.com/3d-models/chevrolet-damas-70f8556e4b3840e7b975f0e000b54757, CC-BY-4.0
+  - `generic_wagon_1980` (Roadjack Wagon): "Roadjack Wagon" by Martin Trafas (https://sketchfab.com/Bexxie), https://sketchfab.com/3d-models/roadjack-wagon-2b734bf738dc405998c2074953965cc6, CC-BY-4.0

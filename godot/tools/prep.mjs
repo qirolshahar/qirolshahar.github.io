@@ -3,7 +3,7 @@ import {trackMap} from "./track-map.mjs";
    Godot cannot read Draco-compressed meshes, so those GLBs are decoded here; everything else is copied as-is.
    The desktop build uses the HD pack wherever one exists. Run: node tools/prep.mjs (from godot/). */
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
-import {NodeIO} from '@gltf-transform/core';import {ALL_EXTENSIONS,KHRDracoMeshCompression} from '@gltf-transform/extensions';
+import {NodeIO,Format} from '@gltf-transform/core';import {ALL_EXTENSIONS,KHRDracoMeshCompression} from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 const G=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),R=path.resolve(G,'..'),OUT=path.join(G,'assets');
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'draco3d.decoder':await draco3d.createDecoderModule()});
@@ -75,16 +75,37 @@ function treads(doc){
   return added;
 }
 
+/* The pictures of a car go into files of their own beside it. Inside the GLB they would sit in video memory as they are,
+   four bytes a point; as files Godot packs them for the graphics chip (a quarter to an eighth of that) with mipmaps.
+   Small swatches of even colours (tools/fleet/pack.mjs) stay exact. */
+async function outside(doc,dst){
+  const root=doc.getRoot(),base=path.basename(dst,'.glb'),dir=path.dirname(dst),bumps=new Set(root.listMaterials().map(m=>m.getNormalTexture()).filter(Boolean));
+  for(const f of fs.readdirSync(dir))if(f.startsWith(base+'_')&&/^_[^.]*\.(jpg|png|webp)(\.import)?$/.test(f.slice(base.length)))fs.rmSync(path.join(dir,f));      // of an earlier run
+  root.listTextures().forEach((t,i)=>{
+    const ext={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[t.getMimeType()],file=`${base}_${String(i).padStart(2,'0')}.${ext}`,even=/_swatch_[cm]$/.test(t.getName());t.setURI(file);
+    fs.writeFileSync(path.join(dir,file),t.getImage());
+    fs.writeFileSync(path.join(dir,file+'.import'),'[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n\n'+(even?'compress/mode=0\nmipmaps/generate=false\ndetect_3d/compress_to=0\n':'compress/mode=2\nmipmaps/generate=true\ncompress/normal_map='+(bumps.has(t)?1:2)+'\n'));
+  });
+  const {json,resources}=await io.writeJSON(doc,{format:Format.GLTF}),bin=json.buffers?.length?Buffer.from(resources[json.buffers[0].uri]):Buffer.alloc(0);
+  for(const b of json.buffers||[])delete b.uri;
+  for(const t of json.textures||[]){const w=t.extensions?.EXT_texture_webp;if(w){t.source=w.source;delete t.extensions;}}
+  for(const k of ['extensionsUsed','extensionsRequired'])if(json[k]){json[k]=json[k].filter(e=>e!=='EXT_texture_webp');if(!json[k].length)delete json[k];}
+  const pad=(b,c)=>Buffer.concat([b,Buffer.alloc((4-b.length%4)%4,c)]),j=pad(Buffer.from(JSON.stringify(json)),32),d=pad(bin,0),h=Buffer.alloc(20);
+  h.write('glTF',0);h.writeUInt32LE(2,4);h.writeUInt32LE(28+j.length+d.length,8);h.writeUInt32LE(j.length,12);h.write('JSON',16);const k=Buffer.alloc(8);k.writeUInt32LE(d.length,0);k.write('BIN\0',4);
+  return Buffer.concat([h,j,k,d]);
+}
+
 let n=0,dec=0;
 for(const [src,dst] of jobs){
   fs.mkdirSync(path.dirname(dst),{recursive:true});
   if(fs.existsSync(dst)&&fs.statSync(dst).mtimeMs>=fs.statSync(src).mtimeMs){n++;continue;}
   const buf=fs.readFileSync(src);
-  if(src.endsWith('.glb')&&buf.includes('KHR_draco_mesh_compression')){
+  if(src.endsWith('.glb')&&(buf.includes('KHR_draco_mesh_compression')||src.includes(path.join('models','vehicles')))){
     const doc=await io.readBinary(buf);
     for(const e of doc.getRoot().listExtensionsUsed())if(e instanceof KHRDracoMeshCompression)e.dispose();
-    if(path.basename(path.dirname(dst))==='vehicles'){const t=treads(doc);if(t)console.log(`${f_(dst)}: ${t} tyres given a tread`);}
-    fs.writeFileSync(dst,await io.writeBinary(doc));dec++;
+    const car=path.basename(path.dirname(dst))==='vehicles';
+    if(car){const t=treads(doc);if(t)console.log(`${f_(dst)}: ${t} tyres given a tread`);}
+    fs.writeFileSync(dst,car&&doc.getRoot().listTextures().length?await outside(doc,dst):await io.writeBinary(doc));dec++;
   }else fs.copyFileSync(src,dst);
   n++;
 }

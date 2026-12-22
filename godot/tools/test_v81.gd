@@ -45,18 +45,22 @@ func run() -> void:
 	hero.free()
 	var car := (load("res://assets/vehicles/chevrolet_gentra.glb") as PackedScene).instantiate() as Node3D
 	Car.tune_materials(car, Color.RED, car)
+	# the painted panels take the car's colour, the published plain parts stay as they came, the tail lamps can light up
 	var found := {}
 	for m in Car._meshes(car):
 		for i in m.mesh.get_surface_count():
 			var src := m.mesh.surface_get_material(i) as StandardMaterial3D
 			var mat := m.get_active_material(i) as StandardMaterial3D
-			if src.resource_name == "Body_Black":
+			if src.resource_name == "Body":
 				found.body = true
-				check(mat.clearcoat_enabled and mat.albedo_color == src.albedo_color, "factory black")
-			if src.resource_name == "Tire":
-				found.tire = true
-				check(mat.roughness > 0.8 and mat.metallic == 0.0, "tyre rubber")
-	check(found.size() == 2, "Gentra parts")
+				check(mat.albedo_color.is_equal_approx(Color.RED), "car paint")
+			if src.resource_name == "Plain_2s":
+				found.plain = true
+				check(mat.albedo_texture == src.albedo_texture and mat.albedo_color == src.albedo_color, "parts as published")
+			if src.resource_name == "Lamp_Red":
+				found.lamp = true
+				check(mat != src and mat.emission_enabled, "tail lamps")
+	check(found.size() == 3, "Gentra parts")
 	CarGloss.set_weather(0.7, 0.9)
 	for m in [CarGloss.mat(), CarGloss.glass()]:
 		check(is_equal_approx(m.get_shader_parameter("wetness"), 0.7), "wet car")

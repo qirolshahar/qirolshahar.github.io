@@ -4,7 +4,7 @@ from scipy.spatial import cKDTree
 import skin
 RAIL,BOX,FRAME,PILLAR,LIGHT,WELD,HINGE,LATCH,CLIP,SEAM,BOND=range(11)
 SHELL,FRONT,WING_L,WING_R,BONNET,DOOR_L,DOOR_R,REAR,SCREEN,GLASS_L,GLASS_R,BACKLIGHT,SPOILER,BOOT,ROOF,SIDEGLASS=range(16)
-TRUCKS=('mazda_titan_1992','shacman_x6000_2019'); EV=(18,19,20,21)
+TRUCKS=('mazda_titan_1992','shacman_x6000_2019'); EV=(12,18,19,20,21)
 class Net:
     def __init__(s): s.P=[]; s.B={}; s.R=[]; s.w={}; s.part=[]
     def node(s,p,merge=0.055):

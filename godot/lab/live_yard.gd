@@ -243,7 +243,7 @@ func make(with:RefCounted,t:Dictionary)->bool:
 	return true
 
 ## Engine of a car: watts, top speed, driven axle, and the push of the rockets that bring a slow car to a high speed on this road.
-const POWER:=[79,77,80,122,239,285,224,90,130,77,141,225,245,169,493,258,76,206,211,239,200,745,110,96,53,115,70,62,412,52,103,63,162,55,85,66,142,88,110,66,75,97]      # kW
+const POWER:=[79,78,80,122,261,430,224,90,132,84,56,147,290,169,375,270,96,450,239,239,500,745,110,110,76,110,294,82,412,60,177,243,74,52,155,136,210,160,252,94,28,180]      # kW
 const AXLE:=[0,0,0,0,1,2,1,0,2,2,2,2,2,2,1,2,0,2,1,2,1,2,1,0,1,1,1,1,1,1,0,0,1,0,0,0,1,0,0,2,0,1]          # driven: 0 front, 1 rear, 2 all
 ## What a car reaches by itself, m/s.
 static func own_top(id:int)->float:
@@ -1359,6 +1359,7 @@ func flush()->void:
 func shade_under(car:LiveCar,braking:bool)->void:
 	var o:=car.last
 	if o.is_empty():return
+	car.stop_lights(braking)
 	var hubs:=PackedVector3Array()
 	for k in 4:hubs.append(Vector3(o[40+18*k],o[41+18*k]-car.net[8+5*k+3],o[42+18*k]))
 	for m in [road,frost]:

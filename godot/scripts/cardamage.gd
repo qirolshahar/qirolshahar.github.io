@@ -90,9 +90,7 @@ func repair() -> void:
 			(pc as Node).queue_free()
 	_pieces.clear()
 	for wi in _bent:
-		var wn := _wheel_mesh(int(wi))
-		if wn:
-			wn.rotation = Vector3(0, -PI / 2.0, 0)
+		car.bend_wheel(int(wi), Basis.IDENTITY)
 	_bent.clear()
 	if _steam and is_instance_valid(_steam):
 		_steam.queue_free()
@@ -185,6 +183,9 @@ func _begin_prep() -> void:
 		var part := {"mi": m, "orig_mesh": m.mesh, "xf": xf, "inv": xf.affine_inverse(), "surfs": [], "dirty": false}
 		for si in m.mesh.get_surface_count():
 			var arr: Array = m.mesh.surface_get_arrays(si)
+			# spare picture coordinates some models carry: nothing draws with them, and a mesh built again cannot take them
+			for k in range(Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM3 + 1):
+				arr[k] = null
 			var mat := m.get_surface_override_material(si)
 			if mat == null:
 				mat = m.mesh.surface_get_material(si)
@@ -529,7 +530,7 @@ func _bumper_loose(end: String, side: float, at_once: bool) -> void:
 	var zf := _box.end.z - 0.34
 	var zr := _box.position.z + 0.34
 	var big := 1e6
-	var mesh := _cut(func(sf): return not String(sf.name).contains("Glass") and not String(sf.name).begins_with("Lamp"),
+	var mesh := _cut(func(sf): return not Car.glassy(sf.name) and not String(sf.name).begins_with("Lamp"),
 		Vector3(-big, y0, zf if end == "f" else -big), Vector3(big, y1, big if end == "f" else zr))
 	var e: Dictionary = _ends[end]
 	if mesh != null:
@@ -565,7 +566,7 @@ func _lamp_off(side: float) -> void:
 	var zf := _box.end.z - 0.75
 	var big := 1e6
 	var kx := _box.size.x * 0.12
-	var mesh := _cut(func(sf): return String(sf.name) == "Lamp_White" or String(sf.name).contains("Glass"),
+	var mesh := _cut(func(sf): return String(sf.name) == "Lamp_White" or Car.glassy(sf.name),
 		Vector3(kx if side > 0.0 else -big, -big, zf), Vector3(big if side > 0.0 else -kx, car.floor_y + 1.05, big))
 	if mesh == null:
 		return
@@ -767,7 +768,7 @@ func _crumple(p: Vector3, s: float) -> bool:
 					list.append_array(sf.cells[key])
 			if list.is_empty():
 				continue
-			var glass := String(sf.name).contains("Glass") or String(sf.name).begins_with("Tint")
+			var glass := Car.glassy(sf.name)
 			_work.append([pi, si, list, 0, p, Vector3(0, 0, -sg), depth, L, 1, face, glass])
 			if s >= 11.0 and not glass:
 				_work.append([pi, si, list, 0, p, Vector3.UP, clampf((s - 9.0) * 0.012, 0.03, 0.16), L + 0.55, 2, face, lid_y])
@@ -933,13 +934,6 @@ func _parts_hit(p: Vector3, s: float) -> void:
 	car._damage_look()
 
 
-func _wheel_mesh(wi: int) -> Node3D:
-	if wi < 0 or wi >= car._wheels.size():
-		return null
-	var vw: VehicleWheel3D = car._wheels[wi]
-	return vw.get_child(0) as Node3D if vw.get_child_count() > 0 else null
-
-
 func _wheel_hit(p: Vector3, s: float, end: String) -> void:
 	if s < 9.0:
 		return
@@ -953,11 +947,7 @@ func _wheel_hit(p: Vector3, s: float, end: String) -> void:
 			continue
 		var cam := clampf(float(_bent.get(wi, 0.0)) + (s - 8.0) * 0.018, 0.05, 0.2)
 		_bent[wi] = cam
-		var wn := _wheel_mesh(wi)
-		if wn:
-			# tilted inside the spinning wheel's own frame, so it wobbles as it turns, like a bent rim
-			wn.basis = Basis(Vector3(0, 0, 1), cam * signf(wp.x)) * Basis(Vector3(1, 0, 0), cam * 0.5) \
-				* Basis(Vector3.UP, -PI / 2.0)
+		car.bend_wheel(wi, Basis(Vector3(0, 0, 1), cam * signf(wp.x)) * Basis(Vector3(1, 0, 0), cam * 0.5))
 	var pull := 0.0
 	var drag := 0.0
 	for wi in _bent:
@@ -977,7 +967,7 @@ func _find_glass() -> void:
 		for si in part.surfs.size():
 			var sf: Dictionary = part.surfs[si]
 			var nm := String(sf.name)
-			if not (nm == "Glass" or nm == "Body_Glass" or nm.begins_with("Tint")):
+			if not Car.glassy(nm):
 				continue
 			var idx: PackedInt32Array = sf.idx
 			var cp: PackedVector3Array = sf.cpos
@@ -1391,7 +1381,7 @@ func _burn_out() -> void:
 		for si in m.mesh.get_surface_count():
 			var om := m.mesh.surface_get_material(si)
 			var nm := String(om.resource_name) if om else ""
-			if nm.contains("Glass") or nm.begins_with("Tint"):
+			if Car.glassy(nm):
 				continue
 			_charred.append([m, si, m.get_surface_override_material(si)])
 			m.set_surface_override_material(si, rust if (nm.begins_with("Body") and (si + m.get_instance_id()) % 3 == 0) else char_mat)

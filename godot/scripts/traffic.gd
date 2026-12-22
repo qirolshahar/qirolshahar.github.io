@@ -4,13 +4,10 @@ extends Node3D
 ## pavements. Cars and people are kept in a ring around the player; far ones are recycled to new spots.
 
 const CYCLE := 32.0
-const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_corolla_2014", "generic_sedan_2003",
-	"generic_sedan_1999", "tesla_model3_2017", "hyundai_tucson_2015", "dacia_duster_2010", "generic_hatchback_2011",
-	"generic_sedan_1995", "hyundai_ioniq_5_2022", "volvo_ex30_2024", "mercedes_sprinter_2006", "generic_compact_2007",
-	"bmw_x4_2014", "audi_q7_2015", "fiat_ducato_2014", "generic_sedan_1998",
-	"daewoo_nexia_2", "daewoo_nexia_2", "chevrolet_malibu_2022", "chevrolet_tahoe_2007", "chevrolet_gentra", "chevrolet_gentra"]
-const TAXI_IDS := ["chevrolet_cobalt_2014", "daewoo_nexia_2", "toyota_corolla_2014", "generic_sedan_2003", "generic_sedan_1999"]
-const VAN_IDS := ["mercedes_sprinter_2006", "fiat_ducato_2014"]
+## models that stay parked: show cars, a racing car, trucks too long for the lanes' turns
+const NOT_DRIVEN := ["audi_q7_2015", "generic_sedan_1998", "volvo_ex30_2024", "fiat_ducato_2014"]
+const TAXI_IDS := ["chevrolet_cobalt_2014", "daewoo_nexia_2", "toyota_corolla_2014"]
+const VAN_IDS := ["mercedes_sprinter_2006", "iveco_daily_2019"]
 const PEOPLE := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_s1", "rb_f02", "rb_m07", "rb_p02", "rb_m02", "rb_f09",
 	"rb_m17", "rb_f11", "rb_m05", "rb_f07", "rb_m14", "rb_p03", "rb_s2", "rb_g1"]
 
@@ -23,6 +20,7 @@ var time := 0.0
 var _mats := {}          ## "r0", "a0", "g0", "r1"... lamp materials per road axis
 var _people: Array = []
 var _car_scenes := {}    ## model id -> PackedScene, all loaded up front
+var _models: Array = []    ## the same models, each as often as it should be met
 var _car_pool: Array[TrafficCar] = []   ## built at start, parked out of sight; spawning reuses them
 var _ped_pool: Array[Ped] = []
 const AWAY := Vector3(0, -400, 0)
@@ -58,11 +56,14 @@ func setup(is_light: bool) -> void:
 		if sc:
 			_people.append(sc)
 	# everything is created now, while loading, instead of in the middle of play (that is what made frames hitch)
-	for id in CAR_IDS:
-		if not _car_scenes.has(id):
+	for id in Car.todays(get_parent().CAR_IDS, is_light, false):
+		if not (id in NOT_DRIVEN or _car_scenes.has(id)):
 			var cs := load("res://assets/vehicles/" + id + ".glb") as PackedScene
 			if cs:
 				_car_scenes[id] = cs
+	# the usual ones come twice as often as the rest
+	_models = _car_scenes.keys()
+	_models.append_array(_models.filter(func(id): return id in Car.USUAL and id != "mercedes_sprinter_2006"))
 	for k in car_count:
 		_new_pooled_car()
 	if not _people.is_empty():
@@ -74,11 +75,11 @@ func setup(is_light: bool) -> void:
 
 
 func _new_pooled_car() -> void:
-	var id: String = CAR_IDS[_rng.randi() % CAR_IDS.size()]
-	if not _car_scenes.has(id):
+	if _models.is_empty():
 		return
+	var id: String = _models[_rng.randi() % _models.size()]
 	# some of the cars carry the owner's liveries: Qirol Taxi sedans, advert vans, an ambulance now and then
-	var col: Color = Car.PAINTS[_rng.randi() % Car.PAINTS.size()]
+	var col := Car.AS_MADE
 	var dress := ""
 	var r := _rng.randf()
 	if id in TAXI_IDS and r < 0.3:
@@ -89,8 +90,6 @@ func _new_pooled_car() -> void:
 			dress = "amb"
 		elif r < 0.75:
 			dress = Livery.ADS[_rng.randi() % Livery.ADS.size()]
-		if dress != "":
-			col = Color(0.94, 0.94, 0.93)
 	var t := TrafficCar.make(id, col, _car_scenes[id], dress)
 	add_child(t)
 	_park_car(t)

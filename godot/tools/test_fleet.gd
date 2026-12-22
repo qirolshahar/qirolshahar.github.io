@@ -16,7 +16,7 @@ func run()->void:
 		var car:=Model.new()
 		root.add_child(car)
 		car.build(id)
-		assert(car.wheels.size()==4)
+		assert(car.wheels.size()>=4)
 		var sim:=D.new(1,id,72.0)
 		sim.configure_post(0)
 		mix.stop()

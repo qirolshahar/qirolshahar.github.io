@@ -92,7 +92,7 @@ func _add_car(k: int) -> void:
 	if ids.is_empty():
 		return
 	var id: String = ids[_rng.randi() % ids.size()]
-	var t := TrafficCar.make(id, Car.PAINTS[_rng.randi() % Car.PAINTS.size()], _scenes[id])
+	var t := TrafficCar.make(id, Car.AS_MADE, _scenes[id])
 	add_child(t)
 	t.global_position = Vector3(0, -420, k * 8.0)
 	t.visible = false

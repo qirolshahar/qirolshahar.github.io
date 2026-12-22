@@ -4,7 +4,7 @@ The recordings are one file per rpm (name-N.wav with N*1000 rpm), as in Stunt Ra
 (CC-BY 4.0, by CryHam, recorded from engine-sim). Each game layer takes the nearest recording, shifts it to the
 layer's exact rpm by resampling, keeps a seamless loop, and makes a softer off-throttle copy (less top end, a little
 uneven). Usage: python3 tools/import_engine.py SRC_DIR SET_NAME [SET_NAME ...]   (the game maps car models to sets in
-scripts/soundscape.gd, ENGINE_OF)
+lab/dynamics.gd, ENGINES)
 """
 import os, sys, wave
 import numpy as np

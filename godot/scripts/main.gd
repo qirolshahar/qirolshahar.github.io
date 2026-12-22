@@ -2,12 +2,15 @@ extends Node3D
 ## Qirol Shahar (desktop, Godot 4) - stage 1: the city, walking and driving.
 
 const Chase := preload("res://scripts/chase.gd")
-const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_cobalt_2014", "toyota_corolla_2014", "generic_sedan_2003",
-	"generic_sedan_1999", "tesla_model3_2017", "hyundai_tucson_2015", "audi_q7_2015", "bmw_x4_2014",
-	"dacia_duster_2010", "generic_hatchback_2011", "mini_countryman_2017", "volvo_ex30_2024", "hyundai_ioniq_5_2022",
-	"mercedes_g_class_2008", "nissan_350z_2003", "audi_tt_2014_roadster", "mercedes_sprinter_2006",
-	"volvo_v60_polestar_2013", "generic_sedan_1995", "honda_prelude_1983", "nissan_skyline_gtr_1989",
-	"daewoo_nexia_2", "chevrolet_malibu_2022", "chevrolet_tahoe_2007", "chevrolet_gentra"]
+const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_gentra", "daewoo_nexia_2", "generic_van_1992", "toyota_corolla_2014",
+	"mercedes_sprinter_2006", "chevrolet_malibu_2022", "chevrolet_tahoe_2007", "mercedes_g_class_2008",
+	"nissan_350z_2003", "hyundai_tucson_2015", "dacia_duster_2010", "mini_countryman_2017", "bmw_x4_2014",
+	"audi_q7_2015", "audi_tt_2014_roadster", "mercedes_sl65amg_2008_black", "volvo_v60_polestar_2013",
+	"honda_prelude_1983", "nissan_skyline_gtr_1989", "tesla_model3_2017", "hyundai_ioniq_5_2022",
+	"volvo_ex30_2024", "gmc_hummer_2021", "fiat_ducato_2014", "iveco_daily_2019", "mitsubishi_delica_1986",
+	"generic_compact_2007", "generic_hatchback_2007", "generic_hatchback_2011", "generic_sedan_1990",
+	"generic_sedan_1991", "generic_sedan_1994", "generic_sedan_1995", "generic_sedan_1998", "generic_sedan_1999",
+	"generic_sedan_2003", "generic_suv_1965", "generic_wagon_1980"]
 const QUALITY_NAMES := ["Past", "O'rta", "Yuqori", "Ultra", "Ultra 4K"]
 
 var city: City
@@ -1051,9 +1054,10 @@ func _spawn_cars() -> void:
 	# the nearest spots to the start first, so there is always a car right next to the player
 	spots.sort_custom(func(a, b): return (a[0] as Vector3).distance_to(city.spawn_point) < (b[0] as Vector3).distance_to(city.spawn_point))
 	var count := mini(spots.size(), 50)
+	var models := Car.todays(CAR_IDS, _light(), _test_mode)
 	for i in count:
 		var s: Array = spots[i]
-		var id: String = CAR_IDS[rng.randi() % CAR_IDS.size()]
+		var id: String = models[rng.randi() % models.size()]
 		var c: Car = Car.create(id)
 		if c == null:
 			continue
@@ -1219,15 +1223,25 @@ static func seat_point(c: Car) -> Vector3:
 ## where the hero stands beside the car, in the car's frame: k = 0 at the handle, 1 behind the swung-open door
 static func _stand_local(c: Car, k: float) -> Vector3:
 	var hp := Seat.hip_local(c)
-	var at_handle := Vector3(c.half_width + 0.42, c.floor_y, (c._hinge.z - c._door_len * 0.98) if c._door else hp.z - 0.35)
-	var behind := Vector3(c.half_width + 0.55, c.floor_y, (c._hinge.z - c._door_len * 1.22) if c._door else hp.z - 0.6)
+	var at_handle := Vector3(c.side * (c.half_width + 0.42), c.floor_y, (c._hinge.z - c._door_len * 0.98) if c._door else hp.z - 0.35)
+	var behind := Vector3(c.side * (c.half_width + 0.55), c.floor_y, (c._hinge.z - c._door_len * 1.22) if c._door else hp.z - 0.6)
 	return at_handle.lerp(behind, k)
 
 
 ## the opening between the open door and the body, beside the seat
 static func _gap_local(c: Car) -> Vector3:
 	var hp := Seat.hip_local(c)
-	return Vector3(c.half_width + 0.12, c.floor_y, hp.z - 0.05)
+	return Vector3(c.side * (c.half_width + 0.12), c.floor_y, hp.z - 0.05)
+
+
+## from the seat, the hand beside the door reaches for its inside
+func _door_hand(c: Car, k: float) -> void:
+	if c.side > 0.0:
+		seat.hand_l = Seat.inner_handle_world(c)
+		seat.hand_l_w = k
+	else:
+		seat.hand_r = Seat.inner_handle_world(c)
+		seat.hand_r_w = k
 
 
 static func _smooth(a: float, b: float, x: float) -> float:
@@ -1314,19 +1328,20 @@ func _tick_entry(dt: float) -> void:
 			var k := clampf(_entry.t / T, 0.0, 1.0)
 			var from: Vector3 = _entry.from
 			var gap := _gap_local(c)
-			var base_l := from.lerp(gap + Vector3(0.1, 0, 0), _smooth(0.0, 0.25, k))
+			var near := 1 if c.side > 0.0 else 0        # the leg on the car's side goes in first
+			var base_l := from.lerp(gap + Vector3(0.1 * c.side, 0, 0), _smooth(0.0, 0.25, k))
 			seat.base = cxf * base_l
 			hero.global_position = seat.base
 			hero.yaw = _entry.yaw0
-			seat.foot_out = cxf * (gap + Vector3(0.14, 0.08, 0.0))
+			seat.foot_out = cxf * (gap + Vector3(0.14 * c.side, 0.08, 0.0))
 			seat.legs_out = k > 0.12
 			seat.yaw_k = _smooth(0.0, 0.25, k)
-			seat.leg_in[1] = _smooth(0.2, 0.45, k)
+			seat.leg_in[near] = _smooth(0.2, 0.45, k)
 			seat.sit = _smooth(0.3, 0.8, k)
 			seat.place = _smooth(0.38, 0.85, k)
-			seat.roll = sin(_smooth(0.3, 0.9, k) * PI) * 0.4
+			seat.roll = c.side * sin(_smooth(0.3, 0.9, k) * PI) * 0.4
 			seat.duck = sin(_smooth(0.28, 0.92, k) * PI) * 0.85
-			seat.leg_in[0] = _smooth(0.72, 0.97, k)
+			seat.leg_in[1 - near] = _smooth(0.72, 0.97, k)
 			if k >= 1.0:
 				# seated: the car is the player's now, the left hand pulls the door shut, then goes to the wheel
 				_entry.phase = "shut"
@@ -1336,17 +1351,16 @@ func _tick_entry(dt: float) -> void:
 				_cam_k = 0.0
 		"shut":
 			# lean out to the door, take the handle on its inside and pull it round; let go as it shuts
-			seat.hand_l = Seat.inner_handle_world(c)
 			var reach := _smooth(0.0, 0.3, _entry.t)
 			if _entry.t > 0.3 and c.door_want > 0.5:
 				c.set_door(false)
 				_play_later("door_shut", c, 0.28)
-			seat.hand_l_w = reach * (1.0 - _smooth(0.7, 0.95, _entry.t))
-			seat.roll = -0.35 * reach * clampf(c.door_open * 1.4, 0.0, 1.0)
+			_door_hand(c, reach * (1.0 - _smooth(0.7, 0.95, _entry.t)))
+			seat.roll = c.side * -0.35 * reach * clampf(c.door_open * 1.4, 0.0, 1.0)
 			seat.wheel = _smooth(0.65, 1.0, _entry.t)
 			if _entry.t > 1.0:
 				seat.roll = 0.0
-				seat.hand_l_w = 0.0
+				_door_hand(c, 0.0)
 				seat.wheel = 1.0
 				_entry = {}
 
@@ -1381,8 +1395,7 @@ func _tick_exit(dt: float) -> void:
 	match _exit.phase:
 		"open":
 			seat.wheel = 1.0 - _smooth(0.0, 0.25, _exit.t)
-			seat.hand_l = Seat.inner_handle_world(c)
-			seat.hand_l_w = _smooth(0.05, 0.3, _exit.t)
+			_door_hand(c, _smooth(0.05, 0.3, _exit.t))
 			if _exit.t > 0.3 and c.door_want < 0.5:
 				c.set_door(true)
 				_play("door_open", c.global_position)
@@ -1397,20 +1410,21 @@ func _tick_exit(dt: float) -> void:
 			# then a step back clear of the door
 			var T := 1.6
 			var k := clampf(_exit.t / T, 0.0, 1.0)
-			seat.hand_l_w = 1.0 - _smooth(0.0, 0.2, k)
+			_door_hand(c, 1.0 - _smooth(0.0, 0.2, k))
 			var gap := _gap_local(c)
-			var out_l := (gap + Vector3(0.1, 0, 0)).lerp(_stand_local(c, 1.0), _smooth(0.78, 1.0, k))
+			var near := 1 if c.side > 0.0 else 0
+			var out_l := (gap + Vector3(0.1 * c.side, 0, 0)).lerp(_stand_local(c, 1.0), _smooth(0.78, 1.0, k))
 			seat.base = cxf * out_l
 			hero.global_position = seat.base
-			seat.foot_out = cxf * (gap + Vector3(0.14, 0.08, 0.0))
+			seat.foot_out = cxf * (gap + Vector3(0.14 * c.side, 0.08, 0.0))
 			seat.legs_out = k < 0.8
 			seat.yaw_k = 1.0
-			seat.leg_in[0] = 1.0 - _smooth(0.0, 0.25, k)
+			seat.leg_in[1 - near] = 1.0 - _smooth(0.0, 0.25, k)
 			seat.place = 1.0 - _smooth(0.18, 0.6, k)
 			seat.sit = 1.0 - _smooth(0.22, 0.7, k)
-			seat.roll = sin(_smooth(0.15, 0.7, k) * PI) * 0.35
+			seat.roll = c.side * sin(_smooth(0.15, 0.7, k) * PI) * 0.35
 			seat.duck = sin(_smooth(0.12, 0.72, k) * PI) * 0.85
-			seat.leg_in[1] = 1.0 - _smooth(0.5, 0.75, k)
+			seat.leg_in[near] = 1.0 - _smooth(0.5, 0.75, k)
 			if k >= 1.0:
 				_stand_up()
 				hero.global_position = cxf * _stand_local(c, 1.0) + Vector3(0, 0.15, 0)
@@ -2815,7 +2829,7 @@ func _hilltest() -> void:
 		[Vector3(-500.0, 0.0, City.gl(10) + 3.0), Vector3(1, 0, 0)],
 		[Vector3(City.gl(9) + 3.0, 0.0, 120.0), Vector3(0, 0, 1)]]
 	for r in runs:
-		var c := Car.create("audi_q7_2015")
+		var c := Car.create("dacia_duster_2010")
 		add_child(c)
 		c.tune = OS.get_environment("HILL_TUNE").to_int()
 		var p: Vector3 = City.lift(r[0]) + Vector3(0, 0.7, 0)
@@ -2857,7 +2871,7 @@ func _ringtest() -> void:
 	for i in 30:
 		await tree.process_frame
 	var rel: Relief = city.relief
-	var c := Car.create("audi_q7_2015")
+	var c := Car.create("dacia_duster_2010")
 	add_child(c)
 	# up the east ramp at the end of avenue 6
 	c.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), City.lift(Vector3(525.0, 0.7, 3.0)))
@@ -3485,7 +3499,7 @@ func _shots(dir: String) -> void:
 				await tree.process_frame
 			var row: Array = []
 			var specs := [["chevrolet_cobalt_2014", "taxi"], ["mercedes_sprinter_2006", "ad_nonvoy"],
-				["fiat_ducato_2014", "amb"], ["toyota_corolla_2014", "police"], ["mercedes_sprinter_2006", "ad_tezkor"],
+				["iveco_daily_2019", "amb"], ["toyota_corolla_2014", "police"], ["mercedes_sprinter_2006", "ad_tezkor"],
 				["toyota_corolla_2014", "taxi"], ["generic_sedan_2003", ""]]
 			var t0 := Time.get_ticks_msec()
 			for k in specs.size():
@@ -3509,32 +3523,35 @@ func _shots(dir: String) -> void:
 			test_cam = false
 			continue
 		if v[0] == "seatfit":
-			# every parked model: the hero seated, seen from the door side; prints how far the head is under the roof
-			var seen := {}
+			# the hero seated in each model (or those named in SEATS), seen from the door side; prints how far the head is
+			# under the roof
 			var n := 0
 			test_cam = true
-			for pc in cars:
-				if not is_instance_valid(pc) or not pc.freeze or n >= 10:
+			var at := City.lift(Vector3(City.gl(3) - 2.6, 0.0, City.gl(3) + 14.0))
+			var ids := OS.get_environment("SEATS").split(",", false)
+			for id in (ids if not ids.is_empty() else PackedStringArray(CAR_IDS)):
+				var pc := Car.create(id)
+				if pc == null:
 					continue
-				var key := "%.2f|%.2f" % [pc.length, pc.roof]
-				if seen.has(key):
-					continue
-				seen[key] = true
+				add_child(pc)
+				pc.freeze = true
+				pc.global_position = at - Vector3(0, pc.floor_y, 0)
 				_seat_in(pc)
 				car = null
 				for j in 45:
 					await tree.process_frame
-					cam.global_position = pc.global_transform * Vector3(pc.half_width + 2.6, Seat.hip_local(pc).y + 0.45, Seat.hip_local(pc).z)
+					cam.global_position = pc.global_transform * Vector3(pc.side * (pc.half_width + 2.6), Seat.hip_local(pc).y + 0.45, Seat.hip_local(pc).z)
 					cam.look_at(seat_point(pc) + pc.global_transform.basis.y * 0.35, Vector3.UP)
 				var hb := hero.skel.find_bone("Head")
 				var head_w := hero.skel.global_transform * hero.skel.get_bone_global_pose(hb).origin + Vector3.UP * 0.2
 				var over := (pc.global_transform.affine_inverse() * head_w).y - pc.roof
-				get_viewport().get_texture().get_image().save_jpg(dir + "/seatfit%02d.jpg" % n, 0.8)
-				print("SEATFIT ", n, " len=", snappedf(pc.length, 0.01), " roof-floor=", snappedf(pc.roof - pc.floor_y, 0.01),
+				get_viewport().get_texture().get_image().save_jpg(dir + "/seatfit_%s.jpg" % id, 0.8)
+				print("SEATFIT ", id, " len=", snappedf(pc.length, 0.01), " roof-floor=", snappedf(pc.roof - pc.floor_y, 0.01),
 					" head_top_minus_roof=", snappedf(over, 0.01), " recline=", snappedf(seat._recline, 0.01), " hdrop=", snappedf(seat._hdrop, 0.01))
 				_stand_up()
 				hero.global_position = pc.door_point() + Vector3(0, 0.5, 0)
 				hero.reset_physics_interpolation()
+				pc.queue_free()
 				n += 1
 			test_cam = false
 			continue
@@ -5188,7 +5205,7 @@ func _repair_test() -> void:
 	# how much faster a fully tuned car gets going: 1.5 s from rest on the level street downtown, untuned then tuned
 	var got: Array = []
 	for t in [0, 3]:
-		var c := Car.create("audi_q7_2015")
+		var c := Car.create("dacia_duster_2010")
 		add_child(c)
 		c.global_transform = Transform3D(Basis.looking_at(Vector3(0, 0, 1), Vector3.UP), City.lift(Vector3(City.gl(6) + 3.0, 0.0, 60.0)) + Vector3(0, 0.7, 0))
 		c.reset_physics_interpolation()
@@ -6027,7 +6044,7 @@ func _damage_only(dir: String) -> void:
 	wall.global_position = start + d * 28.0 + Vector3(0, 0.8, 0)
 	hero.global_position = start - d * 6.0 + Vector3(4.0, 0, 0)
 	hero.reset_physics_interpolation()
-	var c := Car.create("audi_q7_2015", -1, Color(0.5, 0.06, 0.06))
+	var c := Car.create("dacia_duster_2010", -1, Color(0.5, 0.06, 0.06))
 	add_child(c)
 	var max_ms := 0.0
 	var hits: Array = []
@@ -6190,7 +6207,7 @@ func _damage_only(dir: String) -> void:
 	wall.queue_free()
 	await tree.physics_frame
 	# hard stop from about 80 km/h on the level: distance, how straight, and no sudden jolt
-	var b := Car.create("audi_q7_2015")
+	var b := Car.create("dacia_duster_2010")
 	add_child(b)
 	var s2: Vector3 = City.lift(Vector3(City.gl(6) + 3.0, 0.0, 200.0)) + Vector3(0, 0.7, 0)
 	b.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), s2)

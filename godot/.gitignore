@@ -5,3 +5,4 @@
 /build/
 # videos and tables that the crash range writes when the game runs from the source
 /Qirol Test/
+__pycache__/

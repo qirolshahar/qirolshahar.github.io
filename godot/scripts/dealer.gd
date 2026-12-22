@@ -4,11 +4,11 @@ extends Node3D
 ## the game starts (main saves its model and colour with the money).
 
 const STOCK := [
-	["volvo_ex30_2024", "Volvo EX30", 6000, 4],
-	["nissan_350z_2003", "Nissan 350Z", 9000, 3],
-	["tesla_model3_2017", "Tesla Model 3", 12000, 1],
-	["nissan_skyline_gtr_1989", "Nissan Skyline GT-R", 15000, 6],
-	["mercedes_g_class_2008", "Mercedes G-Class", 20000, 0],
+	["bmw_x4_2014", "BMW M3 E30", 6000],
+	["nissan_350z_2003", "Nissan 350Z", 9000],
+	["tesla_model3_2017", "Tesla Model 3", 12000],
+	["nissan_skyline_gtr_1989", "Nissan GT-R Liberty Walk", 15000],
+	["mercedes_g_class_2008", "Mercedes G-Class", 20000],
 ]
 
 var main: Node
@@ -45,10 +45,9 @@ func setup(m: Node) -> void:
 	_lamp.position = Vector3(cx, y + 6.0, fz - front * 8.0)
 	_lamp.visible = false
 	add_child(_lamp)
-	var paint_list: Array = Car.PAINTS
 	for i in STOCK.size():
 		var st: Array = STOCK[i]
-		var c := Car.create(st[0], int(st[3]) % paint_list.size())
+		var c := Car.create(st[0])
 		if c == null:
 			continue
 		c.process_mode = Node.PROCESS_MODE_PAUSABLE
