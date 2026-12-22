@@ -2588,6 +2588,7 @@ func _live_range_test() -> void:
 	add_child(lab)
 	lab.set("selected", 1)
 	lab.set("car", 0)
+	lab.set("speed", 110)  # not the speed that was set last: it decides how hard the car pulls on its way to the wall
 	lab.call("_setup")
 	var place: Node3D = lab.get("place")
 	var session: RefCounted = lab.get("session")

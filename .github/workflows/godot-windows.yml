@@ -169,5 +169,12 @@ jobs:
           if ! gh release view godot-latest >/dev/null 2>&1; then
             gh release create godot-latest --title "Qirol Shahar - Godot (Windows)" --notes "Yangi Godot 4 kompyuter versiyasi." --prerelease
           fi
-          gh release upload godot-latest QirolShahar-Godot-Windows.zip QirolShahar-Godot-Linux.tar.gz --clobber
+          # Only the Windows zip: the Linux build is sent by godot-linux.yml. When both sent it at the same time,
+          # --clobber made one delete the copy the other was still sending, and the link was dead.
+          # --clobber also removes the old file first, so a broken transfer is tried again.
+          for i in 1 2 3; do
+            gh release upload godot-latest QirolShahar-Godot-Windows.zip --clobber && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
           gh release edit godot-latest --notes "Yangi Godot 4 kompyuter versiyasi. Windows 10/11 (64-bit): QirolShahar-Godot-Windows.zip ni oching va QirolShahar.exe ni ishga tushiring. Chromebook va Linux (x86_64): QirolShahar-Godot-Linux.tar.gz ni Linux fayllariga qo'ying, Terminalda: tar xzf QirolShahar-Godot-Linux.tar.gz && ./QirolShahar.x86_64 . Versiya ${{ github.run_number }}, commit ${GITHUB_SHA::7}."

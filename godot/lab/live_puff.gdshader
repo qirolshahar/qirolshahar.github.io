@@ -11,6 +11,7 @@ varying flat int kind;
 varying vec2 st;
 varying vec3 at;
 varying flat vec2 soft;      // height of the ground, how far from it the puff begins to show
+varying flat float stand;    // how upright a flame looks from here: 1 from the side, 0 from above
 uniform vec4 room=vec4(-9999.0,9999.0,999.0,999.0);      // from x, to x, half width, height of the walls
 void vertex(){
 	float t=now-MODEL_MATRIX[1].x,life=MODEL_MATRIX[1].y,size=MODEL_MATRIX[1].z;
@@ -18,13 +19,14 @@ void vertex(){
 	dice=fract(MODEL_MATRIX[2].z+0.001);
 	age=t/life;
 	st=UV-0.5;
+	stand=smoothstep(0.25,0.85,length((VIEW_MATRIX*vec4(0.0,1.0,0.0,0.0)).xy));
 	if(t<0.0||age>1.0||size<=0.0)VERTEX=vec3(0.0,0.0,2.0);
 	else{
 		float slow=(1.0-exp(-2.6*t))/2.6;
 		vec3 p=MODEL_MATRIX[3].xyz+MODEL_MATRIX[0].xyz*slow+wind*t*smoothstep(0.0,1.0,t)+vec3(0.0,MODEL_MATRIX[2].x*t,0.0);
 		float grown=size*(kind==4?1.0-0.55*age:(0.45+1.75*sqrt(age)));
-		float a=kind==4?(dice-0.5)*0.5:dice*6.2831853+(dice-0.5)*t*0.7;      // a flame stands, everything else tumbles
-		vec2 q=mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)))*(VERTEX.xy*vec2(1.0,kind==4?1.9:1.0))*grown;
+		float a=kind==4?(dice-0.5)*0.5+(1.0-stand)*dice*6.2831853:dice*6.2831853+(dice-0.5)*t*0.7;      // a flame stands, everything else tumbles
+		vec2 q=mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)))*(VERTEX.xy*vec2(1.0,kind==4?mix(1.1,1.9,stand):1.0))*grown;
 		VERTEX=(VIEW_MATRIX*vec4(p,1.0)).xyz+vec3(q,0.0);
 		at=(INV_VIEW_MATRIX*vec4(VERTEX,1.0)).xyz;
 		soft=vec2(MODEL_MATRIX[2].y,0.34*grown);
@@ -56,9 +58,12 @@ void fragment(){
 		float h=0.5-st.y;
 		float lick=0.6*texture(grain,vec2(st.x*0.45+dice*5.0,h*0.34+now*0.85+dice*3.0)).r+0.4*texture(grain,vec2(st.x*1.1+dice*2.0,h*0.8+now*1.7)).r;
 		float x=abs(st.x+(lick-0.5)*0.55*h)*2.0;
-		float half_width=mix(0.80,0.06,pow(h,0.75))*smoothstep(-0.05,0.30,h);
-		float f=(1.0-smoothstep(half_width*0.25,half_width+0.02,x))*smoothstep(age*0.75,age*0.75+0.42,lick+0.42*(1.0-h));
-		float hot=f*(1.0-0.75*h)*(0.55+0.9*lick);
+		float half_width=mix(0.80,0.06,pow(h,0.75))*smoothstep(-0.35,0.25,h);
+		float f=(1.0-smoothstep(half_width*0.25,half_width+0.02,x))*smoothstep(age*0.75,age*0.75+0.42,lick+0.42*(1.0-h))*smoothstep(0.0,0.24,h);
+		// looked at from above it is a ragged patch of fire
+		float r=length(st+bend*0.9)*2.0;
+		f=mix((1.0-smoothstep(0.15,0.95,r))*smoothstep(age*0.7,age*0.7+0.4,n*0.85+0.40*(1.0-r)),f,stand);
+		float hot=f*(1.0-0.75*mix(r,h,stand))*(0.55+0.9*lick);
 		ALBEDO=mix(vec3(0.55,0.07,0.005),mix(vec3(0.98,0.33,0.03),vec3(1.0,0.84,0.46),smoothstep(0.50,0.95,hot)),smoothstep(0.05,0.55,hot));
 		ALPHA=clamp(f*0.9,0.0,1.0)*smoothstep(0.0,0.16,age)*(1.0-smoothstep(0.45,1.0,age))*0.78*smoothstep(-0.02,soft.y*0.55,at.y-soft.x);
 	}

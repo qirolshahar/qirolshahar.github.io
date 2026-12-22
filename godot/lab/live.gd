@@ -27,10 +27,11 @@ var stamp:=0
 var slow:=0.0                      # s of slow motion left
 var rest:=9.0                      # s of real time since the last hard hit
 var news:=[]                       # [t, text]: what broke, newest last
-var known:=0                       # parts of the first car already spoken of
+var known:=[0,0]                   # parts of the first car, and of the one beside it, already spoken of
 var told:={}
 var hits:=0
 var worst:={}                      # the hardest hit so far: speed, g, depths
+var worst_b:={}                    # the same of the car beside it, when two are compared
 var gas:=0.0
 var brake:=0.0
 var steer:=0.0
@@ -76,10 +77,11 @@ func restart()->void:
 	rest=9.0
 	lag=1.0
 	hits=0
-	known=0
+	known=[0,0]
 	news.clear()
 	told.clear()
 	worst.clear()
+	worst_b.clear()
 	frames.clear()
 	weight=0
 	nets.clear()
@@ -144,7 +146,7 @@ func advance(dt:float)->Dictionary:
 	rest+=dt
 	return _take(dt)
 
-func main()->PackedFloat32Array:return state.slice(HEAD,HEAD+ROW)
+func main(k:=0)->PackedFloat32Array:return state.slice(HEAD+ROW*k,HEAD+ROW*(k+1))
 
 func _take(t:float)->Dictionary:
 	state=_out
@@ -172,30 +174,40 @@ func _events()->Array:
 			if e[8]>2.0:
 				rest=0.0
 				hits+=1
-			if int(e[9])==0 and e[8]>worst.get("v",0.0):
-				worst.v=e[8]
-				worst.t=e[1]
+			if int(e[9])<watched():
+				var w:=worst if int(e[9])==0 else worst_b
+				if e[8]>w.get("v",0.0):
+					w.v=e[8]
+					w.t=e[1]
 		if kind==5:yard.broken+=1
 		for row in fx.event(e,yard.cars):
 			if row.size()==3 and shots.size()<7:shots.append(row)
-		if int(e[9])!=0 or kind==5:continue
+		var who:=int(e[9])
+		if who<0 or who>=watched() or kind==5:continue
 		match kind:
-			3:say(GLASS.get(int(e[8]),"Oyna sindi"))
+			3:say(GLASS.get(int(e[8]),"Oyna sindi"),who)
 			4:
-				say(WHEELS[clampi(int(e[8]),0,3)]+" uzildi")
-				if e[8]>=0.0:told[TYRES[clampi(int(e[8]),0,3)]]=true
-			6:say(TYRES[clampi(int(e[8]),0,3)])
-			7:say("Dvigatel o‘rnidan uzildi")
-	var s:=main()
-	var off:=int(s[39])
-	for g in PARTS:
-		if off&(1<<g) and not known&(1<<g):say(PARTS[g])
-	known|=off
-	if s[25]>0.5:say(PARTS[14])
-	if s[30]>0.12:say("Old oyna yorildi")
+				say(WHEELS[clampi(int(e[8]),0,3)]+" uzildi",who)
+				if e[8]>=0.0:told[_named(TYRES[clampi(int(e[8]),0,3)],who)]=true
+			6:say(TYRES[clampi(int(e[8]),0,3)],who)
+			7:say("Dvigatel o‘rnidan uzildi",who)
+	for who in watched():
+		var s:=main(who)
+		var off:=int(s[39])
+		for g in PARTS:
+			if off&(1<<g) and not known[who]&(1<<g):say(PARTS[g],who)
+		known[who]|=off
+		if s[25]>0.5:say(PARTS[14],who)
+		if s[30]>0.12:say("Old oyna yorildi",who)
 	return shots
 
-func say(text:String)->void:
+## How many of the cars are spoken of: the driven one, or both that are compared.
+func watched()->int:return mini(2 if yard.pair else 1,yard.cars.size())
+
+func _named(text:String,who:int)->String:return "AB"[who]+"   "+text if yard.pair else text
+
+func say(text:String,who:=0)->void:
+	text=_named(text,who)
 	if told.has(text):return
 	told[text]=true
 	news.append([time,text])
@@ -231,13 +243,14 @@ func _voice(shots:Array,done:float)->Dictionary:
 		if s[40+18*w+16]>0.5:on+=1
 	var speed:=Vector3(s[8],s[9],s[10]).length()*3.6
 	var dead:=s[24]>0.5
-	var bits:PackedFloat32Array=yard.cars[0].depth
-	if hits>0:
-		worst.g=s[16]
-		worst.front=bits[0]
-		worst.rear=bits[1]
-		worst.side=absf(bits[2])
-		worst.top=bits[3]
+	for k in watched() if hits>0 else 0:
+		var bits:PackedFloat32Array=yard.cars[k].depth
+		var w:=worst if k==0 else worst_b
+		w.g=main(k)[16]
+		w.front=bits[0]
+		w.rear=bits[1]
+		w.side=absf(bits[2])
+		w.top=bits[3]
 	return {live=true,car=yard.test.car,speed=speed,slow=slow,engine_rpm=s[19],engine_load=clampf(maxf(gas,boost),0.0,1.0) if not dead else 0.0,alive=0.0 if dead or yard.held else 1.0,skid=rubbing.x,scrape=rubbing.y,
 		contact=minf(1.0,on*0.4),press=yard.press_load(),storm=yard.storm_near(Vector3(s[1],s[2],s[3])),shots=shots,t=time,real_t=real,mode=yard.mode}
 
@@ -256,20 +269,27 @@ func show(f:Dictionary)->void:
 	fx.show_time(f.t)
 
 func calm()->bool:
-	var s:=main()
-	return s[0]<0.5 and Vector3(s[8],s[9],s[10]).length()<0.6
+	for k in watched():
+		var s:=main(k)
+		if s[0]>=0.5 or Vector3(s[8],s[9],s[10]).length()>=0.6:return false
+	return true
 
 ## One line on the crash, once the wreck stands still.
 func verdict()->String:
-	if worst.is_empty() or not worst.has("front"):return ""
-	var list:=["Zarba %d km/soat"%roundi(worst.v*3.6)]
+	if not yard.pair:return _verdict(0)
+	return ("A   "+_verdict(0)+"\nB   "+_verdict(1)) if _verdict(0)!="" and _verdict(1)!="" else _verdict(0)
+
+func _verdict(k:int)->String:
+	var w:=worst if k==0 else worst_b
+	if not w.has("v") or not w.has("front"):return ""
+	var list:=["Zarba %d km/soat"%roundi(w.v*3.6)]
 	for row in [["front","old"],["rear","orqa"],["side","yon"],["top","tom"]]:
-		if worst[row[0]]>0.06:list.append("%s ezilishi %d sm"%[row[1].capitalize() if list.size()==1 else row[1],roundi(worst[row[0]]*100.0)])
-	list.append("%d g"%roundi(worst.g))
+		if w[row[0]]>0.06:list.append("%s ezilishi %d sm"%[row[1].capitalize() if list.size()==1 else row[1],roundi(w[row[0]]*100.0)])
+	list.append("%d g"%roundi(w.g))
 	var gone:=0
-	var s:=main()
-	for w in 4:
-		if s[40+18*w+7]<0.5:gone+=1
+	var s:=main(k)
+	for i in 4:
+		if s[40+18*i+7]<0.5:gone+=1
 	if gone>0:list.append("%d ta g‘ildirak uzildi"%gone)
 	if s[25]>0.5:list.append("tomi uzildi")
 	return "   ·   ".join(list)

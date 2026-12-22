@@ -5,6 +5,7 @@ const VIEWS:=["Orqadan","Tomdan","Yon tomondan","Yuqoridan","Kino","Erkin"]
 enum {CHASE,ROOF,SIDE,TOP,FILM,FREE}
 var cam:Camera3D
 var yard:Node3D
+var mate:Node3D            # the car beside it, when two are compared: both stay in the picture
 var view:=CHASE
 var yaw:=0.0               # which way it looks, round the upright
 var pitch:=0.17
@@ -24,6 +25,7 @@ var riding:=0.0            # 0..1: how far the eye rides with a car in the loop
 func reset(with:Node3D)->void:
 	yard=with
 	cam=yard.cam
+	mate=yard.cars[1] if yard.pair and yard.cars.size()>1 else null
 	fresh=true
 	held=false
 	riding=0.0
@@ -66,6 +68,18 @@ func _from_here()->void:
 	pitch=clampf(asin(clampf(off.y/maxf(off.length(),0.01),-1.0,1.0)),-0.35,1.5)
 	view=FREE
 
+## How far the compared car is from the driven one; nothing once they have been thrown far apart.
+func _apart(from:Vector3)->float:
+	if not is_instance_valid(mate) or mate.last.is_empty():return 0.0
+	var gap:=Vector2(mate.last[36]-from.x,mate.last[38]-from.z).length()
+	return gap if gap<26.0 else 0.0
+
+## From how far both fit into the picture.
+func _wide(apart:float)->float:
+	if apart<=0.0:return 0.0
+	var shape:=cam.get_viewport().get_visible_rect().size
+	return (apart*0.5+1.5)/(tan(deg_to_rad(cam.fov*0.5))*shape.x/maxf(shape.y,1.0))
+
 static func way(a:float)->Vector3:return Vector3(cos(a),0,-sin(a))
 
 ## t: s of real time since the last picture.
@@ -81,6 +95,8 @@ func follow(car:Node3D,t:float,gone:bool)->void:
 	var speed:=v.length()
 	var turn:Basis=car.pivot.transform.basis
 	var target:=Vector3(o[36],o[37],o[38])+Vector3(0,roof*0.12,0)
+	var apart:=_apart(target)
+	if apart>0.0:target+=(Vector3(mate.last[36],target.y,mate.last[38])-target)*0.5
 	if fresh:
 		look=target
 		heading=turn.get_euler().y
@@ -107,8 +123,8 @@ func follow(car:Node3D,t:float,gone:bool)->void:
 	elif view==TOP:yaw=lerp_angle(yaw,heading,1.0-exp(-t*2.0))
 	fresh=false
 	var tall:=1.36 if portrait else 1.0
-	var far:=(length*1.02+1.9)*zoom*tall
 	cam.fov=55.0 if portrait else 46.0
+	var far:=maxf((length*1.02+1.9)*tall,_wide(apart)+length*0.5)*zoom
 	var at:=look+pan
 	var pos:Vector3
 	match view:
@@ -183,12 +199,14 @@ func turntable(car:Node3D,t:float)->void:
 	var length:float=car.net[5]
 	var roof:float=car.net[6]
 	look=car.pivot.position+Vector3(0,roof*0.5,0)
+	var apart:=_apart(look)
+	if apart>0.0:look+=(Vector3(mate.last[36],look.y,mate.last[38])-look)*0.5
 	if fresh:
 		yaw=PI-0.72
 		pitch=0.13
 		fresh=false
 	if idle>2.5:yaw+=t*0.10
 	cam.fov=40.0 if not portrait else 52.0
-	var far:=(length*1.22+1.7)*zoom
+	var far:=maxf(length*1.22+1.7,_wide(apart)+length*0.5)*zoom
 	var pos:=_inside(look,look-way(yaw)*far*cos(pitch)+Vector3(0,far*sin(pitch),0))
 	cam.look_at_from_position(pos,look,Vector3.UP)

@@ -240,7 +240,9 @@ func breathe(k:int,car:LiveCar,dt:float,grip:float)->Vector2:
 		puddle(Mark.COOLANT,turn*Vector3(car.net[5]*0.30,0,0.1)+car.pivot.position,rng.randf_range(0.6,1.0))
 	var hold:=car.whole      # what is left in one piece: the nose of a wreck is not where it was
 	var tip:=clampf(car.net[8]+0.25,hold.position.x+0.15,maxf(hold.position.x+0.15,hold.end.x-0.25))
-	var front:=car.pivot.transform*Vector3(tip,car.net[9]+0.35,rng.randf_range(-0.45,0.45))
+	var lump:=clampf((0.65-hold.size.x/car.net[5])*3.0,0.0,1.0)      # crushed to a third of its length it has no nose any more: it burns in the middle
+	var core:=hold.get_center()+Vector3(0,hold.size.y*0.15,0)
+	var front:=car.pivot.transform*Vector3(tip,car.net[9]+0.35,rng.randf_range(-0.45,0.45)).lerp(core+Vector3(0,0,rng.randf_range(-0.4,0.4)),lump)
 	if a.steam>=0.0:
 		var since:float=time-a.steam
 		if since<55.0:
@@ -255,9 +257,9 @@ func breathe(k:int,car:LiveCar,dt:float,grip:float)->Vector2:
 	if a.fire>=0.0 and time>a.fire and time-a.fire<48.0:
 		var since:float=time-a.fire
 		var full:=smoothstep(0.0,2.0,since)*(1.0-smoothstep(34.0,48.0,since))
-		for i in often("fire%d"%k,0.019,dt*maxf(full,0.05)):puff(Puff.FLAME,front+Vector3(rng.randf_range(-0.9,0.3),rng.randf_range(-0.15,0.45),rng.randf_range(-0.4,0.4)),v*0.8+Vector3(0,rng.randf_range(0.5,1.7),0),pow(rng.randf(),1.6)*0.75+0.35*(0.5+0.6*full),rng.randf_range(0.3,0.75),0.8)
+		for i in often("fire%d"%k,0.019,dt*maxf(full,0.05)):puff(Puff.FLAME,front+Vector3(turn.x.x,0,turn.x.z)*lerpf(rng.randf_range(-0.9,0.3),rng.randf_range(-0.45,0.45),lump)+Vector3(rng.randf_range(-0.2,0.2),rng.randf_range(-0.15,0.45),rng.randf_range(-0.4,0.4)),v*0.8+Vector3(0,rng.randf_range(0.5,1.7),0),pow(rng.randf(),1.6)*0.75+0.35*(0.5+0.6*full),rng.randf_range(0.3,0.75),0.8)
 		for i in often("black%d"%k,0.10,dt*full):puff(Puff.SMOKE,front+Vector3(-0.2,0.8,0)+ball(0.3),v*0.5+Vector3(0,rng.randf_range(1.6,2.6),0),rng.randf_range(1.3,2.3),rng.randf_range(3.0,5.5),1.1)
-		if not a.has("burn"):
+		if since>0.8 and speed<1.0 and not a.has("burn"):      # under the wreck where it lies, not where it was hit
 			a.burn=true
 			puddle(Mark.SCORCH,front,1.7)
 	# the windscreen spits its powder as it cracks, the airbags theirs

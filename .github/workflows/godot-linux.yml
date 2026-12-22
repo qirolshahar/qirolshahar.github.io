@@ -73,4 +73,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload godot-latest godot/build/QirolShahar-Godot-Linux.tar.gz --clobber
+          # --clobber removes the old file first, so a broken transfer is tried again
+          for i in 1 2 3; do
+            gh release upload godot-latest godot/build/QirolShahar-Godot-Linux.tar.gz --clobber && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
