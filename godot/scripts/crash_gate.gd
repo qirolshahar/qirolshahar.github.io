@@ -61,6 +61,11 @@ func _ready() -> void:
 	_panel(Vector2(0.0,0.35),Vector2(12.7, 6.7),road,0.010)
 	_finish()
 
+func build_facility() -> void:
+	var campus := preload("res://scripts/crash_facility.gd").new()
+	add_child(campus)
+
+
 func _mat(col: Color, metal: float, rough: float, glow := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col

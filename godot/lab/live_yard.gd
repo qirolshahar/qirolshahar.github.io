@@ -101,9 +101,11 @@ func road_look(frozen:=false)->ShaderMaterial:
 	for row in [["stone","ph_asphalt_c.jpg"],["relief","ph_asphalt_n.jpg"],["grain","track_grain.png"],["skyline","sky_env.jpg"]]:
 		m.set_shader_parameter(row[0],load("res://assets/tex/"+row[1]))
 	m.set_shader_parameter("frozen",frozen)
+	m.set_shader_parameter("wetness",1.0 if frozen or mode==10 else 0.13)
 	m.set_shader_parameter("paint",D.CARS[test.car][7])
 	m.set_shader_parameter("car_length",D.CARS[test.car][4])
 	m.set_shader_parameter("hub_shadows",true)
+	m.set_shader_parameter("live_body_shadow",true)
 	return m
 
 func letters(p:Vector3,txt:String,tall:float,yaw:float,col:=Color("f6f4dc"),reach:=260.0)->Label3D:
@@ -162,7 +164,7 @@ func end_wall(x:float,y:=0.0,title:="",facing:=-1.0)->void:
 	for side in [-1,1]:
 		for k in 5:
 			for n in 6:box(Vector3(x+facing*0.012,y+0.26+0.5*n,side*(half-0.7-k*0.62)),Vector3(0.02,0.46,0.58),yellow if (n+k)%2 else rubber)
-	if title!="":letters(Vector3(x+facing*0.03,y+2.55,0),title,0.62,-PI/2 if facing<0 else PI/2,Color("dad7c5"),400.0)
+	if title!="":letters(Vector3(x+facing*0.03,y+2.55,0),title,0.62,-PI/2 if facing<0 else PI/2,Color("26323a"),400.0)
 
 func far_wall(title:="QIROL   /   TEST")->void:
 	end_wall(finish,ground if mode!=4 and mode!=8 else 0.0,title)
@@ -213,9 +215,15 @@ func make(with:RefCounted,t:Dictionary)->bool:
 	yellow=industrial("ce8b18",0.22,0.46)
 	white=surface("ph_asphalt","eeeae1",6.75,0.62)
 	rubber=mat("171b20",0.03,0.93)
-	concrete=surface("ph_pave","9097a0",4.5)
+	concrete=surface("landscape_concrete","8d9297",2.1,0.96)
+	(concrete as StandardMaterial3D).roughness_texture=load("res://assets/tex/landscape_concrete_r.jpg")
+	(concrete as StandardMaterial3D).roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+	(concrete as StandardMaterial3D).metallic_specular=0.18
 	barrier=industrial("787774",0.0,0.83)
 	barrier.set_shader_parameter("wall",true)
+	barrier.set_shader_parameter("concrete_pbr",true)
+	for r in [["concrete_color","c"],["concrete_normal","n"],["concrete_rough","r"]]:
+		barrier.set_shader_parameter(r[0],load("res://assets/tex/landscape_concrete_"+r[1]+".jpg"))
 	road=road_look()
 	track=road
 	if mode in [14,15]:frost=road_look(true)
@@ -338,7 +346,10 @@ func _test_0()->void:   # a hundred light walls
 func goan(n:int)->float:return goal+n*D.SPACING+70.0
 
 func _hall(x:float)->void:   # the measuring floor before the wall, with its lamps
-	var pad:=surface("ph_asphalt","6f7378",3.1,0.74)
+	var pad:=surface("landscape_concrete","90979b",2.1,0.96)
+	pad.roughness_texture=load("res://assets/tex/landscape_concrete_r.jpg")
+	pad.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+	pad.metallic_specular=0.18
 	var paint_y:=mat("e8b21a",0.0,0.5)
 	var paint_w:=mat("eeeeea",0.0,0.5)
 	var dark:=mat("1c1d1f",0.3,0.5)
@@ -361,7 +372,7 @@ func _hall(x:float)->void:   # the measuring floor before the wall, with its lam
 		head.add_child(flood)
 		flood.position=Vector3(0,0,-0.3)
 		flood.light_color=Color("f4f7ff")
-		flood.light_energy=2.6
+		flood.light_energy=1.75
 		flood.spot_range=19.0
 		flood.spot_angle=36.0
 		flood.spot_attenuation=0.6
@@ -1367,6 +1378,11 @@ func shade_under(car:LiveCar,braking:bool)->void:
 		m.set_shader_parameter("hub_points",hubs)
 		m.set_shader_parameter("car_yaw",car.pivot.transform.basis.get_euler().y)
 		m.set_shader_parameter("car_center",Vector3(o[36],o[2],o[38]))
-		m.set_shader_parameter("nose_crush",clampf(car.net[5]*0.5-(car.reach.end.x-0.35),0.0,2.0))
+		var wreck:=car.pivot.transform*car.whole
+		var centre:=wreck.get_center()
+		centre.y=wreck.position.y
+		m.set_shader_parameter("body_center",centre)
+		m.set_shader_parameter("body_half",Vector2(maxf(car.whole.size.x*0.5,0.08),maxf(car.whole.size.z*0.5,0.08)))
+		m.set_shader_parameter("nose_crush",clampf(car.depth[0],0.0,2.0))
 		m.set_shader_parameter("stop_lights",braking)
 		m.set_shader_parameter("axle_spacing",car.net[8]-car.net[18])

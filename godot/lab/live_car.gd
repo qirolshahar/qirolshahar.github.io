@@ -20,6 +20,12 @@ var whole:=AABB()                 # of what still holds together
 var depth:=PackedFloat32Array([0,0,0,0])      # how far it was driven in, m: front, rear, side (left below zero), top
 var shown_bent:=false
 var model_id:=0
+# CPU mirror of the solver's node texture for effects. No extra simulation:
+# the visible skin and the emission sources read the same deformation.
+var _effect_bytes:=PackedByteArray()
+var _effect_nodes:=PackedInt32Array()
+var _effect_home:=PackedVector3Array()
+var _effect_target:=Vector3.ZERO
 
 func make(with:RefCounted,id:int,serial:=0)->bool:
 	live=true
@@ -63,6 +69,9 @@ func _dress(id:int)->void:
 			groups[key].parts.append([m,i,xf])
 	if not _baked.has(id):_baked[id]=_bake(id,groups,order)
 	var baked:Dictionary=_baked[id]
+	_effect_home=baked.effect_home
+	_effect_nodes=baked.effect_nodes
+	_effect_target=baked.effect_target
 	for i in order.size():
 		var g:Dictionary=groups[order[i]]
 		if i>=baked.groups.size() or baked.groups[i]==null:continue
@@ -187,6 +196,13 @@ func _bake(id:int,groups:Dictionary,order:Array)->Dictionary:
 		from=from.min(p)
 		to=to.max(p)
 	out.whole=AABB(from,to-from)
+	out.effect_home=Solver.vectors(all)
+	# Radiator/engine compartment near the front axle, not the discarded bumper.
+	var target:=Vector3(net[8]+0.18,net[9]+0.30,0)
+	var order_near:=range(out.effect_home.size())
+	order_near.sort_custom(func(a:int,b:int)->bool:return out.effect_home[a].distance_squared_to(target)<out.effect_home[b].distance_squared_to(target))
+	out.effect_nodes=PackedInt32Array(order_near.slice(0,mini(96,order_near.size())))
+	out.effect_target=target
 	var rows:=(nn+WIDTH-1)/WIDTH
 	all.resize(rows*WIDTH*3)
 	out.rest=ImageTexture.create_from_image(Image.create_from_data(WIDTH,rows,false,Image.FORMAT_RGBF,all.to_byte_array()))
@@ -253,6 +269,7 @@ func show_nodes(raw:PackedFloat32Array)->void:
 	var bent:=raw.size()==rows*WIDTH*2
 	if bent:
 		var bytes:=raw.to_byte_array()
+		_effect_bytes=bytes
 		if node_image==null:
 			node_image=Image.create_from_data(WIDTH,rows,false,Image.FORMAT_RGBAH,bytes)
 			node_texture=ImageTexture.create_from_image(node_image)
@@ -270,6 +287,7 @@ func show_nodes(raw:PackedFloat32Array)->void:
 		whole=AABB(c,Vector3(bytes.decode_half(at+24),bytes.decode_half(at+26),bytes.decode_half(at+28))-c)
 		for i in 4:depth[i]=bytes.decode_half(at+6+8*i)
 	else:
+		_effect_bytes.clear()
 		reach=AABB(Vector3(-net[5]*0.5,0,-net[7]*0.5),Vector3(net[5],net[6],net[7])).grow(0.2)
 		whole=_baked[model_id].whole
 		depth.fill(0.0)
@@ -277,6 +295,49 @@ func show_nodes(raw:PackedFloat32Array)->void:
 		shown_bent=bent
 		for mat in live_mats:mat.set_shader_parameter("live_on",bent)
 	for skin in skins:skin.custom_aabb=reach
+
+
+## Localized emitter: choose a surviving solver node in the main wreck, not
+## detached panels or the original uncrushed nose. The local offset is bounded
+## to the actual steel and recomputed from the solver on every draw.
+func emission_anchor()->Vector3:
+	if _effect_bytes.is_empty() or _effect_home.is_empty():
+		return pivot.transform*_effect_target
+	var valid:=whole.grow(0.04)
+	var best:=Vector3.ZERO
+	var found:=false
+	for idx in _effect_nodes:
+		var at:=16*idx
+		if at+7>=_effect_bytes.size():continue
+		var wear:=_effect_bytes.decode_half(at+6)
+		if wear>4.0:continue
+		var local:=_effect_home[idx]+Vector3(_effect_bytes.decode_half(at),_effect_bytes.decode_half(at+2),_effect_bytes.decode_half(at+4))
+		if not valid.has_point(local):continue
+		best=local
+		found=true
+		break
+	# If the entire engine compartment separates, don't follow loose wreckage:
+	# use the nearest surviving main-body region, confined to its bounds.
+	if not found:
+		best=Vector3(clampf(_effect_target.x,whole.position.x+0.05,maxf(whole.position.x+0.05,whole.end.x-0.05)),
+			clampf(_effect_target.y,whole.position.y+0.05,maxf(whole.position.y+0.05,whole.end.y-0.05)),
+			clampf(_effect_target.z,whole.position.z+0.05,maxf(whole.position.z+0.05,whole.end.z-0.05)))
+	else:
+		best=best.lerp(whole.get_center(),0.07)
+	return pivot.transform*best
+
+
+## Native engine position is exposed in state[112..114]. It is a better
+## fire source than a hood guess as long as the engine still belongs to the
+## main wreck. Do not follow an engine that has detached during an impact.
+func fire_anchor()->Vector3:
+	if last.size()>=120 and last[119]<0.5 and D.ENGINES[model_id]!="ev":
+		var engine:=Vector3(last[112],last[113],last[114])
+		var local:=pivot.transform.affine_inverse()*engine
+		if whole.grow(-0.015).has_point(local):
+			local.y=clampf(local.y+0.15,whole.position.y,whole.end.y)
+			return pivot.transform*local
+	return emission_anchor()
 
 static func spin(o:PackedFloat32Array,at:int)->Quaternion:
 	var q:=Quaternion(o[at],o[at+1],o[at+2],o[at+3])

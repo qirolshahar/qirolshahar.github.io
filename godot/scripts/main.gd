@@ -1720,6 +1720,7 @@ func _install_crash_gate() -> void:
 	var z := City.ORG - City.RH - 0.7
 	crash_gate.position = Vector3(x, City.hy(x, z), z)
 	add_child(crash_gate)
+	crash_gate.call("build_facility")
 
 
 func _open_lab_gate() -> void:

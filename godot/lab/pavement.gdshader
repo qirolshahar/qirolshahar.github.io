@@ -5,12 +5,16 @@ uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D skyline : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool frozen = false;
+uniform float wetness:hint_range(0.0,1.0)=1.0;
 uniform vec3 car_center;
 uniform float car_length;
 uniform float nose_crush;
 uniform bool stop_lights;
 uniform float axle_spacing;
 uniform bool hub_shadows=false;
+uniform bool live_body_shadow=false;
+uniform vec3 body_center;
+uniform vec2 body_half=vec2(2.0,0.9);
 uniform vec3 hub_points[4];
 uniform vec2 circuit_state=vec2(1.0);
 uniform float car_yaw;
@@ -31,7 +35,7 @@ void fragment(){
 	float grit=texture(grain,p/12.0).r;
 	float macro=texture(grain,p*vec2(0.023,0.032)).r;
 	float water=smoothstep(0.51,0.65,0.42*grit+0.58*macro);
-	float wet=frozen?0.92:0.31+0.67*water;
+	float wet=frozen?0.92:(0.31+0.67*water)*wetness;
 	float pools=smoothstep(0.51,0.65,macro*0.58+grit*0.42+0.04*(aggregate.r-0.4));
 	vec2 stone_n=texture(relief,uv).rg*2.0-1.0;
 	// Register the normal direction with the rotated repair texture.
@@ -49,9 +53,11 @@ void fragment(){
 	vec3 q=car_center-wp;
 	float c=cos(car_yaw),sn=sin(car_yaw);
 	mat2 local=mat2(vec2(c,sn),vec2(-sn,c));
-	vec2 mirror=local*(q.xz-ray.xz*(q.y+0.47)/max(0.09,ray.y));
-	float region=length(mirror/vec2(car_length*0.47,1.08));
-	float shadow=(1.0-smoothstep(0.68,1.29,region))*(1.0-smoothstep(0.15,1.6,abs(q.y)));
+	vec3 wreck=live_body_shadow?body_center-wp:q;
+	vec2 extent=live_body_shadow?max(body_half,vec2(0.08)):vec2(car_length*0.47,1.08);
+	vec2 mirror=local*(wreck.xz-ray.xz*(wreck.y+0.47)/max(0.09,ray.y));
+	float region=length(mirror/extent);
+	float shadow=(1.0-smoothstep(0.68,1.29,region))*(1.0-smoothstep(0.15,1.6,abs(wreck.y)));
 	vec3 image_color=mix(sky*vec3(0.67,0.76,0.85),paint*0.52,shadow);
 	float line=abs(abs(p.y+0.07*sin(p.x*0.11))-0.77);
 	float rubber=(1.0-smoothstep(0.078,0.135,line))*smoothstep(0.24,0.59,macro);
@@ -63,8 +69,9 @@ void fragment(){
 	}
 	vec2 car=local*(-q.xz);
 	vec2 body=abs(car);
-	float under=length(body/vec2(max(0.6,car_length*0.51),1.06));
-	float contact=(1.0-smoothstep(0.47,1.42,under))*(1.0-smoothstep(0.18,1.42,abs(q.y)));
+	vec2 wreck_body=local*(-wreck.xz);
+	float under=length(wreck_body/extent);
+	float contact=(1.0-smoothstep(0.47,1.42,under))*(1.0-smoothstep(0.18,1.42,abs(wreck.y)));
 	vec2 tire=(body-vec2(max(0.24,axle_spacing*0.5-0.5*nose_crush),0.76))/vec2(0.37,0.22);
 	float occlusion=(1.0-smoothstep(0.17,1.3,length(tire)))*(1.0-smoothstep(0.04,0.38,abs(q.y)));
 	if(hub_shadows){

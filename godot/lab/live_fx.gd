@@ -16,6 +16,9 @@ var trail:={}            # car*4+wheel -> where its last mark ended
 var due:={}              # what is given off steadily: name -> s until the next puff
 var state:=[]            # per car: what has happened to it
 var wide:=9.5
+# Opt-in CPU audit for headless checks; no recording overhead in gameplay.
+var audit_emissions:=false
+var audited_births:=PackedVector3Array()
 
 func build(room:Vector4,gravity:float,colour:Color)->void:
 	paint=colour
@@ -58,6 +61,7 @@ func clear()->void:
 	trail.clear()
 	due.clear()
 	state.clear()
+	audited_births.clear()
 	rng.seed=77
 
 func show_time(t:float)->void:
@@ -89,15 +93,16 @@ func flakes(p:Vector3,v:Vector3,n:int,spread:float,sort:=0,big:=1.0)->void:
 	for i in n:
 		var u:=v*rng.randf_range(0.1,0.8)+ball(spread)
 		u.y=absf(u.y)
-		put("flake",p+ball(0.3),u,Vector3(time+rng.randf()*0.03,400.0,rng.randf_range(0.015,0.07)*big*(1.0 if rng.randf()<0.85 else 2.4)),Vector3(y,rng.randf(),sort))
+		put("flake",p+ball(0.10),u,Vector3(time+rng.randf()*0.03,400.0,rng.randf_range(0.010,0.035)*big*(1.0 if rng.randf()<0.9 else 1.6)),Vector3(y,rng.randf(),sort))
 
 func crumbs(p:Vector3,v:Vector3,n:int,box:Vector3,spread:float)->void:
 	var y:=low(p)
 	for i in n:
 		var u:=v*rng.randf_range(0.45,0.95)+ball(spread)
-		put("glass",p+Vector3(rng.randf_range(-1,1),rng.randf_range(-1,1),rng.randf_range(-1,1))*box,u,Vector3(time+rng.randf()*0.02,400.0,rng.randf_range(0.005,0.011)),Vector3(y,rng.randf(),0))
+		put("glass",p+Vector3(rng.randf_range(-1,1),rng.randf_range(-1,1),rng.randf_range(-1,1))*box,u,Vector3(time+rng.randf()*0.02,400.0,rng.randf_range(0.003,0.009)),Vector3(y,rng.randf(),0))
 
 func puff(kind:int,p:Vector3,v:Vector3,size:float,life:float,rise:float,late:=0.0)->void:
+	if audit_emissions and kind in [Puff.FLAME,Puff.SMOKE]:audited_births.append(p)
 	put("puff",p,v,Vector3(time+late,life,size),Vector3(rise,low(p),kind+0.98*rng.randf()))
 
 func mark(kind:int,at:Vector3,along:Vector3,across:Vector3,strength:float)->void:
@@ -124,10 +129,13 @@ func event(e:PackedFloat32Array,cars:Array)->Array:
 			var hard:=clampf(s/24.0,0.05,1.6)
 			var a:=about(int(e[9]))
 			a.hits+=1
-			sparks(p,Vector3(-v.x*0.25,2.0+s*0.10,v.z*0.3),int(clampf(s*2.6,0,70)),2.0+s*0.22,0.05)
-			flakes(p,Vector3(-v.x*0.16,1.6+s*0.05,0),int(clampf((s-3.0)*3.2,0,90)),1.6+s*0.16)
-			flakes(p,Vector3(-v.x*0.1,1.2,0),int(clampf((s-5.0)*1.6,0,46)),1.4+s*0.14,2,1.3)
-			for i in int(clampf(s*0.55,0,13)):puff(Puff.DUST,p+ball(0.5),Vector3(-v.x*0.10,0.8,0)+ball(1.2+s*0.09),rng.randf_range(1.0,1.9)*(0.8+hard*0.5),rng.randf_range(1.6,3.8),0.18,rng.randf()*0.1)
+			# A contact event is only a contact, not evidence of a broken lamp,
+			# glass or body panel. Small scuffs create very few particles;
+			# the solver's tear/glass/wheel events own the distinct effects.
+			if s>7.0:sparks(p,-v*0.16+Vector3.UP*(0.6+s*0.035),int(clampf((s-7.0)*0.85,0,22)),0.9+s*0.08,0.03)
+			if s>12.0:flakes(p,-v*0.12+Vector3.UP*0.6,int(clampf((s-12.0)*0.45,0,10)),0.8+s*0.06,0,0.7)
+			if s>7.0:
+				for i in int(clampf((s-7.0)*0.25,0,5)):puff(Puff.DUST,p+ball(0.16),-v*0.055+Vector3.UP*0.25+ball(0.4+s*0.025),rng.randf_range(0.45,0.8)*(0.8+hard*0.4),rng.randf_range(0.8,1.8),0.12,rng.randf()*0.05)
 			var gain:=0.21+0.34*sqrt(minf(hard,1.0))
 			out.append(["collision",gain*2.0,0.97+0.02*(a.hits%3)])
 			if s>5.0:out.append(["crease",gain*1.05,1.0-0.2*minf(hard,1.0)])
@@ -137,22 +145,22 @@ func event(e:PackedFloat32Array,cars:Array)->Array:
 		2:
 			var a:=about(int(e[9]))
 			a.torn+=1
-			sparks(p,v*0.5+Vector3.UP*1.5,3,2.4)
-			if a.torn%3==1:flakes(p,v*0.6+Vector3.UP*0.6,2,1.8)
+			if v.length()>4.0:sparks(p,v*0.25+Vector3.UP*0.6,2,1.2)
+			if a.torn%5==1 and v.length()>3.0:flakes(p,v*0.35+Vector3.UP*0.3,1,1.0,0,0.6)
 			if a.torn%4==1:out.append([["snap","lock","crease"][a.torn%3],clampf(0.05+0.04*log(1.0+s/20e3),0.05,0.26),0.8+0.06*(a.torn%6)])
 		3:
 			var big:=int(s) in [8,11]
-			crumbs(p,v,190 if big else 110,Vector3(0.2 if not big else 0.12,0.2,0.1 if not big else 0.5),1.5)
+			crumbs(p,v*0.55,44 if big else 22,Vector3(0.09,0.10,0.20 if big else 0.07),0.9)
 			out.append(["glass",0.10,0.96+0.1*rng.randf()])
 		4:
 			about(int(e[9])).wheel+=1
-			sparks(p,v*0.4+Vector3.UP*2.0,16,3.0,0.08)
+			if v.length()>3.0:sparks(p,v*0.20+Vector3.UP*0.8,7,1.4,0.03)
 			out.append(["lock",0.20,0.83])
 			out.append(["snap",0.24,0.80])
 		5:
-			var n:=int(clampf(8.0+v.length()*0.7,8,26))
-			flakes(p,v*0.8,n,2.4,3,1.6)
-			for i in 2:puff(Puff.DUST,p+ball(0.7),v*0.25+ball(0.8),1.5,1.7,0.1)
+			var n:=int(clampf(3.0+v.length()*0.25,3,12))
+			flakes(p,v*0.45,n,1.2,3,1.0)
+			for i in 2:puff(Puff.DUST,p+ball(0.22),v*0.08+ball(0.4),0.8,1.3,0.1)
 			out.append(["crack",0.09,0.8+0.3*rng.randf()])
 			out.append(["collision",0.17,1.22+0.1*rng.randf()])
 		6:
@@ -237,35 +245,38 @@ func breathe(k:int,car:LiveCar,dt:float,grip:float)->Vector2:
 	var nose:=car.depth[0]
 	if a.steam<0.0 and o[28]>6.0 and nose>0.30:
 		a.steam=time
-		puddle(Mark.COOLANT,turn*Vector3(car.net[5]*0.30,0,0.1)+car.pivot.position,rng.randf_range(0.6,1.0))
-	var hold:=car.whole      # what is left in one piece: the nose of a wreck is not where it was
-	var tip:=clampf(car.net[8]+0.25,hold.position.x+0.15,maxf(hold.position.x+0.15,hold.end.x-0.25))
-	var lump:=clampf((0.65-hold.size.x/car.net[5])*3.0,0.0,1.0)      # crushed to a third of its length it has no nose any more: it burns in the middle
-	var core:=hold.get_center()+Vector3(0,hold.size.y*0.15,0)
-	var front:=car.pivot.transform*Vector3(tip,car.net[9]+0.35,rng.randf_range(-0.45,0.45)).lerp(core+Vector3(0,0,rng.randf_range(-0.4,0.4)),lump)
+		puddle(Mark.COOLANT,car.emission_anchor(),rng.randf_range(0.35,0.65))
+	# Every emission uses the current surviving deformed mesh, not a random
+	# location on the nominal hood. No flame follows a detached piece.
+	var front:=car.emission_anchor()
 	if a.steam>=0.0:
 		var since:float=time-a.steam
 		if since<55.0:
 			var full:=clampf(nose*1.6,0.35,1.0)*(1.0-since/60.0)
-			for i in often("steam%d"%k,0.07/full,dt):puff(Puff.STEAM,front+ball(0.18),v*0.5+Vector3(0,rng.randf_range(0.5,1.5),0)+ball(0.35),rng.randf_range(0.6,1.25)*(0.7+0.4*full),rng.randf_range(1.2,2.6),rng.randf_range(0.5,1.0))
+			for i in often("steam%d"%k,0.07/full,dt):puff(Puff.STEAM,front+ball(0.045),v*0.75+Vector3(0,rng.randf_range(0.5,1.5),0)+ball(0.35),rng.randf_range(0.6,1.25)*(0.7+0.4*full),rng.randf_range(1.2,2.6),rng.randf_range(0.5,1.0))
 		if since>1.2 and speed<1.0 and not a.has("pool"):
 			a.pool=true
-			puddle(Mark.COOLANT,car.pivot.transform*Vector3(car.net[8]+0.2,0,rng.randf_range(-0.3,0.3)),rng.randf_range(0.8,1.3))
-			if nose>0.55:puddle(Mark.OIL,car.pivot.transform*Vector3(car.net[8]-0.35,0,rng.randf_range(-0.25,0.25)),rng.randf_range(0.5,0.9))
+			puddle(Mark.COOLANT,front,rng.randf_range(0.5,0.9))
+			if nose>0.55:puddle(Mark.OIL,front,rng.randf_range(0.35,0.6))
 	# petrol and sparks: only a very hard hit sets a wreck on fire
 	if a.fire<0.0 and o[28]>44.0 and o[26]>0.25 and nose>0.6:a.fire=time+rng.randf_range(0.0,0.5)
 	if a.fire>=0.0 and time>a.fire and time-a.fire<48.0:
 		var since:float=time-a.fire
 		var full:=smoothstep(0.0,2.0,since)*(1.0-smoothstep(34.0,48.0,since))
-		for i in often("fire%d"%k,0.019,dt*maxf(full,0.05)):puff(Puff.FLAME,front+Vector3(turn.x.x,0,turn.x.z)*lerpf(rng.randf_range(-0.9,0.3),rng.randf_range(-0.45,0.45),lump)+Vector3(rng.randf_range(-0.2,0.2),rng.randf_range(-0.15,0.45),rng.randf_range(-0.4,0.4)),v*0.8+Vector3(0,rng.randf_range(0.5,1.7),0),pow(rng.randf(),1.6)*0.75+0.35*(0.5+0.6*full),rng.randf_range(0.3,0.75),0.8)
-		for i in often("black%d"%k,0.10,dt*full):puff(Puff.SMOKE,front+Vector3(-0.2,0.8,0)+ball(0.3),v*0.5+Vector3(0,rng.randf_range(1.6,2.6),0),rng.randf_range(1.3,2.3),rng.randf_range(3.0,5.5),1.1)
+		var source:=car.fire_anchor()
+		for i in often("fire%d"%k,0.033,dt*maxf(full,0.05)):
+			var size:=rng.randf_range(0.28,0.65)*(0.6+0.4*full)
+			puff(Puff.FLAME,source+Vector3(0,size*0.46,0)+ball(0.06),v+Vector3.UP*rng.randf_range(0.25,0.65),size,rng.randf_range(0.22,0.40),0.55)
+		for i in often("black%d"%k,0.13,dt*full):
+			puff(Puff.SMOKE,source+Vector3.UP*0.26+ball(0.08),v*0.8+Vector3.UP*rng.randf_range(0.5,1.2),rng.randf_range(0.7,1.2),rng.randf_range(3.0,5.5),0.95)
 		if since>0.8 and speed<1.0 and not a.has("burn"):      # under the wreck where it lies, not where it was hit
 			a.burn=true
-			puddle(Mark.SCORCH,front,1.7)
+			puddle(Mark.SCORCH,source,1.2)
 	# the windscreen spits its powder as it cracks, the airbags theirs
 	if o[30]>a.screen+0.2:
 		a.screen=o[30]
-		crumbs(car.pivot.transform*Vector3(car.net[5]*0.12,car.net[6]*0.78,0),v+Vector3(1.0,0.8,0),36,Vector3(0.2,0.15,0.55),1.1)
+		# The glass-break solver event already spawned its shards at contact.
+		# Screen stress itself affects the glass shader only, not more shards.
 	if not a.powder and o[16]>22.0 and o[28]>7.0:
 		a.powder=true
 		for i in 7:puff(Puff.POWDER,car.pivot.transform*Vector3(0.15+rng.randf()*0.3,car.net[6]*0.72,rng.randf_range(-0.6,0.6)),v*0.6+ball(0.7)+Vector3.UP*0.3,rng.randf_range(0.5,0.9),rng.randf_range(1.4,2.8),0.12,rng.randf()*0.2)

@@ -22,7 +22,7 @@ void vertex(){
 	stand=smoothstep(0.25,0.85,length((VIEW_MATRIX*vec4(0.0,1.0,0.0,0.0)).xy));
 	if(t<0.0||age>1.0||size<=0.0)VERTEX=vec3(0.0,0.0,2.0);
 	else{
-		float slow=(1.0-exp(-2.6*t))/2.6;
+		float slow=kind==4?t:(1.0-exp(-2.6*t))/2.6;
 		vec3 p=MODEL_MATRIX[3].xyz+MODEL_MATRIX[0].xyz*slow+wind*t*smoothstep(0.0,1.0,t)+vec3(0.0,MODEL_MATRIX[2].x*t,0.0);
 		float grown=size*(kind==4?1.0-0.55*age:(0.45+1.75*sqrt(age)));
 		float a=kind==4?(dice-0.5)*0.5+(1.0-stand)*dice*6.2831853:dice*6.2831853+(dice-0.5)*t*0.7;      // a flame stands, everything else tumbles
@@ -65,6 +65,6 @@ void fragment(){
 		f=mix((1.0-smoothstep(0.15,0.95,r))*smoothstep(age*0.7,age*0.7+0.4,n*0.85+0.40*(1.0-r)),f,stand);
 		float hot=f*(1.0-0.75*mix(r,h,stand))*(0.55+0.9*lick);
 		ALBEDO=mix(vec3(0.55,0.07,0.005),mix(vec3(0.98,0.33,0.03),vec3(1.0,0.84,0.46),smoothstep(0.50,0.95,hot)),smoothstep(0.05,0.55,hot));
-		ALPHA=clamp(f*0.9,0.0,1.0)*smoothstep(0.0,0.16,age)*(1.0-smoothstep(0.45,1.0,age))*0.78*smoothstep(-0.02,soft.y*0.55,at.y-soft.x);
+		ALPHA=clamp(f*0.9,0.0,1.0)*smoothstep(0.0,0.16,age)*(1.0-smoothstep(0.45,1.0,age))*0.78*clear;
 	}
 }

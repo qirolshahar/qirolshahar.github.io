@@ -205,7 +205,16 @@ func height(x: float, z: float) -> float:
 	if dv < 40.0:
 		h = lerpf(BED_Y, h, smoothstep(10.0, 30.0, dv))
 	# meet the city's edge level
-	return lerpf(City.hy(clampf(x, -EDGE, EDGE), clampf(z, -EDGE, EDGE)) - 0.03, h, smoothstep(EDGE, EDGE + BLEND, maxf(absf(x), absf(z))))
+	var base := lerpf(City.hy(clampf(x, -EDGE, EDGE), clampf(z, -EDGE, EDGE)) - 0.03, h, smoothstep(EDGE, EDGE + BLEND, maxf(absf(x), absf(z))))
+	# Dedicated graded site beyond avenue 7: keep the original city asphalt,
+	# ring, ramps and mountain road intact. Ease the earth around the campus.
+	if z < -EDGE and z > -633.0:
+		var dx := absf(x - City.gl(7))
+		var edge_weight := 1.0 - smoothstep(44.0, 57.0, dx)
+		var depth_weight := 1.0 - smoothstep(618.0, 633.0, -z)
+		var front_weight := smoothstep(EDGE, EDGE + 3.0, -z)
+		base = lerpf(base,City.hy(City.gl(7),-EDGE)-0.06,edge_weight*depth_weight*front_weight)
+	return base
 
 
 # ---------------------------------------------------------------- mountain road
