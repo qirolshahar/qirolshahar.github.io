@@ -33,6 +33,13 @@ static func mat(name: String) -> StandardMaterial3D:
 		m.emission = Color(1, 1, 1)
 		m.emission_energy_multiplier = 0.18
 		m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	if name == "plate_tracker_redline":
+		m.roughness = 0.42
+		m.metallic = 0.18
+		m.normal_enabled = true
+		m.normal_texture = preload("res://textures/plates/plate_tracker_redline_normal.png")
+		m.normal_scale = 0.8
+		m.emission_energy_multiplier = 0.035
 	_mats[name] = m
 	return m
 

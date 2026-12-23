@@ -409,17 +409,36 @@ const DEEP_SHINE := 0.22   ## how much of the sky's gloss is left inside a cabin
 static var _tracker_materials := {}
 
 
-static func _tracker_surface(tinted: bool) -> ShaderMaterial:
-	if not _tracker_materials.has(tinted):
+## The Tracker's own polished PBR materials, shared only by this model.
+static func _tracker_surface(kind: int) -> ShaderMaterial:
+	if not _tracker_materials.has(kind):
 		var m := ShaderMaterial.new()
 		m.shader = preload("res://shaders/tracker_lacquer.gdshader")
 		m.set_shader_parameter("panorama", preload("res://textures/env/city_refl.jpg"))
-		m.set_shader_parameter("tinted_glass", tinted)
-		m.set_shader_parameter("roughness_value", 0.09 if tinted else 0.14)
-		m.set_shader_parameter("reflection_strength", 0.15 if tinted else 0.78)
+		m.set_shader_parameter("tinted_glass", kind == 1)
+		m.set_shader_parameter("roughness_value", 0.09 if kind == 1 else (0.26 if kind == 2 else 0.13))
+		m.set_shader_parameter("reflection_strength", 0.15 if kind == 1 else (0.35 if kind == 2 else 0.85))
+		if kind == 2:
+			m.set_shader_parameter("base_tint", Color(0.009, 0.010, 0.013))
 		m.set_shader_parameter("scene_light", lerpf(1.0, 0.16, night_k))
-		_tracker_materials[tinted] = m
-	return _tracker_materials[tinted]
+		_tracker_materials[kind] = m
+	return _tracker_materials[kind]
+
+
+static var _tracker_details := {}
+
+
+static func _tracker_detail(kind: String) -> ShaderMaterial:
+	if not _tracker_details.has(kind):
+		var m := ShaderMaterial.new()
+		if kind == "rotor":
+			m.shader = preload("res://shaders/tracker_rotor.gdshader")
+		else:
+			m.shader = preload("res://shaders/tracker_trim.gdshader")
+			m.set_shader_parameter("emboss", preload("res://textures/vehicles/tracker_tyre_emboss.png"))
+			m.set_shader_parameter("tyre", kind == "tyre")
+		_tracker_details[kind] = m
+	return _tracker_details[kind]
 
 
 static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
@@ -435,10 +454,38 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 			var nm := String(mat.resource_name)
 			var painted := nm == "Body" or nm == "Body_Alt"
 			if holder is Car and holder.model_id == TRACKER_ID:
-				if painted or nm == "Glass tinted":
-					m.set_surface_override_material(s, _tracker_surface(nm == "Glass tinted"))
+				if painted or nm == "Glass tinted" or nm == "Black chrome":
+					m.set_surface_override_material(s, _tracker_surface(1 if nm == "Glass tinted" else (2 if nm == "Black chrome" else 0)))
 					continue
-				# Lens plastic and trim stay as authored; avoid a second glass pass.
+				if nm == "Black textured trim" or nm == "Tyre rubber":
+					m.set_surface_override_material(s, _tracker_detail("tyre" if nm == "Tyre rubber" else "plastic"))
+					continue
+				if nm == "Machined metal" and String(m.name).begins_with("W_"):
+					m.set_surface_override_material(s, _tracker_detail("rotor"))
+					continue
+				if nm in ["Redline black alloy", "Machined metal", "Glass lens"]:
+					# These details use conventional PBR so built-in lights and the car's environment still affect them.
+					var tracker_key := "tracker|" + nm
+					if not _mat_cache.has(tracker_key):
+						var detail := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						detail.next_pass = null
+						if nm == "Redline black alloy":
+							detail.albedo_color = Color(0.12, 0.13, 0.15)
+							detail.metallic = 0.78
+							detail.roughness = 0.25
+						elif nm == "Machined metal":
+							detail.albedo_color = Color(0.25, 0.27, 0.30)
+							detail.metallic = 0.85
+							detail.roughness = 0.32
+						else:
+							detail.albedo_color = Color(0.82, 0.88, 0.94, 0.14)
+							detail.roughness = 0.055
+							detail.metallic = 0.06
+							detail.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						_mat_cache[tracker_key] = detail
+					m.set_surface_override_material(s, _mat_cache[tracker_key])
+					continue
+				# Do not add an extra glass pass to any of the original lens materials.
 				if glassy(nm):
 					continue
 			if nm.begins_with("Lamp_Red"):
