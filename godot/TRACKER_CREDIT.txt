@@ -1,0 +1,4 @@
+Chevrolet Tracker 2 by UZBEK 3D, https://sketchfab.com/3d-models/chevrolet-tracker-2-11af5e8331e742238e4c5fb121960df6
+Licensed under CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Modified: game-oriented geometry, corrected surface normals, independently hinged driver door, scale, PBR material treatment and Redline accents.
+No affiliation or endorsement implied.

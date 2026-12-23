@@ -6,6 +6,7 @@ extends VehicleBody3D
 const PAINTS := [Color(0.08, 0.08, 0.09), Color(0.85, 0.86, 0.87), Color(0.55, 0.56, 0.58), Color(0.6, 0.06, 0.06),
 	Color(0.07, 0.17, 0.4), Color(0.9, 0.9, 0.92), Color(0.2, 0.22, 0.2), Color(0.45, 0.35, 0.22)]
 
+const TRACKER_ID := "chevrolet_tracker_redline"
 const AS_MADE := Color(0, 0, 0, 0)     ## no paint of our own: the car keeps the colour its model was published with
 
 var model_id := ""
@@ -104,6 +105,8 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		(mi as GeometryInstance3D).lod_bias = Car.lod
 	# the colour its author gave it, unless one was chosen
 	var color: Color = forced if forced.a > 0.0 else (PAINTS[paint % PAINTS.size()] if paint >= 0 else AS_MADE)
+	if model_id == TRACKER_ID:
+		color = Color(0.018, 0.020, 0.024)
 	paint_color = color
 	var box := AABB()
 	var first := true
@@ -145,12 +148,13 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 			var b2: AABB = Transform3D((wn as Node3D).basis) * _rel_xform(mi, wn) * mi.mesh.get_aabb()
 			wmesh_box = b2 if f2 else wmesh_box.merge(b2)
 			f2 = false
-		radius = maxf(0.25, wmesh_box.size.y / 2.0)
+		# Measured tyre radius from the high-resolution Tracker mesh, independent of trim.
+		radius = 0.324996 if model_id == TRACKER_ID else maxf(0.25, wmesh_box.size.y / 2.0)
 		var centre: Vector3 = _rel_xform(wn, self).origin
 		var vw := VehicleWheel3D.new()
 		var front: bool = centre.z > 0.0
 		vw.use_as_steering = front
-		vw.use_as_traction = true
+		vw.use_as_traction = front if model_id == TRACKER_ID else true
 		vw.wheel_radius = radius
 		# Higher rebound damping arrests the second hop on landing.
 		vw.wheel_rest_length = 0.12
@@ -161,6 +165,12 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		vw.damping_relaxation = 2.35
 		vw.wheel_friction_slip = 2.2 if front else 2.0
 		vw.wheel_roll_influence = 0.04   # small: the body leans in turns but does not tip over
+		if model_id == TRACKER_ID:
+			vw.suspension_stiffness = 90.0
+			vw.suspension_travel = 0.16
+			vw.damping_compression = 2.0
+			vw.damping_relaxation = 2.9
+			vw.wheel_roll_influence = 0.10
 		# the VehicleWheel3D's own origin is the wheel centre (it hangs rest_length below its mount point)
 		# on its springs the car stands as high above its wheels as its author built it
 		vw.transform = Transform3D(FLIP, centre + Vector3(0, vw.wheel_rest_length - SAG, 0))
@@ -241,6 +251,12 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		if spec[1]==model_id:
 			mass=spec[2]
 			break
+	if model_id == TRACKER_ID:
+		mass = 1350.0
+		max_engine = 5100.0
+		top_speed = 50.0
+		max_steer = 0.55
+		center_of_mass = Vector3(0.0, floor_y + 0.52, box.get_center().z * 0.5)
 	# springs strong enough for a lorry's weight as well
 	for w in _wheels:
 		w.suspension_max_force = maxf(w.suspension_max_force, mass * 12.0)
@@ -358,6 +374,8 @@ static func far_mat(paint: Color) -> ShaderMaterial:
 
 ## dusk and dawn: the far copies' lamps glow with the near cars' lamps
 static func far_night(n: float) -> void:
+	for m in _tracker_materials.values():
+		(m as ShaderMaterial).set_shader_parameter("scene_light", lerpf(1.0, 0.16, n))
 	for m in _far_mats.values():
 		(m as ShaderMaterial).set_shader_parameter("night", n)
 
@@ -368,6 +386,8 @@ static var grip_k := 1.0           ## less grip on wet roads (set by Weather)   
 
 ## what the paint of a model looks like when nobody chose another (lab/dynamics.gd keeps it for all of them)
 static func shown_paint(id: String, paint: Color) -> Color:
+	if id == TRACKER_ID:
+		return Color(0.018, 0.020, 0.024)
 	if paint.a > 0.0:
 		return paint
 	for spec in preload("res://lab/dynamics.gd").CARS:
@@ -386,6 +406,22 @@ const DEEP_SHINE := 0.22   ## how much of the sky's gloss is left inside a cabin
 
 ## Lamps, glass and paint; everything else stays exactly as its author made it. The materials are shared between cars
 ## of the same model and colour (fewer GPU state changes). "Body" is plain paint, "Skin_..." paint with a picture on it.
+static var _tracker_materials := {}
+
+
+static func _tracker_surface(tinted: bool) -> ShaderMaterial:
+	if not _tracker_materials.has(tinted):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/tracker_lacquer.gdshader")
+		m.set_shader_parameter("panorama", preload("res://textures/env/city_refl.jpg"))
+		m.set_shader_parameter("tinted_glass", tinted)
+		m.set_shader_parameter("roughness_value", 0.09 if tinted else 0.14)
+		m.set_shader_parameter("reflection_strength", 0.15 if tinted else 0.78)
+		m.set_shader_parameter("scene_light", lerpf(1.0, 0.16, night_k))
+		_tracker_materials[tinted] = m
+	return _tracker_materials[tinted]
+
+
 static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 	var brakes: Array = []
 	var own := {}
@@ -398,6 +434,13 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 				continue
 			var nm := String(mat.resource_name)
 			var painted := nm == "Body" or nm == "Body_Alt"
+			if holder is Car and holder.model_id == TRACKER_ID:
+				if painted or nm == "Glass tinted":
+					m.set_surface_override_material(s, _tracker_surface(nm == "Glass tinted"))
+					continue
+				# Lens plastic and trim stay as authored; avoid a second glass pass.
+				if glassy(nm):
+					continue
 			if nm.begins_with("Lamp_Red"):
 				# tail lamps: this car's own, they brighten when it brakes
 				if not own.has(mat):

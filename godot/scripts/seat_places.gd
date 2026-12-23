@@ -3,6 +3,7 @@ extends RefCounted
 ## the ground, to the left; less than nothing to the left is a right-hand drive car), the height of the hips on the seat, the
 ## roof above the head and how far out the door's skin is. In metres. A car that is not here gets a place worked out from its size.
 const PLACES := {
+	"chevrolet_tracker_redline": [0.53, 0.98, 0.42, 0.59, 1.53, 0.87],
 	"audi_q7_2015": [0.31, 1.09, 0.35, 0.7, 1.6, 1.16],
 	"audi_tt_2014_roadster": [0.25, 0.84, 0.35, 0.45, 1.65, 0.9],
 	"bmw_x4_2014": [0.4, 0.82, 0.33, 0.4, 1.28, 0.79],

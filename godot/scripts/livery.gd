@@ -153,11 +153,27 @@ static func plates(_holder: Node3D, model: Node3D, key: String) -> void:
 	key = key.get_file()
 	if not Mounts.AT.has(key):
 		return
-	var picture := mat("plate_%02d" % (_plate_i % PLATES))
-	_plate_i += 1
+	var tracker := key == Car.TRACKER_ID
+	var picture := mat("plate_tracker_redline" if tracker else "plate_%02d" % (_plate_i % PLATES))
+	if not tracker:
+		_plate_i += 1
 	for i in 2:
 		var at: Array = Mounts.AT[key][i]
 		var front := i == 0
+		if tracker:
+			# Solid 3-D holder with a separate high-res reflective face.
+			var holder := MeshInstance3D.new()
+			holder.name = "TrackerPlateHolderFront" if front else "TrackerPlateHolderRear"
+			holder.layers = CarProbe.CAR_LAYER
+			var box := BoxMesh.new()
+			box.size = Vector3(at[4], at[5], 0.012)
+			holder.mesh = box
+			holder.material_override = _black()
+			holder.transform = plate_at(at, front, 0.005)
+			holder.visibility_range_end = 75.0
+			model.add_child(holder)
+			_panel(model, "plate", Vector2(0.52, 0.112), at, front, 0.012, picture)
+			continue
 		if float(at[5]) > 0.0:
 			_panel(model, "holder|%s|%s" % [at[4], at[5]], Vector2(at[4], at[5]), at, front, -0.0015, _black())
 		_panel(model, "plate", Vector2(0.52, 0.112), at, front, 0.0015, picture)

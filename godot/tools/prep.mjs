@@ -2,7 +2,7 @@ import {trackMap} from "./track-map.mjs";
 /* Copies the web game's assets into godot/assets so Godot can import them.
    Godot cannot read Draco-compressed meshes, so those GLBs are decoded here; everything else is copied as-is.
    The desktop build uses the HD pack wherever one exists. Run: node tools/prep.mjs (from godot/). */
-import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
+import fs from 'node:fs';import {gunzipSync} from 'node:zlib';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {NodeIO,Format} from '@gltf-transform/core';import {ALL_EXTENSIONS,KHRDracoMeshCompression} from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 const G=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),R=path.resolve(G,'..'),OUT=path.join(G,'assets');
@@ -16,6 +16,12 @@ for(const f of list('assets/vehicles/openx'))if(f.endsWith('.glb')){
   const native=path.join(G,'models','vehicles',f);
   jobs.push([fs.existsSync(native)?native:path.join(R,'assets/vehicles/openx',f),path.join(OUT,'vehicles',f)]);
 }
+// Desktop-only Tracker, not part of the browser game's asset fleet. Preserve its original normals and geometry.
+fs.mkdirSync(path.join(OUT,'vehicles'),{recursive:true});
+// Losslessly packed for transport; concatenate and decompress the tested GLB.
+const trackerParts=path.join(G,'models','vehicles','tracker_redline_parts');
+const trackerGzip=Buffer.concat(fs.readdirSync(trackerParts).filter(f=>/^part-\d{2}$/.test(f)).sort().map(f=>fs.readFileSync(path.join(trackerParts,f))));
+fs.writeFileSync(path.join(OUT,'vehicles','chevrolet_tracker_redline.glb'),gunzipSync(trackerGzip));
 for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+f,'people/'+f);
 /* pedestrians: standard-resolution crowd for Compatibility, HD for Forward+ */
 for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);

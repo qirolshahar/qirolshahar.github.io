@@ -143,7 +143,7 @@ func _pt(key: String, t0: int) -> int:
 
 func _ready() -> void:
 	_test_mode = OS.get_cmdline_user_args().has("--selftest") or OS.get_cmdline_user_args().has("--measure") \
-		or OS.get_cmdline_user_args().has("--hitch")
+		or OS.get_cmdline_user_args().has("--hitch") or OS.get_cmdline_user_args().has("--tracker-test")
 	for a in OS.get_cmdline_user_args():
 		_test_mode = _test_mode or a.begins_with("--shots=")
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -352,7 +352,9 @@ func _ready() -> void:
 		if a.begins_with("--shots="):
 			_test_mode = true
 			_shots(a.substr(8))
-	if OS.get_cmdline_user_args().has("--entertest"):
+	if OS.get_cmdline_user_args().has("--tracker-test"):
+		_tracker_test()
+	elif OS.get_cmdline_user_args().has("--entertest"):
 		_test_mode = true
 		_enter_test()
 	elif OS.get_cmdline_user_args().has("--arresttest"):
@@ -1095,7 +1097,9 @@ func _spawn_cars() -> void:
 	var models := Car.todays(CAR_IDS, _light(), _test_mode)
 	for i in count:
 		var s: Array = spots[i]
-		var id: String = models[rng.randi() % models.size()]
+		# The single Tracker is always in the parking spot nearest the start,
+		# never duplicated among the random traffic cars with the same plate.
+		var id: String = Car.TRACKER_ID if i == 0 else models[rng.randi() % models.size()]
 		var c: Car = Car.create(id)
 		if c == null:
 			continue
@@ -6930,3 +6934,59 @@ func _measure_draws() -> void:
 	for r in rows.slice(0, 45):
 		print("DRAWS %4d  %s  x%d" % [r[0], r[1], r[2]])
 	get_tree().quit()
+
+
+## Exercise the same spawn, enter, drive, and exit functions used by the player.
+func _tracker_test() -> void:
+	var tree := get_tree()
+	for i in 120:
+		await tree.physics_frame
+	var tracker: Car = null
+	var count := 0
+	for c in cars:
+		if c.model_id == Car.TRACKER_ID:
+			tracker = c
+			count += 1
+	if tracker == null:
+		push_error("TRACKER TEST missing dedicated car")
+		tree.quit(2)
+		return
+	var distance := tracker.global_position.distance_to(city.spawn_point)
+	var fwd := 0
+	var rear := 0
+	for wheel_node in tracker._wheels:
+		if wheel_node.use_as_traction:
+			fwd += 1
+			if not wheel_node.use_as_steering:
+				rear += 1
+	print("TRACKER TEST count=", count, " spawn distance=", distance, " wheels=", tracker._wheels.size(), " driven=", fwd, " rear driven=", rear)
+	var passed := count == 1 and tracker._wheels.size() == 4 and fwd == 2 and rear == 0
+	hero.global_position = tracker.door_point() + Vector3(0, 0.1, 0)
+	hero.reset_physics_interpolation()
+	await tree.physics_frame
+	_begin_entry()
+	for i in 420:
+		if car == tracker:
+			break
+		await tree.physics_frame
+	print("TRACKER TEST entered=", car == tracker, " phase=", _entry.get("phase", "-"), " door=", tracker._door != null, " actual=", car.model_id if car else "none")
+	passed = passed and car == tracker
+	for i in 75:
+		await tree.physics_frame
+	var p := tracker.global_position
+	Input.action_press("move_fwd")
+	for i in 120:
+		await tree.physics_frame
+	Input.action_release("move_fwd")
+	var moved := tracker.global_position.distance_to(p)
+	print("TRACKER TEST driven distance=", moved, " speed=", tracker.speed_kmh())
+	passed = passed and moved > 1.0
+	# Settle to exercise the normal stationary exit transition.
+	tracker.linear_velocity = Vector3.ZERO
+	tracker.angular_velocity = Vector3.ZERO
+	if car == tracker:
+		_begin_exit()
+	for i in 180:
+		await tree.physics_frame
+	print("TRACKER TEST exited=", car == null, " PASS=", passed and car == null and _exit.is_empty())
+	tree.quit(0 if passed and car == null and _exit.is_empty() else 2)
