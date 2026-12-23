@@ -94,7 +94,7 @@ func follow(car:Node3D,t:float,gone:bool)->void:
 	var v:=Vector3(o[8],o[9],o[10])
 	var speed:=v.length()
 	var turn:Basis=car.pivot.transform.basis
-	var target:=Vector3(o[36],o[37],o[38])+Vector3(0,roof*0.12,0)
+	var target:=Vector3(o[36],o[37],o[38])+car.position+Vector3(0,roof*0.12,0)
 	var apart:=_apart(target)
 	if apart>0.0:target+=(Vector3(mate.last[36],target.y,mate.last[38])-target)*0.5
 	if fresh:
@@ -130,7 +130,7 @@ func follow(car:Node3D,t:float,gone:bool)->void:
 	match view:
 		ROOF:
 			steady=steady.slerp(turn.orthonormalized(),1.0-exp(-t*14.0)).orthonormalized()
-			pos=car.pivot.position+steady*Vector3(-length*0.16,roof+0.34,0)
+			pos=car.position+car.pivot.position+steady*Vector3(-length*0.16,roof+0.34,0)
 			cam.fov=66.0
 			var up:=steady.y
 			cam.look_at_from_position(pos+_shake(),pos+steady*Vector3(1,-0.17,0),up)
@@ -198,7 +198,7 @@ func turntable(car:Node3D,t:float)->void:
 	if car.last.is_empty():return
 	var length:float=car.net[5]
 	var roof:float=car.net[6]
-	look=car.pivot.position+Vector3(0,roof*0.5,0)
+	look=car.position+car.pivot.position+Vector3(0,roof*0.5,0)
 	var apart:=_apart(look)
 	if apart>0.0:look+=(Vector3(mate.last[36],look.y,mate.last[38])-look)*0.5
 	if fresh:

@@ -4,6 +4,7 @@ extends "res://lab/yard.gd"
 ## from the same calls, so nothing is hit that is not there.
 const Solver:=preload("res://lab/live_solver.gd")
 const LiveCar:=preload("res://lab/live_car.gd")
+const Hoist:=preload("res://lab/live_hoist.gd")
 enum Form {BOX,CYL,LOOP,STAIRS}
 enum Kind {FIXED,DRIVEN,SLIDER}
 enum Set {ON,PLACE,V,W,TURN,BELT,SPEED,HOLD,MU,MOST,KIND}
@@ -32,6 +33,24 @@ var orders_i:=PackedInt32Array()   # what the machines do in the next step
 var orders_f:=PackedFloat32Array()
 var field:=PackedFloat32Array()
 var held:=false                    # the crane still holds the car
+var hoist:Node3D
+var hoist_elapsed:=0.0
+var hoist_travel:=0.0
+var hoist_support_height:=0.0
+var hoist_duration:=1.0
+var hoist_release_requested:=false
+var press_rolls:=PackedFloat32Array()
+var press_native:=PackedFloat32Array()
+# Measured peak compression and jam orientation are stored per native
+# replay frame, not recomputed from the raised platen.
+var press_tyre_peak:=PackedFloat32Array()
+var press_rim_peak:=PackedFloat32Array()
+var press_jam:=PackedFloat32Array()
+var press_jam_turn:=PackedFloat32Array()
+var press_jam_still:=PackedFloat32Array()
+var press_jam_settled:=PackedFloat32Array()
+var press_prev_centres:=PackedVector3Array()
+
 var phase:=0
 var clock:=0.0                     # s since the machine's phase began
 var level:=0.0                     # speed or depth of the machine
@@ -45,6 +64,8 @@ var eye_of:=Vector3.ZERO            # where the wave or the whirl is
 var far_end:=0.0                   # of the bridge
 var rocket:=0.0                    # m/s2 the rockets add
 var broken:=0
+var breached_walls:Dictionary={}   # wall index, not individual removable tiles
+var train_impacts:Dictionary={}    # distinct cars with measured train collision
 var home:=Transform3D.IDENTITY
 var steel:Material
 var bright:Material
@@ -527,9 +548,16 @@ func _test_4()->void:   # from a height
 		fence(back,finish)
 		end_wall(back,0.0,"",1.0)
 		far_wall()
-		_tower(Vector3(-15,0,0),h+3.2,Vector2(2.6,2.6))
-		for z in [-0.63,0.63]:box(Vector3(0,h+roof+1.2,z),Vector3(0.04,2.0,0.04),rubber)
-		box(Vector3(-5,h+roof+2.5,0),Vector3(26.0,0.65,1.7),orange)
+		# Lowering keeps the taller real gantry overhead, rather than
+		# putting the suspended specimen above a newly shortened beam.
+		hoist_support_height=maxf(h,float(test.get("hoist_support",h)))
+		walls_high=maxf(walls_high,hoist_support_height+60.0)
+		_tower(Vector3(-15,0,0),hoist_support_height+3.2,Vector2(2.6,2.6))
+		box(Vector3(-5,hoist_support_height+roof+2.5,0),Vector3(26.0,0.65,1.7),orange)
+		hoist=Hoist.new()
+		add_child(hoist)
+		hoist.build(hoist_support_height,roof,float(D.CARS[test.car][4]),LiveCar.wide(solver,test.car))
+		stage_hoist()
 		for i in 7:box(Vector3.UP*(0.011+i*0.002),Vector3(10.0-i*1.4,0.002,10.0-i*1.4),white if i%2 else red)
 		seats.append([test.car,Vector3(0,h+(roof if how==2 else 0.0),0),0.0,0.0,PI if how==2 else 0.0])
 		held=true
@@ -1043,11 +1071,27 @@ func restart(serial:int)->void:
 	clock=0.0
 	level=0.0
 	broken=0
+	breached_walls.clear()
+	train_impacts.clear()
 	result=0.0
 	note=""
 	gauge_text=""
 	awake.fill(0)
 	held=mode==4 and test.fall>0
+	hoist_elapsed=0.0
+	hoist_release_requested=false
+	press_rolls.clear()
+	press_native.clear()
+	press_tyre_peak=PackedFloat32Array([0,0,0,0])
+	press_rim_peak=PackedFloat32Array([0,0,0,0])
+	press_jam=PackedFloat32Array([0,0,0,0])
+	press_jam_still=PackedFloat32Array([0,0,0,0])
+	press_jam_settled=PackedFloat32Array([0,0,0,0])
+	press_prev_centres.clear()
+	press_jam_turn.resize(16)
+	press_jam_turn.fill(0.0)
+	for k in 4:press_jam_turn[4*k+3]=1.0
+	if hoist:hoist.lower.clear()
 	orders_i.clear()
 	orders_f.clear()
 	field.clear()
@@ -1068,6 +1112,18 @@ func restart(serial:int)->void:
 func next(p:int)->void:
 	phase=p
 	clock=0.0
+
+## The native obstacle event carries its shape id. Five independent panels form
+## one numbered wall, so a wide vehicle must not score multiple walls at once.
+func obstacle_broken(id:int)->void:
+	if mode!=0:return
+	var first:int=ids.first
+	if id<first or id>=first+500:return
+	var wall:=floori(float(id-first)/5.0)
+	if breached_walls.has(wall):return
+	breached_walls[wall]=true
+	broken=breached_walls.size()
+	result=broken
 
 ## What the machines do during the coming dt seconds of the solver's time. s: the main car's state.
 func act(s:PackedFloat32Array,dt:float,t:float)->void:
@@ -1096,7 +1152,9 @@ func act(s:PackedFloat32Array,dt:float,t:float)->void:
 			gauge_text="Lenta  %d km/soat"%roundi(level*3.6)
 		3:_press(p,going)
 		4:
-			if held:note="W — ilgakni qo‘yib yuborish"
+			if held:
+				var direction:="Kran ko‘taryapti" if hoist_travel>=0.0 else "Kran tushiryapti"
+				note=("%s · %.1f / %d m"%[direction,hoist_height_now(),int(test.height)]) if hoist_elapsed<hoist_duration else "W — zanjirlarni bo‘shatish"
 			elif ground>1.0 and p.x<goal:note="Chetidan sakrang"
 			else:note=""
 			result=maxf(result,-v.y*3.6)
@@ -1231,6 +1289,26 @@ func _magnet(p:Vector3,v:Vector3)->void:
 			note=""
 			if not under:next(0)
 
+## Count only measured hard-impact events at the locomotive's native collider
+## while it is bearing collision force. An unrelated car/car crash scores
+## nothing. A car can strike the train repeatedly but counts just once.
+func train_impact(e:PackedFloat32Array,state:PackedFloat32Array)->void:
+	var car_id:=int(e[9])
+	if mode!=7 or car_id<0 or car_id>=cars.size() or e[8]<1.1 or train_impacts.has(car_id):return
+	var from:=16+120*int(state[2])
+	for i in int(state[3]):
+		var at:=from+12*i
+		if int(state[at])!=ids.train:continue
+		if state[at+11]<100.0:return
+		# Native shape center at the time of the impact (the locomotive moves -X).
+		var c:=Vector3(state[at+1]+state[at+9]*maxf(0.0,state[1]-e[1]),state[at+2],state[at+3])
+		var p:=Vector3(e[2],e[3],e[4])-c
+		var h:=Vector3(26.0,1.9,1.5)+Vector3.ONE*0.25
+		if absf(p.x)<=h.x and absf(p.y)<=h.y and absf(p.z)<=h.z:
+			train_impacts[car_id]=true
+			result=train_impacts.size()
+		return
+
 func _train(s:PackedFloat32Array,p:Vector3)->void:
 	match phase:
 		0:
@@ -1283,10 +1361,124 @@ func show_mover(o:PackedFloat32Array,at:int)->void:
 	if mode==1 and bellows:bellows.scale.x=maxf(0.06,1.0-o[at+10]/(0.83 if test.padded else 0.56))
 	if mode==3:level=o[at+10]/maxf(0.01,calls[id][1][26])
 
-## What of the scene the solver does not carry: [where the wave or the whirl is, how far the belt has run].
-func scene_now()->PackedFloat32Array:return PackedFloat32Array([eye_of.x,eye_of.z,belt_way])
+## The current displayed height is independent of the native initial
+## height. On a lever change the rebuilt native world is held, and staged
+## from this exact visual height, including a negative (lowering) travel.
+func hoist_height_now()->float:
+	return float(test.height)+cars[0].position.y if held and not cars.is_empty() else float(test.height)
+
+func stage_hoist(from:=INF)->void:
+	if not hoist:return
+	var target:=float(test.height)
+	var start:=target-minf(3.8,maxf(0.0,target-0.35)) if is_inf(from) else clampf(from,0.35,500.0)
+	hoist_travel=target-start
+	var distance:=absf(hoist_travel)
+	# Real metre-by-metre motion, speed-compressed for very tall game rigs.
+	# A 51 m adjustment takes about seven seconds; 500 m stays playable.
+	hoist_duration=maxf(0.8,distance/2.0) if distance<=6.0 else minf(12.0,3.0+sqrt(distance-6.0)*0.62)
+	hoist_elapsed=0.0
+
+## Lift a staged, held specimen up to the exact native initial pose before
+## gravity can run. Early W is queued; release and chain separation occur
+## on the same frame as the solver's first free step.
+func hoist_step(dt:float,release:bool)->void:
+	if not held or not hoist:return
+	hoist_elapsed=minf(hoist_duration,hoist_elapsed+maxf(dt,0.0))
+	hoist_release_requested=hoist_release_requested or release
+	if hoist_elapsed>=hoist_duration and hoist_release_requested:held=false
+
+func press_bottom(state:PackedFloat32Array)->float:
+	var start:=16+120*int(state[2]) if state.size()>16 else 0
+	if start>0:
+		for n in int(state[3]):
+			var at:=start+12*n
+			if int(state[at])==ids.press:return float(follow[ids.press][1].origin.y)-state[at+10]
+	return rig.position.y
+
+## The stored scene record includes the physical press constraint and
+## display phase for deterministic replay/exports, plus staged hoist pose.
+func scene_now(state:=PackedFloat32Array())->PackedFloat32Array:
+	var scene:=PackedFloat32Array([eye_of.x,eye_of.z,belt_way])
+	if mode==4 and hoist:
+		var k:=smoothstep(0.0,1.0,hoist_elapsed/hoist_duration)
+		scene.append(-hoist_travel*(1.0-k) if held else 0.0)
+		scene.append(1.0 if held else 0.0)
+	elif mode==3 and not cars.is_empty() and cars[0].last.size()>=120:
+		var car:=cars[0]
+		var bottom:=press_bottom(state)
+		scene.append(bottom)
+		for k in 4:
+			var raw:=car.native_roll(k)
+			var b:=40+18*k
+			var pinched:=car.press_pinched(k,bottom,goal)
+			var radius_:float=car.net[11+5*k]
+			var o:=car.last
+			var centre:=Vector3(o[b],o[b+1],o[b+2])
+			var dt:=state[0] if not state.is_empty() else 0.0
+			if press_prev_centres.size()<=k:press_prev_centres.append(centre)
+			var movement:=centre.distance_to(press_prev_centres[k])/maxf(dt,0.0001)
+			press_prev_centres[k]=centre
+			var axle:=Basis(car.spin(o,b+3)).z
+			if pinched:
+				# Actual opposing-face clearance, not a fixed animation.
+				# Record the original rubber envelope and metal-core envelope
+				# independently, even when the native rim dent starts small.
+				var radial:=sqrt(maxf(0.0,1.0-axle.y*axle.y))
+				var tyre_v:=radius_*radial+car.net[12+5*k]*absf(axle.y)
+				var rim_v:=radius_*0.76*radial+car.net[12+5*k]*0.73*absf(axle.y)
+				var available:=maxf(0.0,bottom*0.5)
+				press_tyre_peak[k]=maxf(press_tyre_peak[k],clampf(tyre_v-available,0.0,radius_*0.60))
+				press_rim_peak[k]=maxf(press_rim_peak[k],clampf(rim_v-available,0.0,radius_*0.38))
+			var damaged:=o[b+8]>0.5 or o[b+9]>0.018
+			var severe:=damaged and press_tyre_peak[k]>radius_*0.16 and (o[b+8]>1.5 or o[b+7]<0.5 or o[b+9]>0.018)
+			if press_rolls.size()<=k:
+				press_rolls.append(raw)
+				press_native.append(raw)
+			elif not pinched and press_jam[k]<0.5 and not severe:
+				press_rolls[k]+=wrapf(raw-press_native[k],-PI,PI)
+			if severe or press_jam[k]>0.5:
+				# Physically damaged pinned wheels retain their visible
+				# axial phase. Transport the world-space orientation along
+				# the solver's actual axle direction without adding roll.
+				var q:Quaternion
+				if press_jam[k]<0.5:
+					q=car.press_display_basis(k,press_rolls[k]).get_rotation_quaternion()
+				else:
+					var prev:=Quaternion(press_jam_turn[k*4],press_jam_turn[k*4+1],press_jam_turn[k*4+2],press_jam_turn[k*4+3]).normalized()
+					var before:Vector3=Basis(prev).z
+					# The native detached wheel may keep wobbling around
+					# its axle carrier long after it has come to rest.
+					# Let real displacement/tilt settle first; then the
+					# wreck's visible orientation must stay fixed.
+					if bottom>radius_*2.0+0.15 and centre.y<radius_*1.4 and movement<0.20 and (o[b+16]>0.5 or o[b+7]<0.5):
+						press_jam_still[k]+=dt
+					else:press_jam_still[k]=0.0
+					if press_jam_still[k]>0.12:press_jam_settled[k]=1.0
+					# A genuine new displacement can overturn a settled
+					# wheel; ordinary negligible post-press jitter cannot.
+					if movement>0.65:press_jam_settled[k]=0.0
+					q=prev if press_jam_settled[k]>0.5 else (Quaternion(before,axle)*prev).normalized()
+				press_jam[k]=1.0
+				press_jam_turn[k*4]=q.x
+				press_jam_turn[k*4+1]=q.y
+				press_jam_turn[k*4+2]=q.z
+				press_jam_turn[k*4+3]=q.w
+			press_native[k]=raw
+		scene.append_array(press_rolls)
+		scene.append_array(press_tyre_peak)
+		scene.append_array(press_rim_peak)
+		scene.append_array(press_jam_turn)
+		scene.append_array(press_jam)
+		scene.append_array(press_jam_settled)
+	return scene
 
 func show_scene(t:float,scene:PackedFloat32Array)->void:
+	if mode==3 and scene.size()>=8 and not cars.is_empty():
+		cars[0].show_press(scene[3],goal,scene.slice(4,8),scene.slice(8,12),scene.slice(12,16),scene.slice(16,32),scene.slice(32,36),scene.slice(36,40))
+	if mode==4 and hoist and scene.size()>=5 and not cars.is_empty():
+		if hoist.lower.size()!=4:hoist.bind(cars[0])
+		cars[0].position=Vector3.UP*scene[3]
+		hoist.pose(scene[3],scene[4]>0.5,t)
 	for i in hammers.size():hammers[i].rotation.x=_swing(i,t)
 	if mode==2:
 		belt_look.set_shader_parameter("shift",scene[2])
@@ -1321,12 +1513,32 @@ func floor_at(x:float,_z:float,y:float)->float:
 		10:      # the eye stays above the water while the car floats on it, and goes under with it
 			var top_of:=under(Vector3(x,0,0))
 			return top_of if top_of>0.0 and under(cars[0].pivot.position)<1.5 else 0.0
-		5:return -42.0 if x>goal-1.0 and x<far_end+1.0 and y<-1.2 else 0.0
+		5:return _bridge_floor(x,_z,y)
 		7:return ground
 		8:return ground if x<goal else maxf(0.0,ground-(floorf((x-goal)/D.STEP_X)+1.0)*D.STEP_H)
 		13,17:return (x-goal)*D.RAMP if x>goal and x<goal+22.0 and absf(_z)<4.4 and y>(x-goal)*D.RAMP-1.0 else 0.0
 		14:return clampf((x-goal)*D.SLOPE,0.0,210.0*D.SLOPE)
 	return 0.0
+
+## Locate the actual moving bridge deck rather than an imaginary level road.
+## Debris may fall through an open gap; only a visible slab below it can catch it.
+func _bridge_floor(x:float,z:float,y:float)->float:
+	if x<goal or x>=far_end:return 0.0
+	var support:=-42.0
+	var i:=floori((x-goal)/6.0)
+	for k in range(maxi(0,i-1),mini(ids.n,i+2)):
+		var slab:Node3D=follow[ids.first+k][0]
+		if not slab.visible:continue
+		var xf:=slab.transform
+		var n:=xf.basis.y.normalized()
+		if n.y<0.12:continue
+		var top:=xf*Vector3(0,0.33,0)
+		var h:=top.y-(n.x*(x-top.x)+n.z*(z-top.z))/n.y
+		if h>y+0.15:continue
+		var local:=xf.affine_inverse()*Vector3(x,h,z)
+		if absf(local.x)<=2.985 and absf(local.z)<=half+0.2:
+			support=maxf(support,h)
+	return support
 
 ## Below this height what flies is stopped by the walls of the road.
 func wall_top()->float:return walls_high if mode in [4,8,14] else ground+2.7
@@ -1372,13 +1584,13 @@ func shade_under(car:LiveCar,braking:bool)->void:
 	if o.is_empty():return
 	car.stop_lights(braking)
 	var hubs:=PackedVector3Array()
-	for k in 4:hubs.append(Vector3(o[40+18*k],o[41+18*k]-car.net[8+5*k+3],o[42+18*k]))
+	for k in 4:hubs.append(car.position+Vector3(o[40+18*k],o[41+18*k]-car.net[8+5*k+3],o[42+18*k]))
 	for m in [road,frost]:
 		if m==null:continue
 		m.set_shader_parameter("hub_points",hubs)
 		m.set_shader_parameter("car_yaw",car.pivot.transform.basis.get_euler().y)
-		m.set_shader_parameter("car_center",Vector3(o[36],o[2],o[38]))
-		var wreck:=car.pivot.transform*car.whole
+		m.set_shader_parameter("car_center",car.position+Vector3(o[36],o[2],o[38]))
+		var wreck:=car.transform*(car.pivot.transform*car.whole)
 		var centre:=wreck.get_center()
 		centre.y=wreck.position.y
 		m.set_shader_parameter("body_center",centre)

@@ -20,6 +20,16 @@ var whole:=AABB()                 # of what still holds together
 var depth:=PackedFloat32Array([0,0,0,0])      # how far it was driven in, m: front, rear, side (left below zero), top
 var shown_bent:=false
 var model_id:=0
+# Visual press constraint is derived from the solver's wheel center, axle,
+# contact load, puncture and permanent rim dent. No invented detach events.
+var press_contact:=PackedFloat32Array([0,0,0,0])
+var press_visible_roll:=PackedFloat32Array([0,0,0,0])
+var press_residual_tyre:=PackedFloat32Array([0,0,0,0])
+var press_residual_rim:=PackedFloat32Array([0,0,0,0])
+var press_jammed:=PackedFloat32Array([0,0,0,0])
+var press_settled:=PackedFloat32Array([0,0,0,0])
+var press_display_turn:=PackedFloat32Array()
+
 # CPU mirror of the solver's node texture for effects. No extra simulation:
 # the visible skin and the emission sources read the same deformation.
 var _effect_bytes:=PackedByteArray()
@@ -256,6 +266,7 @@ func _rims()->void:
 				mat.set_shader_parameter("to_hub",xf)
 				mat.set_shader_parameter("from_hub",xf.affine_inverse())
 				mat.set_shader_parameter("radius",net[8+5*k+3])
+				mat.set_shader_parameter("half_width",net[8+5*k+4])
 				m.set_surface_override_material(i,mat)
 				mats.append(mat)
 		var home:=Vector3(net[8+5*k],net[8+5*k+1],net[8+5*k+2])
@@ -372,6 +383,102 @@ func show_state(o:PackedFloat32Array,at:int)->void:
 			mat.set_shader_parameter("dent_side",Vector3(o[b+10],o[b+11],o[b+12]))
 			mat.set_shader_parameter("road",plane)
 	last=o.slice(at,at+120)
+
+## Native axle roll angle in the car's carrier frame. Replay stores the
+## restrained display phase while the wheel is pinched; tilt still follows
+## the actual solver and an untrapped wheel retains its native rotation.
+func native_roll(k:int)->float:
+	var b:=40+18*k
+	var q:Quaternion=(pivot.transform.basis.inverse()*Basis(spin(last,b+3))).get_rotation_quaternion()
+	return 2.0*atan2(q.z,q.w)
+
+func press_display_basis(k:int,visible:float)->Basis:
+	var b:=40+18*k
+	var turn:=Basis(spin(last,b+3))
+	var q:Quaternion=(pivot.transform.basis.inverse()*turn).get_rotation_quaternion()
+	var rolled:=Quaternion(0,0,q.z,q.w).normalized() if q.z*q.z+q.w*q.w>1e-4 else Quaternion.IDENTITY
+	return pivot.transform.basis*Basis(q*rolled.inverse())*Basis(Quaternion(Vector3.BACK,visible))
+
+func press_pinched(k:int,bottom:float,goal:float)->bool:
+	var b:=40+18*k
+	var c:=Vector3(last[b],last[b+1],last[b+2])
+	var axle:=Basis(spin(last,b+3)).z
+	var r:=net[8+5*k+3]
+	var hw:=net[8+5*k+4]
+	var vertical:=r*sqrt(maxf(0.0,1.0-axle.y*axle.y))+hw*absf(axle.y)
+	var inside:=absf(c.x-goal)<3.28 and absf(c.z)<2.24
+	# Both faces must constrain the tyre. A detached wheel that rolls away
+	# from the press is not frozen or squeezed by a fictitious plate.
+	return inside and c.y<vertical+0.055 and bottom-c.y<vertical+0.045
+
+func show_press(bottom:float,goal:float,rolls:PackedFloat32Array,tyre_peak:=PackedFloat32Array(),rim_peak:=PackedFloat32Array(),jam_turn:=PackedFloat32Array(),jam:=PackedFloat32Array(),settled:=PackedFloat32Array())->void:
+	if last.size()<120:return
+	press_display_turn.resize(16)
+	for r in rims:
+		var k:int=r[1]
+		var b:=40+18*k
+		var radius_:float=net[8+5*k+3]
+		var centre:=Vector3(last[b],last[b+1],last[b+2])
+		var axle:=Basis(spin(last,b+3)).z
+		var inside:=absf(centre.x-goal)<3.28 and absf(centre.z)<2.24
+		var pinched:=press_pinched(k,bottom,goal)
+		var flat:=last[b+8]>0.5
+		var native:=native_roll(k)
+		var visible:=rolls[k] if rolls.size()==4 else native
+		var adjust:=native-visible
+		var jammed:=jam.size()==4 and jam[k]>0.5 and jam_turn.size()==16
+		var shown_basis:=press_display_basis(k,visible)
+		if jammed:
+			shown_basis=Basis(Quaternion(jam_turn[k*4],jam_turn[k*4+1],jam_turn[k*4+2],jam_turn[k*4+3]).normalized())
+			# Detached jammed rim does not inherit a rotating body fit
+			# frame. Its native axle tilt and centre still move.
+			(r[0] as Node3D).basis=shown_basis
+			(r[4] as Node3D).basis=Basis.IDENTITY
+		else:
+			(r[4] as Node3D).basis=Basis(Quaternion(Vector3.BACK,visible))
+		var q:=shown_basis.get_rotation_quaternion()
+		press_display_turn[k*4]=q.x
+		press_display_turn[k*4+1]=q.y
+		press_display_turn[k*4+2]=q.z
+		press_display_turn[k*4+3]=q.w
+		press_jammed[k]=1.0 if jammed else 0.0
+		press_settled[k]=settled[k] if settled.size()==4 else 0.0
+		if jammed:axle=shown_basis.z
+		press_contact[k]=1.0 if pinched else 0.0
+		press_visible_roll[k]=visible
+		var load_:float=last[b+13]
+		# The normal static contact already exists in the solver. Use the
+		# excess measured load to spread rubber, capped at 1/5 of radius.
+		var rest:=net[4]*9.80665/4.0
+		var bulk:=clampf((load_-rest*1.25)/maxf(rest*10.0,1.0),0.0,1.0)
+		var squash:=0.055 if flat else 0.0
+		if pinched:squash=maxf(squash,0.025+radius_*0.14*bulk)
+		# Residual shape exists only when actual native puncture or rim
+		# damage accompanies the measured opposing-face compression.
+		var tyre_res:=tyre_peak[k] if tyre_peak.size()==4 and (flat or last[b+9]>0.018) else 0.0
+		var rim_res:=rim_peak[k] if rim_peak.size()==4 and (last[b+8]>1.5 or last[b+9]>0.018) else 0.0
+		press_residual_tyre[k]=tyre_res
+		press_residual_rim[k]=rim_res
+		var radial:=sqrt(maxf(0.0,1.0-axle.y*axle.y))
+		var remaining:=maxf(radius_*0.32,radius_-maxf(tyre_res,last[b+9]+(0.055 if flat else 0.0)))
+		var visible_extent:=remaining*radial+net[12+5*k]*absf(axle.y)
+		var settle:=clampf(centre.y-visible_extent,0.0,0.12) if jammed and last[b+16]>0.5 else 0.0
+		var base_dent:=Vector3(last[b+10],last[b+11],last[b+12])
+		var dent_dir:=base_dent if jammed else Basis(Quaternion(Vector3.BACK,adjust))*base_dent
+		for mat in r[2]:
+			mat.set_shader_parameter("dent_side",dent_dir)
+			mat.set_shader_parameter("press_active",true)
+			mat.set_shader_parameter("press_center",centre)
+			mat.set_shader_parameter("press_axle",axle)
+			mat.set_shader_parameter("press_ceiling",bottom if inside and centre.y<bottom+0.05 and centre.y<radius_*1.6 else 1000.0)
+			mat.set_shader_parameter("press_floor",0.0)
+			mat.set_shader_parameter("tyre_collapse",squash)
+			mat.set_shader_parameter("tyre_both",last[b+8]>1.5 or pinched)
+			mat.set_shader_parameter("press_load",bulk)
+			mat.set_shader_parameter("press_residual_tyre",tyre_res)
+			mat.set_shader_parameter("press_residual_rim",rim_res)
+			mat.set_shader_parameter("press_settle",settle)
+
 
 func stop_lights(on:bool)->void:
 	if on==_stopping:return

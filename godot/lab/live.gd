@@ -109,18 +109,24 @@ func _work()->void:
 func _begin(dt:float,budget:float)->void:
 	var p:=main()
 	yard.act(p,dt,time)
-	if held():
+	if held(dt):
 		_ask=PackedFloat32Array()
 		return
 	if yard.orders_i.size()>0:solver.run(Solver.SHAPE_SET,yard.orders_f,yard.orders_i)
 	if yard.field.size()>0:solver.run(Solver.FIELD,yard.field,Solver.NO_INTS)
 	for k in yard.cars.size():
 		var mine:bool=k==0 or yard.pair
-		solver.run(Solver.CONTROL,PackedFloat32Array([gas,brake,steer,hand,boost] if mine else [0,0.0,0,0.15,0]),PackedInt32Array([k]))
+		var controls:=PackedFloat32Array([gas,brake,steer,hand,boost] if mine else [0,0.0,0,0.15,0])
+		# An engaged stationary press holds the specimen's controls, not
+		# a powered burnout under the plate. Free driving before/after
+		# the press is unchanged.
+		if mine and yard.mode==3 and yard.phase in [1,2] and absf(p[36]-yard.goal)<2.0 and Vector3(p[8],p[9],p[10]).length()<1.5:
+			controls=PackedFloat32Array([0,0,0,1,0])
+		solver.run(Solver.CONTROL,controls,PackedInt32Array([k]))
 	_ask=PackedFloat32Array([dt,budget])
 
-func held()->bool:
-	if yard.held and gas>0.5:yard.held=false
+func held(dt:=0.0)->bool:
+	if yard.held:yard.hoist_step(dt,gas>0.5)
 	return yard.held
 
 ## One picture further: takes what the solver has finished and gives it the next piece. t: s since the last picture.
@@ -134,13 +140,16 @@ func frame(t:float,dreamy:bool)->Dictionary:
 	var k:=0.14 if dreamy else (0.30 if slow>0.0 else 1.0)
 	_begin(minf(t,0.05)*k,clampf(t*0.80,0.008,0.024))
 	if _ask.size()>0:_task=WorkerThreadPool.add_task(_work,true,"crash")
+	elif yard.held:got=_keep([],0.0)
 	return got
 
 ## The same without the clock and in one thread: for the tests.
 func advance(dt:float)->Dictionary:
 	_wait()
 	_begin(dt,0.0)
-	if _ask.size()==0:return {}
+	if _ask.size()==0:
+		real+=dt
+		return _keep([],0.0) if yard.held else {}
 	_work()
 	real+=dt
 	rest+=dt
@@ -170,6 +179,7 @@ func _events()->Array:
 		var e:=state.slice(at+10*i,at+10*i+10)
 		var kind:=int(e[0])
 		if kind==1 and int(e[9])<yard.cars.size():
+			if yard.mode==7:yard.train_impact(e,state)
 			if e[8]>5.0 and rest>1.5:slow=0.5
 			if e[8]>2.0:
 				rest=0.0
@@ -179,7 +189,7 @@ func _events()->Array:
 				if e[8]>w.get("v",0.0):
 					w.v=e[8]
 					w.t=e[1]
-		if kind==5:yard.broken+=1
+		if kind==5:yard.obstacle_broken(int(e[9]))
 		for row in fx.event(e,yard.cars):
 			if row.size()==3 and shots.size()<7:shots.append(row)
 		var who:=int(e[9])
@@ -214,8 +224,8 @@ func say(text:String,who:=0)->void:
 
 func _keep(shots:Array,done:float)->Dictionary:
 	var sound:=_voice(shots,done)
-	var f:={t=time,real_t=real,slow=slow,state=state,nets=nets.duplicate(),scene=yard.scene_now(),voice=sound,shots=shots,note=yard.note,result=yard.result,news=news.size(),gauge=yard.gauge_text}
-	if done>0.0 or frames.is_empty():
+	var f:={t=time,real_t=real,slow=slow,state=state,nets=nets.duplicate(),scene=yard.scene_now(state),voice=sound,shots=shots,note=yard.note,result=yard.result,news=news.size(),gauge=yard.gauge_text}
+	if done>0.0 or frames.is_empty() or yard.held:
 		frames.append(f)
 		for k in nets.size():
 			if frames.size()<2 or frames[-2].nets[k][1]!=nets[k][1]:weight+=nets[k][0].size()*4

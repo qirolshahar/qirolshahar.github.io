@@ -6,6 +6,11 @@ const Solver:=preload("res://lab/live_solver.gd")
 const LiveYard:=preload("res://lab/live_yard.gd")
 const Session:=preload("res://lab/live.gd")
 const Eye:=preload("res://lab/live_eye.gd")
+const Menu:=preload("res://lab/live_menu.gd")
+var card_menu:PanelContainer
+var launching_cards:=false
+const LiftControl:=preload("res://lab/live_lift_control.gd")
+var lift_control:PanelContainer
 const HINTS:=[
 	"100 ta yengil devor yo‘lni to‘liq yopgan. Tezlik oling va nechtasini yorib o‘tishingizni ko‘ring.",
 	"Uzun yo‘l oxirida beton devor. O‘zingiz haydab urasiz: to‘g‘ri, burchak bilan yoki yonboshlab — qayeridan ursangiz, o‘sha joyi eziladi.",
@@ -78,6 +83,13 @@ func _ui()->void:
 	wait_text.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	wait_text.grow_horizontal=Control.GROW_DIRECTION_BOTH
 	cover.hide()
+	if not shot_mode:
+		card_menu=Menu.new()
+		root.add_child(card_menu)
+		card_menu.build(self)
+		lift_control=LiftControl.new()
+		root.add_child(lift_control)
+		lift_control.build(self)
 
 func _speed_label()->void:
 	var name_:="Lenta tezligi" if selected==2 else ("Poyezd tezligi" if selected==7 else ("To‘lqin tezligi" if selected==10 else ("G‘ildirak tezligi" if selected==16 else "Eng katta tezlik")))
@@ -91,6 +103,8 @@ func _record_label()->void:
 	record.text="Shaxsiy rekord    "+str(board.get_value("records",last_key,"—"))
 
 ## The place is built anew only when something about it changes; otherwise the same road starts from the beginning.
+var _hoist_from:=INF
+var _hoist_support:=0.0
 func _reset_sim()->void:
 	var other:=compare_car if _is_comparison() else -1
 	var pace:=speed
@@ -106,9 +120,11 @@ func _reset_sim()->void:
 		place=LiveYard.new()
 		yard=place
 		view.add_child(place)
-		var ok:=place.make(solver,{car=car,mode=selected,top=pace/3.6,height=height_m,fall=fall,world=world,number=number,row=rail_models,ice=grip/1000.0,payload=payload,padded=padded and other<0,pole=0 if other>=0 else pole,other=other})
+		var ok:=place.make(solver,{car=car,mode=selected,top=pace/3.6,height=height_m,fall=fall,world=world,number=number,row=rail_models,ice=grip/1000.0,payload=payload,padded=padded and other<0,pole=0 if other>=0 else pole,other=other,hoist_support=_hoist_support})
 		if not ok:push_error("live range: a car would not load")
 		session.open(solver,place)
+		if is_instance_valid(lift_control) and selected==4 and fall>0:lift_control.install(place)
+	if place.hoist:place.stage_hoist(_hoist_from)
 	session.restart()
 	eye.reset(place)
 	eye.portrait=portrait
@@ -131,10 +147,20 @@ func _setup()->void:
 	slider.max_value=300 if selected in [7,10,16] else (60 if selected==6 else 1000)
 	speed=mini(speed,int(slider.max_value))
 	eye.fresh=true
+	if is_instance_valid(lift_control):lift_control.hide()
+	if is_instance_valid(card_menu) and not launching_cards:
+		panel.hide()
+		card_menu.open()
+
+func launch_from_cards()->void:
+	launching_cards=true
+	_run()
+	launching_cards=false
 
 func _run()->void:
 	if exporting:return
 	_store()
+	if is_instance_valid(card_menu):card_menu.hide()
 	var fresh:=state==State.SETUP
 	if fresh and not shot_mode and DisplayServer.get_name()!="headless":
 		cover.show()
@@ -142,8 +168,50 @@ func _run()->void:
 	compare_same=true
 	super._run()
 	cover.hide()
+	if is_instance_valid(lift_control):
+		lift_control.position=Vector2(maxf(12,root.size.x-290),84)
+		lift_control.reset_height()
 	camera=0
 	banner.text="W / S  Gaz, tormoz     A / D  Rul     Space  Drift     Shift  Nitro     Q  Sekin     Sichqoncha  Kamera"
+
+func adjust_hoist_height(value:int)->void:
+	if selected!=4 or fall==0 or state!=State.LIVE or not is_instance_valid(place) or not place.held:return
+	value=clampi(value,1,500)
+	if value==height_m:return
+	_hoist_from=place.hoist_height_now()
+	_hoist_support=maxf(place.hoist_support_height,maxf(_hoist_from,float(value)))
+	var queued:bool=place.hoist_release_requested
+	var previous_view:int=eye.view
+	var previous_yaw:float=eye.yaw
+	var previous_pitch:float=eye.pitch
+	var previous_zoom:float=eye.zoom
+	var previous_pan:Vector3=eye.pan
+	var previous_look:Vector3=eye.look
+	var previous_heading:float=eye.heading
+	var previous_held:bool=eye.held
+	height_m=value
+	_record_label()
+	_reset_sim()
+	_hoist_from=INF
+	_hoist_support=0.0
+	place.hoist_release_requested=queued
+	eye.view=previous_view
+	eye.yaw=previous_yaw
+	eye.pitch=previous_pitch
+	eye.zoom=previous_zoom
+	eye.pan=previous_pan
+	eye.look=previous_look
+	eye.heading=previous_heading
+	eye.held=previous_held
+	eye.fresh=false
+	eye.follow(place.cars[0],0.0,false)
+	_draw_frame(history[0])
+
+func release_hoist()->void:
+	if selected!=4 or fall==0 or state!=State.LIVE or not is_instance_valid(place) or not place.held:return
+	if "hoist_release_requested" in place:
+		place.hoist_release_requested=true
+	else:place.held=false
 
 func _exit_tree()->void:session.close()
 
@@ -191,6 +259,9 @@ func pressed(a:int,b:int=KEY_NONE)->bool:
 
 func _process(dt:float)->void:
 	if shot_mode or exporting or not is_instance_valid(place):return
+	if is_instance_valid(lift_control):
+		lift_control.position=Vector2(maxf(12,root.size.x-lift_control.size.x-12),84)
+		lift_control.sync()
 	_ease(dt)
 	var t:=minf(dt,0.1)
 	if state==State.SETUP:
@@ -206,7 +277,7 @@ func _process(dt:float)->void:
 		_draw_frame(session.frames[cursor])
 		eye.follow(place.cars[0],0.0 if paused else t,true)
 		return
-	session.gas=float(pressed(KEY_W,KEY_UP))
+	session.gas=float(pressed(KEY_W,KEY_UP)) if not (is_instance_valid(lift_control) and lift_control.visible and lift_control.target.get_line_edit().has_focus()) else 0.0
 	session.brake=float(pressed(KEY_S,KEY_DOWN))
 	session.steer=float(pressed(KEY_D,KEY_RIGHT))-float(pressed(KEY_A,KEY_LEFT))
 	session.hand=float(pressed(KEY_SPACE))
@@ -216,6 +287,7 @@ func _process(dt:float)->void:
 	var hit:bool=session.rest<t*1.5
 	if hit:eye.jolt=minf(1.0,eye.jolt+0.35+float(session.worst.get("v",0.0))*0.02)
 	eye.follow(place.cars[0],t*clampf(session.lag,0.1,1.0)*(0.14 if dreamy else (0.30 if session.slow>0.0 else 1.0)),session.hits>0)
+	if is_instance_valid(lift_control):lift_control.frame_camera()
 	calm_for=calm_for+t if session.calm() and session.hits>0 else 0.0
 	if calm_for>0.5:report.text=session.verdict()+"\nKamerani aylantirib ko‘ring   ·   T  Takror   ·   R  Qaytadan"
 	elif not session.calm():report.text=""
@@ -255,7 +327,7 @@ func _draw_frame(f:Dictionary,preview:=false)->void:
 	lens.set_shader_parameter("smear",Vector2.ZERO)
 	lens.set_shader_parameter("focus",0.0)
 	badge.text="QIROL   /   TEST     %02d"%(selected+1)
-	vehicle_text.text=D.CARS[car][0]+"    ·    "+D.NAMES[selected]
+	vehicle_text.text=D.CARS[car][0]+"    ·    "+("Balandlikdan tashlash" if selected==4 else D.NAMES[selected])
 	if _is_comparison():vehicle_text.text="A  %s   /   B  %s"%[D.CARS[car][0],D.CARS[compare_car][0]]
 	metric.text="%03d  km/soat"%roundi(kmh)
 	gauge.size=Vector2(gauge_bg.size.x*clampf(kmh/maxf(speed,1),0,1),gauge_bg.size.y)
@@ -311,7 +383,19 @@ func _replay()->void:
 
 func _input(e:InputEvent)->void:
 	if shot_mode or not is_instance_valid(place):return
+	if is_instance_valid(card_menu) and card_menu.visible:
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+			card_menu.go_back()
+			get_viewport().set_input_as_handled()
+		return
 	if e is InputEventMouseButton and not exporting:
+		if is_instance_valid(lift_control) and lift_control.visible:
+			if lift_control.get_global_rect().has_point(e.position):
+				pointer=0
+				return
+			if e.pressed and e.button_index==MOUSE_BUTTON_LEFT and lift_control.click_world(e.position):
+				get_viewport().set_input_as_handled()
+				return
 		var over:=picture.get_global_rect().has_point(e.position) and not (state==State.SETUP and panel.get_global_rect().has_point(e.position))
 		if e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE]:
 			if not e.pressed:pointer=0
@@ -323,6 +407,7 @@ func _input(e:InputEvent)->void:
 		else:eye.drag(e.relative)
 	if e is InputEventMagnifyGesture:eye.closer(1.0/maxf(0.2,e.factor))
 	if not e is InputEventKey:return
+	if is_instance_valid(lift_control) and lift_control.visible and lift_control.target.get_line_edit().has_focus() and e.keycode!=KEY_ESCAPE:return
 	if exporting:
 		if e.pressed and e.keycode==KEY_ESCAPE:cancel=true
 		get_viewport().set_input_as_handled()
