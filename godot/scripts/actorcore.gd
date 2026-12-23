@@ -10,6 +10,9 @@ var dst: Skeleton3D
 var src: Skeleton3D
 var ap: AnimationPlayer
 var links := []
+var locomotion_links := []
+var visible_feet: FootLock
+var legacy_locomotion := OS.get_environment("QS_LOCOMOTION_LEGACY") == "1"
 var hip := -1
 var src_hip := -1
 var current := ""
@@ -37,9 +40,14 @@ func _shot(_pos: Vector3) -> void:
 func _bind() -> void:
 	source_model=hero.model
 	skin=null
+	dst=null
+	src=null
+	ap=null
 	extra=null
 	current=""
 	links.clear()
+	locomotion_links.clear()
+	visible_feet=null
 	previous.clear()
 	if hero.look!="rb_m10" or not ResourceLoader.exists(FILE): return
 	var scene := load(FILE) as PackedScene
@@ -50,12 +58,14 @@ func _bind() -> void:
 	var players := body.find_children("*","AnimationPlayer",true,false)
 	if not src or not dst or players.is_empty():
 		body.free()
+		dst=null
 		return
 	ap=players[0]
 	ap.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	for n in ["Walk","WalkIn","WalkOut","Idle","ArmedRun","RunIn","RunOut","Shoot","Side","Dual","Blast","Cover"]:
 		if not ap.has_animation(n):
 			body.free()
+			dst=null
 			return
 	var old := hero.model.find_children("*","MeshInstance3D",true,false)
 	skin=body
@@ -75,6 +85,7 @@ func _bind() -> void:
 		var p: String=side.left(1)+"_"
 		for pair in [["Shoulder","Clavicle"],["Arm","Upperarm"],["ForeArm","Forearm"],["Hand","Hand"],["UpLeg","Thigh"],["Leg","Calf"],["Foot","Foot"],["ToeBase","ToeBase"]]:
 			_pair(side+pair[0],p+pair[1],(1 if side=="Left" else -1) if pair[0] in ["Arm","ForeArm","Hand"] else 0)
+	visible_feet=FootLock.new(dst, true)
 	grip=[_grip("R"),_grip("L")]
 	_pose("Idle",0.0,0.0)
 
@@ -83,12 +94,18 @@ func _pair(a:String,b:String,arm:int=0) -> void:
 	var j:=dst.find_bone("CC_Base_"+b)
 	if i<0 or j<0: return
 	var r:Basis=(hero.model.global_transform.affine_inverse()*src.global_transform*src.get_bone_global_rest(i)).basis.orthonormalized()
+	var rest_r:=r
 	if arm:
 		r=Basis(Quaternion(r.x,Vector3.RIGHT*arm))*r
 	elif a in ["Hips","Spine","Spine1","Spine2","Neck","Head"]:
 		r=Basis(Vector3.UP,Vector3.BACK,Vector3.RIGHT)
 	var d:=dst.get_bone_global_rest(j).basis.orthonormalized()
 	links.append([i,j,r.inverse()*d])
+	# The old fixed torso basis adds the source rig's own bent bind pose to the
+	# ActorCore torso. Neutralize that pose only for locomotion; keep the limb
+	# reference (A-to-T correction) and all special action mappings unchanged.
+	var canonical:=rest_r if a in ["Hips","Spine","Spine1","Spine2","Neck","Head"] else r
+	locomotion_links.append([i,j,canonical.inverse()*d])
 
 func _grip(side:String) -> Transform3D:
 	var p:="CC_Base_"+side+"_"
@@ -110,7 +127,122 @@ func _follow() -> void:
 		var rot:Basis=parent.inverse()*world.orthonormalized()*link[2]
 		dst.set_bone_pose_rotation(j,rot.orthonormalized().get_rotation_quaternion())
 
+func _follow_locomotion(speed:float) -> void:
+	dst.reset_bone_poses()
+	var rel:=dst.global_transform.affine_inverse()*src.global_transform
+	var target:=rel*src.get_bone_global_pose(src_hip).origin
+	var parent:=dst.get_bone_parent(hip)
+	if parent>=0:target=dst.get_bone_global_pose(parent).affine_inverse()*target
+	dst.set_bone_pose_position(hip,target)
+	for link in locomotion_links:
+		var j:int=link[1]
+		var p:=dst.get_bone_parent(j)
+		var frame:=dst.get_bone_global_pose(p).basis.orthonormalized() if p>=0 else Basis.IDENTITY
+		var world:Basis=(rel.basis*src.get_bone_global_pose(link[0]).basis).orthonormalized()
+		var rotation:Basis=frame.inverse()*world*link[2]
+		dst.set_bone_pose_rotation(j,rotation.orthonormalized().get_rotation_quaternion())
+	if hero.loco and hero.is_on_floor() and hero.loco.jump==0 and hero.loco.air_w<0.05 and hero.loco.land_w<0.18:
+		_upright_gait(speed)
+		_relax_walk(speed)
+	# Hands are not part of the torso/limb retarget; a completely flat bind
+	# pose looks stiff in a run. Keep the fingers gently relaxed and a little
+	# more curled as the arms pump, without changing hand/wrist motion.
+	var running:=smoothstep(1.3,4.0,speed)
+	for side in ["L_","R_"]:
+		for finger in ["Index","Mid","Ring","Pinky"]:
+			for k in range(1,4):
+				var i:=dst.find_bone("CC_Base_"+side+finger+str(k))
+				if i<0:continue
+				var curl:=lerpf(0.25,0.66,running) * (0.7 if k==3 else 1.0)
+				var sign_:=1.0 if side=="R_" else -1.0
+				var rest:=dst.get_bone_rest(i).basis.get_rotation_quaternion()
+				dst.set_bone_pose_rotation(i,(rest*Quaternion(Vector3.BACK,curl*sign_)).normalized())
+
+# Limit the excessive forward bend left by the source rig's upper back and
+# neck, not the lower-body capture. The forward lean still rises with speed,
+# with no rigid standing pose imposed on running or sprinting.
+func _upright_gait(speed:float) -> void:
+	var fwd:=Vector3(sin(hero.yaw),0,cos(hero.yaw))
+	var lateral:=Vector3(cos(hero.yaw),0,-sin(hero.yaw))
+	var run:=smoothstep(1.45,3.8,speed)
+	var sprint:=smoothstep(3.8,5.8,speed)
+	var waist:=_joint("Waist")
+	var spine:=_joint("Spine02")
+	var neck:=_joint("NeckTwist01")
+	var head:=_joint("Head")
+	var hip_pos:=_world("Hip").origin
+	var neck_pos:=_world("NeckTwist01").origin
+	var torso:=neck_pos-hip_pos
+	var limit:=deg_to_rad(4.0+5.0*run+5.0*sprint)
+	var pitch:=atan2(torso.dot(fwd),torso.y)
+	if pitch>limit:
+		_turn_joint(waist,Quaternion(lateral,-minf(pitch-limit,0.22)*0.9))
+	var upper:=_world("NeckTwist01").origin-_world("Spine02").origin
+	var upper_limit:=deg_to_rad(4.0+5.0*run+5.0*sprint)
+	var upper_pitch:=atan2(upper.dot(fwd),upper.y)
+	if upper_pitch>upper_limit:
+		_turn_joint(spine,Quaternion(lateral,-minf(upper_pitch-upper_limit,0.28)*0.95))
+	var neck_axis:=_world("Head").origin-_world("NeckTwist01").origin
+	var neck_pitch:=atan2(neck_axis.dot(fwd),neck_axis.y)
+	var neck_limit:=deg_to_rad(15.0+2.0*run+2.0*sprint)
+	if neck_pitch>neck_limit:
+		_turn_joint(neck,Quaternion(lateral,-minf(neck_pitch-neck_limit,0.35)*0.95))
+	# Keep the person's gaze approximately at the road rather than at the sky
+	# after straightening their neck. Head yaw and side tilt are retained.
+	var head_up:=_world("Head").basis.y.normalized()
+	var head_pitch:=atan2(head_up.dot(fwd),head_up.y)
+	var correction:=clampf(head_pitch,-0.12,0.15)-head_pitch
+	if absf(correction)>0.002:
+		_turn_joint(head,Quaternion(lateral,clampf(correction,-0.35,0.35)))
+
+# The visible outfit has a narrower stance and more flexed arms than the
+# capture skeleton. Retain the capture's step rhythm and shoulder rotation,
+# but correct those proportions for an ordinary unarmed walk. Fade out before
+# the run begins, so the approved run, sprint and jump are not affected.
+func _relax_walk(speed:float) -> void:
+	var w:=smoothstep(0.22,0.85,speed)*(1.0-smoothstep(1.48,2.45,speed))
+	if w<0.001:return
+	var fwd:=Vector3(sin(hero.yaw),0,cos(hero.yaw))
+	var lateral:=Vector3(cos(hero.yaw),0,-sin(hero.yaw))
+	for side in ["L_","R_"]:
+		var sign_:=1.0 if side=="L_" else -1.0
+		var upper:=_joint(side+"Upperarm")
+		var lower:=_joint(side+"Forearm")
+		var shoulder:=_world(side+"Upperarm").origin
+		var elbow:=_world(side+"Forearm").origin
+		var arm_dir:=shoulder.direction_to(elbow)
+		# Preserve the captured swing phase, centred around a relaxed hanging arm.
+		var swing:=clampf(atan2(arm_dir.dot(fwd),-arm_dir.y)*0.72-0.07,-0.42,0.38)
+		var arm_target:Vector3=(-Vector3.UP*cos(swing)+fwd*sin(swing)+lateral*sign_*0.075).normalized()
+		_turn_joint(upper,Quaternion.IDENTITY.slerp(Quaternion(arm_dir,arm_target),w))
+		elbow=_world(side+"Forearm").origin
+		var hand:=_world(side+"Hand").origin
+		var fore_dir:=elbow.direction_to(hand)
+		# A small, varying elbow flex follows the arm, rather than holding both
+		# forearms up like a jogger. The original wrist and finger pose is retained.
+		var flex:=0.15+0.13*smoothstep(-0.35,0.32,swing)
+		var fore_target:Vector3=(-Vector3.UP*cos(swing+flex)+fwd*sin(swing+flex)+lateral*sign_*0.035).normalized()
+		_turn_joint(lower,Quaternion.IDENTITY.slerp(Quaternion(fore_dir,fore_target),w))
+	# A relaxed walk has two distinct foot tracks, not a tightrope. Widen
+	# each ankle just enough to match human hip width before planting the feet.
+	if visible_feet:
+		var centre:=_world("Hip").origin
+		var xf:=dst.global_transform
+		for i in visible_feet.legs.size():
+			var leg:Dictionary=visible_feet.legs[i]
+			var sign_:=1.0 if i==0 else -1.0
+			var ankle:=xf*dst.get_bone_global_pose(leg.foot).origin
+			var offset:float=(ankle-centre).dot(lateral)*sign_
+			var widening:=clampf(0.077-offset,0.0,0.075)*w
+			if widening>0.001:
+				visible_feet._reach(leg,xf.affine_inverse()*(ankle+lateral*sign_*widening))
+
 func _choose(speed:float) -> String:
+	# Use a single speed-blended, phase-continuous set of real Rocketbox mocap
+	# for ordinary movement, including takeoff and landing. Previously a walk
+	# clip from a second rig restarted whenever it crossed the speed threshold.
+	if not legacy_locomotion and hero.loco and arms.kind==0 and not hero.hold and not seat.active() and not hero.auto and not arms.stowed and fists.w<=0.01 and not Input.is_physical_key_pressed(KEY_Y):
+		return "Locomotion"
 	if hero.hold or seat.active() or hero.auto or arms.stowed or fists.w>0.01 or not hero.is_on_floor() or arms._reload>0.0: return ""
 	if arms.kind==0 and Input.is_physical_key_pressed(KEY_Y):return "Blast"
 	if arms.kind==1:
@@ -136,12 +268,14 @@ func _pose(n:String,dt:float,speed:float) -> void:
 		ap.stop()
 		current=n
 		elapsed=0
-		if n!="":
+		if n!="" and n!="Locomotion":
 			duration=ap.get_animation(n).length
 			if n.ends_with("In"):elapsed=maxf(0,duration-0.47)
 			if n.ends_with("Out"):elapsed=maxf(0,duration-0.9)
 			ap.play(n)
-	if n=="":
+	if n=="Locomotion":
+		_follow_locomotion(speed)
+	elif n=="":
 		_follow()
 	else:
 		var rate:=clampf(speed/1.3,0.6,1.5) if n=="Walk" else (clampf(speed/3.25,0.75,1.6) if n=="ArmedRun" else 1.0)
@@ -154,8 +288,34 @@ func _pose(n:String,dt:float,speed:float) -> void:
 		for i in previous.size():
 			var pose:Transform3D=previous[i]
 			dst.set_bone_pose(i,pose.interpolate_with(dst.get_bone_pose(i),1.0-phase/0.16))
+	if visible_feet:
+		if n=="Locomotion" and hero.loco and hero.is_on_floor() and hero.loco.jump==0 and hero.loco.air_w<0.05 and hero.loco.land_w<0.1:
+			visible_feet.weight=1.0
+			visible_feet.tick(dt,hero.global_position.y,speed)
+		else:
+			visible_feet.reset()
+	if n=="Locomotion" and hero.is_on_floor():
+		_keep_soles_above_ground()
 	if seat.active():_driver()
 	_weapons(n)
+
+# Crouching and landing use the source hip motion, but the visible rig has
+# slightly different shin/foot proportions. Solve the ankle upward if its
+# shoe would enter the road, rather than stretching the skeleton or lifting
+# the whole crouch. Airborne poses are not constrained.
+func _keep_soles_above_ground() -> void:
+	if not visible_feet:return
+	var floor_y:=hero.global_position.y+0.025
+	var normal:=hero.get_floor_normal()
+	var xf:=dst.global_transform
+	for leg in visible_feet.legs:
+		var ankle:=xf*dst.get_bone_global_pose(leg.foot).origin
+		var toe:=xf*dst.get_bone_global_pose(leg.toe).origin
+		var offset:=toe-hero.global_position
+		var toe_floor:=floor_y-(normal.x*offset.x+normal.z*offset.z)/maxf(normal.y,0.64)
+		var lift:=clampf(toe_floor-toe.y,0.0,0.25)
+		if lift>0.001:
+			visible_feet._reach(leg,xf.affine_inverse()*(ankle+Vector3.UP*lift))
 
 func _weapons(n:String) -> void:
 	if extra:extra.visible=false

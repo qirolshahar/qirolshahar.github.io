@@ -15,12 +15,18 @@ var legs := []            ## per side: {up, knee, foot, toe, lock, w, pin: Vecto
 var weight := 1.0         ## the caller fades the whole thing (in the air, sitting, in a car)
 
 
-func _init(s: Skeleton3D) -> void:
+func _init(s: Skeleton3D, actorcore := false) -> void:
 	skel = s
 	for side in ["Left", "Right"]:
 		var l := {"up": s.find_bone(side + "UpLeg"), "knee": s.find_bone(side + "Leg"),
 			"foot": s.find_bone(side + "Foot"), "toe": s.find_bone(side + "ToeBase"),
 			"w": 0.0, "pin": Vector3.ZERO, "last": Vector3.INF, "on": false}
+		if actorcore:
+			var prefix: String = "CC_Base_" + String(side).left(1) + "_"
+			l.up = s.find_bone(prefix + "Thigh")
+			l.knee = s.find_bone(prefix + "Calf")
+			l.foot = s.find_bone(prefix + "Foot")
+			l.toe = s.find_bone(prefix + "ToeBase")
 		if l.up >= 0 and l.knee >= 0 and l.foot >= 0 and l.toe >= 0:
 			legs.append(l)
 

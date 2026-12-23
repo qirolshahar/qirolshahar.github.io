@@ -235,6 +235,7 @@ func _ready() -> void:
 	add_child(seat)
 	seat.setup(hero)
 	var actor_skin := preload("res://scripts/actorcore.gd").new()
+	actor_skin.name = "ActorSkin"
 	add_child(actor_skin)
 	actor_skin.setup(hero, arsenal, seat, fists)
 	posture = Posture.new()
@@ -6655,8 +6656,14 @@ func _act_shots() -> void:
 ## Development check (godot --write-movie out.avi --fixed-fps 30 -- --moveshots): the player standing, walking,
 ## running, turning sharply, sprinting and stopping on a quiet road, filmed from the side and from behind, so the
 ## movement can be judged frame by frame (MOVE_CAM=back for the view from behind)
+## Run with QS_GAIT_AUDIT=1 QS_GAIT_DIR=/tmp/gait and --fixed-fps 30 for the
+## actual desktop game's posture/foot-contact regression test, including jumps.
+## QS_GAIT_RENDER=1 captures sampled frames; QS_GAIT_FRAMES=1 saves a private
+## 15 FPS image sequence for review instead of recording every rendered frame.
 func _move_shots() -> void:
 	var tree := get_tree()
+	var sampled_render := OS.get_environment("QS_GAIT_RENDER") == "1" and DisplayServer.get_name() != "headless"
+	if sampled_render: RenderingServer.render_loop_enabled = false
 	for i in 60:
 		await tree.physics_frame
 	daynight.mode = 1
@@ -6691,8 +6698,36 @@ func _move_shots() -> void:
 		[1.6, -1, 0, false, false, 0.0], [1.2, 0, -1, false, false, 0.0], [2.2, 0, -1, true, false, 0.0], [1.6, 0, 0, false, false, 0.0],
 		[2.6, 0, 1, false, false, 0.0], [1.4, 0, 0, false, false, 0.0], [2.4, 0, 1, false, true, 0.0], [1.5, 0, 0, false, false, 0.0]]
 	var t_all := 0.0
+	var audit := OS.get_environment("QS_GAIT_AUDIT") == "1"
+	var capture_frames := OS.get_environment("QS_GAIT_FRAMES") == "1" and sampled_render
+	var frame_id := 0
+	var audit_path := OS.get_environment("QS_GAIT_DIR")
+	var report: FileAccess
+	var skin = get_node("ActorSkin")
+	var step := 0
+	var audit_frames := 0
+	var audit_bad := 0
+	var audit_air := 0
+	var audit_max_speed := 0.0
+	if audit:
+		if audit_path.is_empty(): audit_path = "user://locomotion_audit"
+		audit_path = ProjectSettings.globalize_path(audit_path)
+		DirAccess.make_dir_recursive_absolute(audit_path)
+		report = FileAccess.open(audit_path.path_join("gait.csv"), FileAccess.WRITE)
+		if not report:
+			push_error("Cannot write movement audit")
+			tree.quit(1)
+			return
+		report.store_line("phase,t,speed,clip,hip,head,neck_pitch,shoulder_pitch,left_foot_y,right_foot_y,left_foot_x,left_foot_z,right_foot_x,right_foot_z,left_toe_y,right_toe_y,source_left_toe_y,source_right_toe_y,left_hand_side,right_hand_side,left_elbow_side,right_elbow_side,left_hand_y,right_hand_y,grounded")
+		plan.append([1.4, 0, 0, false, false, 0.0])
+		plan.append([1.5, 0, -1, false, false, 0.0])
 	for st in plan:
 		var t := 0.0
+		step += 1
+		var saved := false
+		var stage_frame := 0
+		var jump_at := 0.1 if step==12 else 0.55
+		var jump_started := false
 		hero.walk_mode = st[4]
 		cam_yaw = st[5]
 		for a in ["move_left", "move_right", "move_fwd", "move_back", "sprint"]:
@@ -6707,15 +6742,78 @@ func _move_shots() -> void:
 			var dt := get_process_delta_time()
 			t += dt
 			t_all += dt
+			if audit:
+				if step>=12 and not jump_started and t>=jump_at:
+					Input.action_press("jump")
+					jump_started=true
+				elif jump_started and t>jump_at+0.12:
+					Input.action_release("jump")
+				var sk: Skeleton3D = skin.dst
+				if sk:
+					var hip := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_Hip")).origin
+					var head := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_Head")).origin
+					var neck := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_NeckTwist01")).origin
+					var chest := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_Spine02")).origin
+					var left := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_L_Foot")).origin
+					var right := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_R_Foot")).origin
+					var fwd := Vector3(sin(hero.yaw),0,cos(hero.yaw))
+					var neck_pitch := rad_to_deg(atan2((head-neck).dot(fwd),(head-neck).y))
+					var shoulder_pitch := rad_to_deg(atan2((neck-chest).dot(fwd),(neck-chest).y))
+					var lt := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_L_ToeBase")).origin
+					var rt := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_R_ToeBase")).origin
+					var sl := hero.skel.global_transform * hero.skel.get_bone_global_pose(hero.skel.find_bone("LeftToeBase")).origin
+					var sr := hero.skel.global_transform * hero.skel.get_bone_global_pose(hero.skel.find_bone("RightToeBase")).origin
+					var lh := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_L_Hand")).origin
+					var rh := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_R_Hand")).origin
+					var le := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_L_Forearm")).origin
+					var re := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("CC_Base_R_Forearm")).origin
+					var side := Vector3(cos(hero.yaw),0,-sin(hero.yaw))
+					audit_frames+=1
+					var speed:=Vector2(hero.velocity.x,hero.velocity.z).length()
+					audit_max_speed=maxf(audit_max_speed,speed)
+					if not hero.is_on_floor() and step>=12: audit_air+=1
+					# Skip the initial teleport and settling frames. The visible
+					# rig must stay on one locomotion path and shoes above the road.
+					var posture_bad:=false
+					if t>0.8:
+						match step:
+							2, 10:
+								# A walk is not a slow jog: wrists hang near the hips and
+								# the two foot tracks are separated instead of crossing.
+								posture_bad=absf(neck_pitch)>22.0 or absf(shoulder_pitch)>8.0
+								posture_bad=posture_bad or maxf(lh.y,rh.y)>hip.y+0.055 or (left-right).dot(side)<0.10
+							3: posture_bad=absf(neck_pitch)>23.0 or absf(shoulder_pitch)>13.0
+							6: posture_bad=absf(neck_pitch)>27.0 or absf(shoulder_pitch)>19.0
+					if step>1 and (skin.current!="Locomotion" or (hero.is_on_floor() and minf(lt.y,rt.y)<hero.global_position.y-0.015) or posture_bad):
+						audit_bad+=1
+					report.store_csv_line(PackedStringArray([step,t,Vector2(hero.velocity.x,hero.velocity.z).length(),skin.current,hip.y-hero.position.y,head.y-hero.position.y,neck_pitch,shoulder_pitch,left.y-hero.position.y,right.y-hero.position.y,left.x,left.z,right.x,right.z,lt.y-hero.position.y,rt.y-hero.position.y,sl.y-hero.position.y,sr.y-hero.position.y,(lh-hip).dot(side),(rh-hip).dot(side),(le-hip).dot(side),(re-hip).dot(side),lh.y-hero.position.y,rh.y-hero.position.y,hero.is_on_floor()]))
 			follow = follow.lerp(hero.global_position, 1.0 - exp(-3.0 * dt))
-			var off := Vector3(0, 1.5, 5.2) if back else Vector3(6.0, 1.3, 0.0)
+			var off := Vector3(0, 1.5, 5.2) if back else Vector3(3.4 if sampled_render else 6.0, 1.3, 0.0)
 			if back:
 				var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
 				off = -f * 4.6 + Vector3(0, 1.6, 0)
 			mc.global_position = follow + off
 			mc.look_at(follow + Vector3(0, 0.95, 0), Vector3.UP)
+			stage_frame += 1
+			if capture_frames and step in [2,3,12,13] and stage_frame%2==0:
+				RenderingServer.force_draw(false)
+				get_viewport().get_texture().get_image().save_jpg(audit_path.path_join("motion_%04d.jpg" % frame_id),0.90)
+				frame_id += 1
+			if audit and not saved and t > float(st[0])*0.65 and DisplayServer.get_name() != "headless":
+				saved = true
+				if sampled_render: RenderingServer.force_draw(false)
+				else: await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png(audit_path.path_join("stage_%02d.png" % step))
 	for a in ["move_left", "move_right", "move_fwd", "move_back", "sprint"]:
 		Input.action_release(a)
+	if report: report.close()
+	if audit: Input.action_release("jump")
+	if audit:
+		var ok:=audit_frames>600 and audit_air>10 and audit_max_speed>5.5 and audit_bad==0
+		print("LOCOMOTION_AUDIT frames=",audit_frames," air=",audit_air," bad=",audit_bad," speed=",audit_max_speed," ok=",ok)
+		if not ok and OS.get_environment("QS_LOCOMOTION_LEGACY")!="1":
+			tree.quit(1)
+			return
 	print("MOVESHOTS done t=%.1f anim=%s" % [t_all, "loco" if hero.loco else ("mm" if hero.mm else "none")])
 	tree.quit()
 
