@@ -154,11 +154,16 @@ func _pose(n:String,dt:float,speed:float) -> void:
 		for i in previous.size():
 			var pose:Transform3D=previous[i]
 			dst.set_bone_pose(i,pose.interpolate_with(dst.get_bone_pose(i),1.0-phase/0.16))
+	if seat.active():_driver()
 	_weapons(n)
 
 func _weapons(n:String) -> void:
 	if extra:extra.visible=false
 	if not arms._socket or arms.stowed or arms.kind==0:return
+	if arms.kind==2:
+		arms._socket.top_level=true
+		arms._socket.global_transform=_rifle()
+		return
 	var tr:Transform3D=dst.global_transform*dst.get_bone_global_pose(dst.find_bone("CC_Base_R_Hand"))*grip[0]
 	tr.basis=tr.basis.orthonormalized()
 	if arms.aiming and n not in ["Side","Dual"] and absf(arms.aim_dir.y)<0.99:
@@ -180,3 +185,106 @@ func _process(dt:float) -> void:
 	shot=maxf(0,shot-dt)
 	var speed:=Vector2(hero.velocity.x,hero.velocity.z).length()
 	_pose(_choose(speed),dt,speed)
+
+func _joint(n:String)->int:
+	return dst.find_bone("CC_Base_"+n)
+
+func _world(n:String)->Transform3D:
+	return dst.global_transform*dst.get_bone_global_pose(_joint(n))
+
+func _turn_joint(i:int,q:Quaternion)->void:
+	var p:=dst.get_bone_parent(i)
+	var frame:=(dst.global_basis*dst.get_bone_global_pose(p).basis).orthonormalized()
+	var local:=frame.inverse()*Basis(q)*frame
+	dst.set_bone_pose_rotation(i,(local.get_rotation_quaternion()*dst.get_bone_pose_rotation(i)).normalized())
+
+# Solve on the visible skeleton so forearm length and hand offsets match this outfit.
+func _reach(side:String,target:Vector3,pole:Vector3,palm:Basis,weight:float)->void:
+	var upper:=_joint(side+"Upperarm")
+	var lower:=_joint(side+"Forearm")
+	var hand:=_joint(side+"Hand")
+	var slot:Transform3D=grip[0 if side=="R_" else 1]
+	var rot:=palm*slot.basis.inverse()
+	var wrist:=target-rot*(slot.origin*dst.global_basis.get_scale().x)
+	var a:=_world(side+"Upperarm").origin
+	var b:=_world(side+"Forearm").origin
+	var c:=_world(side+"Hand").origin
+	var l:=a.distance_to(b)
+	var r:=b.distance_to(c)
+	var d:=a.direction_to(wrist)
+	var length:=clampf(a.distance_to(wrist),absf(l-r)+0.002,l+r-0.002)
+	var along:=(l*l-r*r+length*length)/(2*length)
+	var elbow:=a+d*along+pole.slide(d).normalized()*sqrt(maxf(0,l*l-along*along))
+	_turn_joint(upper,Quaternion.IDENTITY.slerp(Quaternion(a.direction_to(b),a.direction_to(elbow)),weight))
+	b=_world(side+"Forearm").origin
+	c=_world(side+"Hand").origin
+	_turn_joint(lower,Quaternion.IDENTITY.slerp(Quaternion(b.direction_to(c),b.direction_to(a+d*length)),weight))
+	var local:=(dst.global_basis*dst.get_bone_global_pose(lower).basis).orthonormalized().inverse()*rot
+	dst.set_bone_pose_rotation(hand,dst.get_bone_pose_rotation(hand).slerp(local.get_rotation_quaternion(),weight))
+	for finger in ["Mid","Ring","Pinky","Index"]:
+		for k in range(1,4):
+			var i:=_joint(side+finger+str(k))
+			var curl:=0.55 if finger=="Index" and side=="R_" else (1.12 if k==1 else 1.18)
+			dst.set_bone_pose_rotation(i,dst.get_bone_rest(i).basis.get_rotation_quaternion()*Quaternion(Vector3.BACK,curl*weight*(1 if side=="R_" else -1)))
+
+func _driver()->void:
+	var w:=seat.place*(1.0-clampf(seat.duck*1.3,0,1))
+	if w<0.001:return
+	var car:=seat.car
+	var xf:=car.get_global_transform_interpolated()
+	var up:=xf.basis.y.normalized()
+	var forward:=xf.basis.z.normalized()
+	var right:=-xf.basis.x.normalized()
+	var hip_pos:=_world("Hip").origin
+	var neck:=_world("Head").origin
+	var axis:=hip_pos.direction_to(neck)
+	var target:=(up-forward*0.14).normalized()
+	var q:=Quaternion.IDENTITY.slerp(Quaternion(axis,target),w)
+	_turn_joint(_joint("Waist"),q)
+	_turn_joint(_joint("Head"),q.inverse())
+	var height:=(xf.affine_inverse()*_world("Head").origin).y
+	var roof:=minf(car.roof-0.09,Seat.ceiling(car)+0.15)
+	var feet:=[_world("L_Foot").origin,_world("R_Foot").origin]
+	var lift:=clampf(roof-0.245-height,-0.06,0.255)
+	dst.set_bone_pose_position(hip,dst.get_bone_pose_position(hip)+dst.global_basis.inverse()*up*lift*w)
+	for index in 2:
+		var side:="L_" if index==0 else "R_"
+		var thigh:=_world(side+"Thigh").origin
+		var knee:=_world(side+"Calf").origin
+		var foot:=_world(side+"Foot").origin
+		var goal:Vector3=feet[index]
+		var leg:=thigh.direction_to(goal)
+		var l:=thigh.distance_to(knee)
+		var r:=knee.distance_to(foot)
+		var dist:=clampf(thigh.distance_to(goal),0.05,l+r-0.001)
+		var proj:=(l*l-r*r+dist*dist)/(2.0*dist)
+		var bend:=(knee-thigh).slide(leg).normalized()
+		var desired:=leg*proj+bend*sqrt(maxf(0,l*l-proj*proj))
+		_turn_joint(_joint(side+"Thigh"),Quaternion(thigh.direction_to(knee),desired.normalized()))
+		knee=_world(side+"Calf").origin
+		_turn_joint(_joint(side+"Calf"),Quaternion(knee.direction_to(_world(side+"Foot").origin),knee.direction_to(goal)))
+	var center:=xf*Seat.wheel_local(car)+up*maxf(0,lift-0.08)*0.8
+	for s in [-1.0,1.0]:
+		var angle:float=(0.48 if s>0 else PI-0.48)-seat._steer*1.6
+		var point:=center+(right*cos(angle)+(up*0.92-forward*0.39)*sin(angle))*0.17
+		var palm:=Basis.looking_at((forward-right*s*0.28).normalized(),up,true)
+		_reach("R_" if s>0 else "L_",point,-up+right*s*0.52,palm,seat.wheel*w)
+
+func _rifle()->Transform3D:
+	var shoulder:=_world("R_Upperarm").origin
+	var inward:=shoulder.direction_to(_world("L_Upperarm").origin)
+	var f:=hero.model.global_basis.z.normalized()
+	var up:=Vector3.UP
+	var pocket:=shoulder+inward*0.052+up*0.018+f*0.045
+	var aim:=(arms.aim_from+arms.aim_dir*40.0-pocket).normalized()
+	var low:=(f-inward*0.22-up*0.53).normalized()
+	var dir:=low.slerp(aim,arms._blend).normalized()
+	var basis:=Basis.looking_at(dir,up,true)
+	var kick:=clampf(shot/0.24,0,1)
+	basis=basis.rotated(basis.x,-0.026*kick)
+	var at:=pocket-basis*(Arsenal.RIFLE_BUTT-Arsenal.GRIP[2])-dir*kick*0.017
+	var support:=at+basis*(Arsenal.RIFLE_SUPPORT-Arsenal.GRIP[2]+Vector3(0,0.019,-0.044))
+	var across:=(basis.x*0.74+basis.y*0.48+basis.z*0.46).normalized()
+	_reach("R_",at,-up-inward*0.65-f*0.12,basis,1)
+	_reach("L_",support,-up+inward*0.45,Basis.looking_at(across,dir,true),1)
+	return Transform3D(basis,at)
