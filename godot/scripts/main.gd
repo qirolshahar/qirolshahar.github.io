@@ -115,7 +115,9 @@ var _played := false
 var _heal_note := ""
 var _spinning := false        ## the loading screen turns the camera round to compile what the player will see
 var _shadows_user := false    ## the player chose shadows on or off in the menu: the start-up check leaves it alone
-const FINE := [1.0, 0.86, 0.74]   ## light renderer: picture size steps, each about a quarter fewer pixels
+## light renderer: [picture size, smooth edges] steps, each about a quarter less work; the last is the plain picture
+## of before v115, for a PC without any graphics chip, where smooth edges cost several times the rest
+const FINE := [[1.0, true], [0.86, true], [0.74, true], [0.85, false]]
 var _rough := 0
 var _pace_was := 0.0          ## frames a second before the last step; 0: no step being judged
 var _pace_set := false        ## the size has settled
@@ -666,6 +668,13 @@ func _startup_stage(message: String, progress: float) -> void:
 ## compiles all their shaders now instead of the first time each one drives into view (a visible hitch).
 func _prewarm() -> void:
 	_warming = true
+	if _light():
+		if shadows and _software(_gpu) and not _shadows_user and not _test_mode:
+			# the processor draws the picture: shadows always turned out too slow there, after every shader had been
+			# made once with them and once more without
+			shadows = false
+			_apply_quality()
+		_fit_picture()
 	if not is_instance_valid(_boot_cover) and DisplayServer.get_name() != "headless":
 		# Opening the game scene directly in Godot still has a loading overlay.
 		_boot_cover = preload("res://scripts/loading_screen.gd").new()
@@ -748,6 +757,8 @@ func _prewarm() -> void:
 		_boot_cover.call("set_stage", "So‘nggi tekshiruvlar", 0.96)
 	# a slow PC: decide on shadows now, behind the loading screen. Switching them later, in play, makes the
 	# OpenGL renderer recompile every material on screen at once, and the picture freezes for seconds.
+	if _light():
+		_fit_picture(FINE.size() - 1)
 	if shadows and _light() and not _shadows_user and not _test_mode:
 		var ms := await _measure_frames(24)
 		print("STARTUP frame %.1f ms with shadows" % ms)
@@ -757,9 +768,14 @@ func _prewarm() -> void:
 			await _spin_warm()
 			_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
 			_note_t = 6.0
-	if _light() and not _test_mode:
+	if _light():
+		if _software(_gpu):
+			_rough = FINE.size() - 1
+			_pace_set = true
+		_fit_picture(_rough)
+	if _light() and not _test_mode and not _pace_set:
 		# the picture size this PC can carry, found while the loading screen still covers it
-		for i in 3:
+		for i in FINE.size():
 			if not _keep_pace(1000.0 / maxf(await _measure_frames(12), 0.1)):
 				break
 	_warming = false
@@ -800,6 +816,8 @@ func _measure_frames(n: int) -> float:
 	var t0 := Time.get_ticks_usec()
 	for f in n:
 		await get_tree().process_frame
+		if f >= 2 and Time.get_ticks_usec() - t0 > 1500000:
+			return (Time.get_ticks_usec() - t0) / 1000.0 / (f + 1)     # slow enough to know
 	return (Time.get_ticks_usec() - t0) / 1000.0 / n
 
 
@@ -1003,8 +1021,7 @@ func _apply_quality() -> void:
 		# v115: the light renderer has no FXAA, so "Past" used to be a picture at 85 % with bare stair-stepped edges.
 		# It now starts as the crash zone does, at the window's own size with smooth edges; _keep_pace() lowers the
 		# size only on a PC that is too slow for it
-		vp.msaa_3d = Viewport.MSAA_2X if quality <= 1 else Viewport.MSAA_4X
-		vp.scaling_3d_scale = FINE[_rough]
+		_fit_picture()
 	if quality >= 4 and not _light():
 		# Ultra 4K: draws the picture at (about) 4K and shrinks it to the screen, so edges and far detail stay sharp
 		var h := float(DisplayServer.window_get_size().y)
@@ -2468,8 +2485,9 @@ func _hud() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
 			quality = i
-			_rough = 0          # a choice made by hand gets the full-size picture and is judged afresh
-			_pace_set = false
+			if not _software(_gpu):
+				_rough = 0          # a choice made by hand gets the full-size picture and is judged afresh
+				_pace_set = false
 			_pace_was = 0.0
 			_apply_quality())
 		row.add_child(b)
@@ -5561,10 +5579,32 @@ func _keep_pace(avg: float) -> bool:
 	if to == _rough:
 		return false
 	_rough = to
-	get_viewport().scaling_3d_scale = FINE[_rough]
+	_fit_picture(_rough)
 	_gov_hold = 1.0
-	print("GOVERNOR picture %d%% at %.0f fps" % [roundi(FINE[_rough] * 100.0), avg])
+	print("GOVERNOR picture %d%% smooth=%s at %.0f fps" % [roundi(FINE[_rough][0] * 100.0), FINE[_rough][1], avg])
 	return true
+
+
+## step -1: the settled one, or behind a loading cover a small plain picture. Shaders compile the same for it, and
+## the loading is over sooner.
+func _fit_picture(step := -1) -> void:
+	var vp := get_viewport()
+	var cover := step < 0 and _warming
+	var fine: Array = FINE[_rough if step < 0 else step]
+	vp.scaling_3d_scale = 0.5 if cover else fine[0]
+	if cover or not fine[1]:
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+	else:
+		vp.msaa_3d = Viewport.MSAA_2X if quality <= 1 else Viewport.MSAA_4X
+
+
+## no graphics chip at all: the processor draws the picture
+static func _software(nm: String) -> bool:
+	nm = nm.to_lower()
+	for soft in ["llvmpipe", "softpipe", "swiftshader", "basic render"]:
+		if soft in nm:
+			return true
+	return false
 
 
 func _regraphics() -> void:
@@ -5585,6 +5625,8 @@ func _regraphics() -> void:
 	get_tree().paused = was_paused
 	layer.queue_free()
 	_warming = false
+	if _light():
+		_fit_picture()
 	_gov_hold = 20.0
 	print("GOVERNOR shadows=%s quality=%d" % [shadows, quality])
 
