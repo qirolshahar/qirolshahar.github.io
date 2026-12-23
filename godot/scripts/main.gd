@@ -234,6 +234,9 @@ func _ready() -> void:
 	seat.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(seat)
 	seat.setup(hero)
+	var actor_skin := preload("res://scripts/actorcore.gd").new()
+	add_child(actor_skin)
+	actor_skin.setup(hero, arsenal, seat, fists)
 	posture = Posture.new()
 	posture.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(posture)

@@ -188,7 +188,7 @@ func _physics_process(dt: float) -> void:
 		return
 	var input := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
 	var sprint := Input.is_action_pressed("sprint")
-	var speed := WALK if walk_mode or aim_lock else (SPRINT if sprint else RUN)
+	var speed := WALK if walk_mode or aim_lock or (InputMap.has_action("walk") and Input.is_action_pressed("walk")) else (SPRINT if sprint else RUN)
 	# camera-relative direction
 	var basis := Basis(Vector3.UP, cam_yaw)
 	want = (basis * Vector3(input.x, 0, input.y)) * speed
