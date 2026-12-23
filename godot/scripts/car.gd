@@ -416,7 +416,8 @@ static func _tracker_surface(kind: int) -> ShaderMaterial:
 		m.shader = preload("res://shaders/tracker_lacquer.gdshader")
 		m.set_shader_parameter("panorama", preload("res://textures/env/city_refl.jpg"))
 		m.set_shader_parameter("tinted_glass", kind == 1)
-		m.set_shader_parameter("roughness_value", 0.09 if kind == 1 else (0.26 if kind == 2 else 0.13))
+		m.set_shader_parameter("body_polish", 1.0 if kind == 0 else 0.0)
+		m.set_shader_parameter("roughness_value", 0.09 if kind == 1 else (0.26 if kind == 2 else 0.095))
 		m.set_shader_parameter("reflection_strength", 0.15 if kind == 1 else (0.35 if kind == 2 else 0.85))
 		if kind == 2:
 			m.set_shader_parameter("base_tint", Color(0.009, 0.010, 0.013))
