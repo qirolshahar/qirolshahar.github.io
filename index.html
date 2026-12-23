@@ -1428,6 +1428,110 @@ function replaceRealHuman(old,opts){
   }
   scene.add(next.g);return next;
 }
+/* Local player's ActorCore skin. The old rig still runs the game's vehicle IK and emotes. */
+function attachParty(h,gl){
+ const T=THREE,Q=T.Quaternion,V=T.Vector3,body=gl.scene,B=h.bones,g=h.g;
+ const bone=n=>body.getObjectByName('CC_Base_'+n),hip=bone('Hip'),mix=new T.AnimationMixer(body);
+ const clips=Object.fromEntries(gl.animations.map(c=>[c.name,c]));
+ if(!hip||!B.Hips||!clips.Idle||gl.animations.length!==12)throw Error('Incomplete party rig');
+ body.updateMatrixWorld(true);
+ let sk;g.traverse(n=>{if(n.isSkinnedMesh&&!sk)sk=n.skeleton;});
+ const links=[],rest=[],v=new V(),q=new Q(),inv=new Q(),w=new Q();
+ const basis=new Q().setFromAxisAngle(new V(1,0,0),-Math.PI/2);
+ function pair(src,dst,arm){
+   const b=B[src],d=bone(dst),i=sk.bones.indexOf(b);if(!d||i<0)return;
+   const m=sk.boneInverses[i].clone().invert(),r=new Q();m.decompose(v,r,new V());r.premultiply(basis);
+   if(arm)r.premultiply(new Q().setFromUnitVectors(new V(1,0,0).applyQuaternion(r),new V(arm,0,0)));
+   links.push({b,d,offset:r.invert().multiply(d.getWorldQuaternion(new Q()))});
+ }
+ pair('Hips','Hip');pair('Spine','Waist');pair('Spine1','Spine01');pair('Spine2','Spine02');pair('Neck','NeckTwist01');pair('Head','Head');
+ for(const [p,s,a] of [['Left','L_',1],['Right','R_',-1]]){
+   for(const [u,t] of [['Shoulder','Clavicle'],['Arm','Upperarm'],['ForeArm','Forearm'],['Hand','Hand'],['UpLeg','Thigh'],['Leg','Calf'],['Foot','Foot'],['ToeBase','ToeBase']])
+     pair(p+u,s+t,/^(Arm|ForeArm|Hand)$/.test(u)?a:0);
+ }
+ body.traverse(n=>{if(n.isBone)rest.push([n,n.quaternion.clone(),n.quaternion.clone()]);if(n.isMesh){n.castShadow=true;n.frustumCulled=false;}});
+ const scale=1.79/1.8391;body.scale.setScalar(scale/g.scale.x);
+ const hand=bone('R_Hand'),idx=bone('R_Index1'),pk=bone('R_Pinky1'),mid=bone('R_Mid1');
+ function grip(p,G){
+   const d=bone(p+'_Hand'),a=bone(p+'_Index1').position,b=bone(p+'_Pinky1').position;
+   const z=bone(p+'_Mid1').position.clone().normalize(),y=a.clone().sub(b);y.addScaledVector(z,-y.dot(z)).normalize();
+   const x=new V().crossVectors(y,z).normalize();
+   G.position.copy(a).add(b).multiplyScalar(.5).addScaledVector(z,-2.2).addScaledVector(x,p==='R'?3:-3);
+   G.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));G.scale.setScalar(100/scale);
+   G.userData.q0=G.quaternion.clone();d.add(G);
+ }
+ const old=[];g.traverse(n=>{if(n.isSkinnedMesh)old.push(n)});
+ if(!old.length||!hand||!idx||!pk||!mid)throw Error('Party rig mismatch');
+ g.add(body);grip('R',h.gunG);old.forEach(n=>n.visible=false);
+ const left=new T.Group();grip('L',left);left.visible=false;
+ let started=false,prev='',action=null,fade=0,oldHip=new V(),blast=false;
+ function follow(){
+   for(const [d,r] of rest)d.quaternion.copy(r);
+   g.updateMatrixWorld(true);
+   hip.position.copy(hip.parent.worldToLocal(B.Hips.getWorldPosition(v)));
+   for(const {b,d,offset} of links){
+     d.parent.getWorldQuaternion(inv).invert();b.getWorldQuaternion(w);
+     d.quaternion.copy(inv).multiply(w).multiply(offset);
+   }
+ }
+ function choose(){
+   const s=me.spd,pistol=me.wi===1;
+   if(me.car||me.cact||me.knock||me.arrested||me.emote||me.reloadT>0||me.punch>0||S.t<me.guardT||S.t<h.forceUntil)return '';
+   if(me.dead)return blast?'Blast':'';
+   if(!me.ground||me.wi===4&&me.aim)return '';
+   if(!S.chat&&pistol){
+     if(K.KeyU)return 'Dual';
+     if(K.KeyI)return 'Side';
+     if(K.KeyO)return 'Cover';
+   }
+   const early=action&&action.time<action.getClip().duration-.06;
+   if(pistol&&s>(prev==='ArmedRun'?2.85:3.15)&&!me.aim)return prev==='ArmedRun'||prev==='RunIn'&&!early?'ArmedRun':'RunIn';
+   if(pistol&&s<.3&&!me.aim&&(prev==='ArmedRun'||prev==='RunOut'&&early))return 'RunOut';
+   if(me.aim||me.fireT>0||S.t<h.partyShotUntil)return pistol&&s<.3?'Shoot':'';
+   if(s>2.17)return '';
+   if(s>.25)return prev==='Walk'||prev==='WalkIn'&&!early?'Walk':'WalkIn';
+   if(prev==='Walk'||prev==='WalkOut'&&early)return 'WalkOut';
+   return 'Idle';
+ }
+ function tick(dt,override,time){
+   if(!me.dead)blast=me.spd>2.3;
+   let n=override===undefined?choose():override;
+   if(n!==prev){
+     for(const [d,r,o] of rest)o.copy(d.quaternion);
+     oldHip.copy(hip.position);fade=started&&!me.cact&&!me.car?1:0;started=true;
+     mix.stopAllAction();action=null;
+     if(n){
+       action=mix.clipAction(clips[n]);action.reset();
+       const once=/In$|Out$|Blast/.test(n);
+       action.setLoop(once?T.LoopOnce:T.LoopRepeat,once?1:Infinity);action.clampWhenFinished=once;
+       if(n==='WalkOut')action.time=Math.max(0,clips[n].duration-1.05);
+       if(n==='RunOut')action.time=Math.max(0,clips[n].duration-1.05);
+       if(n==='WalkIn')action.time=clips[n].duration-.47;
+       if(n==='RunIn')action.time=clips[n].duration-.48;
+       action.play();
+     }
+     prev=n;
+   }
+   if(action){
+     action.timeScale=n==='ArmedRun'?Math.min(1.45,me.spd/3.25):n==='Walk'?Math.max(.65,Math.min(1.55,me.spd/1.3)):/Out$/.test(n)?2.3:1;
+     if(n==='Shoot'&&time===undefined){action.time=.9+Math.max(0,(h.partyShotUntil||0)-S.t)*.9;action.timeScale=0;}
+     if(time!==undefined){action.time=time;mix.update(0)}else mix.update(dt);
+   }else follow();
+   if(fade>0&&time===undefined){fade=Math.max(0,fade-dt*6);hip.position.lerp(oldHip,fade);for(const [d,r,o] of rest)d.quaternion.slerp(o,fade);}
+   left.visible=n==='Dual'&&h.gunG.visible;
+   if(left.visible&&!left.children.length&&h.guns[1]){const gun=h.guns[1].clone();gun.visible=true;left.add(gun);}
+   h.partyClip=n||h.activeClip;
+ }
+ h.partyTick=tick;h.partyBody=body;tick(0);
+}
+function loadParty(){
+ if(new URLSearchParams(location.search).get('actor')==='off')return;
+ new THREE.GLTFLoader().load('assets/people/party-8750434.glb',gl=>{
+   try{if(me.hum.real){attachParty(me.hum,gl);window.__partyReady=true;}}
+   catch(e){console.warn('Party rig',e)}
+ },undefined,e=>console.warn('Party asset',e));
+}
+
 function upgradeLiveHumans(){
   if(!REAL_ASSETS.people.length)return;
   if(me.hum&&!me.hum.real)me.hum=replaceRealHuman(me.hum,me.hum.o||{});
@@ -5825,7 +5929,7 @@ function fireWeapon(){
     return;
   }
   if(me.mag[me.wi]<=0){if(me.res[me.wi]>0)startReload();else toast('O‘q tugadi');return;}
-  me.mag[me.wi]--;me.fireT=w.rate;me.recoil=.12;
+  me.mag[me.wi]--;me.fireT=w.rate;me.recoil=.12;if(me.wi===1)me.hum.partyShotUntil=S.t+.24;
   const pel=w.pellets||1;
   const mx=me.x+Math.sin(me.h)*.55-Math.cos(me.h)*.2,my=me.y+1.4,mz=me.z+Math.cos(me.h)*.55+Math.sin(me.h)*.2;
   let hitAny=false;
@@ -7961,6 +8065,7 @@ function frame(now){
     smokeP.update(dt);fireP.update(dt);
     const tanH=2*Math.tan(camera.fov*Math.PI/360),scl=renderer.domElement.height/tanH;smokeP.mat.uniforms.scale.value=scl;fireP.mat.uniforms.scale.value=scl;
     updateRainFx(dt);
+    if(me.hum.partyTick)me.hum.partyTick(dt);
     updCamera(dt);updateWorldStreaming(dt);
     sky.position.copy(camera.position);
     if(!!me.dead!==_wasted){_wasted=!!me.dead;app.classList.toggle('wasted',_wasted);}
@@ -8107,7 +8212,7 @@ async function loadFreeRealAssets(){
   if(REAL_ASSETS.people.length<1)throw new Error('No real rigged human GLB file could be loaded.');
   REAL_ASSETS.templatesLoaded=REAL_ASSETS.people.length;
   for(const h of PROC_H)procHide(h);PROC_H.clear();
-  upgradeLiveHumans();
+  upgradeLiveHumans();loadParty();
   /* the rest of the town arrives in the background, one file at a time, so the start is not slower */
   (isTouch?['rb_f06','rb_m15','rb_s1','rb_f02','rb_m10','rb_p03']:['rb_f06','rb_s1','rb_m15','rb_f02','rb_m10','rb_m05','rb_f09','rb_m17','rb_f11','rb_m02','rb_f07','rb_m14','rb_p03','rb_s2']).reduce((q,n)=>q.then(()=>load('assets/people/'+n+'.glb').then(gl=>{REAL_ASSETS.people.push({name:n,...gl});REAL_ASSETS.people.forEach(shareAnims);}).catch(e=>console.warn(n,e))),new Promise(r=>setTimeout(r,8000)));
   loadStreetProps();loadTrees();
