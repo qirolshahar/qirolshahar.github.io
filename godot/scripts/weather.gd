@@ -191,7 +191,7 @@ func _apply(force: bool) -> void:
 	curb.roughness = lerpf(0.84, 0.48, wet)
 	curb.albedo_color = Color(0.86, 0.86, 0.83) * lerpf(1.0, 0.74, wet)
 	for stripe in ["paint", "yellow"]:
-		(main.city._mats[stripe] as StandardMaterial3D).roughness = lerpf(0.7, 0.31, wet)
+		(main.city._mats[stripe] as ShaderMaterial).set_shader_parameter("wet", wet)
 	CarGloss.set_weather(wet, cloud)
 	Hero.set_dampness(0.0 if inside else rain)
 	# standing water: a puddle pass over the asphalt while the roads are wet

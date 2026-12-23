@@ -21,7 +21,7 @@ float band(float x, float c, float w) {
 }
 
 void fragment() {
-	vec3 col = texture(asphalt_tex, wpos.xz / 4.5).rgb * vec3(0.66, 0.67, 0.7);
+	vec3 col = texture(asphalt_tex, wpos.xz / 4.5).rgb * vec3(0.68, 0.705, 0.74);
 	// Second scale breaks up the repeating asphalt and carries wear across paint.
 	vec2 st = wpos.xz;
 	float grain = dot(col, vec3(0.3, 0.59, 0.11));
@@ -50,7 +50,7 @@ void fragment() {
 	col = mix(col, vec3(0.92, 0.92, 0.88), white);
 	vec2 bump=texture(asphalt_n,st/4.5).rg*2.0-1.0;
 	vec3 n=(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz;
-	n+=vec3(bump.x,0.0,-bump.y)*mix(0.67,0.21,wet)*(1.0-0.5*max(yellow,white));
+	n+=vec3(bump.x,0.0,-bump.y)*mix(0.86,0.21,wet)*(1.0-0.5*max(yellow,white));
 	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
 	ALBEDO = col * mix(1.0, 0.6, wet * (1.0 - 0.5 * max(yellow, white)));
 	ROUGHNESS = mix(mix(0.9-0.15*tracks, 0.6, max(yellow, white)), mix(0.17, 0.33, wear), wet);

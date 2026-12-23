@@ -35,7 +35,7 @@ void fragment() {
 	float vivid=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
 	float chroma=1.0-0.13*smoothstep(0.23,0.72,vivid)*(1.0-0.5*dusk);
 	res=mix(vec3(dot(res,vec3(0.2126,0.7152,0.0722))),res,chroma);
-	res+=vec3(-0.008,0.009,0.024)*shade*(0.36+0.64*dusk);
+	res+=vec3(-0.008,0.009,0.024)*shade*dusk;      // by day black stays black: a lifted shade reads as haze
 	res+=vec3(0.018,0.006,-0.009)*smoothstep(0.35,0.82,y);
 	if(soft_lights && dusk>0.01){
 		vec3 bloom=vec3(0.0);

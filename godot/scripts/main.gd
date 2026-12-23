@@ -115,6 +115,10 @@ var _played := false
 var _heal_note := ""
 var _spinning := false        ## the loading screen turns the camera round to compile what the player will see
 var _shadows_user := false    ## the player chose shadows on or off in the menu: the start-up check leaves it alone
+const FINE := [1.0, 0.86, 0.74]   ## light renderer: picture size steps, each about a quarter fewer pixels
+var _rough := 0
+var _pace_was := 0.0          ## frames a second before the last step; 0: no step being judged
+var _pace_set := false        ## the size has settled
 var _gov_hold := 0.0          ## seconds the governor waits (after loading, after a change) before judging speed
 var _last_us := 0
 var _spike := 0.0
@@ -753,6 +757,11 @@ func _prewarm() -> void:
 			await _spin_warm()
 			_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
 			_note_t = 6.0
+	if _light() and not _test_mode:
+		# the picture size this PC can carry, found while the loading screen still covers it
+		for i in 3:
+			if not _keep_pace(1000.0 / maxf(await _measure_frames(12), 0.1)):
+				break
 	_warming = false
 	_played = true
 	get_tree().create_timer(20.0, true, false, true).timeout.connect(_boot_done)
@@ -915,8 +924,9 @@ func _environment() -> void:
 	env.ambient_light_color = Color(0.68, 0.68, 0.66)
 	env.ambient_light_energy = 0.8
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.0
+	# the crash zone's film curve: AgX pressed the whole day into a grey middle, as if seen through a dusty window
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.62
 	env.ssao_enabled = not _light()
 	env.ssao_radius = 1.4
 	env.ssao_intensity = 1.6
@@ -927,8 +937,8 @@ func _environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.72, 0.82, 0.94)
 	env.fog_density = 0.0009
-	env.fog_aerial_perspective = 0.4
-	env.fog_sky_affect = 0.25
+	env.fog_aerial_perspective = 0.0
+	env.fog_sky_affect = 0.11
 	env.adjustment_enabled = true
 	# a sunny, clean grade: a little more contrast and colour
 	env.adjustment_contrast = 1.14
@@ -960,7 +970,7 @@ func _apply_quality() -> void:
 	env.volumetric_fog_enabled = quality >= 3
 	env.volumetric_fog_density = 0.004
 	env.volumetric_fog_length = 180.0
-	env.glow_enabled = quality >= 1
+	env.glow_enabled = quality >= 1 and (daynight == null or daynight.night > 0.02)   # glow belongs to the night
 	if _light():
 		# the OpenGL renderer has no SSAO, SSR, SSIL, SDFGI, volumetric fog or TAA
 		env.ssao_enabled = false
@@ -972,7 +982,7 @@ func _apply_quality() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [50.0, 65.0, 110.0, 200.0, 280.0][quality]
 	sun.directional_shadow_blend_splits = quality >= 4
-	fog_base = [0.0016, 0.0012, 0.0009, 0.0007, 0.0006][quality]
+	fog_base = [0.0009, 0.0008, 0.0007, 0.0006, 0.0006][quality]
 	env.fog_density = fog_base * (weather.fog_k() if weather else 1.0)
 	env.sdfgi_cascades = 6 if quality >= 4 else 4
 	env.ssr_max_steps = 96 if quality >= 4 else 48
@@ -985,10 +995,16 @@ func _apply_quality() -> void:
 	# a crisp picture: full resolution from "O'rta" up, with multisample anti-aliasing (smooth edges, sharp textures)
 	# in place of TAA and FXAA, which both blur the whole frame; a sharpening pass then restores fine detail
 	vp.use_taa = false
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 0 and not _light() else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X, Viewport.MSAA_4X][quality]
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == 0 and not _light() else Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = (0.85 if _light() else 0.75) if quality == 0 else 1.0
+	vp.scaling_3d_scale = 0.75 if quality == 0 else 1.0
+	if _light():
+		# v115: the light renderer has no FXAA, so "Past" used to be a picture at 85 % with bare stair-stepped edges.
+		# It now starts as the crash zone does, at the window's own size with smooth edges; _keep_pace() lowers the
+		# size only on a PC that is too slow for it
+		vp.msaa_3d = Viewport.MSAA_2X if quality <= 1 else Viewport.MSAA_4X
+		vp.scaling_3d_scale = FINE[_rough]
 	if quality >= 4 and not _light():
 		# Ultra 4K: draws the picture at (about) 4K and shrinks it to the screen, so edges and far detail stay sharp
 		var h := float(DisplayServer.window_get_size().y)
@@ -996,10 +1012,10 @@ func _apply_quality() -> void:
 	if _sharpen:
 		_sharpen.visible = true
 		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.42, 0.32, 0.29, 0.25, 0.22][quality])
-	vp.mesh_lod_threshold = [3.0, 1.8, 1.2, 0.8, 0.4][quality]
+	vp.mesh_lod_threshold = [1.2, 1.0, 0.9, 0.7, 0.4][quality]
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:
-		cam.far = [600.0, 850.0, 1100.0, 1500.0, 2000.0][quality]
+		cam.far = [950.0, 1000.0, 1100.0, 1500.0, 2000.0][quality]
 	_save_settings()
 	if menu:
 		_refresh_menu()
@@ -2450,7 +2466,12 @@ func _hud() -> void:
 		b.text = QUALITY_NAMES[i]
 		b.toggle_mode = true
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(func(): quality = i; _apply_quality())
+		b.pressed.connect(func():
+			quality = i
+			_rough = 0          # a choice made by hand gets the full-size picture and is judged afresh
+			_pace_set = false
+			_pace_was = 0.0
+			_apply_quality())
 		row.add_child(b)
 	var sh := CheckButton.new()
 	sh.name = "SH"
@@ -4764,8 +4785,8 @@ func _home_test() -> void:
 		var sl := root.to_local(hero.global_position)
 		res.sit_at = Vector2(sl.x, sl.z).snappedf(0.1)
 		interiors.try_sit(hero.global_position)
-		# a real get-up takes a little over a second
-		await tree.create_timer(2.0).timeout
+		# the captured get-up lasts 2.5 s
+		await tree.create_timer(3.2).timeout
 		res.stood = not hero.hold and interiors.sitting.is_empty()
 		await tree.create_timer(0.5).timeout
 		# standing again at floor height (the hips themselves sway a little in a live idle)
@@ -4778,13 +4799,13 @@ func _home_test() -> void:
 		await tree.create_timer(1.0).timeout
 		res.chair_sat = hero.hold
 		interiors.stand_up()
-		await tree.create_timer(2.0).timeout
+		await tree.create_timer(3.2).timeout
 		res.chair_up = not hero.hold
 		# waking at home: on the bed's edge, up by themselves after a moment
 		interiors.wake_at_home()
 		await tree.create_timer(0.5).timeout
 		res.woke_in = interiors.inside(pl, hero.global_position) and hero.hold
-		await tree.create_timer(3.8).timeout
+		await tree.create_timer(5.0).timeout
 		res.woke_up = not hero.hold and interiors.sitting.is_empty()
 		# the garage: the owner's car fits, settles on the floor, the door opens for the owner
 		await _walk_to(root, Vector3(-2.4, 0, -1.6), 6.0)
@@ -5505,6 +5526,8 @@ func _governor(dt: float) -> void:
 	_fps_t = 0.0
 	_fps_acc = 0.0
 	_fps_n = 0
+	if _light() and not (avg < 26.0 and shadows and not _shadows_user) and _keep_pace(avg):
+		return
 	if avg >= 26.0 and not (OS.get_cmdline_user_args().has("--govtest") and _note_t <= 0.0 and quality > 0):
 		return
 	# each change recompiles the materials on screen, so it is done behind a short notice, with the camera turned
@@ -5519,6 +5542,29 @@ func _governor(dt: float) -> void:
 		return
 	_note_t = 5.0
 	_regraphics()
+
+
+## The light renderer's picture size (v115): full size first; one step smaller while the game runs slowly and the
+## step before really helped. Where the processor is what takes the time the size goes back up and stays.
+func _keep_pace(avg: float) -> bool:
+	if _pace_set:
+		return false
+	var to := _rough
+	if _pace_was > 0.0:
+		if avg < _pace_was * 1.06:
+			to -= 1
+			_pace_set = true
+		_pace_was = 0.0
+	if not _pace_set and avg < 36.0 and to < FINE.size() - 1:
+		to += 1
+		_pace_was = avg
+	if to == _rough:
+		return false
+	_rough = to
+	get_viewport().scaling_3d_scale = FINE[_rough]
+	_gov_hold = 1.0
+	print("GOVERNOR picture %d%% at %.0f fps" % [roundi(FINE[_rough] * 100.0), avg])
+	return true
 
 
 func _regraphics() -> void:

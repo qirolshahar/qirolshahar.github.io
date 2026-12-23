@@ -35,8 +35,8 @@ void fragment() {
 	float luma = dot(leaf.rgb, vec3(0.26,0.62,0.12));
 	float edge=1.0-smoothstep(0.41,0.97,leaf.a);
 	float veins=smoothstep(0.07,0.56,luma);
-	ALBEDO=mix(leaf.rgb,vec3(luma),0.28)*leaf_light*mix(0.87,1.22,veins);
-	ALBEDO+=vec3(0.029,0.034,0.009)*edge*(1.0-night);
-	BACKLIGHT = vec3(0.13,0.18,0.049)*(0.51+0.65*veins) * (1.0 - 0.8 * night);
+	ALBEDO=mix(leaf.rgb,vec3(luma)*vec3(1.08,1.02,0.80),0.46)*leaf_light*mix(0.74,1.16,veins);
+	ALBEDO+=vec3(0.014,0.017,0.005)*edge*(1.0-night);
+	BACKLIGHT = vec3(0.10,0.13,0.036)*(0.51+0.65*veins) * (1.0 - 0.8 * night);
 	ROUGHNESS = mix(0.91,0.69,veins);
 }

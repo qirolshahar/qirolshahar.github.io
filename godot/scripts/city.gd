@@ -170,7 +170,7 @@ func build() -> void:
 	if light:
 		TREE_RANGE = 150.0
 		SHRUB_RANGE = 35.0
-		BUILDING_RANGE = 620.0
+		BUILDING_RANGE = 940.0
 		PROP_RANGE = 60.0
 	_rng.seed = 4242
 	_deco_rng.seed = 777
@@ -242,23 +242,13 @@ func _make_materials() -> void:
 	curb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_mats["curb"] = curb
 
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.92, 0.92, 0.88)
-	paint.roughness = 0.7
-	_mats["paint"] = paint
-	var yellow := StandardMaterial3D.new()
-	yellow.albedo_color = Color(0.95, 0.75, 0.15)
-	yellow.roughness = 0.7
-	_mats["yellow"] = yellow
-	# Traffic paint follows the aggregate below it, including the crosswalks.
-	for stripe in [paint, yellow]:
-		stripe.normal_enabled = true
-		stripe.normal_texture = _tex("ph_asphalt_n.jpg")
-		stripe.normal_scale = 0.42
-		stripe.uv1_triplanar = true
-		stripe.uv1_world_triplanar = true
-		stripe.uv1_scale = Vector3.ONE/4.5
-		stripe.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	for line in [["paint", Color(0.92, 0.92, 0.88)], ["yellow", Color(0.90, 0.69, 0.20)]]:
+		var stripe := ShaderMaterial.new()
+		stripe.shader = load("res://shaders/road_paint.gdshader")
+		stripe.set_shader_parameter("paint", line[1])
+		stripe.set_shader_parameter("stone", _tex("ph_asphalt_c.jpg"))
+		stripe.set_shader_parameter("relief", _tex("ph_asphalt_n.jpg"))
+		_mats[line[0]] = stripe
 
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color(0.22, 0.23, 0.25)
@@ -269,7 +259,7 @@ func _make_materials() -> void:
 	metal.uv1_world_triplanar = true
 	metal.uv1_scale = Vector3.ONE / 2.7
 	var wear := _tex("track_grain.png")
-	for material in [metal, paint, yellow]:
+	for material in [metal]:
 		material.roughness_texture = wear
 		material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		material.roughness = 0.78 if material == metal else 1.0
@@ -283,9 +273,13 @@ func _make_materials() -> void:
 
 	var bush := ShaderMaterial.new()
 	bush.shader = load("res://shaders/bush.gdshader")
+	bush.set_shader_parameter("leaves", load("res://textures/plants/hedge_c.jpg"))
+	bush.set_shader_parameter("leaves_n", load("res://textures/plants/hedge_n.jpg"))
 	_mats["bush"] = bush
 	var bush_fl := ShaderMaterial.new()
 	bush_fl.shader = bush.shader
+	bush_fl.set_shader_parameter("leaves", load("res://textures/plants/hedge_c.jpg"))
+	bush_fl.set_shader_parameter("leaves_n", load("res://textures/plants/hedge_n.jpg"))
 	bush_fl.set_shader_parameter("flowers", 1.0)
 	_mats["bush_fl"] = bush_fl
 
@@ -1031,6 +1025,8 @@ func _tree_kind(kind: String) -> Array:
 		var bark := StandardMaterial3D.new()
 		bark.albedo_texture = load("res://assets/trees/" + kind + "_bark.jpg")
 		bark.roughness = 0.95
+		bark.cull_mode = BaseMaterial3D.CULL_DISABLED   # cut-off boughs are open at the end
+		bark.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		var leaf := StandardMaterial3D.new()
 		leaf.albedo_texture = load("res://assets/trees/" + kind + "_leaf.webp")
 		leaf.albedo_color = Color(0.55, 0.7, 0.42)

@@ -17,10 +17,14 @@ void vertex() {
 
 void fragment() {
 	vec2 p=world.xz;
+	// the upright face of a kerb or a step: laid along the wall, not pulled down it in stripes
+	vec3 face=(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz;
+	bool upright=abs(face.y)<0.5;
+	if(upright)p=vec2(world.x*face.z-world.z*face.x,world.y);
 	vec2 uv=p/(paved?2.4:4.5);
 	vec3 base=texture(stone,uv).rgb;
 	vec2 bump=texture(relief,uv).rg*2.0-1.0;
-	vec2 grid=abs(mod(p+pitch_m*0.5,pitch_m)-pitch_m*0.5);
+	vec2 grid=abs(mod(world.xz+pitch_m*0.5,pitch_m)-pitch_m*0.5);
 	float dist=min(grid.x,grid.y);
 	float junction=smoothstep(half_road-1.0,half_road+3.0,max(grid.x,grid.y));
 	float dust=texture(grain,p/17.6).r;
@@ -51,7 +55,7 @@ void fragment() {
 		vec2 n2=texture(relief,alt).rg*2.0-1.0;
 		bump=mix(bump,vec2(n2.y,-n2.x),repair*0.72);
 		bump+=0.26*(texture(detail_normal,p/13.7).rg*2.0-1.0);
-		base*=vec3(0.55,0.55,0.54)*(0.88+0.25*dust-0.13*polish);
+		base*=vec3(0.60,0.625,0.655)*(0.86+0.27*dust-0.13*polish);
 		// Road grit pushed into the gutter, with a damp strip next to the kerb.
 		float gutter=(1.0-smoothstep(0.08,0.54+0.38*dust,abs(half_road-dist)))*junction;
 		float grit=smoothstep(0.42,0.74,texture(grain,p*0.84).r);
@@ -63,9 +67,9 @@ void fragment() {
 	float film=clamp(damp*(1.26-0.55*dust),0.0,1.0);
 	rough=mix(rough,0.135+0.16*dust,film*film);
 	base*=1.0-0.34*edge-0.25*film;
-	base*=mix(vec3(0.94,0.965,1.0),vec3(1.065,1.035,0.995),dust);
+	if(paved)base*=mix(vec3(0.94,0.965,1.0),vec3(1.065,1.035,0.995),dust);
 	vec3 n=(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz;
-	n+=vec3(bump.x,0.0,-bump.y)*abs(n.y)*(paved?0.93:0.67)*(1.0-0.65*damp);
+	n+=vec3(bump.x,0.0,-bump.y)*abs(n.y)*(paved?0.93:0.86)*(1.0-0.65*damp);
 	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
 	ALBEDO=base;
 	ROUGHNESS=clamp(rough+0.14*(dust-0.5),0.12,0.99);

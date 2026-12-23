@@ -106,13 +106,14 @@ void fragment() {
 				float sill_dust=1.0-smoothstep(0.0,0.35,course);
 				float runoff=noise(vec2(6.8*m.x+bid,0.29*m.y));
 				float mineral=noise(m*vec2(0.39,0.083)+bid);
-				float weathering=(sill_dust*0.22+0.16*mineral)*runoff;
+				float weathering=(sill_dust*0.14+0.10*mineral)*runoff;
 				col*=1.0-weathering*(1.0-0.56*glass);
 				rough = mix(0.85, 0.12, glass)+weathering*0.21;
 				metal = 0.15 * glass;
 				vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 				vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-				float fres = 0.15 + 0.85 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+				// clear glass gives back little head on: more than this lays a grey film over the photo
+				float fres = 0.05 + 0.80 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 				vec2 bay_id=floor(vec2(m.x/bay,(m.y-ground_h)/floor_h));
 				vec2 warp=vec2(hash(bay_id+bid),hash(bay_id+bid+8.7))-0.5;
 				vec3 glass_n=normalize(wn+vec3(warp.x,warp.y,-warp.x)*0.028);
@@ -123,7 +124,7 @@ void fragment() {
 				float horizon = 1.0 - smoothstep(0.12, 0.69, abs(reflected.y));
 				vec3 skyline = mix(sky_refl(reflected), opposite, horizon * 0.88);
 				float shade = hash(floor(vec2(m.x / bay,(m.y-ground_h) / floor_h)) + bid);
-				col *= mix(1.0, 0.58 + 0.47 * shade, glass);
+				col *= mix(1.0, 0.80 + 0.28 * shade, glass);
 				emis += skyline * fres * glass * 0.69 * (1.0 - night * 0.88);
 				vec3 fe = texture(facade_emission, uv).rgb;
 				if (more_lit && night > 0.01) {
@@ -156,7 +157,7 @@ void fragment() {
 		}
 		// weathering: darker at street level, large damp and soot patches, and rain streaks running down from the
 		// roof line. Without this a facade is one flat colour, which is what makes a city look like a toy.
-		float wk = photo_wall ? 0.45 : 1.0;   // a photo has its own grime
+		float wk = photo_wall ? 0.22 : 0.8;   // a photo has its own grime
 		col *= 1.0 - wk * (0.22 - 0.22 * smoothstep(0.0, 7.0, m.y));
 		float patches = noise(m * 0.09 + wpos.xz * 0.003) * 0.6 + noise(m * 0.31) * 0.4;
 		col *= 1.0 + wk * (0.22 * patches - 0.16);

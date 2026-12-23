@@ -10,6 +10,7 @@ extends SceneTree
 
 const KINDS := ["poplar", "linden"]
 const BARK_SHARE := 0.3     ## share of the trunk triangles to keep (about)
+const TRUNK := 3.0          ## metres of trunk kept whole
 const LEAF_KEEP := 0.55     ## share of the leaf cards to keep
 const LEAF_GROW := 1.32     ## how much bigger each kept card gets (1.32^2 * 0.55 ~ the same leaf area)
 const VIEW := 512           ## pixels of one view of the picture
@@ -50,6 +51,8 @@ func _run() -> void:
 		var leaf_lite := _thinned(leaf_full)
 		print("TREELITE %s bark %d -> %d, leaf %d -> %d" % [kind, _tris(bark_full), _tris(bark_lite), _tris(leaf_full), _tris(leaf_lite)])
 		ResourceSaver.save(bark_lite, "res://props_lite/tree_%s_bark.res" % kind)
+		if OS.get_cmdline_user_args().has("bark"):   # only the trunks again
+			continue
 		ResourceSaver.save(leaf_lite, "res://props_lite/tree_%s_leaf.res" % kind)
 		# the picture, from the full tree
 		var imp: ArrayMesh = await _impostor(kind, bark_full, leaf_full, bark, leaf)
@@ -107,10 +110,22 @@ func _simplified(m: ArrayMesh, share: float) -> ArrayMesh:
 			var idx := im.get_surface_lod_indices(0, l)
 			if idx.size() >= 3 and absf(idx.size() - want) < absf(best.size() - want):
 				best = idx
-		_compact(arrays, best)
+		_compact(arrays, _whole_trunk(arrays[Mesh.ARRAY_VERTEX], full, best))
 		out.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	out.generate_lods(60.0, 90.0, [])
 	return out.get_mesh()
+
+
+## v115: the simplifier tears the trunk open where people stand beside it: up to TRUNK metres it keeps every triangle
+func _whole_trunk(v: PackedVector3Array, full: PackedInt32Array, lite: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for t in full.size() / 3:
+		if minf(v[full[t * 3]].y, minf(v[full[t * 3 + 1]].y, v[full[t * 3 + 2]].y)) < TRUNK:
+			out.append_array([full[t * 3], full[t * 3 + 1], full[t * 3 + 2]])
+	for t in lite.size() / 3:
+		if minf(v[lite[t * 3]].y, minf(v[lite[t * 3 + 1]].y, v[lite[t * 3 + 2]].y)) >= TRUNK:
+			out.append_array([lite[t * 3], lite[t * 3 + 1], lite[t * 3 + 2]])
+	return out
 
 
 ## keeps LEAF_KEEP of the leaf cards (whole connected pieces), each grown by LEAF_GROW about its own middle

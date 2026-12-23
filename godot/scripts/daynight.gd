@@ -67,6 +67,8 @@ func clock_text() -> String:
 
 
 var _indoor := false
+var _expo := 1.0    ## the street's exposure for this hour
+var _eye := 0.0     ## 1: the eye has settled to a room's lamps and white walls (v115)
 
 
 func step(dt: float) -> void:
@@ -79,6 +81,8 @@ func step(dt: float) -> void:
 		var it = main.interiors
 		var hp: Vector3 = main.hero.global_position if main.hero else Vector3.ZERO
 		_indoor = it != null and (it.inside_any(hp) or (not it._home.is_empty() and it.inside(it._home, hp)))
+	_eye = move_toward(_eye, 1.0 if _indoor else 0.0, dt * 1.6)
+	main.env.tonemap_exposure = _expo * lerpf(1.0, 0.84, _eye)
 	# the cars' glows ride with the cars every frame (the real lights above move only four times a second)
 	glow.step()
 	# the car lacquer: the player's own faint reflection, and no city mirrored indoors (v70)
@@ -114,7 +118,7 @@ func apply(force: bool) -> void:
 		# the sun: east in the morning, west in the evening
 		var az := lerpf(-110.0, 110.0, clampf((h - 6.0) / 13.0, 0.0, 1.0)) - 35.0
 		sun.rotation = Vector3(deg_to_rad(-maxf(e, 1.5)), deg_to_rad(az), 0)
-		sun.light_energy = 2.55 * smoothstep(-3.0, 10.0, e)
+		sun.light_energy = 2.35 * smoothstep(-3.0, 10.0, e)
 		sun.light_color = Color(1.0, 0.955, 0.88).lerp(Color(1.0, 0.62, 0.34), gold)
 	else:
 		# the moon: a cool, faint light high in the south-east
@@ -129,22 +133,24 @@ func apply(force: bool) -> void:
 	# off: switching shadows makes the OpenGL renderer recompile every material on screen (a freeze of seconds)
 	# A broader penumbra at low sun and under clouds.
 	sun.shadow_blur = 0.86 + 0.38 * gold + (0.36 * wx.cloud if wx else 0.0)
-	env.adjustment_saturation = lerpf(0.97, 0.93, night)
-	env.adjustment_contrast = lerpf(1.075, 0.975, night)
+	env.adjustment_saturation = lerpf(0.87, 0.90, night)
+	env.adjustment_contrast = lerpf(1.08, 1.0, night)
 	sun.shadow_opacity = 1.0 - clampf((wx.storm_q - 0.25) / 0.5, 0.0, 1.0) * 0.92 if wx else 1.0
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
-	env.ambient_light_energy = lerpf(0.83, 0.61, day)
+	env.ambient_light_energy = lerpf(0.83, 0.95, day)
 	CarGloss.set_light(day)
 	# at night the fill light turns a dim moonlit blue, and the sky's (slowly refreshed) light counts for less,
 	# so grass and trees go dark instead of glowing green under a black sky
-	# daylight shade a little blue, as under a clear sky, against the warm sun
-	env.ambient_light_color = Color(0.61, 0.69, 0.82).lerp(Color(0.38, 0.48, 0.61), night)
+	# daylight shade nearly neutral: a blue fill turned brick, copper and teal glass on the shaded side the same grey
+	env.ambient_light_color = Color(0.80, 0.81, 0.84).lerp(Color(0.38, 0.48, 0.61), night)
 	env.ambient_light_sky_contribution = lerpf(0.45, 0.15, night)
-	env.tonemap_exposure = lerpf(1.58, 1.04, day)
-	env.glow_intensity = lerpf(0.35, 0.9, night)
+	_expo = lerpf(1.10, 0.62, day)
+	env.tonemap_exposure = _expo * lerpf(1.0, 0.84, _eye)
+	env.glow_enabled = main.quality >= 1 and night > 0.02
+	env.glow_intensity = lerpf(0.0, 0.9, night)
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
-	env.glow_bloom = lerpf(0.04, 0.08, night)
-	var fog_day := Color(0.84, 0.87, 0.92).lerp(Color(0.92, 0.66, 0.48), gold)
+	env.glow_bloom = lerpf(0.0, 0.08, night)
+	var fog_day := Color(0.64, 0.72, 0.785).lerp(Color(0.92, 0.66, 0.48), gold)
 	fog_day = fog_day.lerp(Color(0.54, 0.61, 0.69), clampf((wx.cloud + wx.fog) * 0.8, 0.0, 1.0) if wx else 0.0)
 	env.fog_light_color = fog_day.lerp(Color(0.12, 0.174, 0.245), night)
 	if wx:
