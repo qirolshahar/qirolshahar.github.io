@@ -1,0 +1,7 @@
+CC0 1.0 source assets, adapted for real-time Godot:
+- Poly Haven Tree Small 02 (Rico Cilliers), https://polyhaven.com/a/tree_small_02 — actual branches, trunk and individual leaves; selected whole leaves, decimated trunk/branches, scaled to existing city broadleaf footprint. No species identification claimed.
+- Poly Haven Grass Bermuda 01, https://polyhaven.com/a/grass_bermuda_01 — real blade meshes assembled into a natural-size clump.
+- ambientCG Grass004, https://ambientcg.com/view?id=Grass004 — diffuse, normal and roughness; 4K diffuse, 2K detail maps.
+- Poly Haven Concrete Wall 001 (Dimitrios Savva, Rico Cilliers), https://polyhaven.com/a/concrete_wall_001 — high resolution photographed exterior surface maps.
+- Poly Haven Modular Urban Apartments Facade, https://polyhaven.com/a/modular_urban_apartments_facade — selected original 3D windows and textures, scaled to game dimensions.
+CC0: https://creativecommons.org/publicdomain/zero/1.0/

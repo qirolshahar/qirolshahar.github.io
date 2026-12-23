@@ -257,6 +257,50 @@ static func street_light_far_mesh(lamp_mat: Material) -> ArrayMesh:
 
 # ---------------------------------------------------------------- bus shelter
 ## Local frame: centre of the shelter footprint at the origin, +Z faces the road, 4.4 m long along X.
+## Real dot-matrix signage: each pixel is a small emitting face, not a neon texture.
+const LED_GLYPHS := {
+	"T": [31,4,4,4,4,4,4], "E": [31,16,16,30,16,16,31],
+	"X": [17,17,10,4,10,17,17], "N": [17,25,21,19,17,17,17],
+	"I": [31,4,4,4,4,4,31], "K": [17,18,20,24,20,18,17],
+	"A": [14,17,17,31,17,17,17], "1": [4,12,4,4,4,4,14],
+	"2": [14,17,1,2,4,8,31], "7": [31,1,2,4,8,8,8],
+	" ": [0,0,0,0,0,0,0]
+}
+static var _led_cache := {}
+static var _led_material: StandardMaterial3D
+
+static func led_material() -> StandardMaterial3D:
+	if not _led_material:
+		_led_material = StandardMaterial3D.new()
+		_led_material.albedo_color = Color("f5bb60")
+		_led_material.emission_enabled = true
+		_led_material.emission = Color("f5a641")
+		_led_material.emission_energy_multiplier = 0.85
+		_led_material.roughness = 0.65
+	return _led_material
+
+static func led_text_mesh(t: String) -> ArrayMesh:
+	if _led_cache.has(t):
+		return _led_cache[t]
+	var st := K.begin()
+	var pitch := 0.018
+	var width := float(t.length() * 6 - 1) * pitch
+	for k in t.length():
+		var glyph: Array = LED_GLYPHS.get(t[k], LED_GLYPHS[" "])
+		for row in 7:
+			for col in 5:
+				if (int(glyph[row]) & (1 << (4 - col))) == 0:
+					continue
+				var pt := Vector3((k * 6 + col + 0.5) * pitch - width * 0.5, (3 - row) * pitch, 0)
+				var x := Vector3.RIGHT * pitch * 0.34
+				var y := Vector3.UP * pitch * 0.34
+				K.quad(st, pt-x-y, pt+x-y, pt+x+y, pt-x+y, Vector3.BACK, Color.WHITE)
+	var mesh := st.commit()
+	mesh.surface_set_material(0,led_material())
+	_led_cache[t] = mesh
+	return mesh
+
+
 static func shelter_mesh(ad: Material) -> ArrayMesh:
 	var parts := {}
 	var paint := _st(parts, "paint")
@@ -290,12 +334,13 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	# Shared illuminated fascia. Build the lettering once per shelter mesh.
 	var title:=TextMesh.new()
 	title.text="AVTOBUS  BEKATI"
-	title.font=ThemeDB.fallback_font
+	title.font=load("res://fonts/NotoSans-Bold.ttf") as Font
+	if not title.font: title.font=ThemeDB.fallback_font
 	title.font_size=64
-	title.pixel_size=0.00265
-	title.depth=0.008
+	title.pixel_size=0.0031
+	title.depth=0.035
 	var legend:=_st(parts,"legend")
-	legend.append_from(title,0,Transform3D(Basis(),Vector3(0,H+0.02,D/2+0.319)))
+	legend.append_from(title,0,Transform3D(Basis(),Vector3(0,H+0.02,D/2+0.341)))
 	for edge in [-1,1]:
 		K.box(glow,Vector3(edge*1.68,H+0.02,D/2+0.315),Vector3(1.11,0.034,0.01),K.lin("f3bf44"))
 	K.box(paint, Vector3(0, H + 0.0, -D / 2 - 0.19), Vector3(L + 0.3, 0.1, 0.12), frame)
@@ -370,7 +415,11 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	K.box(paint, fp + Vector3(0, 2.7, 0), Vector3(0.5, 0.5, 0.04), K.lin("1d63b8"))
 	K.box(glow, fp + Vector3(0, 2.7, 0.022), Vector3(0.36, 0.36, 0.005), K.lin("ffffff"))
 	K.box(glow, fp + Vector3(0, 2.7, 0.026), Vector3(0.24, 0.26, 0.005), K.lin("1d63b8"))
-	K.box(paint, fp + Vector3(0, 2.25, 0), Vector3(0.5, 0.3, 0.04), K.lin("f2c94c"))
+	# Actual listed bus routes from Buses.setup; do not invent live arrival times.
+	K.box(paint, fp + Vector3(0, 2.25, 0), Vector3(0.66, 0.33, 0.10), K.lin("26313b"))
+	K.box(matte, fp + Vector3(0, 2.25, 0.054), Vector3(0.60, 0.27, 0.008), K.lin("111516"))
+	var pixels := _st(parts, "route_pixels")
+	pixels.append_from(led_text_mesh("12 7 21"), 0, Transform3D(Basis.from_scale(Vector3(0.74,0.88,1)),fp+Vector3(0,2.25,0.060)))
 	# Move the bin beside the rear corner so that it clears the ad on the pavement.
 	var foot:=Vector3(2.92,0,-0.96)
 	var alloy:=K.lin("98a1a5")
@@ -398,11 +447,13 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 		K.box(glow,fp+Vector3(0.079*s,2.554,0.032),Vector3(0.032,0.048,0.009),frame)
 		K.disc(glow,fp+Vector3(0.077*s,2.611,0.033),Vector3.BACK,0.016,9,K.lin("fffac2"))
 	var letters:=StandardMaterial3D.new()
-	letters.albedo_color=Color("fff1c7")
+	letters.albedo_color=Color("eee9d9")
+	letters.metallic=0.30
+	letters.roughness=0.48
 	letters.emission_enabled=true
 	letters.emission=Color("ffd98e")
-	letters.emission_energy_multiplier=0.68
-	return finish(parts, {"ad": ad,"legend":letters})
+	letters.emission_energy_multiplier=0.25
+	return finish(parts, {"ad": ad,"legend":letters,"route_pixels":led_material()})
 
 
 ## an advert material: the picture, lit from inside

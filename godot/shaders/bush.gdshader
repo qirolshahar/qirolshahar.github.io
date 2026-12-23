@@ -42,8 +42,10 @@ void fragment() {
 		float on = step(0.80, fract(h.x * 7.3 + h.y * 3.1)) * step(0.3, hgt);
 		col = mix(col, flower * (0.7 + 0.5 * h.x), on * (1.0 - smoothstep(0.19, 0.24, d)));
 	}
+	float luma=dot(col,vec3(0.2126,0.7152,0.0722));
+	col=mix(col,vec3(luma)*vec3(0.82,1.00,0.73),0.28)*0.57;
 	ALBEDO = mix(col, col * vec3(0.66, 0.72, 0.9), night);
 	ROUGHNESS = 0.9;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n + bump * 0.9, 0.0)).xyz);
-	BACKLIGHT = vec3(0.10, 0.15, 0.04) * (1.0 - 0.8 * night);
+	BACKLIGHT = vec3(0.045, 0.065, 0.026) * (1.0 - 0.8 * night);
 }

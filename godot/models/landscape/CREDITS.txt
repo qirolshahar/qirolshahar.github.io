@@ -1,0 +1,9 @@
+CC0 1.0 source assets, adapted for real-time Godot:
+- Poly Haven Tree Small 02 (Rico Cilliers), https://polyhaven.com/a/tree_small_02 — actual branches, trunk and individual leaves; selected whole leaves, decimated trunk/branches, scaled to existing city broadleaf footprint. No species identification claimed.
+- Poly Haven Grass Bermuda 01, https://polyhaven.com/a/grass_bermuda_01 — real blade meshes assembled into a natural-size clump.
+- ambientCG Grass004, https://ambientcg.com/view?id=Grass004 — diffuse, normal and roughness; 4K diffuse, 2K detail maps.
+- Poly Haven Concrete Wall 001 (Dimitrios Savva, Rico Cilliers), https://polyhaven.com/a/concrete_wall_001 — high resolution photographed exterior surface maps.
+- Poly Haven Modular Urban Apartments Facade, https://polyhaven.com/a/modular_urban_apartments_facade — selected original 3D windows and textures, plus complete wall-opening/window/cornice/pilaster modules (large, small classic, double residential). Original 2K diffuse/normal maps, 1K ARM. Scaled to game dimensions; original collision layout preserved. Redundant strictly planar regions are exactly re-triangulated with original aperture/seam/UV/area checks; curved detail is unchanged.
+- Poly Haven Red Brick (Rob Tuytel), https://polyhaven.com/a/red_brick — original 2K diffuse and normal, 1K roughness, 1.4 m world-space masonry.
+- The Met, Tile Decorated with Entrelacs Pattern Based on Octagons (Bukhara, object 452379), https://www.metmuseum.org/art/collection/search/452379 — historical design reference for a newly modeled vertical glazed ceramic panel. No image or scan copied; original adaptation is not a historic reconstruction.
+CC0: https://creativecommons.org/publicdomain/zero/1.0/

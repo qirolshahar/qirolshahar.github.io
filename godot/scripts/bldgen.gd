@@ -61,6 +61,25 @@ var _mods := {}       ## "style|module|chunk" -> Array of [Transform3D, Color cu
 var _mesh := {}       ## "style|module" -> Mesh
 var _wall_mat := {}   ## style -> ShaderMaterial
 var _mod_mat: ShaderMaterial
+# Complete, original wall/window/cornice combinations for photo-based residential blocks.
+# Keep each building footprint/height/door/shop layout and the existing cheap far facade.
+const REAL_FACADES := {
+	"p_uz0": "ClassicSmall", "p_uz1": "ResidentialDouble",
+	"p_rs1": "ClassicSmall", "p_lf0": "ResidentialLarge", "p_lf1": "ResidentialLarge"
+}
+var _actual_facades := {}
+var _ceramic_pier: Mesh
+# Atlas types retain their retail category, now with clear local Uzbek 3D names.
+const SHOP_SIGN_NAMES := ["QAHVA", "POYABZAL", "TEXNIKA", "NONVOY", "GO'ZALLIK", "QAHVAXONA", "KIYIMLAR", "TEXNIKA", "ISSIQ NON", "PARDOZ", "DORIXONA", "GULLAR", "GULLAR", "SARTAROSH"]
+var _shop_sign_meshes := {}
+var _shop_sign_groups := {}
+var _shop_sign_batches: Array[MultiMeshInstance3D] = []
+var _shop_letter_materials := {}
+var _brick_wall_material: ShaderMaterial
+var _brick_cornice_material: StandardMaterial3D
+var _actual_windows := {}
+var _actual_window_batches: Array[MultiMeshInstance3D] = []
+var _actual_glass: ShaderMaterial
 var _unit_box: ArrayMesh
 var bodies: StaticBody3D
 var shop_fronts: Array[Transform3D] = []   ## every shop window (basis: right, up, out): NightGlow lights the pavement in front
@@ -295,10 +314,23 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 	]
 	var awning := _lin(["c0392b", "1f6f8b", "2e8b57", "d35400", "7d3c98", "34495e", "b7950b", "a93226"][rng.randi() % 8])
 	for f in faces:
-		var basis := Basis(f[1], Vector3.UP, f[2])
+		var right: Vector3 = f[1]
+		var basis := Basis(right, Vector3.UP, f[2])
 		for i in int(f[3]):
 			var at: Vector3 = f[0] + (f[1] as Vector3) * ((i + 0.5) * bay)
 			_mod(sname, "shop", mchunk, Transform3D(basis, at), Color(float(rng.randi() % 14) / 14.0, awning.r, awning.g, awning.b))
+			if REAL_FACADES.has(sname):
+				# The actual complete wall bay sits outside the original mass. No new random
+				# draws: buildings, shops and the collision layout remain the same.
+				for k in floors:
+					var fit := Transform3D(basis, at + Vector3.UP * (gh + k * fh))
+					var room := float(absi(hash(Vector3i(roundi(at.x), k, roundi(at.z)))) % 100) / 100.0
+					_mod(sname, "facade", mchunk, fit, Color(room, 0, 0, 0))
+					# Modern Uzbek interpretation: vertical glazed geometric ceramic bands on
+					# selected bay piers, not a pasted image on each wall. Avoid the corner bays.
+					if i>0 and ((sname=="p_uz1" and i%2==1) or (sname=="p_uz0" and i%3==1)):
+						var pier_at := fit.origin - right * (bay*0.5-0.19)
+						_mod(sname,"ceramic",mchunk,Transform3D(basis,pier_at),Color.WHITE)
 
 
 # Slim metal fins and projecting spandrels, aligned to the bays of all four
@@ -351,16 +383,107 @@ func flush(building_range: float) -> void:
 	for key in _mods:
 		var sname := String(key).get_slice("|", 0)
 		var module := String(key).get_slice("|", 1)
-		var mesh := _module(sname, module)
-		if mesh:
-			_multimesh(mesh, _module_material(), _mods[key], DETAIL_RANGE if module != "shop" else DETAIL_RANGE * 1.3)
+		var range_end := DETAIL_RANGE if module != "shop" else DETAIL_RANGE * 1.3
+		var real: Dictionary = _real_window(sname) if module == "window" and sname in ["modern", "classic", "brick", "fins"] else {}
+		if module == "facade" or module == "ceramic":
+			real = _real_facade(sname) if module == "facade" else _real_ceramic(sname)
+			if real.is_empty():
+				continue # source unavailable: original facade remains complete
+		if not real.is_empty():
+			# Keep actual source models with their imported screen-error LODs, rather than
+			# rebuilding copied vertices (which discarded those LODs) or using a nearer fake mesh.
+			# Spatial and vertical batches make a near ground-floor window independent of far upper floors.
+			var groups := {}
+			var adjust: Transform3D = real.adjust
+			for item in _mods[key]:
+				var xf: Transform3D = item[0] * adjust
+				var pos: Vector3 = item[0].origin
+				var cell := Vector3i(floori(pos.x / 32.0), floori(pos.y / 18.0), floori(pos.z / 32.0))
+				if not groups.has(cell):
+					groups[cell] = []
+				(groups[cell] as Array).append([xf, item[1]])
+			for cell in groups:
+				_multimesh(real.mesh, null, groups[cell], range_end)
+		else:
+			var mesh := _module(sname, module)
+			if mesh:
+				_multimesh(mesh, _module_material(), _mods[key], range_end)
+			if module == "shop":
+				for item in _mods[key]:
+					_queue_shop_sign(sname,item[0],item[1])
+	_flush_shop_signs()
 	_walls.clear()
 	_mods.clear()
 
 
+func _shop_sign(type_id: int) -> Mesh:
+	if _shop_sign_meshes.has(type_id):
+		return _shop_sign_meshes[type_id]
+	if type_id in [2,7]:
+		_shop_sign_meshes[type_id] = StreetKit.led_text_mesh("TEXNIKA")
+	else:
+		var palette := "metal"
+		if type_id in [0,3,5,8]: palette="brass"
+		elif type_id==10: palette="green"
+		elif type_id in [4,9,11,12]: palette="rose"
+		if not _shop_letter_materials.has(palette):
+			var letters := StandardMaterial3D.new()
+			var finishes := {"metal":Color("eeeae2"),"brass":Color("d7b674"),"green":Color("7ad197"),"rose":Color("dec6c2")}
+			letters.albedo_color = finishes[palette]
+			letters.metallic = 0.50 if palette=="brass" else 0.24
+			letters.roughness = 0.43
+			letters.emission_enabled = true
+			letters.emission = finishes[palette]
+			letters.emission_energy_multiplier = 0.11 if palette=="green" else 0.055
+			_shop_letter_materials[palette] = letters
+		var title := TextMesh.new()
+		title.font = load("res://fonts/NotoSans-Bold.ttf") as Font
+		if not title.font: title.font = ThemeDB.fallback_font
+		title.font_size = 64
+		title.pixel_size = 0.0040
+		title.depth = 0.035
+		title.text = SHOP_SIGN_NAMES[type_id]
+		title.material = _shop_letter_materials[palette]
+		_shop_sign_meshes[type_id] = title
+	return _shop_sign_meshes[type_id]
+
+func _queue_shop_sign(sname: String, xf: Transform3D, cust: Color) -> void:
+	var id := clampi(roundi(cust.r*14.0),0,13)
+	var sign_mesh := _shop_sign(id)
+	var box := sign_mesh.get_aabb()
+	var st := _photo_style(sname)
+	var scale := minf(float(st.bay-0.55)/maxf(box.size.x,0.01), 0.24/maxf(box.size.y,0.01))
+	# True depth of letters remains constant when fitting text length to each facade.
+	var scl := Vector3(scale,scale,1.0)
+	var offset := Vector3(0,float(st.ground)-0.43,0.342)-box.get_center()*scl
+	var cell := Vector2i(floori(xf.origin.x/110.0),floori(xf.origin.z/110.0))
+	var key := "%d|%d|%d" % [id,cell.x,cell.y]
+	if not _shop_sign_groups.has(key):
+		_shop_sign_groups[key] = []
+	(_shop_sign_groups[key] as Array).append(xf * Transform3D(Basis.from_scale(scl),offset))
+
+func _flush_shop_signs() -> void:
+	for key in _shop_sign_groups:
+		var id := int(String(key).get_slice("|",0))
+		var list: Array = _shop_sign_groups[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _shop_sign(id)
+		mm.instance_count = list.size()
+		for i in list.size(): mm.set_instance_transform(i,list[i])
+		var display := MultiMeshInstance3D.new()
+		display.multimesh = mm
+		display.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		display.visibility_range_end = 80.0 if light else 130.0
+		display.visibility_range_end_margin = 8.0
+		city.add_child(display)
+		_shop_sign_batches.append(display)
+	_shop_sign_groups.clear()
+
+
 ## walls (plain boxes, a few triangles each) cast the sun's shadows across the streets; the window and shop
 ## details do not, which keeps the shadow pass cheap
-func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float, cast := false) -> void:
+func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float, cast := false, range_begin := 0.0) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
@@ -371,10 +494,189 @@ func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float, cast 
 		mm.set_instance_custom_data(i, items[i][1])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	mmi.material_override = mat
+	if mat:
+		mmi.material_override = mat
+	mmi.visibility_range_begin = range_begin
 	mmi.visibility_range_end = range_end
+	if range_begin > 0.0:
+		mmi.visibility_range_begin_margin = 5.0
+	if not mat:
+		mmi.visibility_range_end_margin = 8.0
+		_actual_window_batches.append(mmi)
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED if light else GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	city.add_child(mmi)
+
+
+func _real_ceramic(sname: String) -> Dictionary:
+	if not _ceramic_pier:
+		var packed := load("res://assets/buildings/real_apartment_facades.glb") as PackedScene
+		if not packed: return {}
+		var h := packed.instantiate() as Node3D
+		var m := h.get_node_or_null("BukharaCeramicPier") as MeshInstance3D
+		if m:
+			var original: Mesh=m.mesh
+			var arrays := original.surface_get_arrays(0)
+			var verts: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+			var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+			var indices: PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+			# Godot 4.4 Compatibility MultiMesh returned black for this imported
+			# COLOR_0 attribute (confirmed with native unshaded A/B). Transfer each
+			# original ceramic glaze color to a constant per-tile palette attribute
+			# in UV, with no visual texture, geometry or source-color loss.
+			var original_colors: PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+			var palette_uv:=PackedVector2Array()
+			for color in original_colors:
+				var packed_rg:=roundi(color.r*255.0)*256+roundi(color.g*255.0)
+				palette_uv.append(Vector2(float(packed_rg)/65535.0,color.b))
+			arrays[Mesh.ARRAY_TEX_UV]=palette_uv
+			# Preserve EVERY colored tile front and the complete panel silhouette. At
+			# subpixel projected relief drop only internal tile side faces; the pattern
+			# never changes or turns into a photo. No fixed distance/object-count trick.
+			var far_indices := PackedInt32Array()
+			for k in range(0,indices.size(),3):
+				var a:=indices[k];var b:=indices[k+1];var c:=indices[k+2]
+				var front:=normals[a].z>0.9 and normals[b].z>0.9 and normals[c].z>0.9
+				var outer:=absf(verts[a].x)>0.339 or absf(verts[b].x)>0.339 or absf(verts[c].x)>0.339 or verts[a].y<0.001 or verts[b].y<0.001 or verts[c].y<0.001 or verts[a].y>2.999 or verts[b].y>2.999 or verts[c].y>2.999
+				if front or outer: far_indices.append_array(PackedInt32Array([a,b,c]))
+			var mesh:=ArrayMesh.new()
+			mesh.resource_name="BukharaCeramicPier_projected_relief"
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{0.075:far_indices})
+			var glaze:=ShaderMaterial.new()
+			glaze.shader=preload("res://shaders/bld_ceramic.gdshader")
+			mesh.surface_set_material(0,glaze)
+			_ceramic_pier=mesh
+		h.free()
+	if not _ceramic_pier: return {}
+	var st := _photo_style(sname)
+	# Fit the original hand-modeled tile panel to the storey and the projecting stone pier.
+	return {"mesh":_ceramic_pier,"adjust":Transform3D(Basis.from_scale(Vector3(0.74,float(st.floor)/3.0,1.0)),Vector3(0,0,0.34))}
+
+func _brick_material() -> ShaderMaterial:
+	if not _brick_wall_material:
+		_brick_wall_material = ShaderMaterial.new()
+		_brick_wall_material.shader = preload("res://shaders/bld_brick.gdshader")
+		_brick_wall_material.set_shader_parameter("wall_c",load("res://assets/tex/landscape_brick_c.jpg"))
+		_brick_wall_material.set_shader_parameter("wall_n",load("res://assets/tex/landscape_brick_n.jpg"))
+		_brick_wall_material.set_shader_parameter("wall_r",load("res://assets/tex/landscape_brick_r.jpg"))
+	return _brick_wall_material
+
+func _brick_cornice() -> StandardMaterial3D:
+	if not _brick_cornice_material:
+		_brick_cornice_material=StandardMaterial3D.new()
+		_brick_cornice_material.albedo_texture=load("res://assets/tex/landscape_concrete_c.jpg")
+		_brick_cornice_material.normal_enabled=true
+		_brick_cornice_material.normal_texture=load("res://assets/tex/landscape_concrete_n.jpg")
+		_brick_cornice_material.normal_scale=0.55
+		_brick_cornice_material.roughness=0.9
+		_brick_cornice_material.uv1_triplanar=true
+		_brick_cornice_material.uv1_world_triplanar=true
+		_brick_cornice_material.uv1_scale=Vector3.ONE/1.8
+		_brick_cornice_material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return _brick_cornice_material
+
+
+## Genuine complete source facade bay: original wall cutout, fitted window and cornice.
+## Each bay covers the entire existing storey (not a picture or added decorative rectangle).
+func _real_facade(sname: String) -> Dictionary:
+	if _actual_facades.has(sname):
+		return _actual_facades[sname]
+	if not REAL_FACADES.has(sname):
+		return {}
+	var scene := load("res://assets/buildings/real_apartment_facades.glb") as PackedScene
+	if not scene:
+		return {}
+	var holder := scene.instantiate() as Node3D
+	var model := holder.get_node_or_null(REAL_FACADES[sname]) as MeshInstance3D
+	if not model:
+		holder.free()
+		return {}
+	var source: Mesh = model.mesh.duplicate() as Mesh
+	var box := source.get_aabb()
+	var st := _photo_style(sname)
+	var scl := Vector3(float(st.bay) / box.size.x, float(st.floor) / box.size.y, 0.90)
+	var shift := Vector3(-box.get_center().x * scl.x, -box.position.y * scl.y, 0.012 - box.position.z * scl.z)
+	for i in source.get_surface_count():
+		var mat := source.surface_get_material(i)
+		if mat and String(mat.resource_name).containsn("glass"):
+			if not _actual_glass:
+				_actual_glass = ShaderMaterial.new()
+				_actual_glass.shader = preload("res://shaders/bld_real_glass.gdshader")
+				_actual_glass.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
+			source.surface_set_material(i, _actual_glass)
+		elif sname in ["p_lf0","p_lf1"] and mat and String(mat.resource_name).containsn("plaster"):
+			source.surface_set_material(i,_brick_material())
+		elif sname in ["p_lf0","p_lf1"] and mat and String(mat.resource_name).containsn("trim_"):
+			source.surface_set_material(i,_brick_cornice())
+		elif mat is StandardMaterial3D and String(mat.resource_name).containsn("plaster"):
+			# Different neighbourhoods retain their distinct architectural palette while
+			# the original PBR texture, UVs, mapped relief and modeled wall openings remain.
+			var src := mat as StandardMaterial3D
+			var stucco := ShaderMaterial.new()
+			stucco.shader = preload("res://shaders/bld_plaster.gdshader")
+			stucco.set_shader_parameter("wall_c", src.albedo_texture)
+			stucco.set_shader_parameter("wall_n", src.normal_texture)
+			stucco.set_shader_parameter("wall_r", src.roughness_texture)
+			var tones := {"p_uz0":Color("f5ead4"),"p_uz1":Color("d8e1df"),"p_rs1":Color("e1c7a6"),"p_lf0":Color("ced4da"),"p_lf1":Color("e8e1d2")}
+			stucco.set_shader_parameter("tint",tones[sname])
+			source.surface_set_material(i,stucco)
+	holder.free()
+	var fitted := {"mesh": source, "adjust": Transform3D(Basis.from_scale(scl),shift)}
+	_actual_facades[sname] = fitted
+	return fitted
+
+
+## Original Poly Haven window meshes with actual geometry, UVs and imported LOD tables.
+## Fit through the instance transform, rather than modifying/rebuilding ArrayMesh vertices.
+func _real_window(sname: String) -> Dictionary:
+	if _actual_windows.has(sname):
+		return _actual_windows[sname]
+	var scene := load("res://assets/buildings/real_apartment_windows.glb") as PackedScene
+	if not scene:
+		return {}
+	var holder := scene.instantiate() as Node3D
+	var st: Dictionary = STYLES[sname]
+	var desired: Vector2 = st.win
+	var wanted := "window_centered_small_01" if desired.x < 1.45 else "window_centered_large_01"
+	var model := holder.get_node_or_null(wanted) as MeshInstance3D
+	if not model:
+		holder.free()
+		_actual_windows[sname] = {}
+		return {}
+	var source := model.mesh
+	var box := source.get_aabb()
+	var pane_w := 0.64 if desired.x < 1.45 else 1.63
+	# Clamp the complete architectural frame to its bay and storey. The previous raw
+	# glass-based scale could project an outer frame across the floor/seam above it.
+	var sx := minf(desired.x / pane_w, (float(st.bay) - 0.14) / box.size.x)
+	var sy := minf(desired.y / 1.46, (float(st.floor) - 0.12) / box.size.y)
+	var scl := Vector3(sx, sy, 0.42)
+	var y := clampf(float(st.sill) - 0.56775 * sy, 0.02 - box.position.y * sy, float(st.floor) - 0.02 - box.end.y * sy)
+	var shift := Vector3(-box.get_center().x * sx, y, 0.015 - box.position.z * scl.z)
+	var adjust := Transform3D(Basis.from_scale(scl), shift)
+	for i in source.get_surface_count():
+		var mat := source.surface_get_material(i)
+		if mat and String(mat.resource_name).containsn("glass"):
+			if not _actual_glass:
+				_actual_glass = ShaderMaterial.new()
+				_actual_glass.shader = preload("res://shaders/bld_real_glass.gdshader")
+				_actual_glass.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
+			source.surface_set_material(i, _actual_glass)
+	holder.free()
+	var result := {"mesh": source, "adjust": adjust}
+	_actual_windows[sname] = result
+	return result
+
+
+func set_landscape_quality(level: int) -> void:
+	var q := clampi(level, 0, 4)
+	var bias: float = [0.60, 0.78, 1.0, 1.2, 1.45][q]
+	var dist: float = [95.0, 105.0, 130.0, 160.0, 190.0][q] if light else [120.0, 140.0, 160.0, 190.0, 220.0][q]
+	for mmi in _actual_window_batches:
+		mmi.lod_bias = bias
+		mmi.visibility_range_end = dist
+	for sign in _shop_sign_batches:
+		sign.visibility_range_end = [70.0,85.0,110.0,140.0,170.0][q]
 
 
 func _wall_material(sname: String) -> ShaderMaterial:
@@ -383,7 +685,9 @@ func _wall_material(sname: String) -> ShaderMaterial:
 	var st := _photo_style(sname)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/bld_wall.gdshader")
-	m.set_shader_parameter("stone",load("res://assets/tex/ph_pave_c.jpg"))
+	m.set_shader_parameter("stone",load("res://assets/tex/landscape_concrete_c.jpg"))
+	m.set_shader_parameter("stone_normal",load("res://assets/tex/landscape_concrete_n.jpg"))
+	m.set_shader_parameter("stone_rough",load("res://assets/tex/landscape_concrete_r.jpg"))
 	m.set_shader_parameter("wall_grain",load("res://assets/tex/track_grain.png"))
 	m.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
 	if PHOTO.has(sname):
@@ -430,6 +734,8 @@ func set_night(k: float) -> void:
 	night = k
 	if _mod_mat:
 		_mod_mat.set_shader_parameter("night", k)
+	if _actual_glass:
+		_actual_glass.set_shader_parameter("night", k)
 	for s in _wall_mat:
 		(_wall_mat[s] as ShaderMaterial).set_shader_parameter("night", k)
 
@@ -578,6 +884,8 @@ func _module(sname: String, module: String) -> Mesh:
 			# inside deep dark pilasters, on a granite stall riser, split by slim mullions and a transom
 			_quad(st, Vector3(0, sh / 2 + 0.1, 0.03), bw, sh, Color(1, 1, 1), 0.75)
 			var dark := _lin("1e2124")
+			# Actual sign casing above the awning; extruded letters are batched separately.
+			_box(st, Vector3(0, gh-0.43, 0.235), Vector3(bw, 0.37, 0.18), dark, 0.35, false, false)
 			_box(st, Vector3(0, sh + 0.17, 0.15), Vector3(bw + 0.36, 0.14, 0.3), dark, 0.25, false, false)
 			for sx in [-1.0, 1.0]:
 				_box(st, Vector3(sx * (bw / 2 + 0.04), sh / 2 + 0.1, 0.15), Vector3(0.18, sh + 0.02, 0.3), dark, 0.25, false, false)

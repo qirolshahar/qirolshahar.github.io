@@ -220,13 +220,19 @@ func _make_materials() -> void:
 		surface.set_shader_parameter("half_road",RH)
 		_mats[key]=surface
 
+	# Photographed lawn surface, roughness and real micro-relief. The grass itself uses scanned 3D geometry nearby.
 	var grass := StandardMaterial3D.new()
-	grass.albedo_texture = _tex("grass_c.jpg")
-	grass.albedo_color = Color(0.75, 0.79, 0.65)
-	grass.roughness = 0.95
+	grass.albedo_texture = _tex("landscape_grass_c.jpg")
+	grass.albedo_color = Color(0.46, 0.49, 0.31)
+	grass.metallic_specular = 0.03
+	grass.roughness = 0.98
+	grass.roughness_texture = _tex("landscape_grass_r.jpg")
+	grass.normal_enabled = true
+	grass.normal_texture = _tex("landscape_grass_n.jpg")
+	grass.normal_scale = 0.42
 	grass.uv1_triplanar = true
 	grass.uv1_world_triplanar = true
-	grass.uv1_scale = Vector3(1, 1, 1) / 3.5
+	grass.uv1_scale = Vector3.ONE / 1.8
 	grass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_mats["grass"] = grass
 
@@ -543,7 +549,7 @@ static func _shell_mesh() -> Mesh:
 	# the same lumps as the mound
 	var lumps := [[Vector3(0, 0.42, 0), 0.5], [Vector3(0.28, 0.36, 0.1), 0.36], [Vector3(-0.26, 0.34, -0.08), 0.36],
 		[Vector3(0.05, 0.6, -0.05), 0.32], [Vector3(-0.08, 0.3, 0.26), 0.3]]
-	for k in 46:
+	for k in 62:
 		var l: Array = lumps[k % lumps.size()]
 		# a point on the lump's upper surface
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.15, 1), rng.randf_range(-1, 1)).normalized()
@@ -557,7 +563,7 @@ static func _shell_mesh() -> Mesh:
 		if side.length() < 0.1:
 			side = Vector3(1, 0, 0)
 		side = side.rotated(up, rng.randf_range(-0.6, 0.6))
-		var sz := rng.randf_range(0.34, 0.48)
+		var sz := rng.randf_range(0.22, 0.32)
 		var n := side.cross(up).normalized()
 		if n.dot(d) < 0.0:
 			n = -n
@@ -581,7 +587,12 @@ static func _shell_mesh() -> Mesh:
 
 func _flush_shells() -> void:
 	var mesh := _shell_mesh()
-	var mat := _leaf_mat_of("poplar")
+	var original := _leaf_mat_of("poplar") as StandardMaterial3D
+	if not original: return
+	var mat := original.duplicate() as StandardMaterial3D
+	mat.albedo_color *= Color(0.68,0.72,0.55)
+	mat.metallic_specular = 0.0
+	mat.roughness = 0.98
 	for cell in _shell_xf:
 		var xfs: Array = _shell_xf[cell]
 		var mm := MultiMesh.new()
@@ -604,35 +615,37 @@ func _flush_shells() -> void:
 func _scatter_tufts(strip: Transform3D, per_m2: float) -> void:
 	var w := strip.basis.x.length()
 	var l := strip.basis.z.length()
-	var n := int(w * l * per_m2)
+	var n := int(w * l * per_m2 * (1.30 if light else 2.1))
 	for k in n:
 		var p := strip.origin + strip.basis.x * (_deco_rng.randf() - 0.5) * 0.92 + strip.basis.z * (_deco_rng.randf() - 0.5) * 0.98
-		var s := 0.32 + _deco_rng.randf() * 0.3
-		_tufts.append([Transform3D(Basis(Vector3.UP, _deco_rng.randf() * TAU).scaled(Vector3(s * 1.3, s, s * 1.3)), p + Vector3(0, -0.01, 0)),
+		var s := 0.78 + _deco_rng.randf() * 0.44
+		_tufts.append([Transform3D(Basis(Vector3.UP, _deco_rng.randf() * TAU).scaled(Vector3(s,s,s)), p + Vector3(0, -0.005, 0)),
 			_deco_rng.randi() % 4])
 
 
 func _flush_tufts() -> void:
 	if _tufts.is_empty():
 		return
-	# two crossed cards, 1 m wide and 1 m tall, their feet at the origin
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for a in [0.0, PI * 0.5]:
-		var d := Vector3(cos(a), 0, sin(a)) * 0.5
-		var c := [-d, d, d + Vector3.UP, -d + Vector3.UP]
-		var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
-		for t in [0, 1, 2, 0, 2, 3]:
-			st.set_normal(Vector3.UP)
-			st.set_uv(uv[t])
-			st.add_vertex(c[t])
-	var mesh := st.commit()
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/tuft.gdshader")
-	mat.set_shader_parameter("tex", load("res://assets/trees/grass_tuft.webp"))
+	# Real CC0 Bermuda blade geometry, a small native-size tuft with its original albedo, normal and roughness.
+	var scene := load("res://assets/trees/real_bermuda.glb") as PackedScene
+	if not scene:
+		return
+	var holder := scene.instantiate() as Node3D
+	var meshes := Car._meshes(holder)
+	if meshes.is_empty():
+		holder.free()
+		return
+	var mesh: Mesh = _leaf_mesh_with_lods((meshes[0] as MeshInstance3D).mesh, "res://landscape_grass_lods.dat")
+	for i in mesh.get_surface_count():
+		var src := mesh.surface_get_material(i) as StandardMaterial3D
+		if src:
+			mesh.surface_set_material(i, _actual_leaf_material(src, true))
+	holder.free()
 	var by_chunk := {}
 	for e in _tufts:
-		var k := _chunk((e[0] as Transform3D).origin)
+		var pos := (e[0] as Transform3D).origin
+		# The previous 90 m chunk centre could cull grass at the player's feet.
+		var k := Vector2i(floori(pos.x / 20.0), floori(pos.z / 20.0))
 		if not by_chunk.has(k):
 			by_chunk[k] = []
 		(by_chunk[k] as Array).append(e)
@@ -640,19 +653,20 @@ func _flush_tufts() -> void:
 		var list: Array = by_chunk[k]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
 		mm.mesh = mesh
 		mm.instance_count = list.size()
 		for i in list.size():
 			mm.set_instance_transform(i, list[i][0])
-			mm.set_instance_custom_data(i, Color(float(list[i][1]), 0, 0, 0))
+
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.material_override = mat
-		mmi.visibility_range_end = 45.0 if light else 60.0
+		mmi.visibility_range_end = 32.0 if light else 58.0
 		mmi.visibility_range_end_margin = 6.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED if light else GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mmi.extra_cull_margin = 0.04 # the original centimetre-scale blade sway
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+		_landscape_grass_batches.append(mmi)
 	_tufts.clear()
 
 
@@ -1016,6 +1030,8 @@ func _build_buildings() -> void:
 # ---------------------------------------------------------------- parks, trees, props
 ## Trees are drawn as MultiMeshes, one set per 3x3 blocks so the far ones can be culled.
 var _canopies := {}
+var _landscape_tree_batches: Array[MultiMeshInstance3D] = []
+var _landscape_grass_batches: Array[MultiMeshInstance3D] = []
 var _tree_parts := {}      ## kind -> Array of [Mesh, Transform3D, Material]
 var _tree_imp := {}        ## kind -> the tree's picture on crossed cards (v71), drawn past TREE_NEAR
 var TREE_NEAR := 135.0     ## blocks of trees whose middle is nearer than this are drawn in full 3D
@@ -1031,6 +1047,26 @@ func _tree_kind(kind: String) -> Array:
 	if _tree_parts.has(kind):
 		return _tree_parts[kind]
 	var parts: Array = []
+	if kind == "linden" and ResourceLoader.exists("res://assets/trees/real_broadleaf.glb"):
+		# Actual source broadleaf, with botanical branch/trunk geometry and individually modellled leaves.
+		# It replaces the linden placeholder; not a claim that this species is a literal linden or chinor.
+		var actual := load("res://assets/trees/real_broadleaf.glb") as PackedScene
+		var holder := Node3D.new()
+		var root := actual.instantiate() as Node3D
+		holder.add_child(root)
+		for mi in Car._meshes(root):
+			var real_mesh: Mesh = (mi as MeshInstance3D).mesh
+			for i in real_mesh.get_surface_count():
+				var src := real_mesh.surface_get_material(i) as StandardMaterial3D
+				if src and String(src.resource_name).containsn("leaves"):
+					# Godot's automatic simplifier cannot reduce the disconnected botanical leaves.
+					# Use the verified, same-vertex index LODs of complete original leaf islands.
+					real_mesh = _leaf_mesh_with_lods(real_mesh)
+					real_mesh.surface_set_material(i, _actual_leaf_material(src, false))
+			parts.append([real_mesh, Car._rel_xform(mi, holder), null])
+		holder.free()
+		_tree_parts[kind] = parts
+		return parts
 	var sc := load("res://assets/trees/" + kind + ".glb") as PackedScene
 	if sc:
 		var bark := StandardMaterial3D.new()
@@ -1067,9 +1103,70 @@ func _tree_kind(kind: String) -> Array:
 	return parts
 
 
+## Leaf index LODs generated from the exact imported mesh. Each key is a conservative
+## maximum missing island diameter in metres, so Godot selects it by projected pixel error.
+## All levels keep the original positions/UVs/normals and representative islands in every
+## occupied crown cell. No billboard or substitute silhouette is involved.
+static func _leaf_mesh_with_lods(source: Mesh, table := "res://landscape_leaf_lods.dat") -> Mesh:
+	if source.get_surface_count() != 1:
+		return source
+	var f := FileAccess.open(table, FileAccess.READ)
+	if not f or f.get_buffer(4).get_string_from_ascii() != "QLOD" or f.get_32() != 1:
+		return source
+	var nv := f.get_32()
+	var ni := f.get_32()
+	var signature := f.get_buffer(32)
+	var data := source.surface_get_arrays(0)
+	var verts: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = data[Mesh.ARRAY_INDEX]
+	if verts.size() != nv or indices.size() != ni:
+		push_warning("Foliage import changed; using intact source geometry instead of mismatched LOD indices.")
+		return source
+	# A different importer version may reorder vertices even when counts match. Never attach mismatched indices.
+	var h := HashingContext.new()
+	h.start(HashingContext.HASH_SHA256)
+	h.update(verts.to_byte_array())
+	h.update(indices.to_byte_array())
+	if h.finish() != signature:
+		push_warning("Foliage vertex order changed; using intact source geometry instead of mismatched LOD indices.")
+		return source
+	var count := f.get_32()
+	if count < 1 or count > 12:
+		return source
+	var lods := {}
+	var previous := 0.0
+	for i in count:
+		var edge := f.get_float()
+		var n := f.get_32()
+		if edge <= previous or n < 3 or n > ni or n % 3 != 0 or f.get_position() + n * 4 > f.get_length():
+			return source
+		var subset := f.get_buffer(n * 4).to_int32_array()
+		if subset.size() != n:
+			return source
+		lods[edge] = subset
+		previous = edge
+	var mesh := ArrayMesh.new()
+	mesh.resource_name = source.resource_name + "_projected_leaf_lods"
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], lods)
+	mesh.surface_set_material(0, source.surface_get_material(0))
+	return mesh
+
+
+func _actual_leaf_material(src: StandardMaterial3D, is_grass: bool) -> ShaderMaterial:
+	var key := "real_grass" if is_grass else "real_broadleaf"
+	if not _canopies.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/landscape_leaf.gdshader")
+		m.set_shader_parameter("leaf_map", src.albedo_texture)
+		m.set_shader_parameter("leaf_normal", src.normal_texture)
+		m.set_shader_parameter("grass", is_grass)
+		_canopies[key] = m
+	return _canopies[key]
+
+
 func _leaf_mat_of(kind: String) -> Material:
 	for part in _tree_kind(kind):
-		if (part[2] as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		if part[2] is StandardMaterial3D and (part[2] as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 			return part[2]
 	return null
 
@@ -1082,7 +1179,9 @@ func _tree(pos: Vector3, s: float, kind := "") -> Array:
 	if kind == "":
 		kind = "poplar" if _rng.randf() < 0.5 else "linden"
 	var base := 0.8 if kind == "poplar" else 0.82
-	var chunk := _chunk(pos)
+	# Godot computes one LOD from each MultiMesh's closest AABB point. A 90 m block can
+	# otherwise force dozens of distant leaf meshes to the detail of the nearest tree.
+	var chunk := Vector2i(floori(pos.x / 30.0), floori(pos.z / 30.0)) if kind == "linden" else _chunk(pos)
 	var key := kind + "|" + str(chunk)
 	if not _tree_xf.has(key):
 		_tree_xf[key] = []
@@ -1141,7 +1240,7 @@ func _flush_trees() -> void:
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			var material := part[2] as StandardMaterial3D
-			if material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			if material and material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 				if not _canopies.has(kind):
 					var crown := ShaderMaterial.new()
 					crown.shader = preload("res://shaders/canopy.gdshader")
@@ -1151,13 +1250,35 @@ func _flush_trees() -> void:
 					crown.set_shader_parameter("extent", bounds.size * 0.5)
 					_canopies[kind] = crown
 				mmi.material_override = _canopies[kind]
-			else:
+			elif material:
 				mmi.material_override = material
+			if not material:
+				# Preserve the real canopy silhouette, with automatic projected-size mesh LOD.
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				mmi.lod_bias = 0.72 if light else 1.4
+				_landscape_tree_batches.append(mmi)
 			mmi.visibility_range_end = near if imp != null else TREE_RANGE
 			mmi.visibility_range_end_margin = 20.0 if imp != null else 30.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED if light else GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			add_child(mmi)
 	_tree_xf.clear()
+
+
+## The menu's graphics setting affects projected geometry detail and natural grass
+## draw range, not the identity of the source tree or any fixed count of nearby objects.
+func set_landscape_quality(level: int) -> void:
+	var q := clampi(level, 0, 4)
+	var bias: float = [0.58, 0.76, 1.0, 1.25, 1.45][q]
+	var tree_range: float = [150.0, 150.0, 185.0, 220.0, 260.0][q] if light else TREE_RANGE
+	var grass_range: float = [26.0, 32.0, 45.0, 58.0, 72.0][q] if light else [40.0, 58.0, 65.0, 80.0, 95.0][q]
+	for mmi in _landscape_tree_batches:
+		mmi.lod_bias = bias
+		mmi.visibility_range_end = tree_range
+	for mmi in _landscape_grass_batches:
+		mmi.lod_bias = bias
+		mmi.visibility_range_end = grass_range
+	if _gen:
+		_gen.set_landscape_quality(q)
 
 
 func _build_parks() -> void:

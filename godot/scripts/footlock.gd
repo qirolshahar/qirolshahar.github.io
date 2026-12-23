@@ -97,6 +97,27 @@ func tick(dt: float, ground_y: float, speed := 0.0) -> void:
 			_reach(l, xf.affine_inverse() * target)
 
 
+## Prevent a narrow retarget or stale planted pin from pulling an ankle to
+## the opposite side of a forward-moving pelvis. Never alter forward stride
+## phase, sole orientation or foot height. Releasing an incompatible pin lets
+## the next planted step reacquire a natural track rather than sliding it.
+func separate_tracks(centre:Vector3, lateral:Vector3, half_track:float, strength:float, after_lock:=false) -> void:
+	if legs.size()!=2 or strength<0.01:return
+	var xf:=skel.global_transform
+	for i in legs.size():
+		var l:Dictionary=legs[i]
+		var sign_:=1.0 if i==0 else -1.0
+		var ankle:=xf*skel.get_bone_global_pose(l.foot).origin
+		var offset:float=(ankle-centre).dot(lateral)*sign_
+		var widen:=clampf(half_track-offset,0.0,0.20)*strength
+		if widen<0.001:continue
+		if after_lock and l.on and (l.pin-centre).dot(lateral)*sign_<half_track*0.60:
+			l.on=false
+			l.w=0.0
+			l.step=-1.0
+		_reach(l,xf.affine_inverse()*(ankle+lateral*sign_*widen))
+
+
 ## two-bone IK in skeleton space: bend the thigh and knee so the ankle lands on t, the foot keeps its turn
 func _reach(l: Dictionary, t: Vector3) -> void:
 	var up_g := skel.get_bone_global_pose(l.up)

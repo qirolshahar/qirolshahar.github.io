@@ -1079,13 +1079,17 @@ func _apply_quality() -> void:
 		# size only on a PC that is too slow for it
 		_fit_picture()
 	if quality >= 4 and not _light():
-		# Ultra 4K: draws the picture at (about) 4K and shrinks it to the screen, so edges and far detail stay sharp
+		# Ultra 4K on capable GPU: target 2160 raster lines, including a true 2x
+		# supersample from a 1080p window. Smaller windows remain bounded at 2x.
+		# Other tiers and the compatibility governor retain their original budgets.
 		var h := float(DisplayServer.window_get_size().y)
-		vp.scaling_3d_scale = clampf(2160.0 / maxf(h, 1.0), 1.0, 1.5)
+		vp.scaling_3d_scale = clampf(2160.0 / maxf(h, 1.0), 1.0, 2.0)
 	if _sharpen:
 		_sharpen.visible = true
 		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.42, 0.32, 0.29, 0.25, 0.22][quality])
 	vp.mesh_lod_threshold = [1.2, 1.0, 0.9, 0.7, 0.4][quality]
+	if city:
+		city.set_landscape_quality(quality)
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:
 		cam.far = [950.0, 1000.0, 1100.0, 1500.0, 2000.0][quality]

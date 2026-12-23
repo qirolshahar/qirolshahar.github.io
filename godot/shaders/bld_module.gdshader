@@ -60,7 +60,8 @@ void fragment() {
 		vec3 q = opos + dir * (0.35 / max(-dir.z, 0.35));
 		float rx = q.x / 3.4 + 0.5;
 		float sx = clamp(rx, 0.015, 0.985);
-		vec2 uv = vec2(cust.x + sx / 14.0, 1.0 - clamp((q.y - 0.1) / 3.3, 0.0, 1.0));
+		// Use the shop interior beneath the original baked signage. New exterior labels are actual mesh letters.
+		vec2 uv = vec2(cust.x + sx / 14.0, mix(1.0,0.44,clamp((q.y-0.1)/3.3,0.0,1.0)));
 		// past the photo's edge the view meets the shop's dark side wall, not a smeared copy of its last column
 		float inside = 1.0 - smoothstep(0.0, 0.03, max(-rx, rx - 1.0));
 		vec3 shop = texture(shop_c, uv).rgb * mix(0.18, 1.0, inside);
@@ -148,6 +149,14 @@ void fragment() {
 		col = vec3(0.02, 0.025, 0.03);
 		rough = 0.04;
 		metal = 0.2;
+	} else if (code > 0.34 && code < 0.4) {
+		// Solid sign housing: distinct real powder-coated finishes for retail types.
+		float category=floor(cust.x*14.0+0.5);
+		col=vec3(0.022,0.026,0.030);
+		if(category==0.0||category==3.0||category==5.0||category==8.0) col=vec3(0.065,0.038,0.022);
+		else if(category==10.0) col=vec3(0.020,0.060,0.042);
+		else if(category==4.0||category==9.0||category==11.0||category==12.0) col=vec3(0.047,0.026,0.034);
+		rough=0.53;metal=0.23;
 	} else if (code > 0.2) {
 		rough = 0.35;
 		metal = 0.7;

@@ -365,7 +365,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		ob_r.append(0.4)
 	ob_o.append(null)
 	for pd in peds:
-		if pd.state != "knocked":
+		if pd.state not in ["knocked","dead"]:
 			ob_p.append(pd.position)
 			ob_r.append(0.4)
 			ob_o.append(null)
@@ -425,6 +425,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	var t_peds := Time.get_ticks_usec()
 	var vp := get_viewport()
 	var cam := vp.get_camera_3d() if vp else null
+	var body_planes:Array[Plane]=planes if not planes.is_empty() else (cam.get_frustum() if cam else [])
 	for i in range(peds.size() - 1, -1, -1):
 		var pd := peds[i]
 		var d := pd.position.distance_to(focus)
@@ -438,9 +439,12 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 			near_cam = false
 		else:
 			pd.anim_every = 3 if dc < 90.0 else 6
-		var alive := pd.tick(dt, walk_allowed, near_cam)
-		# the player's car runs people over
-		if player_car and pd.state != "knocked":
+		var in_view:=true
+		if pd.state in ["knocked","dead"] and not body_planes.is_empty():
+			in_view=seen(body_planes,pd.position+Vector3.UP*0.6,2.5)
+		var alive := pd.tick(dt, walk_allowed, near_cam,in_view)
+		# Report the collision once; a body already down must not trigger it each tick.
+		if player_car and pd.state not in ["knocked","dead"]:
 			var local := player_car.global_transform.affine_inverse() * pd.position
 			if absf(local.x) < player_car.half_width + 0.35 and absf(local.z) < player_car.length * 0.5 + 0.35 \
 					and local.y > -1.0 and local.y < 2.0 and player_car.linear_velocity.length() > 3.0:

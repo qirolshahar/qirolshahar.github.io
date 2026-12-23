@@ -144,6 +144,7 @@ func _follow_locomotion(speed:float) -> void:
 	if hero.loco and hero.is_on_floor() and hero.loco.jump==0 and hero.loco.air_w<0.05 and hero.loco.land_w<0.18:
 		_upright_gait(speed)
 		_relax_walk(speed)
+		_gait_stance(speed)
 	# Hands are not part of the torso/limb retarget; a completely flat bind
 	# pose looks stiff in a run. Keep the fingers gently relaxed and a little
 	# more curled as the arms pump, without changing hand/wrist motion.
@@ -223,19 +224,30 @@ func _relax_walk(speed:float) -> void:
 		var flex:=0.15+0.13*smoothstep(-0.35,0.32,swing)
 		var fore_target:Vector3=(-Vector3.UP*cos(swing+flex)+fwd*sin(swing+flex)+lateral*sign_*0.035).normalized()
 		_turn_joint(lower,Quaternion.IDENTITY.slerp(Quaternion(fore_dir,fore_target),w))
-	# A relaxed walk has two distinct foot tracks, not a tightrope. Widen
-	# each ankle just enough to match human hip width before planting the feet.
-	if visible_feet:
-		var centre:=_world("Hip").origin
-		var xf:=dst.global_transform
-		for i in visible_feet.legs.size():
-			var leg:Dictionary=visible_feet.legs[i]
-			var sign_:=1.0 if i==0 else -1.0
-			var ankle:=xf*dst.get_bone_global_pose(leg.foot).origin
-			var offset:float=(ankle-centre).dot(lateral)*sign_
-			var widening:=clampf(0.077-offset,0.0,0.075)*w
-			if widening>0.001:
-				visible_feet._reach(leg,xf.affine_inverse()*(ankle+lateral*sign_*widening))
+
+## The visible outfit has its own pelvis and shoe proportions. Keep two
+## separate tracks through walk, jog, and sprint, not just the slow walk.
+## Pin targets are constrained as well, otherwise the planted foot can pull
+## the visible knee across the other leg after the retarget.
+func _gait_stance(speed:float, after_lock:=false) -> void:
+	if not visible_feet or (speed<0.18 and absf(hero._yaw_rate)<0.8):return
+	var fwd:=Vector3(sin(hero.yaw),0,cos(hero.yaw))
+	var lateral:=Vector3(cos(hero.yaw),0,-sin(hero.yaw))
+	var travel:=Vector3(hero.velocity.x,0,hero.velocity.z)
+	# Allow the feet to draw closer during a sharp pivot/side-step but keep a
+	# minimum lateral clearance. A strong wide stance during turns would drag
+	# the planted foot around the pelvis, so use a narrower soft guard there.
+	var align:=absf(travel.normalized().dot(fwd)) if travel.length()>0.1 else 1.0
+	var straight:=smoothstep(0.48,0.87,align)*(1.0-smoothstep(2.0,3.6,absf(hero._yaw_rate)))
+	var half_track:=lerpf(0.087,0.068,smoothstep(1.45,4.0,speed))
+	half_track=lerpf(0.027,half_track,straight)
+	if absf(hero._yaw_rate)>3.3 and speed<0.75:
+		# A planted ankle from the old heading must not be dragged through
+		# the other leg as the torso pivots almost in place.
+		visible_feet.reset()
+		visible_feet.separate_tracks(_world("Hip").origin,lateral,half_track,1.0,after_lock)
+	else:
+		visible_feet.separate_tracks(_world("Hip").origin,lateral,half_track,lerpf(0.84,1.0,straight),after_lock)
 
 func _choose(speed:float) -> String:
 	# Use a single speed-blended, phase-continuous set of real Rocketbox mocap
@@ -292,10 +304,13 @@ func _pose(n:String,dt:float,speed:float) -> void:
 		if n=="Locomotion" and hero.loco and hero.is_on_floor() and hero.loco.jump==0 and hero.loco.air_w<0.05 and hero.loco.land_w<0.1:
 			visible_feet.weight=1.0
 			visible_feet.tick(dt,hero.global_position.y,speed)
+			_gait_stance(speed,true)
 		else:
 			visible_feet.reset()
 	if n=="Locomotion" and hero.is_on_floor():
 		_keep_soles_above_ground()
+		if hero.loco and hero.loco.jump==0 and hero.loco.air_w<0.05 and hero.loco.land_w<0.1:
+			_gait_stance(speed,true)
 	if seat.active():_driver()
 	_weapons(n)
 

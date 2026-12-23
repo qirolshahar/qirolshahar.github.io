@@ -562,6 +562,7 @@ func _tick_officer(o: Dictionary, dt: float) -> void:
 		_tick_calm(o, dt)
 		return
 	o.kneel = 0.0
+	if o.gun:(o.gun as Node3D).visible=true
 	var target: Vector3 = main.hero.global_position
 	var to := target - n.global_position
 	to.y = 0.0
@@ -637,9 +638,38 @@ func _animate(o: Dictionary, dt: float, speed: float) -> void:
 		_aim(sk, _bone(o, "LeftLeg"), _bone(o, "LeftFoot"), Vector3.DOWN, kw)
 
 
+## The officer capture can put both wrists high and across the chest when
+## retargeted to a narrow uniform. Preserve its alternating phase but gently
+## lower and separate the upper/lower arms when there is no deliberate action.
+func _relaxed_arms(o:Dictionary,speed:float,weight:float) -> void:
+	var sk:Skeleton3D=o.skel
+	if not sk or weight<0.01:return
+	var n:Node3D=o.node
+	var fwd:=n.global_basis.z.slide(Vector3.UP).normalized()
+	var lateral:=n.global_basis.x.slide(Vector3.UP).normalized()
+	var run:=smoothstep(1.6,3.9,speed)
+	var moving:=smoothstep(0.15,0.7,speed)
+	for side in ["Left","Right"]:
+		var a:=_bone(o,side+"Arm")
+		var e:=_bone(o,side+"ForeArm")
+		var h:=_bone(o,side+"Hand")
+		if mini(a,mini(e,h))<0:continue
+		var sign_:=1.0 if side=="Left" else -1.0
+		var shoulder:=sk.global_transform*sk.get_bone_global_pose(a).origin
+		var elbow:=sk.global_transform*sk.get_bone_global_pose(e).origin
+		var direction:=shoulder.direction_to(elbow)
+		var swing:=clampf(atan2(direction.dot(fwd),-direction.y)*0.85,-0.56,0.56)
+		swing*=lerpf(0.45,1.0,moving)
+		var upper:=(-Vector3.UP*cos(swing)+fwd*sin(swing)+lateral*sign_*0.10).normalized()
+		_aim(sk,a,e,upper,weight*0.9)
+		var flex:=lerpf(0.15,1.04,run)*moving+0.06
+		var fore:=(-Vector3.UP*cos(swing+flex)+fwd*sin(swing+flex)+lateral*sign_*0.045).normalized()
+		_aim(sk,e,h,fore,weight*0.95)
+
+
 # ---------------------------------------------------------------- arrests (one or two stars)
-## out of the car behind the open door with the pistol up, then walking in with it aimed (running if the player
-## runs), to the player on foot or to the door of the player's stopped car; the partner covers from a few metres
+## Out of the car, approach with a normal alternating arm swing. Only
+## officers actually covering a doorway or another arrest raise both hands.
 func _tick_calm(o: Dictionary, dt: float) -> void:
 	var n: Node3D = o.node
 	var hero: Hero = main.hero
@@ -671,7 +701,7 @@ func _tick_calm(o: Dictionary, dt: float) -> void:
 			goal = at
 			spd = 1.4 if k < 1.0 else 0.0
 			stop_at = 0.02
-			aim = k > 0.4
+			aim = k > 0.9
 			# hold behind the door a moment, longer if the player is far off; out after a runner straight away
 			var far := hp.distance_to(n.global_position) > 30.0
 			if (o.t > 1.7 and not far) or o.t > 4.0 or (pc == null and hero.velocity.length() > 3.0 and o.t > 0.6):
@@ -686,7 +716,7 @@ func _tick_calm(o: Dictionary, dt: float) -> void:
 		var dist := Vector2(goal.x - n.global_position.x, goal.z - n.global_position.z).length()
 		var run := dist > 9.0 or (pc == null and hv > 3.0)
 		spd = 4.4 if run else 1.5
-		aim = not run
+		aim = false # one- and two-star approach uses the ordinary walk/run capture
 		if not arrest.is_empty():
 			# someone else has the cuffs on: cover from a few metres off
 			var away := n.global_position - hp
@@ -694,7 +724,7 @@ func _tick_calm(o: Dictionary, dt: float) -> void:
 			goal = hp + away.normalized() * 3.0 if away.length() > 0.1 else n.global_position
 			stop_at = 0.3
 			spd = 1.5
-			aim = true
+			aim = stars >= 2 and (goal-n.global_position).length()<0.75
 		elif stars == 0 or (pc and pc.linear_velocity.length() > 5.0 and dist > 18.0):
 			o.st = "back"
 		elif pc and dist < 0.45 and pc.linear_velocity.length() < 2.0 and main._exit.is_empty():
@@ -746,14 +776,20 @@ func _tick_calm(o: Dictionary, dt: float) -> void:
 	o.kneel = 0.0
 	_animate(o, dt, moved)
 	var sk: Skeleton3D = o.skel
+	# Carry a natural gait until a deliberate stationary covering pose.
+	# Fade the pose both ways; the normal mocap is re-evaluated every frame.
+	var aim_w:=move_toward(float(o.get("aim_w",0.0)),1.0 if aim and reach==Vector3.INF else 0.0,dt*4.5)
+	o.aim_w=aim_w
 	if o.gun:
-		(o.gun as Node3D).visible = reach == Vector3.INF
+		(o.gun as Node3D).visible = reach==Vector3.INF and aim_w>0.55
 	if sk == null:
 		return
 	if reach != Vector3.INF:
 		_reach(o, reach, 1.0)
-	elif aim:
-		_aim_two(o, hp + Vector3(0, 1.1 if pc == null else 1.0, 0))
+	else:
+		_relaxed_arms(o,moved,1.0-aim_w)
+		if aim_w>0.001:
+			_aim_two(o, hp + Vector3(0, 1.1 if pc == null else 1.0, 0),aim_w)
 
 
 ## step towards a point at a walking pace on the ground; returns the speed actually moved
@@ -1233,7 +1269,7 @@ static func _aim(sk: Skeleton3D, bone: int, child: int, dir_w: Vector3, w: float
 
 
 ## both hands on the pistol, arms out towards a point (the stance American police aim in)
-func _aim_two(o: Dictionary, target: Vector3) -> void:
+func _aim_two(o: Dictionary, target: Vector3, weight:=1.0) -> void:
 	var sk: Skeleton3D = o.skel
 	var ra := _bone(o, "RightArm")
 	var la := _bone(o, "LeftArm")
@@ -1244,10 +1280,10 @@ func _aim_two(o: Dictionary, target: Vector3) -> void:
 	var mid := (sr + sl) * 0.5
 	var dir := (target - mid).normalized()
 	var grip := mid + dir * 0.5 + Vector3(0, -0.05, 0)
-	_aim(sk, ra, _bone(o, "RightForeArm"), grip - sr, 1.0)
-	_aim(sk, _bone(o, "RightForeArm"), _bone(o, "RightHand"), grip - sr, 1.0)
-	_aim(sk, la, _bone(o, "LeftForeArm"), grip - sl, 1.0)
-	_aim(sk, _bone(o, "LeftForeArm"), _bone(o, "LeftHand"), grip - sl, 1.0)
+	_aim(sk, ra, _bone(o, "RightForeArm"), grip - sr, weight)
+	_aim(sk, _bone(o, "RightForeArm"), _bone(o, "RightHand"), grip - sr, weight)
+	_aim(sk, la, _bone(o, "LeftForeArm"), grip - sl, weight)
+	_aim(sk, _bone(o, "LeftForeArm"), _bone(o, "LeftHand"), grip - sl, weight)
 
 
 ## both hands out to take hold of something (a door, a driver, a cuffed pair of wrists)

@@ -22,6 +22,17 @@ fs.mkdirSync(path.join(OUT,'vehicles'),{recursive:true});
 const trackerParts=path.join(G,'models','vehicles','tracker_redline_parts');
 const trackerGzip=Buffer.concat(fs.readdirSync(trackerParts).filter(f=>/^part-\d{2}$/.test(f)).sort().map(f=>fs.readFileSync(path.join(trackerParts,f))));
 fs.writeFileSync(path.join(OUT,'vehicles','chevrolet_tracker_redline.glb'),gunzipSync(trackerGzip));
+// Desktop-only CC0 landscape and real architectural model pack, reconstructed losslessly before import.
+for (const [name,dest] of [['real_broadleaf','trees/real_broadleaf.glb'],['real_bermuda','trees/real_bermuda.glb'],
+  ['real_apartment_windows','buildings/real_apartment_windows.glb'],
+  ['real_apartment_facades','buildings/real_apartment_facades.glb'],...['grass_c','grass_n','grass_r','concrete_c','concrete_n','concrete_r','brick_c','brick_n','brick_r'].map(n=>[n,'tex/landscape_'+n+'.jpg'])]) {
+  const dir=path.join(G,'models','landscape',name+'_parts');
+  if(!fs.existsSync(dir))throw Error('Missing landscape pack: '+name);
+  const packed=Buffer.concat(fs.readdirSync(dir).filter(f=>/^part-\d{2}$/.test(f)).sort().map(f=>fs.readFileSync(path.join(dir,f))));
+  const out=path.join(OUT,dest);fs.mkdirSync(path.dirname(out),{recursive:true});const raw=gunzipSync(packed);
+  if(!fs.existsSync(out)||!fs.readFileSync(out).equals(raw))fs.writeFileSync(out,raw);
+}
+
 for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+f,'people/'+f);
 /* pedestrians: standard-resolution crowd for Compatibility, HD for Forward+ */
 for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);

@@ -7,6 +7,8 @@ render_mode cull_back;
 
 uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D stone_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D stone_rough : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wall_grain : filter_linear_mipmap, repeat_enable;
 uniform float kind = 0.0;
 uniform float floor_h = 3.1;
@@ -215,7 +217,20 @@ void fragment() {
 		float substrate=(photo_wall && m.y>ground_h)?0.18:1.0;
 		vec2 local=m+vec2(bid*0.93,0.0);
 		float dust=texture(wall_grain,local*vec2(0.44,0.065)).r;
-		vec3 aggregate=texture(stone,local*vec2(0.18,0.23)).rgb;
+		vec2 real_uv=local/1.5;
+		vec3 aggregate=texture(stone,real_uv).rgb;
+		// Real tangent-space normal detail on blind stone and concrete (metre scale).
+		// A derivative basis keeps it correct on the procedural face regardless of mesh UV role.
+		if(!photo_wall && metal<0.15 && rough>0.45){
+			vec3 dp1=dFdx(VERTEX), dp2=dFdy(VERTEX);
+			vec2 du1=dFdx(real_uv), du2=dFdy(real_uv);
+			float orient=sign(du1.x*du2.y-du1.y*du2.x);
+			vec3 t=normalize((dp1*du2.y-dp2*du1.y)*orient+vec3(0.000001));
+			vec3 b=normalize((dp2*du1.x-dp1*du2.x)*orient+vec3(0.000001));
+			vec3 n=texture(stone_normal,real_uv).xyz*2.0-1.0;
+			NORMAL=normalize(mix(NORMAL,normalize(t*n.x+b*n.y+NORMAL*max(0.1,n.z)),lod*0.35));
+			rough=mix(rough,texture(stone_rough,real_uv).r,lod*0.48);
+		}
 		float grain=texture(wall_grain,local*0.84).r;
 		float course_h=m.y<ground_h?0.59:floor_h/4.0;
 		vec2 size_m=vec2(1.22,course_h);
