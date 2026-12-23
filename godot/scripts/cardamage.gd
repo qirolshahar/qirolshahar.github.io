@@ -64,6 +64,30 @@ func _ready() -> void:
 	_prev_v = car.linear_velocity
 
 
+## nothing to do as long as the car stands (Car.rest)
+func idle() -> bool:
+	if car.engine_wear >= 0.95 or not _hits.is_empty() or _state == 1 or _steam_t > 0.0 or _fire_wait > 0.0 or not _fire.is_empty():
+		return false
+	if _state == 0 and _ends.is_empty():
+		return true
+	if _net_task >= 0 or not _parts_next.is_empty() or not _work.is_empty() or not _building.is_empty():
+		return false
+	for part in _parts:
+		if part.dirty:
+			return false
+	for k in _ends:
+		if _ends[k].state == "hang":
+			return false
+	return true
+
+
+func rest(on: bool) -> void:
+	set_process(not on)
+	set_physics_process(not on)
+	if not on:
+		_prev_v = car.linear_velocity
+
+
 func repair() -> void:
 	for p in _parts:
 		var pm: MeshInstance3D = p.mi

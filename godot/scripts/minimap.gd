@@ -2,7 +2,8 @@ class_name Minimap
 extends Control
 ## The round map in the bottom-left corner. It turns with the camera (what is ahead is up), draws the blocks,
 ## parks and roads straight from the city grid, and marks the jobs, the goal, the bank and shop, the police and
-## the player. Drawn with a handful of rects per frame: no extra viewport, no render of the 3D city.
+## the player. No extra viewport, no render of the 3D city. v117: the land is drawn once and only turned and moved after
+## that; what is redrawn every frame is the handful of marks on it.
 
 const R := 96.0                 ## radius in pixels
 const PARK := Color(0.12, 0.37, 0.31)
@@ -14,6 +15,8 @@ const WATER := Color(0.25, 0.55, 0.75)
 var main: Node
 var metres_per_px := 1.6
 var _inner: Control
+var _land: Node2D               ## roads, blocks, water: drawn once in metres
+var _marks: Control             ## pins, icons, the police, the player
 
 
 func setup(m: Node) -> void:
@@ -26,21 +29,39 @@ func setup(m: Node) -> void:
 	_inner = Control.new()
 	_inner.size = size
 	_inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_inner.draw.connect(_draw_map)
+	_inner.draw.connect(func(): _inner.draw_rect(Rect2(Vector2.ZERO, size), LAND))
 	add_child(_inner)
+	_land = Node2D.new()
+	_land.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF      # moved every drawn frame, not every tick
+	_land.draw.connect(_draw_land)
+	_inner.add_child(_land)
+	for cell in 16:
+		var part := Node2D.new()
+		part.draw.connect(_draw_blocks.bind(part, cell))
+		_land.add_child(part)
+	_marks = Control.new()
+	_marks.size = size
+	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marks.draw.connect(_draw_marks)
+	_inner.add_child(_marks)
 	var ring := Control.new()
 	ring.size = size
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ring.draw.connect(func():
 		ring.draw_arc(Vector2(R, R), R - 1.5, 0.0, TAU, 64, Color(0.05, 0.06, 0.07, 0.9), 3.0, true)
-		ring.draw_arc(Vector2(R, R), R - 4.0, 0.0, TAU, 64, Hud.ACCENT * Color(1, 1, 1, 0.55), 1.5, true)
-		# north
+		ring.draw_arc(Vector2(R, R), R - 4.0, 0.0, TAU, 64, Hud.ACCENT * Color(1, 1, 1, 0.55), 1.5, true))
+	add_child(ring)
+	var north := Control.new()
+	north.size = size
+	north.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	north.draw.connect(func():
 		var n := _to_screen(Vector3(0, 0, -1e6), Vector3.ZERO)
 		var dir := (n - Vector2(R, R)).normalized()
 		var at := Vector2(R, R) + dir * (R - 12.0)
-		ring.draw_circle(at, 9.0, Color(0.06, 0.07, 0.08, 0.95))
-		ring.draw_string(ThemeDB.fallback_font, at + Vector2(-5, 5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1)))
-	add_child(ring)
+		north.draw_circle(at, 9.0, Color(0.06, 0.07, 0.08, 0.95))
+		north.draw_string(ThemeDB.fallback_font, at + Vector2(-5, 5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1)))
+	add_child(north)
+	_north = north
 
 
 func _draw() -> void:
@@ -49,6 +70,8 @@ func _draw() -> void:
 
 var _heading := 0.0
 var _centre := Vector3.ZERO
+var _north: Control
+var _north_was := 1e9
 
 
 func _process(_dt: float) -> void:
@@ -62,8 +85,12 @@ func _process(_dt: float) -> void:
 	if main.car:
 		want = 1.6 + clampf(main.car.linear_velocity.length() / 30.0, 0.0, 1.0) * 1.4
 	metres_per_px = lerpf(metres_per_px, want, 0.05)
-	_inner.queue_redraw()
-	(get_child(1) as Control).queue_redraw()
+	var k := 1.0 / metres_per_px
+	_land.transform = Transform2D(-_heading, Vector2(k, k), 0.0, Vector2(R, R) - (Vector2(_centre.x, _centre.z) * k).rotated(-_heading))
+	_marks.queue_redraw()
+	if absf(wrapf(_heading - _north_was, -PI, PI)) > 0.004:
+		_north_was = _heading
+		_north.queue_redraw()
 
 
 ## world point to map pixels: the camera's heading is up
@@ -72,50 +99,51 @@ func _to_screen(p: Vector3, c: Vector3) -> Vector2:
 	return Vector2(R, R) + d.rotated(-_heading)
 
 
-func _draw_map() -> void:
-	var c := _centre
-	_inner.draw_rect(Rect2(Vector2.ZERO, size), LAND)
-	# map space: translate so the player is at the centre, turn with the camera, scale metres to pixels
-	_inner.draw_set_transform(Vector2(R, R), -_heading, Vector2.ONE / metres_per_px)
+## the land, once, in metres: _land's own transform puts the player in the middle and turns it with the camera
+func _draw_land() -> void:
 	var e := City.END + City.RH
-	_inner.draw_rect(Rect2(-e - c.x, -e - c.z, 2.0 * e, 2.0 * e), ROAD)
+	_land.draw_rect(Rect2(-e, -e, 2.0 * e, 2.0 * e), ROAD)
 	var rel: Relief = main.city.relief
-	if rel:
-		var off := Vector2(c.x, c.z)
-		var rv := PackedVector2Array()
-		for p in rel.river:
-			rv.append(p - off)
-		_inner.draw_polyline(rv, WATER, 26.0)
-		for r in rel.ramps:
-			_inner.draw_line(Vector2(r[0].x, r[0].z) - off, Vector2(r[1].x, r[1].z) - off, ROAD, Relief.CW)
-		var rg := PackedVector2Array()
-		for i in range(0, rel.ring.size(), 3):
-			rg.append(Vector2(rel.ring[i].x, rel.ring[i].z) - off)
-		rg.append(rg[0])
-		_inner.draw_polyline(rg, ROAD, Relief.RW)
-		var mr := PackedVector2Array()
-		for i in range(0, rel.mtn.size(), 3):
-			mr.append(Vector2(rel.mtn[i].x, rel.mtn[i].z) - off)
-		if mr.size() > 1:
-			_inner.draw_polyline(mr, ROAD, Relief.CW)
+	if rel == null:
+		return
+	_land.draw_polyline(rel.river, WATER, 26.0)
+	for r in rel.ramps:
+		_land.draw_line(Vector2(r[0].x, r[0].z), Vector2(r[1].x, r[1].z), ROAD, Relief.CW)
+	var rg := PackedVector2Array()
+	for i in range(0, rel.ring.size(), 3):
+		rg.append(Vector2(rel.ring[i].x, rel.ring[i].z))
+	rg.append(rg[0])
+	_land.draw_polyline(rg, ROAD, Relief.RW)
+	var mr := PackedVector2Array()
+	for i in range(0, rel.mtn.size(), 3):
+		mr.append(Vector2(rel.mtn[i].x, rel.mtn[i].z))
+	if mr.size() > 1:
+		_land.draw_polyline(mr, ROAD, Relief.CW)
+
+
+## the blocks of one sixteenth of the city (a part that is off the map is not drawn)
+func _draw_blocks(part: Node2D, cell: int) -> void:
 	var w := City.PITCH - 2.0 * City.RH
-	var view := R * metres_per_px * 1.45
+	var side := (2.0 * City.END + 2.0 * City.RH) / 4.0
 	for b in main.city.blocks:
-		var x0: float = b.x0 - c.x
-		var z0: float = b.z0 - c.z
-		if x0 > view or z0 > view or x0 + w < -view or z0 + w < -view:
+		var cx := clampi(int((b.x0 + w * 0.5 + City.END + City.RH) / side), 0, 3)
+		var cz := clampi(int((b.z0 + w * 0.5 + City.END + City.RH) / side), 0, 3)
+		if cz * 4 + cx != cell:
 			continue
 		var col := PARK if b.type == "park" or b.type == "stadium" else BLOCK
-		_inner.draw_rect(Rect2(x0, z0, w, w), col)
+		part.draw_rect(Rect2(b.x0, b.z0, w, w), col)
 		if b.type != "park" and b.type != "stadium":
 			# lots: four buildings with a little courtyard between them
-			_inner.draw_rect(Rect2(x0 + w * 0.5 - 1.5, z0, 3.0, w), col.darkened(0.12))
-			_inner.draw_rect(Rect2(x0, z0 + w * 0.5 - 1.5, w, 3.0), col.darkened(0.12))
-	# landmarks
+			part.draw_rect(Rect2(b.x0 + w * 0.5 - 1.5, b.z0, 3.0, w), col.darkened(0.12))
+			part.draw_rect(Rect2(b.x0, b.z0 + w * 0.5 - 1.5, w, 3.0), col.darkened(0.12))
+
+
+func _draw_marks() -> void:
+	var c := _centre
 	for lm in main.city.landmarks:
-		var p: Vector3 = lm - c
-		_inner.draw_circle(Vector2(p.x, p.z), 9.0 * metres_per_px / 1.6, Color(0.18, 0.62, 0.78))
-	_inner.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var at := _to_screen(lm, c)
+		if at.distance_to(Vector2(R, R)) < R + 8.0:
+			_marks.draw_circle(at, 9.0 / 1.6, Color(0.18, 0.62, 0.78))
 	# places you can go in
 	for pl in main.interiors.places:
 		var at := _to_screen((pl.root as Node3D).global_position, c)
@@ -146,7 +174,7 @@ func _draw_map() -> void:
 		if is_instance_valid(pc):
 			var at := _to_screen(pc.global_position, c)
 			if at.distance_to(Vector2(R, R)) < R - 4.0:
-				_inner.draw_circle(at, 4.0, Color(0.95, 0.2, 0.2) if int(main._time * 4.0) % 2 == 0 else Color(0.25, 0.45, 1.0))
+				_marks.draw_circle(at, 4.0, Color(0.95, 0.2, 0.2) if int(main._time * 4.0) % 2 == 0 else Color(0.25, 0.45, 1.0))
 	# the player: an arrow pointing where they face
 	var face := _heading
 	if main.car:
@@ -160,10 +188,10 @@ func _draw_map() -> void:
 	var l := Vector2(R, R) + Vector2(-6, 7).rotated(a)
 	var r := Vector2(R, R) + Vector2(6, 7).rotated(a)
 	var m := Vector2(R, R) + Vector2(0, 3).rotated(a)
-	_inner.draw_colored_polygon(PackedVector2Array([tip, r, m, l]), Color(0.05, 0.05, 0.05))
+	_marks.draw_colored_polygon(PackedVector2Array([tip, r, m, l]), Color(0.05, 0.05, 0.05))
 	var s := 0.7
 	var tip2 := Vector2(R, R) + Vector2(0, -9 * s).rotated(a)
-	_inner.draw_colored_polygon(PackedVector2Array([tip2, Vector2(R, R) + Vector2(5 * s, 6 * s).rotated(a),
+	_marks.draw_colored_polygon(PackedVector2Array([tip2, Vector2(R, R) + Vector2(5 * s, 6 * s).rotated(a),
 		Vector2(R, R) + Vector2(0, 3 * s).rotated(a), Vector2(R, R) + Vector2(-5 * s, 6 * s).rotated(a)]), Color(1, 1, 1))
 
 
@@ -174,13 +202,13 @@ func _pin(at: Vector2, col: Color, big := false) -> void:
 	if d.length() > lim:
 		at = Vector2(R, R) + d.normalized() * lim
 	var rad := 6.5 if big else 5.0
-	_inner.draw_circle(at, rad + 1.5, Color(0, 0, 0, 0.8))
-	_inner.draw_circle(at, rad, col)
+	_marks.draw_circle(at, rad + 1.5, Color(0, 0, 0, 0.8))
+	_marks.draw_circle(at, rad, col)
 
 
 func _icon(at: Vector2, col: Color, letter: String) -> void:
 	if at.distance_to(Vector2(R, R)) > R - 8.0:
 		return
-	_inner.draw_circle(at, 8.0, Color(0, 0, 0, 0.8))
-	_inner.draw_circle(at, 6.5, col)
-	_inner.draw_string(ThemeDB.fallback_font, at + Vector2(-4, 4.5), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.08, 0.08, 0.08))
+	_marks.draw_circle(at, 8.0, Color(0, 0, 0, 0.8))
+	_marks.draw_circle(at, 6.5, col)
+	_marks.draw_string(ThemeDB.fallback_font, at + Vector2(-4, 4.5), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.08, 0.08, 0.08))

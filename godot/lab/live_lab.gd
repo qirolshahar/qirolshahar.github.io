@@ -59,6 +59,7 @@ func _first_speed(i:int)->int:return PACE[i]
 func _ready()->void:
 	solver=Solver.world() if Solver.available() else null
 	super._ready()
+	_draw_size()
 
 func _ui()->void:
 	super._ui()
@@ -159,6 +160,11 @@ func _store()->void:
 	board.set_value("records",last_key,"%.1f %s"%[got,place.unit])
 	board.save(SAVE)
 
+## v117: four samples a point to begin with, as the pictures of the cars were taken; fewer only where the chip is slow
+func _draw_size()->void:
+	view.scaling_3d_scale=FINE[rough]
+	view.msaa_3d=Viewport.MSAA_4X if rough==0 else (Viewport.MSAA_2X if rough<3 else Viewport.MSAA_DISABLED)
+
 func _ease(dt:float)->void:
 	if pace_set or dt>0.4 or cover.visible:return
 	pace_t+=dt
@@ -178,8 +184,7 @@ func _ease(dt:float)->void:
 		pace_was=ms
 	if to==rough:return
 	rough=to
-	view.scaling_3d_scale=FINE[rough]
-	view.msaa_3d=Viewport.MSAA_2X if rough<3 else Viewport.MSAA_DISABLED
+	_draw_size()
 
 func pressed(a:int,b:int=KEY_NONE)->bool:
 	return Input.is_physical_key_pressed(a) or (b!=KEY_NONE and Input.is_physical_key_pressed(b))
@@ -380,7 +385,7 @@ func _export()->void:
 	banner.text=""
 	eye.portrait=true
 	view.scaling_3d_scale=1.0
-	view.msaa_3d=Viewport.MSAA_2X
+	view.msaa_3d=Viewport.MSAA_4X
 	_layout()
 	var frames:=session.frames
 	var at:float=frames[0].real_t
@@ -408,8 +413,7 @@ func _export()->void:
 	writer=null
 	if not ok:DirAccess.remove_absolute(path)
 	exporting=false
-	view.scaling_3d_scale=FINE[rough]
-	view.msaa_3d=Viewport.MSAA_2X if rough<3 else Viewport.MSAA_DISABLED
+	_draw_size()
 	eye.portrait=portrait
 	state=State.LIVE
 	_layout()

@@ -120,6 +120,7 @@ func _marker(mat: StandardMaterial3D, r: float) -> Node3D:
 	mi.mesh = col
 	mi.material_override = _fade_mat(mat)
 	mi.position.y = 0.7
+	mi.visibility_range_end = 130.0            # from further off its beam shows the place
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(mi)
 	var ring := TorusMesh.new()
@@ -132,6 +133,7 @@ func _marker(mat: StandardMaterial3D, r: float) -> Node3D:
 	d.material_override = mat
 	d.scale = Vector3(1, 0.25, 1)
 	d.position.y = 0.04
+	d.visibility_range_end = 130.0
 	d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(d)
 	var beam := CylinderMesh.new()

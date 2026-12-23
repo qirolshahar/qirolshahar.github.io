@@ -54,6 +54,7 @@ var dealer_lot: Array = []     ## [x0, z0, x1, z1, front (+1 / -1 along z)] of t
 var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z)] for buildings you can enter
 var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
+var _plinths: Array = []
 var _rng := RandomNumberGenerator.new()
 var _deco_rng := RandomNumberGenerator.new()   ## its own dice for grass clumps and cafes, so the city's layout stays as it was
 var _kit_rng := RandomNumberGenerator.new()    ## and its own for the crates outside shops (v65), for the same reason
@@ -877,13 +878,8 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 	var lv := level_range(x0, z0, x1, z1)
 	var at := Transform3D(Basis(Vector3.UP, rot), Vector3(cx, SIDEWALK_H + lv.y, cz))
 	if lv.y - lv.x > 0.05:
-		var pl := MeshInstance3D.new()
-		var pm := BoxMesh.new()
-		pm.size = Vector3(box.size.x * s + 0.3, lv.y - lv.x + 0.5, box.size.z * s + 0.3)
-		pl.mesh = pm
-		pl.material_override = _mats["curb"]
-		pl.transform = Transform3D(at.basis, at.origin - Vector3(0, pm.size.y * 0.5 - 0.2, 0))
-		add_child(pl)
+		var ps := Vector3(box.size.x * s + 0.3, lv.y - lv.x + 0.5, box.size.z * s + 0.3)
+		_plinths.append(Transform3D(at.basis * Basis.from_scale(ps), at.origin - Vector3(0, ps.y * 0.5 - 0.2, 0)))
 	var xf := at * Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(-c.x * s, -box.position.y * s, -c.z * s))
 	var key: String = MODELS[model] + "|" + str(Vector2i(int(floor((cx - ORG) / (PITCH * 2.0))), int(floor((cz - ORG) / (PITCH * 2.0)))))
 	if not _bld_xf.has(key):
@@ -918,6 +914,21 @@ func _place_building(model: String, x0: float, z0: float, x1: float, z1: float, 
 ## Buildings of one model within 2x2 blocks are one MultiMesh: a handful of draws per area instead of hundreds.
 ## The small rooftop parts are not drawn from far away.
 func _flush_buildings() -> void:
+	# their stone plinths are plain boxes: one draw for the whole city (it was one each)
+	if not _plinths.is_empty():
+		var unit := BoxMesh.new()
+		unit.size = Vector3.ONE
+		var pmm := MultiMesh.new()
+		pmm.transform_format = MultiMesh.TRANSFORM_3D
+		pmm.mesh = unit
+		pmm.instance_count = _plinths.size()
+		for i in _plinths.size():
+			pmm.set_instance_transform(i, _plinths[i])
+		var pmi := MultiMeshInstance3D.new()
+		pmi.multimesh = pmm
+		pmi.material_override = _mats["curb"]
+		add_child(pmi)
+		_plinths.clear()
 	for key in _bld_xf:
 		var t: Dictionary = _templates[String(key).get_slice("|", 0)]
 		var xfs: Array = _bld_xf[key]
@@ -1151,16 +1162,11 @@ func _flush_trees() -> void:
 
 func _build_parks() -> void:
 	var w := PITCH - 2.0 * RH
+	var lawns: Array = []
 	for b in blocks:
 		if b.type != "park" and b.type != "stadium":
 			continue
-		var lawn := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(w - 8.0, 0.04, w - 8.0)
-		lawn.mesh = bm
-		lawn.material_override = _mats["grass"]
-		lawn.transform = on_ground(Transform3D(Basis(), Vector3(b.x0 + w / 2.0, SIDEWALK_H + 0.02, b.z0 + w / 2.0)))
-		add_child(lawn)
+		lawns.append(on_ground(Transform3D(Basis(), Vector3(b.x0 + w / 2.0, SIDEWALK_H + 0.02, b.z0 + w / 2.0))))
 		if b.type == "park":
 			# some parks hold a madrasa or a mosque in the middle, with the trees round it
 			var centre := Vector3(b.x0 + w / 2.0, SIDEWALK_H, b.z0 + w / 2.0)
@@ -1207,6 +1213,20 @@ func _build_parks() -> void:
 						tp = Vector3(q.x + away.x, tp.y, q.z + away.y)
 				_tree(tp, 0.9 + _rng.randf() * 0.5, "linden")
 				placed += 1
+	# every park's lawn is the same box: one draw
+	if not lawns.is_empty():
+		var bm := BoxMesh.new()
+		bm.size = Vector3(w - 8.0, 0.04, w - 8.0)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = bm
+		mm.instance_count = lawns.size()
+		for i in lawns.size():
+			mm.set_instance_transform(i, lawns[i])
+		var lawn := MultiMeshInstance3D.new()
+		lawn.multimesh = mm
+		lawn.material_override = _mats["grass"]
+		add_child(lawn)
 
 
 ## Street props are batched too: one MultiMesh per prop part and block, keeping the GLB's own materials.

@@ -392,6 +392,8 @@ class Rider extends Node3D:
 	var _walk := 0.0
 	var _front := true
 	var _ext := 0.0
+	var _since := 0.0
+	var _beat := randi() % 6
 
 	func setup(scene: PackedScene) -> void:
 		model = scene.instantiate() as Node3D
@@ -480,5 +482,17 @@ class Rider extends Node3D:
 				position.y = City.rise(position) + City.SIDEWALK_H
 				yaw = lerp_angle(yaw, atan2(d.x, d.z), 1.0 - exp(-7.0 * dt))
 		model.rotation.y = yaw
-		if loco:
-			loco.tick(dt, v, true)
+		# v117: how often the bones move follows how near they are; out of view they rest
+		_since += dt
+		_beat += 1
+		var cam := get_viewport().get_camera_3d()
+		var every := 1
+		if cam:
+			var d2 := cam.global_position.distance_squared_to(global_position)
+			if d2 > 8100.0 or not cam.is_position_in_frustum(global_position + Vector3(0, 0.9, 0)) and d2 > 9.0:
+				every = 0
+			elif d2 > 144.0:
+				every = 3 if d2 < 1600.0 else 6
+		if loco and every > 0 and _beat % every == 0:
+			loco.tick(_since, v, true)
+			_since = 0.0

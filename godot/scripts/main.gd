@@ -115,11 +115,21 @@ var _played := false
 var _heal_note := ""
 var _spinning := false        ## the loading screen turns the camera round to compile what the player will see
 var _shadows_user := false    ## the player chose shadows on or off in the menu: the start-up check leaves it alone
-## light renderer: [picture size, smooth edges] steps, each about a quarter less work; the last is the plain picture
-## of before v115, for a PC without any graphics chip, where smooth edges cost several times the rest
-const FINE := [[1.0, true], [0.86, true], [0.74, true], [0.85, false]]
+## light renderer: [picture size, samples a point (Viewport.MSAA_*)] steps, each less work than the one before. v117: it starts
+## with four, as the pictures of the cars were taken; the first step down asks for two and a picture an eighth smaller. The
+## samples keep the thin lines of a car whole (its trim, lamps and seams are dashes with one, crawling as it moves), which
+## shows more than the size does, so they go last. What stairs are left, sharpen.gdshader takes out of the finished picture.
+const FINE := [[1.0, Viewport.MSAA_4X], [0.88, Viewport.MSAA_2X], [0.77, Viewport.MSAA_2X], [0.88, Viewport.MSAA_DISABLED],
+		[0.77, Viewport.MSAA_DISABLED]]
+## a PC without any graphics chip, where the processor draws every point: the plain picture of before v115
+const PLAIN := [0.85, Viewport.MSAA_DISABLED]
+## frames a second below which a step is taken: the first, and the ones after it
+const PACE_FINE := 36.0
+const PACE_SIZE := 29.0
 var _rough := 0
+var _plain := false
 var _pace_was := 0.0          ## frames a second before the last step; 0: no step being judged
+var _pace_from := 0           ## and the step they were measured at
 var _pace_set := false        ## the size has settled
 var _gov_hold := 0.0          ## seconds the governor waits (after loading, after a change) before judging speed
 var _last_us := 0
@@ -300,6 +310,11 @@ func _ready() -> void:
 	missions.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(missions)
 	missions.setup(self)
+	if _light():
+		# v117: what is too small or shut away to be seen is not drawn (scripts/sleeper.gd)
+		interiors.settle()
+		for part in [city, crash_gate, dealer, missions]:
+			Sleeper.tiny(part)
 	police.busted.connect(func():
 		voices.busted(hero.global_position)
 		_respawn("QO'LGA OLINDINGIZ"))
@@ -676,7 +691,8 @@ func _startup_stage(message: String, progress: float) -> void:
 func _prewarm() -> void:
 	_warming = true
 	if _light():
-		if shadows and _software(_gpu) and not _shadows_user and not _test_mode:
+		_plain = _software(_gpu)
+		if shadows and _plain and not _shadows_user and not _test_mode:
 			# the processor draws the picture: shadows always turned out too slow there, after every shader had been
 			# made once with them and once more without
 			shadows = false
@@ -760,6 +776,8 @@ func _prewarm() -> void:
 	# turn the camera round where the player stands: every material in view compiles its shaders (for the sun's
 	# shadow pass too) now, behind the loading screen, not later when the player first moves the mouse
 	await _spin_warm()
+	if _light():
+		await _rooms_warm()
 	if is_instance_valid(_boot_cover):
 		_boot_cover.call("set_stage", "So‘nggi tekshiruvlar", 0.96)
 	# a slow PC: decide on shadows now, behind the loading screen. Switching them later, in play, makes the
@@ -776,8 +794,7 @@ func _prewarm() -> void:
 			_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
 			_note_t = 6.0
 	if _light():
-		if _software(_gpu):
-			_rough = FINE.size() - 1
+		if _plain:
 			_pace_set = true
 		_fit_picture(_rough)
 	if _light() and not _test_mode and not _pace_set:
@@ -811,6 +828,38 @@ func _spin_warm() -> void:
 			cam.global_transform = Transform3D(keep.basis * b, keep.origin)
 			await get_tree().process_frame
 			await get_tree().process_frame
+	cam.global_transform = keep
+	_spinning = false
+	await get_tree().process_frame
+
+
+## v117: the insides sleep until the player comes to them, so what is in them was not drawn by the turn above. One look at
+## every kind of room, awake, through its back wall: its shaders are made here and not in the doorway.
+func _rooms_warm() -> void:
+	if cam == null or (_test_mode and OS.get_environment("WETSHOT_QUICK") == "1"):
+		return
+	var keep := cam.global_transform
+	var fov := cam.fov
+	var far := cam.far
+	_spinning = true
+	var seen := {}
+	var t0 := Time.get_ticks_msec()
+	for place in interiors.places:
+		if seen.has(place.kind) or not place.has("room"):
+			continue
+		seen[place.kind] = true
+		place.room.wake(true)
+		var root: Node3D = place.root
+		var h: Vector3 = place.half
+		cam.global_transform = root.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, minf(h.y * 0.5, 2.0), -h.z - 2.0))
+		cam.fov = 100.0
+		cam.far = h.z * 2.0 + 4.0           # the room alone, not the street in front of it
+		for f in 2:
+			await get_tree().process_frame
+		place.room.wake(false)
+	print("STARTUP %d kinds of rooms in %d ms" % [seen.size(), Time.get_ticks_msec() - t0])
+	cam.far = far
+	cam.fov = fov
 	cam.global_transform = keep
 	_spinning = false
 	await get_tree().process_frame
@@ -1124,6 +1173,8 @@ func _nearest_car(p: Vector3, max_d: float) -> Car:
 	var best: Car = null
 	var bd := max_d
 	for c in cars:
+		if c.global_position.distance_to(p) > max_d + c.length + 1.5:
+			continue
 		var d := minf(c.door_point().distance_to(p), _body_dist(c, p) + 1.2)
 		if d < bd:
 			bd = d
@@ -1888,7 +1939,73 @@ func _physics_process(dt: float) -> void:
 		elif not c.freeze and d > 60.0 and c.linear_velocity.length() < 0.2:
 			c.idle()
 			c.freeze = true
+	# v117: standing cars rest: nothing of theirs is worked out until they are moved or hit
+	_rest_i += 1
+	for i in cars.size():
+		var rc: Car = cars[i]
+		if rc.resting != rc.freeze and (rc.resting or (i + _rest_i) % 6 == 0):
+			rc.rest(rc.freeze)
+		elif rc.resting and (i + _rest_i) % 6 == 0:
+			rc.rest(true)
+	if dealer and _rest_i % 6 == 0:
+		for dc in dealer._display:
+			if is_instance_valid(dc[0]) and dc[0] is Car:
+				(dc[0] as Car).rest((dc[0] as Car).freeze)
 	_pt("parked", pt)
+
+
+var _rest_i := 0
+
+
+# ---------------------------------------------------------------- the cars by the player
+## v117: on the light renderer every car is thinned a little more than elsewhere (Car.lod), which nobody sees across the
+## street but showed on the one the player stood next to. The nearest few are drawn as they were made; what that takes
+## comes from what now sleeps unseen.
+const DETAIL_CARS := 3
+const DETAIL_NEAR := 15.0
+var _detailed: Array = []
+var _detail_t := 0.0
+
+
+func _near_detail(dt: float) -> void:
+	_detail_t -= dt
+	if _detail_t > 0.0 or Car.lod >= 1.0 or _plain or cam == null:
+		return
+	_detail_t = 0.25
+	var eye := cam.global_position
+	var found: Array = []
+	var lists: Array = [cars, traffic.cars]
+	if dealer:
+		lists.append(dealer._display.map(func(d): return d[0]))
+	for u in police.units:
+		lists.append([u.get("car")])
+	for list in lists:
+		for c in list:
+			if is_instance_valid(c) and c is Node3D and (c as Node3D).visible:
+				var d: float = eye.distance_squared_to((c as Node3D).global_position)
+				if c == car:
+					d = 0.0
+				if d < DETAIL_NEAR * DETAIL_NEAR and not found.any(func(f): return f[1] == c):
+					found.append([d, c])
+	found.sort_custom(func(a, b): return a[0] < b[0])
+	var now: Array = []
+	var slow := _rough >= FINE.size() - 1          # even the smallest picture is hard on this PC: one car, not three
+	for i in mini(1 if slow else DETAIL_CARS, found.size()):
+		var c: Node3D = found[i][1]
+		now.append(c)
+		_set_detail(c, 1.8 if i == 0 and not slow and found[i][0] < 64.0 else 1.0)
+	for c in _detailed:
+		if is_instance_valid(c) and not now.has(c):
+			_set_detail(c, Car.lod)
+	_detailed = now
+
+
+static func _set_detail(c: Node3D, k: float) -> void:
+	if is_equal_approx(float(c.get_meta("detail", Car.lod)), k):
+		return
+	c.set_meta("detail", k)
+	for mi in Car._meshes(c):
+		(mi as GeometryInstance3D).lod_bias = k
 
 
 func _process(dt: float) -> void:
@@ -1903,6 +2020,7 @@ func _process(dt: float) -> void:
 	_time += dt
 	if _spinning:
 		return
+	_near_detail(dt)
 	if _test_mode and _time > 3.0:
 		var now := Time.get_ticks_usec()
 		if _last_us > 0:
@@ -2494,7 +2612,7 @@ func _hud() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
 			quality = i
-			if not _software(_gpu):
+			if not _plain:
 				_rough = 0          # a choice made by hand gets the full-size picture and is judged afresh
 				_pace_set = false
 			_pace_was = 0.0
@@ -2566,7 +2684,10 @@ func _hud() -> void:
 	box.add_child(mi)
 	var rl := Label.new()
 	var dx := RenderingServer.get_current_rendering_driver_name() == "opengl3_angle"
-	rl.text = "Render: " + ("Yengil" + (" (DirectX)" if dx else " (OpenGL)") if _light() else "To'liq (videokarta)")
+	rl.name = "RL"
+	rl.set_meta("name", "Render: " + ("Yengil" + (" (DirectX)" if dx else " (OpenGL)") if _light() else "To'liq (videokarta)"))
+	rl.text = rl.get_meta("name")
+	rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(rl)
 	var rb := Button.new()
 	rb.visible = not _light() or (_has_graphics_card() and not _is_intel_igpu())
@@ -2632,9 +2753,37 @@ func _refresh_menu() -> void:
 			(wrow.get_child(i) as Button).button_pressed = i == weather_mode
 
 
+## what this PC draws, in one line of the menu: a photograph of it says why the picture looks as it does
+func _picture_line() -> void:
+	var rl := menu.find_child("RL", true, false) as Label
+	if rl == null:
+		return
+	var vp := get_viewport()
+	var px := vp.get_visible_rect().size * vp.scaling_3d_scale
+	if vp is Window:
+		px = Vector2((vp as Window).size) * vp.scaling_3d_scale
+	rl.text = "%s\nRasm: %d×%d (%d%%, %dx)  ·  %d kadr/s\n%s" % [rl.get_meta("name"), roundi(px.x), roundi(px.y),
+			roundi(vp.scaling_3d_scale * 100.0), 1 << int(vp.msaa_3d), roundi(Engine.get_frames_per_second()), RenderingServer.get_video_adapter_name()]
+
+
+## the whole menu on the screen: on a laptop's low screen its last buttons were below the edge, there it is drawn smaller
+func _fit_menu() -> void:
+	var screen := get_viewport().get_visible_rect().size
+	var need := menu.get_combined_minimum_size()
+	menu.size = need
+	var k := minf(1.0, (screen.y - 12.0) / maxf(need.y, 1.0))
+	menu.scale = Vector2(k, k)
+	menu.position = ((screen - need * k) * 0.5).round()
+
+
 func _show_menu(on: bool) -> void:
 	if on and photo_lens!=0:_set_lens(0)
+	if on:
+		_picture_line()
 	menu.visible = on
+	if on:
+		_fit_menu()
+		get_tree().process_frame.connect(_fit_menu, CONNECT_ONE_SHOT)      # once more when its lines are laid out
 	get_tree().paused = on
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
@@ -5553,7 +5702,7 @@ func _governor(dt: float) -> void:
 	_fps_t = 0.0
 	_fps_acc = 0.0
 	_fps_n = 0
-	if _light() and not (avg < 26.0 and shadows and not _shadows_user) and _keep_pace(avg):
+	if _light() and not (avg < 26.0 and shadows and not _shadows_user) and (_keep_pace(avg) or _pace_back(avg)):
 		return
 	if avg >= 26.0 and not (OS.get_cmdline_user_args().has("--govtest") and _note_t <= 0.0 and quality > 0):
 		return
@@ -5571,26 +5720,55 @@ func _governor(dt: float) -> void:
 	_regraphics()
 
 
-## The light renderer's picture size (v115): full size first; one step smaller while the game runs slowly and the
-## step before really helped. Where the processor is what takes the time the size goes back up and stays.
+## The light renderer's picture (v115): the best first; one step down while the game runs slowly and the step before
+## really helped. Where the processor is what takes the time the picture goes back up and stays.
 func _keep_pace(avg: float) -> bool:
 	if _pace_set:
 		return false
 	var to := _rough
-	if _pace_was > 0.0:
-		if avg < _pace_was * 1.06:
-			to -= 1
-			_pace_set = true
+	if _pace_was <= 0.0 or avg >= _pace_was * 1.06:
 		_pace_was = 0.0
-	if not _pace_set and avg < 36.0 and to < FINE.size() - 1:
-		to += 1
-		_pace_was = avg
+		if to < FINE.size() - 1 and avg < (PACE_FINE if to == 0 else PACE_SIZE):
+			_pace_from = to
+			_pace_was = avg
+			to += 1
+	elif _pace_from < to - 1 or not (FINE[_pace_from][1] and not FINE[to][1]):
+		to = _pace_from
+		_pace_was = 0.0
+		_pace_set = true
+	else:
+		to += 1             # one sample a point is no quicker here at a larger size; the smallest may still be
 	if to == _rough:
 		return false
 	_rough = to
 	_fit_picture(_rough)
 	_gov_hold = 1.0
-	print("GOVERNOR picture %d%% smooth=%s at %.0f fps" % [roundi(FINE[_rough][0] * 100.0), FINE[_rough][1], avg])
+	print("GOVERNOR picture %d%% samples=%d at %.0f fps" % [roundi(FINE[_rough][0] * 100.0), 1 << int(FINE[_rough][1]), avg])
+	return true
+
+
+## the picture came down in a busy place and the game has been smooth since: the better picture is tried again, a few
+## times at most. If it is too much after all, _keep_pace takes it back.
+const PACE_EASY := 55.0
+var _back_left := 3
+var _back_t := 0
+
+
+func _pace_back(avg: float) -> bool:
+	if _rough == 0 or _plain or _back_left <= 0 or avg < PACE_EASY:
+		_back_t = 0
+		return false
+	_back_t += 1
+	if _back_t < 4:                 # twenty seconds without a slow stretch
+		return false
+	_back_t = 0
+	_back_left -= 1
+	_rough -= 1
+	_pace_set = false
+	_pace_was = 0.0
+	_fit_picture(_rough)
+	_gov_hold = 1.0
+	print("GOVERNOR picture back to %d%% samples=%d at %.0f fps" % [roundi(FINE[_rough][0] * 100.0), 1 << int(FINE[_rough][1]), avg])
 	return true
 
 
@@ -5599,12 +5777,16 @@ func _keep_pace(avg: float) -> bool:
 func _fit_picture(step := -1) -> void:
 	var vp := get_viewport()
 	var cover := step < 0 and _warming
-	var fine: Array = FINE[_rough if step < 0 else step]
+	var fine: Array = PLAIN if _plain else FINE[_rough if step < 0 else step]
 	vp.scaling_3d_scale = 0.5 if cover else fine[0]
 	if cover or not fine[1]:
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 	else:
-		vp.msaa_3d = Viewport.MSAA_2X if quality <= 1 else Viewport.MSAA_4X
+		vp.msaa_3d = fine[1] if quality <= 1 else Viewport.MSAA_4X
+	var finish := (_standard_mat if photo_lens == 2 else (_sharpen.material if _sharpen else null)) as ShaderMaterial
+	if finish:
+		# a picture drawn smaller with two samples a point is soft enough at its edges once it is stretched
+		finish.set_shader_parameter("smooth_edges", not _plain and (cover or not fine[1] or fine[0] >= 1.0))
 
 
 ## no graphics chip at all: the processor draws the picture

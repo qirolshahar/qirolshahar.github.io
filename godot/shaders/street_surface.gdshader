@@ -2,8 +2,15 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+// built-in graphics: seen flat along the road an anisotropic read is up to sixteen reads. The picture of the stone keeps
+// them; its relief is even at that distance anyway and looks the same without
+uniform sampler2D relief : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+#else
 uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform bool paved;
 uniform float pitch_m;

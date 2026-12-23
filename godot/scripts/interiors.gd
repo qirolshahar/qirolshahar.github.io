@@ -118,6 +118,7 @@ func _finish(b: Build, extra: Dictionary) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = pair[1]
 		mi.visibility_range_end_margin = 10.0
+		mi.set_meta("shell", true)
 		b.root.add_child(mi)
 
 
@@ -3108,6 +3109,18 @@ func _sit_tick(dt: float) -> void:
 				sitting = {}
 
 
+## v117, a PC without a graphics card: the insides sleep until the camera is near (scripts/sleeper.gd)
+var _rooms: Array = []
+var _rooms_t := 0.0
+var _frame := 0
+
+
+func settle() -> void:
+	for place in places:
+		place.room = Sleeper.Rooms.new(place)
+		_rooms.append(place.room)
+
+
 func inside_any(p: Vector3) -> bool:
 	for place in places:
 		if inside(place, p):
@@ -3175,12 +3188,24 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 		elif sitting.is_empty() and lh == "" and vt == "" and not seat_near(hero_pos).is_empty():
 			main.show_msg("E — o'tirish", 2.0)
 			_eat_note_t = 3.0
+		_eat_note_t = maxf(_eat_note_t, 0.15)       # v117: looked for a few times a second, not every frame
 	_bag_tick()
 	_home_tick(dt, hero_pos)
 	_sit_tick(dt)
+	_rooms_t -= dt
+	_frame += 1
+	if _rooms_t <= 0.0 and main.cam:
+		_rooms_t = 0.12
+		for r in _rooms:
+			r.tick(main.cam.global_position)
 	for place in places:
 		var root: Node3D = place.root
 		var d := root.global_position.distance_to(hero_pos)
+		# v117: nobody is near: its doors stay shut, its people stand still (a robbery under way goes on)
+		if d > 75.0:
+			if place.has("heist"):
+				_heist_tick(place, dt, d, hero_pos)
+			continue
 		# doors slide open when someone is near them
 		for leaf in place.doors:
 			var body: AnimatableBody3D = leaf[0]
@@ -3199,10 +3224,18 @@ func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> 
 			continue
 		if place.has("lift"):
 			_lift_tick(place, dt, hero_pos)
-		for n in place.staff + place.people:
-			(n as Npc).tick(dt)
-		for lk in place.get("looks", []):
-			(lk[0] as Npc).tick(dt)
+		# v117: while the room sleeps its people move every fourth frame, and not at all once they are too far to be seen
+		var room: Sleeper.Rooms = place.get("room")
+		var every := 1 if room == null or room.awake else (4 if d < 45.0 else 0)
+		place.lag = float(place.get("lag", 0.0)) + dt
+		if every > 0 and _frame % every == 0:
+			for n in place.staff + place.people:
+				(n as Npc).tick(place.lag)
+			for lk in place.get("looks", []):
+				(lk[0] as Npc).tick(place.lag)
+			place.lag = 0.0
+		elif every == 0:
+			place.lag = 0.0
 		place.robbed = maxf(place.robbed - dt, 0.0)
 		# a hold-up: a raised gun pointed at someone working here
 		if aim_dir != Vector3.ZERO and inside(place, hero_pos) and place.robbed <= 0.0:

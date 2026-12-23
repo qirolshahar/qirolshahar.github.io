@@ -151,11 +151,6 @@ func _build_signals() -> void:
 		_mats["h%d" % ax] = _lamp_mat(Color.RED)     # don't walk
 		_mats["w%d" % ax] = _lamp_mat(Color.WHITE)   # walk
 	var poles: Array = []
-	var lamps := {}
-	for k in _mats:
-		lamps[k] = []
-	var lamp_pos := StreetKit.signal_lamps()
-	var ped_pos := StreetKit.signal_ped_lamps()
 	var body := StaticBody3D.new()
 	add_child(body)
 	for i in City.NB + 1:
@@ -173,15 +168,7 @@ func _build_signals() -> void:
 					var base := c + fwd * (City.RH + 0.9) + right * (City.RH + 0.9) + Vector3(0, City.SIDEWALK_H, 0)
 					base = City.lift(base)
 					var xf := Transform3D(Basis.looking_at(fwd, Vector3.UP), base)
-					poles.append(xf)
-					for li in 3:
-						var key: String = ["r", "a", "g"][li] + str(ax)
-						for p in lamp_pos[li]:
-							(lamps[key] as Array).append(xf * Transform3D(Basis(), p))
-					# walkers along the arm cross the road of the other axis
-					var pax := 1 - ax
-					(lamps["h%d" % pax] as Array).append(xf * Transform3D(Basis(), ped_pos[0]))
-					(lamps["w%d" % pax] as Array).append(xf * Transform3D(Basis(), ped_pos[1]))
+					poles.append([xf, ax])
 					var cs := CollisionShape3D.new()
 					var sh := CylinderShape3D.new()
 					sh.radius = 0.2
@@ -189,25 +176,11 @@ func _build_signals() -> void:
 					cs.shape = sh
 					cs.position = base + Vector3(0, 3.5, 0)
 					body.add_child(cs)
-	_mm(StreetKit.signal_mesh(), null, poles, Vector3.ZERO)
-	var lens := StreetKit.lens_mesh()
-	var ped := StreetKit.ped_lens_mesh()
-	# all lenses of a block in two draws (car lights, walk lights) instead of ten: one shared material whose colour
-	# table changes with the lights, each lens picking its own lamp by number
-	_lens_keys = _mats.keys()
-	_lens_mat = ShaderMaterial.new()
-	_lens_mat.shader = preload("res://shaders/signal_lens.gdshader")
-	var car_l: Array = []
-	var walk_l: Array = []
-	for k in lamps:
-		var id := float(_lens_keys.find(k))
-		for xf in lamps[k]:
-			if (k as String).begins_with("h") or (k as String).begins_with("w"):
-				walk_l.append([xf, id])
-			else:
-				car_l.append([xf, id])
-	_mm_lens(lens, car_l)
-	_mm_lens(ped, walk_l)
+	# v117: a mast is one mesh with its lenses, all masts of a block are one draw (it was six: four materials, two lots of
+	# lenses). Every lens picks its colour from the shared table by its own number and its mast's road.
+	_lens_mat = StreetKit.kit_mat()
+	_lens_keys = ["r0", "a0", "g0", "h0", "w0", "r1", "a1", "g1", "h1", "w1"]
+	_mm_masts(StreetKit.signal_mesh(), poles)
 	_update_lamps()
 
 
@@ -215,7 +188,8 @@ var _lens_keys: Array = []
 var _lens_mat: ShaderMaterial
 
 
-func _mm_lens(mesh: Mesh, items: Array) -> void:
+## one MultiMesh per city block, drawn only near the camera
+func _mm_masts(mesh: Mesh, items: Array) -> void:
 	var by_chunk := {}
 	for it in items:
 		var k := City._chunk((it[0] as Transform3D).origin)
@@ -226,43 +200,16 @@ func _mm_lens(mesh: Mesh, items: Array) -> void:
 		var list: Array = by_chunk[k]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true          # white: the light renderer takes the custom data for a colour when there is none
 		mm.use_custom_data = true
 		mm.mesh = mesh
 		mm.instance_count = list.size()
 		for i in list.size():
 			mm.set_instance_transform(i, list[i][0])
-			mm.set_instance_custom_data(i, Color(list[i][1], 0, 0, 0))
+			mm.set_instance_color(i, Color.WHITE)
+			mm.set_instance_custom_data(i, Color(float(list[i][1]), 0, 0, 0))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.material_override = _lens_mat
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = 170.0 if light else 280.0
-		mmi.visibility_range_end_margin = 20.0
-		add_child(mmi)
-
-
-## one MultiMesh per city block, drawn only near the camera
-func _mm(mesh: Mesh, mat: Material, xfs: Array, off: Vector3, flip := false) -> void:
-	var by_chunk := {}
-	for xf in xfs:
-		var k := City._chunk((xf as Transform3D).origin)
-		if not by_chunk.has(k):
-			by_chunk[k] = []
-		(by_chunk[k] as Array).append(xf)
-	for k in by_chunk:
-		var list: Array = by_chunk[k]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = list.size()
-		for i in list.size():
-			var xf: Transform3D = list[i]
-			if flip:
-				xf.basis = xf.basis * Basis(Vector3.UP, PI)
-			mm.set_instance_transform(i, xf.translated_local(off))
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.material_override = mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = 170.0 if light else 280.0
 		mmi.visibility_range_end_margin = 20.0
@@ -365,6 +312,8 @@ static func seen(planes: Array[Plane], p: Vector3, r: float) -> bool:
 	return true
 
 
+var _turn := 0          ## which share of the cars looks ahead this step
+
 ## microseconds spent moving cars and people (read by the --hitch check)
 var us_cars := 0
 var us_peds := 0
@@ -392,21 +341,34 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		if _refill <= 0.0:
 			_refill = 2.0
 			_new_pooled_car()
-	# what each car must keep clear of
-	var obstacles: Array = []
+	# what each car must keep clear of (packed: every car looks through it)
+	_turn += 1
+	var ob_p := PackedVector3Array()
+	var ob_r := PackedFloat32Array()
+	var ob_o: Array = []
 	for o in cars:
-		obstacles.append([o.where, o.length * 0.5, o])
+		ob_p.append(o.where)
+		ob_r.append(o.length * 0.5)
+		ob_o.append(o)
 	for c in parked:
 		var cc: Car = c
-		if cc.global_position.distance_squared_to(focus) < 90000.0:
-			obstacles.append([cc.global_position, cc.length * 0.5, cc])
+		var at := cc.global_position
+		if at.distance_squared_to(focus) < 90000.0:
+			ob_p.append(at)
+			ob_r.append(cc.length * 0.5)
+			ob_o.append(null)
 	if player_car:
-		obstacles.append([player_car.global_position, player_car.length * 0.5, player_car])
+		ob_p.append(player_car.global_position)
+		ob_r.append(player_car.length * 0.5)
 	else:
-		obstacles.append([hero_pos, 0.4, null])
+		ob_p.append(hero_pos)
+		ob_r.append(0.4)
+	ob_o.append(null)
 	for pd in peds:
 		if pd.state != "knocked":
-			obstacles.append([pd.position, 0.4, pd])
+			ob_p.append(pd.position)
+			ob_r.append(0.4)
+			ob_o.append(null)
 	var t_cars := Time.get_ticks_usec()
 	var far := 230.0 if light else 290.0
 	# what the camera can see this step (a little wider than the screen, so nothing wakes up in view)
@@ -427,25 +389,32 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 			elif not awake and not t.asleep:
 				t.asleep = true
 		var pos := t.where
-		var fwd := t.forward()
-		var right := Vector3(fwd.z, 0, -fwd.x)
-		var gap := 1e9
-		var ghost := t.stuck > 9.0
-		for o in obstacles:
-			if o[2] == t:
-				continue
-			var rel: Vector3 = (o[0] as Vector3) - pos
-			if rel.x * rel.x + rel.z * rel.z > 1600.0:
-				continue
-			var ahead := rel.dot(fwd)
-			if ahead <= 0.0:
-				continue
-			if absf(rel.dot(right)) > (1.9 if not t.turning else 2.4):
-				continue
-			if ghost and o[2] is TrafficCar:
-				continue
-			gap = minf(gap, ahead - t.length * 0.5 - float(o[1]))
-		t.gap = gap
+		t.stand_off(pos.distance_squared_to(cpos) > (1600.0 if not t.far_off else 1369.0) and cam0 != null)
+		# v117: it looks ahead every other step (every sixth when nobody can see it), every step when the road is not
+		# clear; in between it counts down the free road it saw
+		if t.free_road < 14.0 or (i + _turn) % (6 if t.asleep else 2) == 0:
+			var fwd := t.forward()
+			var fx := fwd.x
+			var fz := fwd.z
+			var gap := 1e9
+			var ghost := t.stuck > 9.0
+			var wide := 1.9 if not t.turning else 2.4
+			var half := t.length * 0.5
+			for k in ob_p.size():
+				var o := ob_p[k]
+				var rx := o.x - pos.x
+				var rz := o.z - pos.z
+				var ahead := rx * fx + rz * fz
+				if ahead <= 0.0 or ahead > 40.0 or absf(rx * fz - rz * fx) > wide:
+					continue
+				var other = ob_o[k]
+				if other != null and (other == t or ghost):
+					continue
+				gap = minf(gap, ahead - half - ob_r[k])
+			t.free_road = gap
+		else:
+			t.free_road -= t.speed * dt
+		t.gap = t.free_road
 		if t.stuck > 12.0:
 			t.stuck = 0.0
 		var alive := t.tick(dt, light_for(t.axis if not t.turning else t._next[0]))

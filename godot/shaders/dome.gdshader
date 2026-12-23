@@ -1,6 +1,6 @@
 shader_type spatial;
 // A ribbed turquoise dome: glazed tile ribs radiating from the top, a band of cobalt calligraphy-like
-// panels at the base. Object space: y up, the dome's centre at the origin.
+// panels at the base. y up; UV and UV2.x hold where the point is from the dome's own centre (scripts/landmarks.gd).
 render_mode cull_back;
 
 uniform vec3 tile : source_color = vec3(0.12, 0.62, 0.7);
@@ -12,7 +12,7 @@ varying vec3 lp;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
 void vertex() {
-	lp = VERTEX;
+	lp = vec3(UV.x, UV2.x, UV.y);
 }
 
 void fragment() {

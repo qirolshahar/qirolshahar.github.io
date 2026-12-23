@@ -10,6 +10,7 @@ const SPAN := 120.0   ## degrees shown across the strip
 var main: Node
 var _heading := 0.0
 var _goal = null
+var _drawn := false
 
 
 func setup(m: Node) -> void:
@@ -22,12 +23,18 @@ func _process(_dt: float) -> void:
 	if main == null or main.cam == null:
 		return
 	var f: Vector3 = -main.cam.global_transform.basis.z
-	_heading = rad_to_deg(atan2(f.x, -f.z))
+	var h := rad_to_deg(atan2(f.x, -f.z))
+	var had = _goal
 	_goal = null
 	if main.missions and main.missions.has_method("goal_for_map"):
 		var g = main.missions.goal_for_map()
 		if g is Vector3:
 			_goal = g
+	# v117: drawn again only when the view turned (or there is a goal to point at)
+	if _goal == null and had == null and _drawn and absf(wrapf(h - _heading, -180.0, 180.0)) < 0.06:
+		return
+	_drawn = true
+	_heading = h
 	queue_redraw()
 
 

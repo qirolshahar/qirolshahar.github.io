@@ -161,7 +161,7 @@ static func plates(_holder: Node3D, model: Node3D, key: String) -> void:
 	if not Mounts.AT.has(key):
 		return
 	var tracker := key == Car.TRACKER_ID
-	var picture := mat("plate_tracker_redline" if tracker else "plate_%02d" % (_plate_i % PLATES))
+	var picture := _plate_mat("plate_tracker_redline" if tracker else "plate_%02d" % (_plate_i % PLATES))
 	if not tracker:
 		_plate_i += 1
 	for i in 2:
@@ -213,13 +213,34 @@ static func _panel(model: Node3D, kind: String, size: Vector2, at: Array, front:
 	model.add_child(d)
 
 
-static func _black() -> StandardMaterial3D:
+static func _black() -> ShaderMaterial:
 	if not _mats.has("holder"):
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.03, 0.03, 0.032)
-		m.roughness = 0.6
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/plate.gdshader")
+		m.set_shader_parameter("tint", Color(0.03, 0.03, 0.032))
+		m.set_shader_parameter("rough", 0.6)
+		m.set_shader_parameter("lift", 0.004)       # behind its plate, in front of the bumper
+		m.set_shader_parameter("lift_far", 0.003)
 		_mats["holder"] = m
 	return _mats["holder"]
+
+
+## a plate on a car: the picture of mat(name) in the shader that keeps it in front of the bumper from any distance
+static func _plate_mat(name: String) -> ShaderMaterial:
+	var key := "on|" + name
+	if not _mats.has(key):
+		var from := mat(name)
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/plate.gdshader")
+		m.set_shader_parameter("picture", from.albedo_texture)
+		m.set_shader_parameter("glow", from.emission_energy_multiplier)
+		m.set_shader_parameter("rough", from.roughness)
+		m.set_shader_parameter("metal", from.metallic)
+		if from.normal_enabled:
+			m.set_shader_parameter("relief", from.normal_texture)
+			m.set_shader_parameter("relief_depth", from.normal_scale)
+		_mats[key] = m
+	return _mats[key]
 
 
 # ---------------------------------------------------------------- the projection

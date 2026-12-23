@@ -2,7 +2,7 @@ import {trackMap} from "./track-map.mjs";
 /* Copies the web game's assets into godot/assets so Godot can import them.
    Godot cannot read Draco-compressed meshes, so those GLBs are decoded here; everything else is copied as-is.
    The desktop build uses the HD pack wherever one exists. Run: node tools/prep.mjs (from godot/). */
-import fs from 'node:fs';import {gunzipSync} from 'node:zlib';import path from 'node:path';import {fileURLToPath} from 'node:url';
+import fs from 'node:fs';import {gunzipSync,deflateSync} from 'node:zlib';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {NodeIO,Format} from '@gltf-transform/core';import {ALL_EXTENSIONS,KHRDracoMeshCompression} from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 const G=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),R=path.resolve(G,'..'),OUT=path.join(G,'assets');
@@ -101,6 +101,60 @@ async function outside(doc,dst){
   return Buffer.concat([h,j,k,d]);
 }
 
+/* v117: one part of a car draws each material once. What wears the same material in a part becomes one primitive, and the
+   even materials (no picture, nothing to see through) share one that reads colour and gloss from two small swatches, as
+   tools/fleet/pack.mjs makes the other cars. The 350Z came as 284 draws and is about fifty now, the same to look at.
+   Paint, lamps, glass, mirrors, carbon and callipers stay on their own: the game finds them by name. */
+function png(w,h,rgb){
+  const crc=b=>{let c=~0;for(const x of b){c^=x;for(let k=0;k<8;k++)c=c&1?(c>>>1)^0xEDB88320:c>>>1;}return ~c>>>0;};
+  const part=(t,d)=>{const b=Buffer.concat([Buffer.from(t),d]),o=Buffer.alloc(b.length+8);o.writeUInt32BE(d.length,0);b.copy(o,4);o.writeUInt32BE(crc(b),b.length+4);return o;};
+  const head=Buffer.alloc(13);head.writeUInt32BE(w,0);head.writeUInt32BE(h,4);head[8]=8;head[9]=2;
+  const raw=Buffer.alloc((w*3+1)*h);for(let y=0;y<h;y++)Buffer.from(rgb.buffer,rgb.byteOffset+y*w*3,w*3).copy(raw,y*(w*3+1)+1);
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),part('IHDR',head),part('IDAT',deflateSync(raw,{level:9})),part('IEND',Buffer.alloc(0))]);
+}
+function join(doc,name){
+  const root=doc.getRoot(),buffer=root.listBuffers()[0],meshes=root.listNodes().map(x=>x.getMesh()).filter(Boolean);
+  const even=m=>m&&!(m.getBaseColorTexture()||m.getMetallicRoughnessTexture()||m.getNormalTexture()||m.getOcclusionTexture()||m.getEmissiveTexture())&&m.getAlphaMode()==='OPAQUE'
+    &&!m.getEmissiveFactor().some(x=>x>0)&&!/^(Body|Body_Alt|Lamp_|Skin_|Plain|Deep)|glass|mirror|caliper|carbon/i.test(m.getName());
+  const before=meshes.reduce((s,m)=>s+m.listPrimitives().length,0),group=p=>even(p.getMaterial())?'even':p.getMaterial();
+  if(before-meshes.reduce((s,m)=>s+new Set(m.listPrimitives().map(group)).size,0)<10)return 0;
+  const flats=root.listMaterials().filter(even),cells=16,side=64,col=new Uint8Array(side*side*3),orm=new Uint8Array(side*side*3),spot=new Map();
+  if(flats.length>cells*cells)throw new Error(name+': too many materials');
+  const srgb=v=>Math.round(255*Math.min(1,Math.max(0,v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)));
+  flats.forEach((m,i)=>{const x=i%cells,y=i/cells|0,c=m.getBaseColorFactor(),o=[255,Math.round(m.getRoughnessFactor()*255),Math.round(m.getMetallicFactor()*255)];spot.set(m,[(x+.5)/cells,(y+.5)/cells]);
+    for(let v=0;v<4;v++)for(let u=0;u<4;u++)for(let k=0;k<3;k++){const at=((y*4+v)*side+x*4+u)*3+k;col[at]=srgb(c[k]);orm[at]=o[k];}});
+  const plain=doc.createMaterial('Plain_2s').setDoubleSided(true).setMetallicFactor(1).setRoughnessFactor(1)
+    .setBaseColorTexture(doc.createTexture(name+'_swatch_c').setMimeType('image/png').setImage(png(side,side,col)))
+    .setMetallicRoughnessTexture(doc.createTexture(name+'_swatch_m').setMimeType('image/png').setImage(png(side,side,orm)));
+  const size={POSITION:3,NORMAL:3,TANGENT:4,TEXCOORD_0:2,TEXCOORD_1:2,TEXCOORD_2:2,COLOR_0:4};let after=0;
+  for(const mesh of new Set(meshes)){
+    const kinds=new Map();for(const p of mesh.listPrimitives()){const k=group(p);if(!kinds.has(k))kinds.set(k,[]);kinds.get(k).push(p);}
+    for(const [k,ps] of kinds){
+      after++;const flat=k==='even';if(ps.length<2&&!flat)continue;
+      const has=a=>ps.some(p=>p.getAttribute(a)),keep=flat?['POSITION','NORMAL','TEXCOORD_0',...(has('COLOR_0')?['COLOR_0']:[])]
+        :Object.keys(size).filter(a=>a==='TANGENT'?ps.every(p=>p.getAttribute(a)):has(a));       // without tangents of its own Godot makes them
+      const count=ps.reduce((s,p)=>s+p.getAttribute('POSITION').getCount(),0),out=new Map(keep.map(a=>[a,new Float32Array(count*size[a]).fill(a==='COLOR_0'?1:0)])),I=[];let at=0;
+      for(const p of ps){
+        const m=p.getAttribute('POSITION').getCount(),ix=p.getIndices(),uv=flat?spot.get(p.getMaterial()):null,v=[];
+        for(const a of keep){const from=p.getAttribute(a),to=out.get(a),w=size[a];
+          if(a==='TEXCOORD_0'&&uv){for(let i=0;i<m;i++)to.set(uv,(at+i)*2);continue;}
+          if(!from)continue;
+          for(let i=0;i<m;i++){from.getElement(i,v);for(let c=0;c<Math.min(w,from.getElementSize());c++)to[(at+i)*w+c]=v[c];}}
+        if(ix)for(let i=0;i<ix.getCount();i++)I.push(at+ix.getScalar(i));else for(let i=0;i<m;i++)I.push(at+i);
+        at+=m;
+      }
+      const one=doc.createPrimitive().setMaterial(flat?plain:k).setIndices(doc.createAccessor().setArray(new Uint32Array(I)).setType('SCALAR').setBuffer(buffer));
+      for(const a of keep)one.setAttribute(a,doc.createAccessor().setArray(out.get(a)).setType('VEC'+size[a]).setBuffer(buffer));
+      for(const p of ps){mesh.removePrimitive(p);p.dispose();}
+      mesh.addPrimitive(one);
+    }
+  }
+  for(const m of flats)m.dispose();
+  for(const a of root.listAccessors())if(a.listParents().every(q=>q===root))a.dispose();
+  console.log(`${name}: ${before} draws joined into ${after}`);
+  return before-after;
+}
+
 let n=0,dec=0;
 for(const [src,dst] of jobs){
   fs.mkdirSync(path.dirname(dst),{recursive:true});
@@ -111,6 +165,7 @@ for(const [src,dst] of jobs){
     for(const e of doc.getRoot().listExtensionsUsed())if(e instanceof KHRDracoMeshCompression)e.dispose();
     const car=path.basename(path.dirname(dst))==='vehicles';
     if(car){const t=treads(doc);if(t)console.log(`${f_(dst)}: ${t} tyres given a tread`);}
+    if(car)join(doc,f_(dst).replace('.glb',''));
     fs.writeFileSync(dst,car&&doc.getRoot().listTextures().length?await outside(doc,dst):await io.writeBinary(doc));dec++;
   }else fs.copyFileSync(src,dst);
   n++;

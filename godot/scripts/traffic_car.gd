@@ -24,6 +24,14 @@ var where := Vector3(0, -400, 0)   ## where the car is now (global_transform lag
 ## out of the camera's view and away from the player: the body is moved only every 4th step and the wheels and
 ## brake lights rest (the car still drives, keeps its gap and stops at lights; `where` is always exact)
 var asleep := false
+## v117: free road ahead as last looked (Traffic looks every other step, for a car nobody sees every sixth)
+var free_road := 1e9
+## v117: so far from the camera that only its one-piece copy is drawn: the wheels do not turn and the parts of the full
+## model are not moved along
+var far_off := false
+var _far_of: Node3D = null      ## the model that has a far copy
+var _near_parts: Array = []
+var _lamp_was := -1.0
 var _fwd := Vector3(0, 0, 1)
 var _nap := 0
 var _p0 := Vector3.ZERO
@@ -79,7 +87,8 @@ func _setup(model: Node3D) -> void:
 	model.position.y = -box.position.y
 	length = box.size.z
 	half_width = box.size.x / 2.0
-	Car.attach_far(model, model_id, paint, Car._meshes(model))
+	if Car.attach_far(model, model_id, paint, Car._meshes(model)) != null:
+		_far_of = model
 	for ch in model.get_children():
 		if ch is Node3D and ch.name.begins_with("W_"):
 			_wheels.append(ch)
@@ -108,6 +117,7 @@ func place(a: int, ln: int, d: int, along: float) -> void:
 	turning = false
 	stuck = 0.0
 	gap = 1e9
+	free_road = 0.0
 	speed = cruise * 0.7
 	asleep = false
 	_nap = 0
@@ -147,6 +157,22 @@ func forward() -> Vector3:
 func wake() -> void:
 	asleep = false
 	_nap = 0
+
+
+## only the far copy is seen from here on (or the full model again)
+func stand_off(on: bool) -> void:
+	if on == far_off or _far_of == null:
+		return
+	far_off = on
+	if _near_parts.is_empty():
+		for ch in _far_of.get_children():
+			if ch is Node3D and ch.name != "Far" and ch.name != "Shade":
+				_near_parts.append(ch)
+	for n: Node3D in _near_parts:
+		n.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF if on else Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+		n.visible = not on
+		if not on:
+			n.reset_physics_interpolation()
 
 
 ## light: "g", "a" or "r" for this car's road; returns false when it left the city and should be recycled
@@ -204,9 +230,14 @@ func tick(dt: float, light: String) -> bool:
 		_apply(lane_pos(axis, line, dir, s), fwd_of(axis, dir))
 	if asleep:
 		return true
+	if far_off:
+		return true
 	for w in _wheels:
 		(w as Node3D).rotate_object_local(w.get_meta("axle", Vector3(0, 0, 1)), -step / _wheel_r)
-	Car.set_brake_lamps(self, 3.5 if (target < speed - 0.5 or speed < 0.3) else 0.3 + Car.night_k * 1.4)
+	var lamp := 3.5 if (target < speed - 0.5 or speed < 0.3) else 0.3 + Car.night_k * 1.4
+	if absf(lamp - _lamp_was) > 0.02:
+		_lamp_was = lamp
+		Car.set_brake_lamps(self, lamp)
 	return true
 
 

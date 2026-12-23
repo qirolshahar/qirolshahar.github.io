@@ -59,6 +59,7 @@ func _ready() -> void:
 		for idx in 4:
 			_panel(Vector2(side * 5.92, 1.5 + 2.4 * idx), Vector2(0.13,1.3), stripe, 0.016)
 	_panel(Vector2(0.0,0.35),Vector2(12.7, 6.7),road,0.010)
+	_finish()
 
 func _mat(col: Color, metal: float, rough: float, glow := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -71,14 +72,29 @@ func _mat(col: Color, metal: float, rough: float, glow := 0.0) -> StandardMateri
 		m.emission_energy_multiplier = glow
 	return m
 
+## v117: boxes and road paint are gathered per material and drawn as one mesh each (_finish), not one by one
+var _kit := {}
+
+func _tool(mat: Material) -> SurfaceTool:
+	if not _kit.has(mat):
+		_kit[mat] = SurfaceTool.new()
+		(_kit[mat] as SurfaceTool).begin(Mesh.PRIMITIVE_TRIANGLES)
+	return _kit[mat]
+
+func _finish() -> void:
+	var am := ArrayMesh.new()
+	for mat in _kit:
+		(_kit[mat] as SurfaceTool).commit(am)
+		am.surface_set_material(am.get_surface_count() - 1, mat)
+	_kit.clear()
+	var item := MeshInstance3D.new()
+	item.mesh = am
+	add_child(item)
+
 func _box(at: Vector3, size: Vector3, mat: Material, solid := false) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	var item := MeshInstance3D.new()
-	item.mesh = mesh
-	item.material_override = mat
-	item.position = at
-	add_child(item)
+	_tool(mat).append_from(mesh, 0, Transform3D(Basis(), at))
 	if solid:
 		var body := StaticBody3D.new()
 		var shape := BoxShape3D.new()
@@ -102,16 +118,10 @@ func _sign(value: String, at: Vector3, px: float, font: int, color: Color) -> vo
 	add_child(tag)
 
 func _panel(p: Vector2, sz: Vector2, mat: Material, height: float) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st := _tool(mat)
 	var corners := [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]
 	for i in [0,1,2,1,3,2]:
 		var at: Vector2 = p + (corners[i] as Vector2) * sz * 0.5
 		var y := City.hy(global_position.x + at.x, global_position.z + at.y) - global_position.y
 		st.set_normal(Vector3.UP)
 		st.add_vertex(Vector3(at.x,y+height,at.y))
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = st.commit()
-	mesh.material_override = mat
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mesh)

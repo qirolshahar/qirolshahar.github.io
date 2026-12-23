@@ -3,7 +3,7 @@ extends RefCounted
 ## The city's landmarks: madrasas and a mosque in the style of Samarkand and Bukhara. Baked brick in a
 ## basket-weave, glazed tile in cobalt and turquoise, a tall portal (peshtoq) with its pointed arch, a ribbed
 ## turquoise dome on a tiled drum, slim minarets with tile bands. Built from boxes, cylinders and a hemisphere,
-## with the patterns drawn by shaders, so each one is a few dozen draws and no textures to load.
+## with the patterns drawn by shaders: a few draws each and no textures to load.
 
 static var _mats := {}
 static var night := 0.0
@@ -60,14 +60,66 @@ class Builder:
 		root.add_child(body)
 		range_end = r
 
+	## v117: the parts are gathered here and drawn as one mesh per material, so a madrasa is eight draws and not 130
+	var _parts := {}          ## [material, casts a shadow] -> [vertices, normals, uv, uv2, indices]
+
 	func _add(mesh: Mesh, m: Material, xf: Transform3D, shadow := true) -> void:
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = m
-		mi.transform = xf
-		mi.visibility_range_end = range_end
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(mi)
+		var key := [m, shadow]
+		if not _parts.has(key):
+			_parts[key] = [PackedVector3Array(), PackedVector3Array(), PackedVector2Array(), PackedVector2Array(), PackedInt32Array()]
+		var to: Array = _parts[key]
+		var arr := (mesh as PrimitiveMesh).get_mesh_arrays()
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var first := (to[0] as PackedVector3Array).size()
+		var nb := xf.basis.inverse().transposed()
+		var vs := PackedVector3Array()
+		var ns := PackedVector3Array()
+		var own := PackedVector2Array()
+		var own_y := PackedVector2Array()
+		for i in v.size():
+			vs.append(xf * v[i])
+			ns.append((nb * n[i]).normalized())
+			# where the point is on its own part: the dome's ribs are drawn round its own middle (dome.gdshader)
+			own.append(Vector2(v[i].x, v[i].z))
+			own_y.append(Vector2(v[i].y, 0.0))
+		var flip := xf.basis.determinant() < 0.0
+		var ix := PackedInt32Array()
+		for i in range(0, idx.size(), 3):
+			ix.append(first + idx[i])
+			ix.append(first + idx[i + (2 if flip else 1)])
+			ix.append(first + idx[i + (1 if flip else 2)])
+		to[0].append_array(vs)
+		to[1].append_array(ns)
+		to[2].append_array(own)
+		to[3].append_array(own_y)
+		to[4].append_array(ix)
+
+	func done() -> void:
+		for shadow in [true, false]:
+			var am := ArrayMesh.new()
+			for key in _parts:
+				if key[1] != shadow:
+					continue
+				var from: Array = _parts[key]
+				var arr := []
+				arr.resize(Mesh.ARRAY_MAX)
+				arr[Mesh.ARRAY_VERTEX] = from[0]
+				arr[Mesh.ARRAY_NORMAL] = from[1]
+				arr[Mesh.ARRAY_TEX_UV] = from[2]
+				arr[Mesh.ARRAY_TEX_UV2] = from[3]
+				arr[Mesh.ARRAY_INDEX] = from[4]
+				am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+				am.surface_set_material(am.get_surface_count() - 1, key[0])
+			if am.get_surface_count() == 0:
+				continue
+			var mi := MeshInstance3D.new()
+			mi.mesh = am
+			mi.visibility_range_end = range_end
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(mi)
+		_parts.clear()
 
 	## a box standing on y0 (bottom), centred on x, z
 	func box(kind: String, c: Vector3, s: Vector3, solid := false, rot := Basis()) -> void:
@@ -216,6 +268,7 @@ static func madrasa(parent: Node3D, at: Transform3D, range_end: float) -> Node3D
 	# minarets at the back corners, a little way out
 	for sx in [-1.0, 1.0]:
 		b.minaret(Vector3(sx * (S * 0.5 + 4.0), 0, -S * 0.5 - 4.0), 2.0, 32.0)
+	b.done()
 	return b.root
 
 
@@ -229,4 +282,5 @@ static func mosque(parent: Node3D, at: Transform3D, range_end: float) -> Node3D:
 	b.dome(Vector3(0, 10.9, 0), 5.8, 1.3, "dome_gold")
 	b.portal(0.0, 8.0 + 1.2, 9.0, 10.5, 2.2)
 	b.minaret(Vector3(10.0, 0, -6.0), 1.5, 24.0)
+	b.done()
 	return b.root

@@ -36,10 +36,52 @@ static func mat(name: String) -> Material:
 	return m
 
 
-## turn {material name: SurfaceTool} into one ArrayMesh, surfaces in a stable order
+## the plain materials: drawn together, the alpha of the vertex colour says which one a corner is (shaders/kit.gdshader)
+const MADE_OF := {"matte": 1.0, "paint": 0.8, "steel": 0.6, "glow": 0.4, "lens": 0.2}
+static var _kit: ShaderMaterial = null
+
+
+static func kit_mat() -> ShaderMaterial:
+	if _kit == null:
+		_kit = ShaderMaterial.new()
+		_kit.shader = preload("res://shaders/kit.gdshader")
+	return _kit
+
+
+## turn {material name: SurfaceTool} into one ArrayMesh: a surface for everything plain (v117: one draw instead of up to
+## four), then the glass, the pictures and whatever has a material of its own, in a stable order
 static func finish(parts: Dictionary, extra := {}) -> ArrayMesh:
 	var am := ArrayMesh.new()
+	var all := []
+	all.resize(Mesh.ARRAY_MAX)
+	var at := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
 	for name in parts:
+		if not MADE_OF.has(name) or extra.has(name):
+			continue
+		var a: Array = (parts[name] as SurfaceTool).commit_to_arrays()
+		if a[Mesh.ARRAY_VERTEX] == null or (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+			continue
+		var c: PackedColorArray = a[Mesh.ARRAY_COLOR]
+		var k: float = MADE_OF[name]
+		for i in c.size():
+			c[i].a = k
+		at.append_array(a[Mesh.ARRAY_VERTEX])
+		normals.append_array(a[Mesh.ARRAY_NORMAL])
+		cols.append_array(c)
+		uvs.append_array(a[Mesh.ARRAY_TEX_UV])
+	if not at.is_empty():
+		all[Mesh.ARRAY_VERTEX] = at
+		all[Mesh.ARRAY_NORMAL] = normals
+		all[Mesh.ARRAY_COLOR] = cols
+		all[Mesh.ARRAY_TEX_UV] = uvs
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
+		am.surface_set_material(0, kit_mat())
+	for name in parts:
+		if MADE_OF.has(name) and not extra.has(name):
+			continue
 		var st: SurfaceTool = parts[name]
 		st.commit(am)
 		am.surface_set_material(am.get_surface_count() - 1, extra.get(name, mat(name)))
@@ -126,6 +168,16 @@ static func signal_mesh() -> ArrayMesh:
 	for i in 4:
 		K.box(steel, cab + Vector3(0.125, 0.26 - i * 0.06, 0), Vector3(0.012, 0.022, 0.26), K.lin("4b524e"))
 	K.box(steel, cab + Vector3(0.13, -0.1, 0.12), Vector3(0.02, 0.08, 0.03), K.lin("c8ccd0"))
+	# the lenses: UV.x says which lamp (0 red, 1 amber, 2 green, 3 the hand, 4 the walking man)
+	var lens := _st(parts, "lens")
+	var lamps := signal_lamps()
+	for li in 3:
+		for p in lamps[li]:
+			K.disc(lens, p, Vector3.BACK, 0.105, 14, Color.WHITE, float(li))
+	var ped := signal_ped_lamps()
+	for li in 2:
+		var c: Vector3 = ped[li]
+		K.quad(lens, c + Vector3(0, -0.12, -0.13), c + Vector3(0, 0.12, -0.13), c + Vector3(0, 0.12, 0.13), c + Vector3(0, -0.12, 0.13), Vector3.LEFT, Color.WHITE, 3.0 + li)
 	return finish(parts)
 
 
@@ -148,24 +200,6 @@ static func _signal_head(paint: SurfaceTool, black: Color, c: Vector3) -> void:
 			var n := Vector3(cos((t0 + t1) * 0.5), sin((t0 + t1) * 0.5), 0)
 			K.quad(paint, p0, p1, p1 + Vector3(0, 0, 0.2), p0 + Vector3(0, 0, 0.2), n, black)
 			K.quad(paint, p0, p0 + Vector3(0, 0, 0.2), p1 + Vector3(0, 0, 0.2), p1, -n, black)
-
-
-## one round LED lens facing +Z
-static func lens_mesh(r := 0.105) -> ArrayMesh:
-	var st := K.begin()
-	K.disc(st, Vector3.ZERO, Vector3.BACK, r, 14, Color.WHITE)
-	var am := ArrayMesh.new()
-	st.commit(am)
-	return am
-
-
-## a small square lamp facing -X (walk signals)
-static func ped_lens_mesh() -> ArrayMesh:
-	var st := K.begin()
-	K.quad(st, Vector3(0, -0.12, -0.13), Vector3(0, 0.12, -0.13), Vector3(0, 0.12, 0.13), Vector3(0, -0.12, 0.13), Vector3.LEFT, Color.WHITE)
-	var am := ArrayMesh.new()
-	st.commit(am)
-	return am
 
 
 # ---------------------------------------------------------------- street light

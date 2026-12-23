@@ -175,6 +175,7 @@ func step(dt: float, focus: Vector3, player_car: Car) -> void:
 		_active = false
 		return
 	var ps: float = ns[0]
+	var eye := get_viewport().get_camera_3d()
 	for k in items.size():
 		var it: Dictionary = items[k]
 		if not is_instance_valid(it.car) or (it.car as Node).get_parent() != self:
@@ -218,6 +219,10 @@ func step(dt: float, focus: Vector3, player_car: Car) -> void:
 		it.speed = move_toward(it.speed, target, (3.0 if target > it.speed else 9.0) * dt)
 		it.s += it.dir * it.speed * dt
 		_place(it)
+		if eye != null:
+			t.stand_off(t.where.distance_squared_to(eye.global_position) > (1600.0 if not t.far_off else 1369.0))
+		if t.far_off:
+			continue
 		var stepd: float = it.speed * dt
 		for w in t._wheels:
 			(w as Node3D).rotate_object_local(Vector3(0, 0, 1), -stepd / t._wheel_r)

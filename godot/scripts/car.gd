@@ -571,6 +571,24 @@ func bend_wheel(wi: int, bend: Basis) -> void:
 		(vw.get_child(0) as Node3D).basis = FLIP * bend * ACROSS
 
 
+## v117: a car that stands frozen and has no damage at work rests: neither its wheels' lean nor its damage is stepped.
+## Called again and again while it stands, so a bullet or a fire wakes it within a tenth of a second.
+var resting := false
+var _stood := 0
+
+
+func rest(on: bool) -> void:
+	_stood = _stood + 1 if on else 0
+	var d := get_node_or_null("Damage") as CarDamage
+	on = on and _stood > 3 and (d == null or d.idle())
+	if on == resting:
+		return
+	resting = on
+	set_physics_process(not on and (not _leans.is_empty() or not _brakes.is_empty()))
+	if d:
+		d.rest(on)
+
+
 ## The tilt of a wheel stays with the car while the wheel turns inside it.
 func _physics_process(_dt: float) -> void:
 	for l in _leans:
