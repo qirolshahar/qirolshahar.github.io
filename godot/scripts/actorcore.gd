@@ -120,12 +120,12 @@ func _choose(speed:float) -> String:
 		if arms.aiming and speed<0.3:return "Shoot"
 	if arms.aiming:return ""
 	var early:=elapsed<duration-0.04
+	if arms.kind==1 and hero.want.length()<0.1 and (current=="ArmedRun" or current=="RunIn" or (current=="RunOut" and early)):return "RunOut"
 	if arms.kind==1 and speed>3.0:
 		return "ArmedRun" if current=="ArmedRun" or (current=="RunIn" and not early) else "RunIn"
-	if speed>2.25:return ""
+	if speed>2.25 or hero.want.length()>2.25:return ""
 	if speed>0.24 and hero.want.length()>0.1:
 		return "Walk" if current=="Walk" or (current=="WalkIn" and not early) else "WalkIn"
-	if current=="ArmedRun" or (current=="RunOut" and early):return "RunOut"
 	if current=="Walk" or (current=="WalkOut" and early):return "WalkOut"
 	return "Idle"
 
