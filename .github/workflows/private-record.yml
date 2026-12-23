@@ -1,0 +1,147 @@
+name: Private Godot recording
+on:
+  push:
+    branches: [test/private-godot-reel-1223]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare game and camera
+        working-directory: godot
+        run: |
+          set -eo pipefail
+          curl -fsSL https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/g.zip
+          unzip -q /tmp/g.zip -d /tmp
+          mv /tmp/Godot_v4.4.1-stable_linux.x86_64 /tmp/game
+          (cd tools && npm ci --no-audit --no-fund)
+          node tools/prep.mjs
+          sed -i 's/_shots(a.substr(8))$/_record_game(a.substr(8))/' scripts/main.gd
+          cat >> scripts/main.gd <<'SCRIPT'
+          
+          func _record_game(dir:String)->void:
+          	var tree:=get_tree()
+          	while _warming:await tree.process_frame
+          	for i in 18:await tree.process_frame
+          	var cc:=Camera3D.new()
+          	add_child(cc)
+          	cc.fov=43
+          	cc.make_current()
+          	for child in get_children():
+          		if child is CanvasLayer and child.layer>=0:child.visible=false
+          	test_cam=true
+          	hero.global_position=City.lift(Vector3(11,0.18,30))
+          	hero.yaw=PI
+          	hero.reset_physics_interpolation()
+          	arsenal.select(0)
+          	cam_yaw=0
+          	cam_pitch=0
+          	hero.walk_mode=true
+          	for i in 12:await tree.process_frame
+          	for i in 96:
+          		if i==4:Input.action_press("move_fwd")
+          		if i==51:hero.walk_mode=false
+          		if i==81:Input.action_release("move_fwd")
+          		await tree.process_frame
+          		var p:=hero.global_position
+          		var ang:=0.45+i*0.026
+          		cc.global_position=p+Vector3(sin(ang)*3.8,1.45,cos(ang)*3.8)
+          		cc.look_at(p+Vector3.UP*0.94)
+          		await RenderingServer.frame_post_draw
+          		get_viewport().get_texture().get_image().save_jpg(dir+"/walk%03d.jpg"%i,0.92)
+          	var rc:Car
+          	for candidate in cars:
+          		if candidate.freeze and (not rc or candidate.global_position.distance_to(hero.global_position)<rc.global_position.distance_to(hero.global_position)):
+          			rc=candidate
+          	if not rc:
+          		tree.quit(3)
+          		return
+          	var side:=rc.global_basis.x*rc.side
+          	hero.global_position=rc.door_point()+side*1.1+Vector3.UP*0.2
+          	hero.velocity=Vector3.ZERO
+          	hero.reset_physics_interpolation()
+          	hero.yaw=atan2(-side.x,-side.z)
+          	for i in 8:await tree.process_frame
+          	_begin_entry()
+          	var seated:=0
+          	for i in 205:
+          		await tree.process_frame
+          		var cp:=rc.global_position
+          		cc.global_position=cp+side*4.3+rc.global_basis.z*2.6+Vector3.UP*1.58
+          		cc.look_at(cp+side*0.95+Vector3.UP*0.85)
+          		await RenderingServer.frame_post_draw
+          		get_viewport().get_texture().get_image().save_jpg(dir+"/ride%03d.jpg"%i,0.92)
+          		if car and _entry.is_empty():
+          			seated+=1
+          			if seated==28:_begin_exit()
+          		if seated>=28 and not car and _exit.is_empty() and rc.door_open<0.01:break
+          	print("SEATED ",seated," ",rc.model_id)
+          	if car:_leave_car(0.0)
+          	_cancel_entry()
+          	hero.global_position=City.lift(Vector3(11,0.18,24))
+          	hero.reset_physics_interpolation()
+          	hero.yaw=PI
+          	arsenal.select(2)
+          	arsenal.force_aim=true
+          	for i in 86:
+          		cam_yaw=0
+          		cam_pitch=0.01
+          		arsenal.force_fire=(i>=20 and i<31) or (i>=48 and i<63)
+          		await tree.process_frame
+          		var p:=hero.global_position
+          		var ang:=0.42+i*0.021
+          		cc.global_position=p+Vector3(sin(ang)*2.8,1.55,cos(ang)*2.8)
+          		cc.look_at(p+Vector3.UP*1.16+Vector3.FORWARD*0.23)
+          		await RenderingServer.frame_post_draw
+          		get_viewport().get_texture().get_image().save_jpg(dir+"/fire%03d.jpg"%i,0.92)
+          	print("AMMO ",arsenal.loaded)
+          	tree.quit()
+          SCRIPT
+          /tmp/game --headless --import > /tmp/import.log 2>&1 || true
+      - name: Capture actual viewport
+        working-directory: godot
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          mkdir /tmp/frames
+          xvfb-run -a /tmp/game --rendering-method gl_compatibility --audio-driver Dummy --windowed --resolution 848x480 --fixed-fps 20 -- --shots=/tmp/frames > /tmp/record.log 2>&1
+          grep -E 'SEATED|AMMO|SCRIPT ERROR' /tmp/record.log | tail -12
+          ls /tmp/frames | wc -l
+          test -f /tmp/frames/fire085.jpg
+          cat > /tmp/recipient.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEFTCCAn2gAwIBAgIUNyVKxFoq2v7RnbdNyktzfk+RWIowDQYJKoZIhvcNAQEL
+          BQAwGjEYMBYGA1UEAwwPcHJpdmF0ZS1wcmV2aWV3MB4XDTI2MTIyMzEyMDQ1NloX
+          DTI2MTIzMDEyMDQ1NlowGjEYMBYGA1UEAwwPcHJpdmF0ZS1wcmV2aWV3MIIBojAN
+          BgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAplCxiGc8h+gonjBAeQYUaYErF793
+          CjYW513wn/Q3y5sX6esfvTZdXQfoKgrgpu3+y85VXc6K67ARD2vLKM6H9nMWgnQ3
+          gNknBpvOka1XaqW9Ue8u1N+ndDiZDl0+ArKIHhFulSvWQnVjEde3rYRAkfIWjAan
+          vvBg6AAzuTzA9hN7Pa9ZixVqd0F4qkh0n8Sx/qTtlzp1LRTd1JpPdnzdZyNBETWG
+          hcspBmSAfjrLXWmqnUcuXtohDMSWLWrvkNG/Lmj6sFINhlN2UTfv+ptCjPlTXJex
+          srLM0or9XJNQploPXN7t7vh0kV+9yJb/ud52bMLVdWbP3k86annvuVK+/YsI09F8
+          kuDJv1CW4IH6GWpnw4VcUvxoi5+LJ9suBDgPjdhFA2kziXho/O/jXV4yIpQ2SxR6
+          EEhLFJpjcU+49BTMie77jBG8xlVmHS0TGjzbMTkpKaqOLwk8nRoZd3cTMqpewOlw
+          2s0zALMewg8HP0agc0Ut9slveO35wekbWRRLAgMBAAGjUzBRMB0GA1UdDgQWBBRq
+          aNgyLkaLYMqyl2UfLTWCqfM74zAfBgNVHSMEGDAWgBRqaNgyLkaLYMqyl2UfLTWC
+          qfM74zAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQBunz8r/UnC
+          HnxuldAgjT64TMEPIQlkpNk62VKiquTevTMJsGveFymjy8emBnCsb6dGBODxcXF1
+          ONRHG0aZ64zeX1shMSLx3TcXXlfVyV6HsNEMT5rbYgxA46Futbp5RdU6YcDBJrIF
+          FrPCzHAICHsyE5ltyaFDboSy6cmV4wE+qJXKEPWz/KVsmkJMxonQXC0lUa/C92ZT
+          fvzqcQJQkqbA0agNYuHRBYIXI1XJpvyMCy/PyHWE1hzSS64MxmdjWzUuur3z3cyP
+          W0txBViKpo7ID7dlxmjlnZXneaMlxYSaylH7IkZag/DaPzTQiwqAUApp3/CiaZeg
+          Jewdsso1DVjsxI1ApixTSmlULrTFTh20JRFF/NuTjkKiHlF5k1bKotXGbNxP3JdN
+          P4IjCU56LfDjPyCdeOqA/m0xhHg3Ke5fqtGvhQxkI6a/MdP6sQa4mQuHrMqPHCyr
+          4Kxn3/76X6P3rPm3rGd1WwnfoVaR6IdONQ1a2PclaBhOOebJe2cFZFU=
+          -----END CERTIFICATE-----
+          CERT
+          tar -C /tmp/frames -cf - . | openssl cms -encrypt -binary -aes256 -outform DER -out /tmp/frames.cms /tmp/recipient.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-recording
+          path: /tmp/frames.cms
+          retention-days: 1
