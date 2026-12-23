@@ -173,6 +173,7 @@ func _ready() -> void:
 	hero.global_position = city.spawn_point
 	hero.reset_physics_interpolation()
 	Car.draw_range = 130.0 if _light() else 260.0
+	Car.lod = 0.45 if _light() else 1.0
 	_spawn_cars()
 	dealer = preload("res://scripts/dealer.gd").new()
 	dealer.name = "Dealer"

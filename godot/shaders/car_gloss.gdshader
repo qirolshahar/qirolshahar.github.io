@@ -14,9 +14,11 @@ uniform float strength = 1.0;
 uniform float wetness = 0.0;
 uniform float overcast = 0.0;
 varying vec3 surface_pos;
+varying float open_sky;            // how much sky this spot sees (tools/fleet/bake.c): nothing mirrors down in a gap
 
 void vertex() {
 	surface_pos = VERTEX;
+	open_sky = COLOR.r;
 }
 uniform float outdoor = 1.0;     // 1 when the player is outside, 0 indoors (no city mirrored in a room)
 uniform vec3 viewer = vec3(0.0, -1000.0, 0.0);   // the player's feet (far away while driving)
@@ -79,7 +81,7 @@ void fragment() {
 	// v107: the lacquer MIXES the mirrored street over the paint by the Fresnel weight, as real clear coat does,
 	// instead of only adding light: a white car now shows the dark buildings, trees and road in its panels, not
 	// just a brighter sheen; a black car looks the same as before (adding onto black and mixing onto black agree)
-	float w = (fres * (1.0 + 0.22 * film) + 0.14 * bead) * strength;
+	float w = (fres * (1.0 + 0.22 * film) + 0.14 * bead) * strength * smoothstep(0.15, 0.75, open_sky);
 	vec3 c = mix(room, city, outdoor);
 	// the player: legs, body, head; hides what is behind them and shows their own dim colours
 	vec3 f = viewer;
@@ -104,7 +106,7 @@ void fragment() {
 			highlights+=lamp_colour[i]*(0.094*pow(lobe,16.0)+0.58*pow(lobe,128.0))*100.0/(62.0+d2);
 		}
 	}
-	add=(add+highlights*outdoor)*strength;
+	add=(add+highlights*outdoor)*strength*open_sky;
 	float a=clamp(w,0.0,0.92);
 	float extra=clamp(dot(add,vec3(0.333))*1.6,0.0,0.9);
 	ALPHA=max(a,extra);

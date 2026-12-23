@@ -1,10 +1,11 @@
 ## Number plates of each model, front and rear: [how far out (m), height, lean (degrees, the top edge outwards), side offset,
 ## width and height of the black holder behind it or 0]. Made by tools/fleet/plates.py; a car that is not here keeps its own.
 const AT := {
-	"nissan_350z_2003": [[2.182, 0.402, 0, 0, 0, 0], [2.152, 0.722, 0, 0, 0, 0]],
+	"nissan_350z_2003": [[2.182, 0.402, 0, 0, 0, 0], [2.2, 0.722, 0, 0, 0, 0]],
 	"chevrolet_gentra": [[2.255, 0.455, -4.2, 0, 0, 0], [2.084, 0.745, -11.9, 0, 0, 0]],
 	"chevrolet_cobalt_2014": [[2.242, 0.455, -0.8, 0, 0, 0], [2.18, 0.72, -12.5, 0, 0, 0]],
 	"daewoo_nexia_2": [[2.262, 0.305, 4.6, 0, 0.62, 0.15], [2.131, 0.73, -16.7, 0, 0.62, 0.15]],
+	"mercedes_g_class_2008": [[2.442, 0.665, 4.6, 0, 0.72, 0.165], [2.188, 0.635, -1.1, 0, 0, 0]],
 	"chevrolet_malibu_2022": [[2.445, 0.436, 4.6, 0, 0.54, 0.13], [2.35, 0.81, 0.6, 0, 0.54, 0.13]],
 	"chevrolet_tahoe_2007": [[2.684, 0.64, 4.6, 0, 0.54, 0.165], [2.554, 1.12, -10.7, 0, 0.54, 0.165]],
 	"toyota_corolla_2014": [[2.315, 0.467, 4.6, 0, 0.565, 0.13], [2.25, 0.8, -13.5, 0, 0.565, 0.13]],

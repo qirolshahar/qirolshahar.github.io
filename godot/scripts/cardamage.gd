@@ -218,7 +218,7 @@ func _begin_prep() -> void:
 func _is_wheel(m: Node) -> bool:
 	var n := m
 	while n != null and n != car:
-		if n is VehicleWheel3D or String(n.name).begins_with("W_"):
+		if n is VehicleWheel3D or String(n.name).begins_with("W_") or String(n.name).begins_with("H_"):
 			return true
 		n = n.get_parent()
 	return false

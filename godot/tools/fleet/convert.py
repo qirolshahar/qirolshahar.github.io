@@ -1,12 +1,13 @@
 # Published car model (glTF as downloaded) -> the game's car file: the same triangles, materials and textures, only sorted
-# into Body, W_<axle>_<side> (wheels), D_L and D_R (front doors), turned to face +X and scaled to the car's real length.
+# into Body, W_<axle>_<side> (wheels), H_0_<side> (the front brakes, which steer but do not turn), D_L and D_R (front doors), turned to face +X and scaled to the car's real length.
 # python3 convert.py SCENES_DIR OUT_DIR NAME.. [--mats] : cars.json says which model each car is and what its materials are.
 import json, os, re, sys, io, hashlib, copy, time
+from scipy.spatial import ConvexHull
 import numpy as np
 from PIL import Image
 Image.MAX_IMAGE_PIXELS=None
 HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,HERE)
-import gltf, parts
+import gltf, parts, cabin, lampkit
 def visible(pieces,skip,cell=0.012,near=0.02,seed=1):
     """for every piece: how much of it is seen from outside, by direction (front, rear, left, right, top)"""
     rng=np.random.default_rng(seed); P=[];O=[]
@@ -105,9 +106,22 @@ class Mats:
         if o.get('alphaMode')=='BLEND' and c[3]>=0.995 and not over.get('keepblend'):  # blended without anything see-through in it
             t=q.get('baseColorTexture'); im=s.w.g['images'][s.w.g['textures'][t['index']]['extensions']['EXT_texture_webp']['source']] if t else None
             if im is None or 'A' not in Image.open(io.BytesIO(bytes(s.w.bin[s.w.g['bufferViews'][im['bufferView']]['byteOffset']:][:s.w.g['bufferViews'][im['bufferView']]['byteLength']]))).mode: o.pop('alphaMode',None)
+        if nm.startswith('cab_') and nm not in ('cab_roof','cab_trim') and role!='glass' and not re.search('media|screen|emis',nm,re.I):
+            up=float(s.cfg.get('cabin',{}).get('lift',.32)); t=p.get('baseColorTexture') if sg is None else sg.get('diffuseTexture')
+            if 'baseColorTexture' in q and t:
+                f,im,wrap=s.load(t['index']); v=np.asarray(im.convert('RGBA')).astype(float)/255; v[:,:,:3]=up+(1-up)*srgb(lin(v[:,:,:3])*np.array(c[:3])); q['baseColorTexture']=dict(q['baseColorTexture'],index=s.image(f+'.day',Image.fromarray((v*255+.5).astype(np.uint8),'RGBA'),'color',wrap)); q['baseColorFactor']=[1.0,1.0,1.0,c[3]]
+            elif q.get('metallicFactor',1)<.5 or max(c[:3])<.2: q['baseColorFactor']=[float(lin(np.array([up+(1-up)*float(srgb(np.array([x]))[0])]))[0]) for x in c[:3]]+[c[3]]; q['metallicFactor']=0.0 if max(c[:3])<.2 else q.get('metallicFactor',0)
+        if role=='window':                                        # a pane one looks through: seen into from outside and out of from the driver's seat, tinted as published but never a black board
+            see=lambda a:np.clip(s.cfg.get('pane',.13)+.34*a,0,.6); role='glass'; nm=nm+'_window'; t=p.get('baseColorTexture') if sg is None else sg.get('diffuseTexture')
+            if 'baseColorTexture' in q and t:
+                f,im,wrap=s.load(t['index']); im.thumbnail((1024,1024),Image.LANCZOS); v=np.asarray(im.convert('RGBA')).astype(float)/255; a_=v[:,:,3]*c[3]; solid_=(a_>.97)&(v[:,:,3].min()<.9) if im.mode=='RGBA' else np.zeros(a_.shape,bool)
+                q['baseColorTexture']=dict(q['baseColorTexture'],index=s.image(f+'.pane',Image.fromarray((np.dstack([v[:,:,:3],np.where(solid_,1,see(a_))])*255+.5).astype(np.uint8),'RGBA'),'color',wrap)); c=[*c[:3],1.0]
+            else: c=[min(float(x),.10) for x in c[:3]]+[float(see(c[3] if o.get('alphaMode')=='BLEND' else .9))]
+            q['baseColorFactor']=c; q.pop('metallicRoughnessTexture',None); q['metallicFactor']=0.0; q['roughnessFactor']=.04; o['alphaMode']='BLEND'; o.pop('alphaCutoff',None)
         if role=='amber': over=dict(AMBER,**over); role=''; nm=nm+'_amber'
         if solid: o.pop('alphaMode',None); role='' if role=='glass' else role; nm=nm+'_solid'
         o['pbrMetallicRoughness']=q
+        if role in('head','tail','amber') or nm.endswith('_amber'): [o.pop(k,None) for k in('emissiveFactor','emissiveTexture')]; o.get('extensions',{}).pop('KHR_materials_emissive_strength',None)   # a lamp shines when the game switches it on
         if kind: q['metallicFactor'],q['roughnessFactor']=KIND[kind]; q.pop('metallicRoughnessTexture',None)
         for k,v in over.items():
             if k in ('baseColorFactor','metallicFactor','roughnessFactor'): q[k]=v
@@ -180,6 +194,19 @@ def build(src,out,name,cfg,look=False,log=print):
     names=[nm(q) for q in pc]; b=parts.Bits(pc); lo,hi=b.lo.min(0),b.hi.max(0); L,H,Wd=hi-lo; hw=Wd/2; zc=(lo[2]+hi[2])/2; xc=(lo[0]+hi[0])/2
     for q in pc: q.P=q.P-np.array([xc,0,zc])
     b=parts.Bits(pc); w=parts.tyres(b,cfg['L'],H,cfg,names)
+    w=w+[dict(c=np.array(x[:3],float),r=x[3],z0=x[2]-x[4]/2,z1=x[2]+x[4]/2,bits=[]) for x in cfg.get('addwheel',[])]      # a tyre published in rags, not found by its shape
+    if cfg.get('outward'):                                        # flat panels of these materials published inside out (one mirrored half) are turned to face outwards
+        n_=0
+        for i,q in enumerate(pc):
+            if q.mat<0 or not match(cfg['outward'],sc.mats[q.mat].get('name','')): continue
+            T=q.P[q.I]; nn=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]); m=T.mean(1)
+            for l in np.unique(b.of[i]):
+                for half in (m[:,2]>0,m[:,2]<=0):
+                    k=(b.of[i]==l)&half
+                    if not k.any(): continue
+                    d=nn[k].sum(0); e=int(np.argmax(np.abs(d)))
+                    if d[e]*m[k][:,e].mean()<0 and e!=1: v=np.unique(q.I[k]); q.N[v]=-q.N[v]; q.I[k]=q.I[k][:,::-1]; n_+=int(k.sum())
+        log('   turned outwards: %d triangles'%n_)
     log('%s: %d pieces, %d bits, %d triangles (%d doubles dropped), size %.2f x %.2f x %.2f, %d round things on the ground'%(name,len(pc),b.n,sum(len(q.I) for q in pc),dup,L,H,Wd,len(w)))
     if cfg.get('wheels'): w=[dict(c=np.array(x[:3],float),r=x[3],z0=x[2]-x[4]/2,z1=x[2]+x[4]/2,bits=[]) for x in cfg['wheels']]
     elif len(w)>=4:                                               # stand on the ground, the middle between the wheels
@@ -190,24 +217,44 @@ def build(src,out,name,cfg,look=False,log=print):
     for x in w: log('   wheel at %s r %.3f width %.3f %s'%(np.round(x['c'],3),x['r'],x['z1']-x['z0'],names[b.own[x['bits'][0]]][-60:] if x['bits'] else ''))
     xs=sorted(x['c'][0] for x in w); mid=(xs[0]+xs[-1])/2 if xs else 0
     for x in w: x['front']=x['c'][0]>mid
+    cab=np.zeros(b.n,bool)
+    if cfg.get('cabin',{}).get('from'):                           # a cabin from another car, for one that was published without
+        more=cabin.fit(sc,pc,cfg,src,cfg['L'],H,Wd,w,log); pc=cabin.clear(sc,pc,more,cfg,log) if cfg['cabin'].get('old') else pc; own_=len(pc); pc=pc+more; names=[nm(q) for q in pc]; old_=b; b=parts.Bits(pc); cab=b.own>=own_; box_=np.hstack([b.lo,b.hi])
+        for x in w: x['bits']=[int(np.argmin(np.abs(box_-np.hstack([old_.lo[j],old_.hi[j]])).sum(1)+9*cab)) for j in x['bits']]
     group=np.full(b.n,'Body',dtype=object); taken=np.zeros(b.n,bool)
+    def panels(key,poly):                                         # the door panels of a fitted cabin are parted along the door of the car and go with it
+        z_=1 if key=='D_R' else -1; wx,wy,wl=cfg['cabin']['wheel']; wl=abs(wl); near=np.where(b.lo[:,2]*b.hi[:,2]>0,np.minimum(np.abs(b.lo[:,2]),np.abs(b.hi[:,2])),0); far=np.maximum(np.abs(b.lo[:,2]),np.abs(b.hi[:,2])); side=cab&(b.mid[:,2]*z_>0)&(near>.2)&(far>wl+.29)&~((b.lo[:,0]>wx-.05)&(far<far[cab].max()-.1)); n_=0
+        card_=cfg['cabin'].get('card',9); weld=cab&(near<=.2)&(far>card_+.09)&(b.lo[:,0]<wx-.3)        # panels welded to the floor or to those of the other side
+        for i in range(own_,len(pc)):
+            on=lambda:(side[b.of[i]]&(np.abs(pc[i].P[pc[i].I][:,:,2]).min(1)>.40))|(weld[b.of[i]]&((pc[i].P[pc[i].I][:,:,2]*z_).min(1)>card_))
+            if not on().any(): continue
+            for e in range(len(poly)): b.of[i],b.key[i]=parts.split(pc[i],[b.of[i],b.key[i]],on(),poly[e],poly[(e+1)%len(poly)])
+            c_=pc[i].P[pc[i].I].mean(1); g_=on()&parts.inside(c_[:,0],c_[:,1],poly); b.key[i][g_]=1 if key=='D_L' else 2; n_+=int(g_.sum())
+        log('   %s: %d triangles of the fitted panels go with it'%(key,n_))
     order=[]
     for x in w:
-        v_=parts.axle(pc,b,x['bits']) if x['bits'] else np.array([0,0,1.0]); x['yaw']=float(np.degrees(np.arctan2(v_[0],v_[2]))); x['cam']=float(np.degrees(np.arctan2(v_[1],np.hypot(v_[0],v_[2])))); x['R']=parts.upright(v_) if max(abs(x['yaw']),abs(x['cam']))>0.6 else None
+        v_=parts.axle(pc,b,x['bits']) if x['bits'] and not (cfg.get('straight') and (cfg['straight']=='all' or (x['front'],x['c'][2]>0)==tuple(cfg['straight']))) else np.array([0,0,1.0]); x['yaw']=float(np.degrees(np.arctan2(v_[0],v_[2]))); x['cam']=float(np.degrees(np.arctan2(v_[1],np.hypot(v_[0],v_[2])))); x['R']=parts.upright(v_) if max(abs(x['yaw']),abs(x['cam']))>0.6 else None
         if x['R'] is None: kb=parts.wheel_bits(b,x,names,cfg,w)
         else:                                                     # a steered or leaning wheel is looked at from its own axle
             t_=parts.Turned(pc,b,x['c'],x['R'],1.3*x['r']); j_=x['bits']; lo_,hi_=t_.lo[j_].min(0),t_.hi[j_].max(0); kb=parts.wheel_bits(t_,dict(x,c=(lo_+hi_)/2,r=(hi_[1]-lo_[1])/2,z0=lo_[2],z1=hi_[2]),names,cfg,w)
-        kb=kb&~taken; taken|=kb; ax=0 if x['front'] else 1
+        go_,in_,on_=parts.brake_bits(b if x['R'] is None else t_,x if x['R'] is None else dict(x,c=(lo_+hi_)/2,r=(hi_[1]-lo_[1])/2,z0=lo_[2],z1=hi_[2]),kb,names,cfg); kb=(kb&~go_)|on_
+        kb=kb&~taken&~cab; taken|=kb; ax=0 if x['front'] else 1
         same=[y for y in w if y['front']==x['front'] and np.sign(y['c'][2])==np.sign(x['c'][2])]; same.sort(key=lambda y:-y['c'][0]); n=[y is x for y in same].index(True); x['name']='W_%d_%d'%(ax if n==0 else ax+n,0 if x['c'][2]>0 else 1); group[kb]=x['name']; x['n']=int(kb.sum())
+        br_=(go_|in_)&~taken&~cab if x['front'] else np.zeros(b.n,bool); group[br_]='H'+x['name'][1:]; taken|=br_       # the front brakes steer with the wheel but do not turn; the rear ones stay on the body
+        if os.environ.get('BRK'): log('   brake names',sorted({names[b.own[j]] for j in np.nonzero(go_|br_)[0]}))
+        if go_.any() or br_.any() or on_.any(): log('   %s: %d nuts more, %d brake bits (%d triangles) no longer turn with it, %d in all beside it'%(x['name'],on_.sum(),go_.sum(),b.tri[go_].sum(),br_.sum()))
     painted=np.array([match(shell,sc.mats[q.mat].get('name','') if q.mat>=0 else '') for q in pc])
     dr={}
     if cfg.get('doorpoly') and len(w)>=4:                         # doors drawn by their outline (metres from the middle of the car and from the ground)
-        pol=cfg['doorpoly']; sk=[bool(painted[i]) or match(cfg.get('glass'),sc.mats[q.mat].get('name','') if q.mat>=0 else '') for i,q in enumerate(pc)]; keep=re.compile(cfg['stay'],re.I) if cfg.get('stay') else None; still=np.array([bool(keep.search(names[o])) for o in b.own]) if keep else None
+        pol=cfg['doorpoly']; sk=[bool(painted[i]) or match(cfg.get('glass'),sc.mats[q.mat].get('name','') if q.mat>=0 else '') for i,q in enumerate(pc)]; keep=re.compile(cfg['stay'],re.I) if cfg.get('stay') else None; still=np.array([bool(keep.search(names[o])) for o in b.own]) if keep else np.zeros(b.n,bool); still|=cab
         for sgn,key in ((-1,'D_L'),(1,'D_R')):
             l_,h_=parts.cut(pc,b,~taken,pol.get(key) if isinstance(pol,dict) else pol,sgn,sk,cfg.get('doordeep',.16),cfg.get('doorband',.05),log,still); dr[key]=dict(lo=np.minimum(l_,h_),hi=np.maximum(l_,h_),how='outline')
+            if cab.any(): panels(key,pol.get(key) if isinstance(pol,dict) else pol)
     elif len(w)>=4 and not cfg.get('nodoors'): dr=parts.doors(b,names,w,hw,cfg,painted,taken)
     for key,v in dr.items():
         if 'sel' not in v: continue
+        if cab.any():
+            G=np.concatenate([pc[i].P[pc[i].I[v['sel'][b.of[i]]]].reshape(-1,3) for i in range(own_) if v['sel'][b.of[i]].any()]); G=G[np.abs(G[:,2])<np.percentile(np.abs(G[:,2]),99)][:,:2]; hull_=G[ConvexHull(G).vertices]; m_=hull_.mean(0); panels(key,[tuple(p) for p in m_+(hull_-m_)*(1+.012/np.linalg.norm(hull_-m_,axis=1))[:,None]])
         group[v['sel']&~taken]=key; log('   %s by %s: x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f, %d bits'%(key,v['how'],v['lo'][0],v['hi'][0],v['lo'][1],v['hi'][1],v['lo'][2],v['hi'][2],int((group==key).sum())))
     if os.environ.get('SIDE'):
         for j in np.nonzero((np.abs(b.mid[:,2])>0.45*hw)&(b.ext[:,0]>0.35)&(b.ext[:,1]>0.25)&(b.mid[:,2]>0)|(b.ext[:,2]>0.8*2*hw)&(b.ext[:,0]>1.2))[0]: log('   side %s| %s %s | %d tri %.2f m2 | %s'%('P ' if painted[b.own[j]] else '  ',np.round(b.lo[j],2),np.round(b.hi[j],2),b.tri[j],b.area[j],names[b.own[j]][-70:]))
@@ -258,7 +305,7 @@ def build(src,out,name,cfg,look=False,log=print):
         ids=sets.get(x['name'],[]); c=x['c'].copy(); c[1]-=ground; V=np.vstack([P2[i].P for i in ids if np.abs(P2[i].P[:,1].max()-P2[i].P[:,1].min())>1.7*x['r']] or [P2[i].P for i in ids]); c2=(V.min(0)+V.max(0))/2; ty=V
         # a steered wheel is turned straight and a leaning one stood upright about its own middle; the lean itself stays in the file as the turn of the wheel's node
         if x['R'] is not None and ids:
-            for i in ids: P2[i].P=(P2[i].P-c2)@x['R'].T+c2; P2[i].N=(P2[i].N@x['R'].T).astype(np.float32)
+            for i in ids+sets.get('H'+x['name'][1:],[]): P2[i].P=(P2[i].P-c2)@x['R'].T+c2; P2[i].N=(P2[i].N@x['R'].T).astype(np.float32)
             V=np.vstack([P2[i].P for i in ids]); c2=(V.min(0)+V.max(0))/2
             log('   %s stood %.1f deg steered, %.1f deg leaning'%(x['name'],x['yaw'],x['cam']))
         x['c']=c2; x['r']=float((V[:,1].max()-V[:,1].min())/2)
@@ -268,7 +315,7 @@ def build(src,out,name,cfg,look=False,log=print):
                 m_=(a_['c'][0]+b_['c'][0])/2; z_=(abs(a_['c'][2])+abs(b_['c'][2]))/2
                 for y_ in (a_,b_):
                     d_=np.array([m_-y_['c'][0],0,np.sign(y_['c'][2])*z_-y_['c'][2]])
-                    for i in sets.get(y_['name'],[]): P2[i].P=P2[i].P+d_
+                    for i in sets.get(y_['name'],[])+sets.get('H'+y_['name'][1:],[]): P2[i].P=P2[i].P+d_
                     y_['c']=y_['c']+d_
     low=min(x['c'][1]-x['r'] for x in w) if w else 0
     for q in P2: q.P[:,1]-=low
@@ -288,6 +335,18 @@ def build(src,out,name,cfg,look=False,log=print):
         if q.UV is None or np.ptp(q.UV,0).max()<=1.5 or 'KHR_texture_transform' in json.dumps(sc.mats[q.mat] if q.mat>=0 else {}) or not all(sm_.get(k,10497)==10497 for t in re.findall(r'"index": (\d+)',json.dumps(sc.mats[q.mat] if q.mat>=0 else {})) for sm_ in [sc.image_file(int(t))[2]] for k in('wrapS','wrapT')): continue
         l=parts.comps(q.P,q.I); used=np.unique(q.I.reshape(-1)*(l.max()+1)+np.repeat(l,3)); v_=used//(l.max()+1); c_=used%(l.max()+1); lo_=np.full((l.max()+1,2),1e9); np.minimum.at(lo_,c_,q.UV[v_]); q.UV=q.UV.copy()
         if len(v_)==len(np.unique(v_)): q.UV[v_]-=np.floor(lo_[c_])
+    if any(cfg.get(k) for k in('kill','swap','soft')): lampkit.mend(sc,P2,sets,cfg,log)
+    if cfg.get('lampkit'): lampkit.build(sc,P2,sets,cfg['lampkit'],log)
+    top_=max(P2[i].P[:,1].max() for i in sets['Body'])
+    for key in [k for k in sets if k[0]!='W']:
+        for i in list(sets[key]):
+            q=P2[i]
+            if q.mat<0 or getattr(q,'role',None) or not match(cfg.get('window',cfg.get('glass')),sc.mats[q.mat].get('name','')) and M.role(sc.mats[q.mat].get('name',''))!='glass' and 'KHR_materials_transmission' not in sc.mats[q.mat].get('extensions',{}): continue
+            l=parts.comps(q.P,q.I); n=l.max()+1; c0=np.full((n,3),1e9); c1=-c0; T=q.P[q.I]; np.minimum.at(c0,l,T.min(1)); np.maximum.at(c1,l,T.max(1)); m_=(c0+c1)/2; e_=c1-c0; ok=((m_[:,1]>.56*top_)&(np.abs(m_[:,0])<cfg.get('panes',.41)*L)&(np.sort(e_,1)[:,1]>.12)&(c1[:,1]>.68*top_))[l]
+            if not ok.any(): continue
+            a_=gltf.pick(q,np.nonzero(ok)[0]); a_.role='window'; sets[key].remove(i); P2.append(a_); sets[key].append(len(P2)-1); log('   window: %d triangles of %s in %s'%(int(ok.sum()),sc.mats[q.mat].get('name','')[:40],key))
+            if (~ok).any(): P2.append(gltf.pick(q,np.nonzero(~ok)[0])); sets[key].append(len(P2)-1)
+    if cfg.get('lining') or cfg.get('cabin'): cabin.lining(sc,P2,sets,lambda q:q.mat>=0 and (match(shell,sc.mats[q.mat].get('name','')) or match((cfg.get('lining') or cfg.get('cabin')).get('also'),sc.mats[q.mat].get('name',''))),cfg,log)
     W.node('Body',W.mesh('Body',join(P2,sets['Body'],M)))
     for key in ('D_L','D_R'):
         if key not in sets: continue
@@ -297,6 +356,8 @@ def build(src,out,name,cfg,look=False,log=print):
         if abs(x['yaw'])>4: cam=np.sign(cam)*(abs(cam)+abs(pair[0]))/2 if pair and pair[0]*cam<0 else 0      # (steered over, the king pins had added to one side and taken from the other)
         lean=-np.radians(cam)/2 if abs(cam)>0.6 and not cfg.get('nolean') else 0
         if sets.get(x['name']): W.node(x['name'],W.mesh(x['name'],join(P2,sets[x['name']],M,x['c'])),x['c'],turn=[np.sin(lean),0,0,np.cos(lean)] if lean else None)
+        hub='H'+x['name'][1:]
+        if sets.get(hub): W.node(hub,W.mesh(hub,join(P2,sets[hub],M,x['c'])),x['c'],turn=[np.sin(lean),0,0,np.cos(lean)] if lean else None)
     A=np.vstack([P2[i].P for i in range(len(P2))]); stat['H']=round(float(A[:,1].max()),3)
     fr=[x for x in w if x['name'][2]=='0']; rr=[x for x in w if x['name'][2]=='1']; stat['wb']=round(float(np.mean([x['c'][0] for x in fr])-np.mean([x['c'][0] for x in rr])),3) if fr and rr else 0; stat['r']=round(float(np.mean([x['r'] for x in w])),3) if w else 0
     stat['tri']=int(sum(len(q.I) for q in P2)); stat['prims']=sum(len(m['primitives']) for m in W.g['meshes']); stat['mats']=len(W.g['materials']); stat['tex']=len(W.g['images']); stat['texKB']=M.kb; stat['vramMB']=round(M.px/1e6,1); stat['doors']=''.join(k[-1] for k in dr); stat['wheels']={x['name']:x['n'] for x in w}; stat['lean']={x['name']:round(x['cam'],1) for x in w if abs(x['cam'])>0.6}

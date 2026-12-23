@@ -72,6 +72,7 @@ func _setup(model: Node3D) -> void:
 	var first := true
 	for mi in Car._meshes(model):
 		(mi as GeometryInstance3D).visibility_range_end = Car.draw_range
+		(mi as GeometryInstance3D).lod_bias = Car.lod
 		var b: AABB = Car._rel_xform(mi, self) * (mi as MeshInstance3D).mesh.get_aabb()
 		box = b if first else box.merge(b)
 		first = false
@@ -82,6 +83,10 @@ func _setup(model: Node3D) -> void:
 	for ch in model.get_children():
 		if ch is Node3D and ch.name.begins_with("W_"):
 			_wheels.append(ch)
+			if Car.LEANING.has(model_id):       # its wheels lean in their shape: they turn about the axle as it leans
+				var tilt := deg_to_rad(Car.LEANING[model_id]) * (1.0 if (ch as Node3D).position.z < 0.0 else -1.0)
+				ch.set_meta("axle", Basis(Vector3(1, 0, 0), tilt) * Vector3(0, 0, 1))
+				Car.part_caliper(ch as MeshInstance3D, (ch as Node3D).transform, model)
 			var wb := AABB()
 			for mi in Car._meshes(ch):
 				wb = Transform3D((ch as Node3D).basis) * (mi as MeshInstance3D).mesh.get_aabb()
@@ -200,7 +205,7 @@ func tick(dt: float, light: String) -> bool:
 	if asleep:
 		return true
 	for w in _wheels:
-		(w as Node3D).rotate_object_local(Vector3(0, 0, 1), -step / _wheel_r)
+		(w as Node3D).rotate_object_local(w.get_meta("axle", Vector3(0, 0, 1)), -step / _wheel_r)
 	Car.set_brake_lamps(self, 3.5 if (target < speed - 0.5 or speed < 0.3) else 0.3 + Car.night_k * 1.4)
 	return true
 

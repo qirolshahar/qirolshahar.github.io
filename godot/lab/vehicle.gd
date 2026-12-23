@@ -191,6 +191,13 @@ func build(id: int,serial:=0) -> void:
 			part.transform=Transform3D(Basis.from_scale(original.basis.get_scale()),Vector3.ZERO)
 			wheels.append([hub,hub.position,hub.position.x>0,spinner,tyres,part_name])
 			continue
+		if part_name.begins_with("H_"):                     # a front brake steers with its wheel, but does not turn
+			var beside:=wheels.filter(func(w):return w[5]=="W"+part_name.substr(1))
+			if not beside.is_empty():
+				var grown:=Basis.from_scale(Car._rel_xform(part,pivot).basis.get_scale())
+				part.reparent((beside[0][0] as Node3D).get_child(0),false)
+				part.transform=Transform3D(grown,Vector3.ZERO)
+				continue
 		if part_name in ["D_L","D_R"]: doors.append([part,part.transform,0 if part_name=="D_L" else 1])
 		for obj in Car._meshes(part):
 			var m:=obj as MeshInstance3D

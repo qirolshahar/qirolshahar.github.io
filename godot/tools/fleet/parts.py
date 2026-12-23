@@ -73,7 +73,35 @@ def wheel_bits(b,w,names,cfg,all_w):
         if off<0.10*r and oc<0.22*r: keep[j]=True
         else:                                                   # of a mixed piece only what is round by itself
             jj=j[(np.hypot(b.mid[j,0]-c[0],b.mid[j,1]-c[1])<0.05*r)&(np.abs(b.ext[j,0]-b.ext[j,1])<0.08*r)]; keep[jj]=True
+    # treads and rims published in many bits: the corners of a bit's box may stick out of the cylinder, together the bits are a ring about the axle
+    near=(np.hypot(b.mid[:,0]-c[0],b.mid[:,1]-c[1])<1.06*r)&(np.maximum(b.ext[:,0],b.ext[:,1])<2.2*r)&(b.lo[:,2]>zlo)&(b.hi[:,2]<zhi)
+    for o in np.unique(b.own[near]):
+        j=np.nonzero(near&(b.own==o))[0]; nm=names[o]
+        if yes and yes.search(nm): keep[j]=True; continue
+        if no.search(nm): continue
+        lo,hi=b.lo[j].min(0),b.hi[j].max(0); e=(hi-lo)/2/r
+        if np.hypot((lo[0]+hi[0])/2-c[0],(lo[1]+hi[1])/2-c[1])<0.07*r and abs(e[0]-e[1])<0.05 and 0.55<e[0]<1.1: keep[j]=True
     return keep
+def brake_bits(b,w,kb,names,cfg):
+    """of the pieces inside a wheel those that stand still while it turns: the calipers with what is bolted to them. (Those that go with the wheel, others in the rim)"""
+    c,r=w['c'],w['r']; none=np.zeros(b.n,bool)
+    no_=cfg.get('brakes','')is False; only=re.compile('(?!)' if no_ else cfg['brakes'],re.I) if 'brakes' in cfg else None; may=np.array([bool(only.search(names[o])) for o in b.own]) if only else ~none
+    rad=np.hypot(b.mid[:,0]-c[0],b.mid[:,1]-c[1]); big=np.maximum(b.ext[:,0],b.ext[:,1]); seed=none.copy()
+    c_=np.nonzero(kb&(rad>.25*r)&(rad<.75*r)&(big>.24*r)&(big<1.05*r)&(b.tri>=20)&may)[0]
+    for j in c_:                                                  # a spoke has brothers all round the axle, a caliper has none
+        same=(np.abs(rad[c_]-rad[j])<.08*r)&(np.abs(b.mid[c_,2]-b.mid[j,2])<.06*r)&(np.abs(np.hypot(b.ext[c_,0],b.ext[c_,1])-np.hypot(*b.ext[j,:2]))<.16*np.hypot(*b.ext[j,:2]))&(np.abs(b.area[c_]-b.area[j])<.12*b.area[j])
+        a=np.arctan2(b.mid[c_[same],1]-c[1],b.mid[c_[same],0]-c[0]); a0=np.arctan2(b.mid[j,1]-c[1],b.mid[j,0]-c[0]); d=np.abs((a-a0+np.pi)%(2*np.pi)-np.pi)
+        if not (d>.9).any(): seed[j]=True
+    go=kb&may&(rad>.2*r) if only else seed.copy()
+    if seed.any() and not only:
+        lo,hi=b.lo[seed].min(0)-.02*r,b.hi[seed].max(0)+.02*r; go|=kb&(b.lo>lo).all(1)&(b.hi<hi).all(1)&(rad>.2*r)
+    reach=np.hypot(np.maximum(np.abs(b.lo[:,0]-c[0]),np.abs(b.hi[:,0]-c[0])),np.maximum(np.abs(b.lo[:,1]-c[1]),np.abs(b.hi[:,1]-c[1])))
+    in_=~kb&(reach<.86*r)&(b.lo[:,2]>w['z0']-.05*r)&(b.hi[:,2]<w['z1']+.05*r); k=np.nonzero(in_)[0]; ring=none.copy()
+    for j in k:                                                   # nuts and bolts all round the axle belong to the wheel
+        same=k[(np.abs(rad[k]-rad[j])<.07*r)&(np.abs(b.mid[k,2]-b.mid[j,2])<.05*r)&(np.abs(b.area[k]-b.area[j])<.25*b.area[j])]
+        a=np.sort(np.arctan2(b.mid[same,1]-c[1],b.mid[same,0]-c[0]))
+        if len(a)>=4 and np.diff(np.append(a,a[0]+2*np.pi)).max()<2.2: ring[same]=True
+    return go,none if no_ else in_&~ring,ring
 def doors(b,names,wheels,hw,cfg,paint,taken):
     """front doors: by the names of the published parts, else by the shape of the panels"""
     xf=np.mean([w['c'][0] for w in wheels if w['front']]); xr=np.mean([w['c'][0] for w in wheels if not w['front']]); r=np.mean([w['r'] for w in wheels]); out={}; how=''

@@ -84,12 +84,13 @@ void fragment(){
 	vec3 dx=dFdx(VERTEX),dy=dFdy(VERTEX);
 	if(live_on&&(wear>4.0||torn(dFdx(rest),dFdy(rest),dx,dy,glazing?1.35:2.1)||live_parted(rest)))discard;
 	vec4 made=texture(original,UV)*tint;
+	float open_sky=COLOR.r;      // light baked into the model: gaps, grilles and the cabin lie in shade
 #ifdef CUTOUT
 	if(made.a<0.5)discard;
 #endif
 	vec3 orm=texture(orm_map,UV).rgb;
 	// White paint on a screen is 1.0, white paint on a car sends back about three quarters of the light.
-	vec3 base=made.rgb*mix(0.92,0.68,smoothstep(0.25,1.0,max(made.r,max(made.g,made.b))));
+	vec3 base=made.rgb*mix(0.92,0.68,smoothstep(0.25,1.0,max(made.r,max(made.g,made.b))))*open_sky;
 	float rough_here=rough*orm.g,metal_here=metal*orm.b;
 	vec3 bx=cross(dy,NORMAL),by=cross(NORMAL,dx);
 	float area=dot(dx,bx);
@@ -167,7 +168,7 @@ void fragment(){
 		vec3 env=textureLod(panorama,sky,0.65+strain*3.6).rgb;
 		env=mix(vec3(0.048,0.062,0.072),env,smoothstep(-0.35,0.08,r.y))*vec3(0.90,0.95,1.0);
 		float coat=glazing?(0.06+0.42*fres)*(1.0-smoothstep(0.25,0.7,rough_here)):shell*(0.085+0.32*fres);
-		light+=env*coat;
+		light+=env*coat*open_sky;
 #ifdef SEE_THROUGH
 		made.a=clamp(made.a+fres*0.30+split*0.48+damage*0.16,0.0,1.0);
 #endif

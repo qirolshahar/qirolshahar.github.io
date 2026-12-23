@@ -18,7 +18,7 @@ func run() -> void:
 	var asphalt:ShaderMaterial=city._mats.asphalt
 	check(asphalt.get_shader_parameter("detail_normal")==city._tex("asphalt_n.jpg"),"asphalt detail")
 	check(asphalt.get_shader_parameter("stone")==city._tex("ph_asphalt_c.jpg"),"preserve asphalt colour")
-	check(city._mats.paint.normal_texture==asphalt.get_shader_parameter("relief"),"traffic paint")
+	check(city._mats.paint.get_shader_parameter("relief")==asphalt.get_shader_parameter("relief"),"traffic paint")
 	for mat in [asphalt,city._mats.pave]:
 		check(mat.get_shader_parameter("grain")!=null and mat.get_shader_parameter("half_road")==City.RH,"street grid and grain")
 		check(mat.get_shader_parameter("paved")== (mat==city._mats.pave),"paving selection")

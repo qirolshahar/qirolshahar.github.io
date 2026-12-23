@@ -111,6 +111,7 @@ func _bake(id:int,groups:Dictionary,order:Array)->Dictionary:
 		var places:=PackedVector3Array()
 		var normals:=PackedVector3Array()
 		var uvs:=PackedVector2Array()
+		var open:=PackedFloat32Array()   # how much sky each corner sees (tools/fleet/bake.c), 1 where the model says nothing
 		var index:=PackedInt32Array()
 		for part in g.parts:
 			var arrays:Array=(part[0] as MeshInstance3D).mesh.surface_get_arrays(part[1])
@@ -124,6 +125,13 @@ func _bake(id:int,groups:Dictionary,order:Array)->Dictionary:
 			if arrays[Mesh.ARRAY_TEX_UV]!=null:uv=arrays[Mesh.ARRAY_TEX_UV]
 			uv.resize(p.size())
 			uvs.append_array(uv)
+			var sky:=PackedFloat32Array()
+			sky.resize(p.size())
+			sky.fill(1.0)
+			if arrays[Mesh.ARRAY_COLOR]!=null:
+				var tones:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+				for k in tones.size():sky[k]=tones[k].r
+			open.append_array(sky)
 			var idx:=PackedInt32Array()
 			if arrays[Mesh.ARRAY_INDEX]!=null:idx=arrays[Mesh.ARRAY_INDEX]
 			else:
@@ -161,6 +169,11 @@ func _bake(id:int,groups:Dictionary,order:Array)->Dictionary:
 			fine[Mesh.ARRAY_VERTEX]=Solver.vectors(solver.run(Solver.ATTR,places.to_byte_array().to_float32_array(),PackedInt32Array([3,0])))
 			fine[Mesh.ARRAY_NORMAL]=Solver.vectors(solver.run(Solver.ATTR,normals.to_byte_array().to_float32_array(),PackedInt32Array([3,1])))
 			fine[Mesh.ARRAY_TEX_UV]=Solver.pairs(solver.run(Solver.ATTR,uvs.to_byte_array().to_float32_array(),PackedInt32Array([2,0])))
+			var bright:PackedFloat32Array=solver.run(Solver.ATTR,open,PackedInt32Array([1,0]))
+			var tone:=PackedColorArray()
+			tone.resize(bright.size())
+			for k in bright.size():tone[k]=Color(bright[k],bright[k],bright[k])
+			fine[Mesh.ARRAY_COLOR]=tone
 			fine[Mesh.ARRAY_CUSTOM0]=solver.run(Solver.TIE,Solver.NO_FLOATS,Solver.NO_INTS)
 			fine[Mesh.ARRAY_INDEX]=(solver.run(Solver.INDEX,Solver.NO_FLOATS,Solver.NO_INTS) as PackedFloat32Array).to_byte_array().to_int32_array()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,fine,[],{},Mesh.ARRAY_CUSTOM_RGBA_FLOAT<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)

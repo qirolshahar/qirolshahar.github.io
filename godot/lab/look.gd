@@ -42,7 +42,7 @@ static func body(src:StandardMaterial3D,name:String)->ShaderMaterial:
 	elif src.metallic_texture:mat.set_shader_parameter("orm_map",src.metallic_texture)
 	mat.set_shader_parameter("metal",minf(src.metallic,0.5) if lacquer==1.0 and paint else src.metallic)
 	mat.set_shader_parameter("rough",maxf(src.roughness,0.2) if lacquer==1.0 and paint else src.roughness)
-	mat.set_shader_parameter("shine",src.metallic_specular)
+	mat.set_shader_parameter("shine",Car.DEEP_SHINE if name.begins_with("Deep") else src.metallic_specular)
 	if src.emission_enabled:
 		var plain:=src.emission_texture==null or src.emission_operator==BaseMaterial3D.EMISSION_OP_MULTIPLY
 		mat.set_shader_parameter("glow",src.emission if plain else Color.WHITE)

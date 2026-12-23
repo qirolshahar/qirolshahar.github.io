@@ -24,7 +24,11 @@ var floor_y := 0.0             ## the ground under the tyres, in the car's frame
 var _steer := 0.0
 var _wheels: Array[VehicleWheel3D] = []
 var _leans: Array = []         ## [wheel, its model, lean]: a lowered car's wheels stand tilted (camber), as it was built
+var _brakes: Array = []        ## [front wheel, its brake caliper, where that sits]: it steers and rides with the wheel but does not turn
 const ACROSS := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))     ## the models' axes in the car's: -90 degrees about up
+const FLIP := Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))      ## the engine turns every rolling wheel into its mirror image (that lit two-sided rims from behind: silver ones looked black); this turns the model back
+const LEANING := {"nissan_350z_2003": 10.0}      ## models whose wheels lean (degrees) in their very shape, not by the turn of the wheel's node
+const SAG := 0.021         ## how far the springs give under the standing car
 var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
 var _drive_force := 0.0
 var _brk_now := 0.0            ## brake pressure as it builds up and lets go
@@ -97,6 +101,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	for mi in _mis:
 		(mi as GeometryInstance3D).visibility_range_end = Car.draw_range
 		(mi as GeometryInstance3D).visibility_range_end_margin = 20.0
+		(mi as GeometryInstance3D).lod_bias = Car.lod
 	# the colour its author gave it, unless one was chosen
 	var color: Color = forced if forced.a > 0.0 else (PAINTS[paint % PAINTS.size()] if paint >= 0 else AS_MADE)
 	paint_color = color
@@ -157,20 +162,33 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		vw.wheel_friction_slip = 2.2 if front else 2.0
 		vw.wheel_roll_influence = 0.04   # small: the body leans in turns but does not tip over
 		# the VehicleWheel3D's own origin is the wheel centre (it hangs rest_length below its mount point)
-		vw.position = centre + Vector3(0, vw.wheel_rest_length, 0)
+		# on its springs the car stands as high above its wheels as its author built it
+		vw.transform = Transform3D(FLIP, centre + Vector3(0, vw.wheel_rest_length - SAG, 0))
 		# A frozen or teleported VehicleWheel can retain the previous world pose.
 		vw.set_meta("axle_local", centre)
 		add_child(vw)
+		var stood := (wn as Node3D).transform
 		# The imported scene root is no longer an ancestor after reparenting.
 		wn.owner = null
 		wn.get_parent().remove_child(wn)
 		vw.add_child(wn)
 		(wn as Node3D).position = Vector3.ZERO
 		var lean := (wn as Node3D).basis.orthonormalized()
-		(wn as Node3D).rotation = Vector3(0, -PI / 2.0, 0)
+		var upright := Basis.IDENTITY       # stands such a wheel up straight, so that it turns true
+		if LEANING.has(model_id):
+			lean = Basis(Vector3(1, 0, 0), deg_to_rad(LEANING[model_id]) * (1.0 if centre.x > 0.0 else -1.0))
+			upright = lean.inverse()
+		(wn as Node3D).basis = FLIP * ACROSS
 		_wheels.append(vw)
+		var still := model.get_node_or_null(NodePath("H" + String(wn.name).substr(1))) as Node3D
+		if still == null and LEANING.has(model_id):
+			still = Car.part_caliper(wn as MeshInstance3D, stood, model)
+			if still:
+				_mis.append(still)
+		if still:
+			_brakes.append([vw, still, still.transform])
 		if not lean.is_equal_approx(Basis.IDENTITY):
-			_leans.append([vw, wn, ACROSS * lean * ACROSS.inverse(), Basis.IDENTITY])
+			_leans.append([vw, wn, ACROSS * lean * ACROSS.inverse(), Basis.IDENTITY, upright])
 		ground = minf(ground, centre.y - radius)
 	# a lorry with two axles at the back: that pair shares the load of one, so the cab end keeps its share
 	if _wheels.size() > 4:
@@ -180,7 +198,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 			w.suspension_stiffness *= share
 			w.damping_compression *= share
 			w.damping_relaxation *= share
-	set_physics_process(not _leans.is_empty())
+	set_physics_process(not _leans.is_empty() or not _brakes.is_empty())
 	roof = box.end.y
 	floor_y = ground
 	# body collision: the hull from just above the wheels' contact to the roof
@@ -344,6 +362,7 @@ static func far_night(n: float) -> void:
 		(m as ShaderMaterial).set_shader_parameter("night", n)
 
 static var draw_range := 260.0
+static var lod := 1.0             ## below 1 the models thin out sooner with distance (PCs without a graphics card)
 static var grip_k := 1.0           ## less grip on wet roads (set by Weather)   ## how far cars are drawn (shorter on weak PCs)
 
 
@@ -360,6 +379,9 @@ static func shown_paint(id: String, paint: Color) -> Color:
 ## a pane: every model's glass has "glass" in its name (mirrors are metal)
 static func glassy(nm: String) -> bool:
 	return nm.containsn("glass") and not nm.containsn("mirror")
+
+
+const DEEP_SHINE := 0.22   ## how much of the sky's gloss is left inside a cabin
 
 
 ## Lamps, glass and paint; everything else stays exactly as its author made it. The materials are shared between cars
@@ -402,6 +424,13 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 			if _mat_cache.has(key):
 				m.set_surface_override_material(s, _mat_cache[key])
 				continue
+			# cabins and the depths of grilles (tools/fleet/pack.mjs calls them Deep): the open sky does not shine in their plastics
+			if nm.begins_with("Deep"):
+				var dm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+				dm.metallic_specular = DEEP_SHINE
+				_mat_cache[key] = dm
+				m.set_surface_override_material(s, dm)
+				continue
 			if not (painted or nm.begins_with("Skin") or glassy(nm)):
 				continue
 			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
@@ -433,6 +462,13 @@ static func set_brake_lamps(holder: Object, energy: float) -> void:
 			(m as StandardMaterial3D).emission_energy_multiplier = energy
 
 
+## A car that is frozen before its first step (the dealer's) shows its wheels where they stand on the road, not at the
+## top of their springs. The physics took the springs' mounts when the wheels entered the tree.
+func _ready() -> void:
+	for vw: VehicleWheel3D in _wheels:
+		vw.position = vw.get_meta("axle_local")
+
+
 ## a bent rim: tilted inside the spinning wheel's own frame, so it wobbles as it turns
 func bend_wheel(wi: int, bend: Basis) -> void:
 	for l in _leans:
@@ -441,7 +477,7 @@ func bend_wheel(wi: int, bend: Basis) -> void:
 			return
 	var vw: VehicleWheel3D = _wheels[wi]
 	if vw.get_child_count() > 0:
-		(vw.get_child(0) as Node3D).basis = bend * ACROSS
+		(vw.get_child(0) as Node3D).basis = FLIP * bend * ACROSS
 
 
 ## The tilt of a wheel stays with the car while the wheel turns inside it.
@@ -452,7 +488,48 @@ func _physics_process(_dt: float) -> void:
 		if not is_instance_valid(wn) or wn.get_parent() != vw:
 			continue
 		var roll_on := Basis(Vector3.UP, vw.steering).inverse() * vw.basis.orthonormalized()
-		wn.basis = roll_on.inverse() * (l[2] as Basis) * roll_on * (l[3] as Basis) * ACROSS
+		wn.basis = roll_on.inverse() * (l[2] as Basis) * roll_on * FLIP * (l[3] as Basis) * ACROSS * (l[4] as Basis)
+	for b in _brakes:
+		var vw: VehicleWheel3D = b[0]
+		var at: Transform3D = b[2]
+		var now := Transform3D(Basis(Vector3.UP, vw.steering) * at.basis, at.origin + Vector3(0, vw.position.y - (vw.get_meta("axle_local") as Vector3).y, 0))
+		if not (b[1] as Node3D).transform.is_equal_approx(now):
+			(b[1] as Node3D).transform = now
+
+
+## The 350Z's callipers are part of its wheels' meshes: each is shown as a part of its own beside the wheel, and
+## taken out of the wheel (a surface drawn as nothing).
+static var _callipers := {}
+static func part_caliper(wheel: MeshInstance3D, stood: Transform3D, model: Node3D) -> Node3D:
+	if wheel == null or wheel.mesh == null:
+		return null
+	for si in wheel.mesh.get_surface_count():
+		var m := wheel.mesh.surface_get_material(si)
+		if m == null or not m.resource_name.to_lower().contains("caliper"):
+			continue
+		var key := wheel.mesh.get_rid()
+		if not _callipers.has(key):
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, wheel.mesh.surface_get_arrays(si))
+			am.surface_set_material(0, wheel.get_active_material(si))
+			_callipers[key] = am
+		var h := MeshInstance3D.new()
+		h.mesh = _callipers[key]
+		h.name = "H" + String(wheel.name).substr(1)
+		model.add_child(h)
+		h.transform = stood
+		h.layers = wheel.layers
+		h.visibility_range_end = wheel.visibility_range_end
+		h.visibility_range_end_margin = wheel.visibility_range_end_margin
+		h.cast_shadow = wheel.cast_shadow
+		var far := wheel.get_node_or_null(wheel.visibility_parent) as Node3D if not wheel.visibility_parent.is_empty() else null
+		if far:
+			h.visibility_parent = h.get_path_to(far)
+		var none := ShaderMaterial.new()
+		none.shader = preload("res://shaders/nothing.gdshader")
+		wheel.set_surface_override_material(si, none)
+		return h
+	return null
 
 
 func speed_kmh() -> float:

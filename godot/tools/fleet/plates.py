@@ -6,6 +6,7 @@ W,H=.52,.112
 # name: (front y, frame height or 0), (rear y, frame height or 0[, z]) ; the frame hides a published plate of another shape
 AT=dict(
  chevrolet_gentra=((.455,0),(.745,0)), chevrolet_cobalt_2014=((.455,0),(.72,0)), daewoo_nexia_2=((.305,.15,.62),(.73,.15,.62)),
+ mercedes_g_class_2008=((.665,.165,.72),(.635,0)),
  chevrolet_malibu_2022=((.436,.13),(.81,.13)), chevrolet_tahoe_2007=((.64,.165),(1.12,.165)),
  toyota_corolla_2014=((.467,.13,.565),(.80,.13,.565)), hyundai_tucson_2015=((.52,.18),(1.0,.18)), dacia_duster_2010=((.55,0),(.85,0)),
  mini_countryman_2017=((.33,0),(.64,0)), bmw_x4_2014=((.41,0),(.62,0)), audi_tt_2014_roadster=((.49,0),(.70,0)),
@@ -48,7 +49,7 @@ def front(T,s,y,z0,h,w):                         # the body's outermost points b
             if e.any(): P.append((yy,(s*(u*a[:,0]+v*b[:,0]+(1-u-v)*c[:,0]))[e].max()))
     return np.array(P)
 if __name__=='__main__':
-    rows=[('nissan_350z_2003',[[2.182,.402,0,0,0,0],[2.152,.722,0,0,0,0]])]      # measured by eye: its front plate bridges an open mouth
+    rows=[('nissan_350z_2003',[[2.182,.402,0,0,0,0],[2.2,.722,0,0,0,0]])]      # measured by eye: its front plate bridges an open mouth
     for n,(f,r) in AT.items():
         T=tris(os.path.join(sys.argv[1],n+'.glb')); T=T-0; o=[]
         for s,e in ((1,f),(-1,r)):
