@@ -277,11 +277,8 @@ func _make_materials() -> void:
 		material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		material.roughness = 0.78 if material == metal else 1.0
 	_mats["metal"] = metal
-	var lamp := StandardMaterial3D.new()
-	lamp.albedo_color = Color(1, 0.95, 0.85)
-	lamp.emission_enabled = true
-	lamp.emission = Color(1, 0.9, 0.7)
-	lamp.emission_energy_multiplier = 0.0
+	var lamp := ShaderMaterial.new()
+	lamp.shader = preload("res://shaders/street_lamp.gdshader")
 	_mats["lamp"] = lamp
 
 	var bush := ShaderMaterial.new()
@@ -1610,7 +1607,7 @@ func _build_street_dressing() -> void:
 				var p: Vector3 = o + dir * t - nrm * 0.6 + Vector3(0, SIDEWALK_H, 0)
 				p = lift(p)
 				lamps.append(Transform3D(Basis(Vector3.UP, yaw + PI), p))
-				lamp_heads.append(Transform3D(Basis(Vector3.UP, yaw + PI), p) * Vector3(0, 8.45, 2.55))
+				lamp_heads.append(Transform3D(Basis(Vector3.UP, yaw + PI), p) * StreetKit.LAMP_EMITTER)
 				var cs := CollisionShape3D.new()
 				var sh := CylinderShape3D.new()
 				sh.radius = 0.15
@@ -1785,7 +1782,7 @@ func set_night(k: float) -> void:
 		if leaf:
 			leaf.albedo_color = Color(0.55, 0.7, 0.42).lerp(Color(0.36, 0.45, 0.34), k)
 			leaf.backlight = Color(0.24, 0.28, 0.13).lerp(Color(0.065, 0.08, 0.05), k)
-	(_mats["lamp"] as StandardMaterial3D).emission_energy_multiplier = k * 6.0
+	(_mats["lamp"] as ShaderMaterial).set_shader_parameter("night",k)
 	if _mats.has("bush"):
 		(_mats["bush"] as ShaderMaterial).set_shader_parameter("night", k)
 	Landmarks.set_night(k)

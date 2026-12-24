@@ -18,7 +18,8 @@ var active := ""
 var step := 0
 var timer := 0.0
 var objective := ""
-var _starts: Array = []        ## Dictionary: kind, title, pos, node
+var _starts: Array = []        ## Dictionary: kind, pos, node, place (optional interior root)
+var _active_start: Dictionary = {}
 var _goal: Node3D
 var _goal_pos := Vector3.ZERO
 var _done_t := {}             ## kind -> seconds until it can be taken again
@@ -59,7 +60,7 @@ func setup(m: Node) -> void:
 		var half: Vector3 = pl.half
 		# out in front of the door, on the pavement
 		var p := root.to_global(Vector3(-3.5, 0.0, half.z + 4.5))
-		_add_start(pl.kind, p)
+		_add_start(pl.kind, p, root)
 	# the delivery job starts next to the spawn point
 	_add_start("delivery", main.city.spawn_point + Vector3(3.0, 0.0, -6.0))
 	# the driving jobs: on the road near the start, in the kerb lane
@@ -177,7 +178,7 @@ void fragment() {
 	return m
 
 
-func _add_start(kind: String, p: Vector3) -> void:
+func _add_start(kind: String, p: Vector3, place: Node3D = null) -> void:
 	var by_car: bool = kind in CAR_KINDS
 	var n := _marker(_mat_start, 2.6 if by_car else 1.3)
 	n.position = p
@@ -194,7 +195,8 @@ func _add_start(kind: String, p: Vector3) -> void:
 	l.visibility_range_begin = 3.5
 	l.visibility_range_end = 70.0
 	n.add_child(l)
-	_starts.append({"kind": kind, "pos": p, "node": n})
+	_starts.append({"kind": kind, "pos": p, "node": n, "place": place})
+	n.visible = _start_available(kind)
 
 
 ## a slow car in a workshop marker: fixed and resprayed for a price that grows with the damage; it also throws
@@ -268,17 +270,43 @@ func _player_pos() -> Vector3:
 	return main.car.global_position if main.car else main.hero.global_position
 
 
-func _begin(kind: String) -> void:
+## A single availability rule drives world markers, map pins and activation.
+## Never show a start again during its cooldown, even for the completion frame.
+func _start_available(kind: String) -> bool:
+	return active == "" and TITLES.has(kind) and not _done_t.has(kind)
+
+
+func _sync_start_markers() -> void:
+	for s in _starts:
+		s.node.visible = _start_available(s.kind)
+
+
+func _begin(kind: String, source: Dictionary = {}) -> void:
+	if not _start_available(kind):
+		return
+	# Preserve the precise start selected by the player, rather than showing
+	# a second bank/shop marker at a different location of the same kind.
+	_active_start = source
+	if _active_start.is_empty():
+		var nearest := INF
+		var pp := _player_pos()
+		for s in _starts:
+			if s.kind == kind and _flat_d(pp, s.pos) < nearest:
+				nearest = _flat_d(pp, s.pos)
+				_active_start = s
 	active = kind
 	step = 0
 	timer = 0.0
-	for s in _starts:
-		s.node.visible = false
+	_goal.hide()
+	_goal.scale = Vector3.ONE
+	_sync_start_markers()
 	match kind:
 		"bank":
 			objective = "Bankka kiring va kassirni qurol bilan qo'rqiting (o'ng sichqoncha)"
+			_mark_active_entrance()
 		"shop":
 			objective = "Do'konga kiring va sotuvchini qurol bilan qo'rqiting"
+			_mark_active_entrance()
 		"delivery":
 			objective = "Istalgan mashinaga o'tiring (F)"
 		"taxi":
@@ -353,6 +381,15 @@ func _begin_race() -> void:
 	objective = "Nazorat nuqtalaridan o'ting: 1/%d" % _route.size()
 
 
+## For indoor jobs the entrance, not a second yellow start, is the active
+## objective until the indoor objective changes to an escape/heist stage.
+func _mark_active_entrance() -> void:
+	if _active_start.is_empty():
+		return
+	_set_goal(_active_start.pos)
+	_goal.scale = Vector3(0.45, 1.0, 0.45)
+
+
 func _set_goal(p: Vector3) -> void:
 	_goal_pos = p
 	_goal.position = p
@@ -360,8 +397,11 @@ func _set_goal(p: Vector3) -> void:
 
 
 func _end(ok: bool, why := "") -> void:
+	if active == "":
+		return
 	var kind := active
 	active = ""
+	_active_start = {}
 	objective = ""
 	_goal.visible = false
 	_goal.scale = Vector3.ONE
@@ -369,9 +409,8 @@ func _end(ok: bool, why := "") -> void:
 		_passenger.queue_free()
 		_passenger = null
 	_route.clear()
-	for s in _starts:
-		s.node.visible = true
 	_done_t[kind] = (15.0 if kind == "taxi" else 90.0) if ok else 20.0
+	_sync_start_markers()
 	if ok:
 		var r: int = _reward
 		main.money += r
@@ -385,6 +424,8 @@ func _end(ok: bool, why := "") -> void:
 func on_robbed(kind: String) -> void:
 	if active == kind and step == 0:
 		step = 1
+		_goal.hide()
+		_goal.scale = Vector3.ONE
 		if kind == "bank":
 			objective = "Seyfni burg'ulang (kassa ortidagi eshik, E) yoki qochib qutuling"
 		else:
@@ -395,6 +436,9 @@ func on_robbed(kind: String) -> void:
 func on_heist(what: String) -> void:
 	if active != "bank":
 		return
+	if what in ["drill", "lock", "open", "loot", "safe"]:
+		_goal.hide()
+		_goal.scale = Vector3.ONE
 	match what:
 		"drill":
 			step = 2
@@ -453,6 +497,7 @@ func tick(dt: float) -> void:
 		_done_t[k] -= dt
 		if _done_t[k] <= 0.0:
 			_done_t.erase(k)
+	_sync_start_markers()
 	var pp := _player_pos()
 	_tick_repair(dt, pp)
 	if _passenger:
@@ -467,18 +512,16 @@ func tick(dt: float) -> void:
 	if active == "":
 		var c: Car = main.car
 		for s in _starts:
-			if _done_t.has(s.kind):
-				s.node.visible = false
+			if not _start_available(s.kind):
 				continue
-			s.node.visible = true
 			if (s.kind in CAR_KINDS) != (c != null):
 				continue
 			if c == null:
 				if _flat_d(pp, s.pos) < 1.5 and absf(pp.y - s.pos.y) < 2.0:
-					_begin(s.kind)
+					_begin(s.kind, s)
 					return
 			elif _flat_d(pp, s.pos) < 4.0 and c.linear_velocity.length() < 9.0:
-				_begin(s.kind)
+				_begin(s.kind, s)
 				return
 		return
 	if active in CAR_KINDS and active != "escape":
@@ -596,16 +639,32 @@ func _tick_race(dt: float, pp: Vector3) -> void:
 ## where the jobs start, for the map (none while a job runs)
 func starts_for_map() -> Array:
 	var out: Array = []
-	if active != "":
-		return out
 	for st in _starts:
-		if not _done_t.has(st.kind):
+		if _start_available(st.kind):
 			out.append(st.pos)
 	return out
 
 
+## Bank/shop entrance icons used to remain on the minimap even when the
+## competing job starts were hidden. These are also destinations, so filter
+## only mission-related places and leave everyday city services untouched.
+func place_for_map(kind: String, place: Node3D) -> bool:
+	if not TITLES.has(kind):
+		return true
+	if active == "":
+		return _start_available(kind)
+	if active != kind or _active_start.is_empty() or _active_start.get("place") != place:
+		return false
+	# No duplicate location icon over a blue active objective. Once the shop
+	# or vault loot is taken and only the escape remains, there is no fixed
+	# destination; the mission text and police display provide its progress.
+	if goal_for_map() != null or kind == "shop" or step == 4:
+		return false
+	return true
+
+
 func goal_for_map() -> Variant:
-	return _goal_pos if _goal and _goal.visible else null
+	return _goal_pos if active != "" and is_instance_valid(_goal) and _goal.visible else null
 
 
 func hud_text() -> String:

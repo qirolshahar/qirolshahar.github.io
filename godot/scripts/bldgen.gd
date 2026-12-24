@@ -785,6 +785,18 @@ static func _box(st: SurfaceTool, c: Vector3, s: Vector3, col: Color, code: floa
 			st.add_vertex(p[idx])
 
 
+## Both display glass and door use one consistent shop tile in world units.
+## This first shop surface defines UV2; other facade modules remain unchanged.
+static func _shop_pane(st: SurfaceTool, c: Vector3, w: float, h: float, bay_w: float, bay_h: float, code: float) -> void:
+	var p := [c + Vector3(-w / 2, -h / 2, 0), c + Vector3(w / 2, -h / 2, 0), c + Vector3(w / 2, h / 2, 0), c + Vector3(-w / 2, h / 2, 0)]
+	for idx in [0, 2, 1, 0, 3, 2]:
+		st.set_color(Color.WHITE)
+		st.set_normal(Vector3(0, 0, 1))
+		st.set_uv(Vector2(code, 0))
+		st.set_uv2(Vector2(bay_w, bay_h))
+		st.add_vertex(p[idx])
+
+
 ## a flat quad facing +Z (Godot: clockwise = front)
 static func _quad(st: SurfaceTool, c: Vector3, w: float, h: float, col: Color, code: float) -> void:
 	var p := [c + Vector3(-w / 2, -h / 2, 0), c + Vector3(w / 2, -h / 2, 0), c + Vector3(w / 2, h / 2, 0), c + Vector3(-w / 2, h / 2, 0)]
@@ -885,20 +897,41 @@ func _module(sname: String, module: String) -> Mesh:
 			var gh: float = s.ground
 			var bw: float = s.bay - 0.25
 			var sh := gh - 1.4
-			# v61: the shop photo is drawn as if it stood half a metre behind the glass (see bld_module.gdshader),
-			# inside deep dark pilasters, on a granite stall riser, split by slim mullions and a transom
-			_quad(st, Vector3(0, sh / 2 + 0.1, 0.03), bw, sh, Color(1, 1, 1), 0.75)
+			# Preserve the photographed interior, while building the entrance in real
+			# geometry. UV2 gives the dimensions of each bay to the glass shader.
+			_shop_pane(st, Vector3(0, sh / 2 + 0.1, 0.03), bw, sh, bw, sh, 0.75)
 			var dark := _lin("1e2124")
-			# Actual sign casing above the awning; extruded letters are batched separately.
+			var door_w := minf(1.48, bw * 0.54)
+			var door_h := minf(2.4, sh - 0.37)
+			var door_edge := door_w * 0.5
+			var doorway_bottom := 0.10
+			var door_cy := doorway_bottom + door_h * 0.5
+			# The darker glass door panel sits in front of the display glass.
+			_shop_pane(st, Vector3(0, door_cy, 0.062), door_w - 0.08, door_h - 0.08, bw, sh, 0.80)
+			# Actual sign casing and projecting pilasters.
 			_box(st, Vector3(0, gh-0.43, 0.235), Vector3(bw, 0.37, 0.18), dark, 0.35, false, false)
 			_box(st, Vector3(0, sh + 0.17, 0.15), Vector3(bw + 0.36, 0.14, 0.3), dark, 0.25, false, false)
 			for sx in [-1.0, 1.0]:
 				_box(st, Vector3(sx * (bw / 2 + 0.04), sh / 2 + 0.1, 0.15), Vector3(0.18, sh + 0.02, 0.3), dark, 0.25, false, false)
-				_box(st, Vector3(sx * bw / 6.0, sh / 2 + 0.33, 0.07), Vector3(0.05, sh - 0.46, 0.06), dark, 0.25, false, false)
-			_box(st, Vector3(0, sh - 0.42, 0.07), Vector3(bw, 0.05, 0.06), dark, 0.25, false, false)
-			_box(st, Vector3(0, 0.33, 0.09), Vector3(bw, 0.46, 0.14), _lin("3a3b3d"), 0.0, false, false)
-			_box(st, Vector3(0, 0.58, 0.11), Vector3(bw + 0.02, 0.04, 0.18), _lin("8d9399"), 0.25, false, false)
-			_box(st, Vector3(0, 0.05, 0.12), Vector3(bw + 0.36, 0.1, 0.24), _lin("8a8a86"), 0.0, false, false)
+				_box(st, Vector3(sx * door_edge, door_cy, 0.103), Vector3(0.065, door_h, 0.085), dark, 0.25, false, false)
+				# Separate stone risers: the entrance no longer crosses a 46cm wall.
+				var display_w := (bw - door_w) * 0.5
+				var display_x: float = sx * (door_edge + display_w * 0.5)
+				_box(st, Vector3(display_x, 0.33, 0.09), Vector3(display_w, 0.46, 0.14), _lin("3a3b3d"), 0.0, false, false)
+				_box(st, Vector3(display_x, 0.58, 0.11), Vector3(display_w, 0.04, 0.18), _lin("8d9399"), 0.25, false, false)
+				if display_w > 1.1:
+					_box(st, Vector3(display_x, sh / 2 + 0.33, 0.07), Vector3(0.048, sh - 0.46, 0.06), dark, 0.25, false, false)
+			_box(st, Vector3(0, sh - 0.35, 0.07), Vector3(bw, 0.052, 0.06), dark, 0.25, false, false)
+			_box(st, Vector3(0, doorway_bottom + door_h, 0.105), Vector3(door_w + 0.065, 0.074, 0.085), dark, 0.25, false, false)
+			_box(st, Vector3(0, doorway_bottom + 0.035, 0.10), Vector3(door_w, 0.075, 0.075), dark, 0.25, false, false)
+			_box(st, Vector3(0, 0.035, 0.15), Vector3(door_w + 0.10, 0.07, 0.30), _lin("a9a9a4"), 0.25, false, false)
+			var hardware := _lin("b8bab8")
+			if door_w > 1.25:
+				_box(st, Vector3(0, door_cy, 0.104), Vector3(0.065, door_h, 0.085), dark, 0.25, false, false)
+				for side in [-1.0, 1.0]:
+					_box(st, Vector3(side * 0.15, 1.04, 0.145), Vector3(0.032, 0.34, 0.035), hardware, 0.25, false, false)
+			else:
+				_box(st, Vector3(door_edge - 0.10, 1.04, 0.145), Vector3(0.036, 0.29, 0.035), hardware, 0.25, false, false)
 			# awning: sloped canvas, its colour from the instance (code 0.9), with side cheeks, a scalloped
 			# valance and two steel arms holding it out from the wall
 			var a0 := Vector3(0, sh + 0.55, 0.0)

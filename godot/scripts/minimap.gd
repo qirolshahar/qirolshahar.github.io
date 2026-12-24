@@ -138,14 +138,23 @@ func _draw_blocks(part: Node2D, cell: int) -> void:
 			part.draw_rect(Rect2(b.x0, b.z0 + w * 0.5 - 1.5, w, 3.0), col.darkened(0.12))
 
 
+## Keep the actual draw list testable; mission availability is owned by Missions.
+func _places_for_map() -> Array:
+	var places: Array = []
+	for pl in main.interiors.places:
+		if not main.missions or main.missions.place_for_map(pl.kind, pl.root):
+			places.append(pl)
+	return places
+
+
 func _draw_marks() -> void:
 	var c := _centre
 	for lm in main.city.landmarks:
 		var at := _to_screen(lm, c)
 		if at.distance_to(Vector2(R, R)) < R + 8.0:
 			_marks.draw_circle(at, 9.0 / 1.6, Color(0.18, 0.62, 0.78))
-	# places you can go in
-	for pl in main.interiors.places:
+	# places you can go in; mission locations obey current mission focus
+	for pl in _places_for_map():
 		var at := _to_screen((pl.root as Node3D).global_position, c)
 		var ic: Array = {"bank": [Color(0.95, 0.78, 0.3), "B"], "cafe": [Color(0.9, 0.5, 0.3), "K"],
 			"restaurant": [Color(0.4, 0.65, 0.95), "R"], "clothes": [Color(0.85, 0.45, 0.85), "Y"],

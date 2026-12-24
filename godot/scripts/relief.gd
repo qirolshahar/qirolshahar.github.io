@@ -1068,7 +1068,7 @@ func _build_lamps(city: City) -> void:
 		var p: Vector3 = _lamps[i][0]
 		var xf := Transform3D(Basis(Vector3.UP, _lamps[i][1]), p)
 		mm.set_instance_transform(i, xf)
-		lamp_heads.append(xf * Vector3(0, 8.45, 2.55))
+		lamp_heads.append(xf * StreetKit.LAMP_EMITTER)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	# the multimesh sits at the origin, so a range would hide every ring lamp once the player is out on the ring

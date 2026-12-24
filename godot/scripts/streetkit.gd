@@ -203,6 +203,9 @@ static func _signal_head(paint: SurfaceTool, black: Color, c: Vector3) -> void:
 
 
 # ---------------------------------------------------------------- street light
+## Centre of the emitting underside, shared with actual lights and glow.
+## Near panel is y=8.628, far is y=8.618; both span z=2.21..2.99.
+const LAMP_EMITTER := Vector3(0, 8.623, 2.60)
 ## Local frame: base at the origin, the arm and LED head reach along +Z over the road.
 static func street_light_mesh(lamp_mat: Material) -> ArrayMesh:
 	var parts := {}

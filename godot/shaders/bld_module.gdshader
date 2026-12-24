@@ -51,24 +51,34 @@ void fragment() {
 	} else if (code > 0.85) {
 		col = cust.yzw;
 		// canvas stripes
-		col *= 0.88 + 0.12 * step(0.5, fract(opos.x * 2.2));
+		float shop_id = floor(cust.x * 14.0 + 0.5);
+		float cloth_style = mod(shop_id, 3.0);
+		// Keep a coordinated street colour, but vary the cloth finish per shop.
+		col = mix(col, mix(vec3(0.22,0.23,0.21),vec3(0.42,0.29,0.17),step(0.5,cloth_style)),0.13*cloth_style);
+		col *= mix(1.0, 0.85 + 0.15 * step(0.5, fract(opos.x * (1.6 + 0.45*cloth_style))), step(0.5,cloth_style));
 		rough = 0.9;
 	} else if (code > 0.6) {
 		// shop photo: a 36 m strip of 14 shops, each module shows one of them
 		// v61: the photo sits 0.45 m behind the glass (parallax), the glass itself mirrors a little sky
 		vec3 dir = normalize(opos - ocam);
 		vec3 q = opos + dir * (0.35 / max(-dir.z, 0.35));
-		float rx = q.x / 3.4 + 0.5;
+		float rx = q.x / max(UV2.x, 0.1) + 0.5;
 		float sx = clamp(rx, 0.015, 0.985);
 		// Use the shop interior beneath the original baked signage. New exterior labels are actual mesh letters.
-		vec2 uv = vec2(cust.x + sx / 14.0, mix(1.0,0.44,clamp((q.y-0.1)/3.3,0.0,1.0)));
+		vec2 uv = vec2(cust.x + sx / 14.0, mix(1.0,0.44,clamp((q.y-0.1)/max(UV2.y,0.1),0.0,1.0)));
 		// past the photo's edge the view meets the shop's dark side wall, not a smeared copy of its last column
 		float inside = 1.0 - smoothstep(0.0, 0.03, max(-rx, rx - 1.0));
 		vec3 shop = texture(shop_c, uv).rgb * mix(0.18, 1.0, inside);
-		float fres = 0.08 + 0.4 * pow(1.0 - clamp(-dir.z, 0.0, 1.0), 3.0);
-		col = mix(shop, pane(reflect(dir, vec3(0.0, 0.0, 1.0)), wn), fres * (1.0 - night * 0.7));
-		rough = 0.12;
-		emis = texture(shop_e, uv).rgb * (0.29 + night * 1.55) * (1.0 - fres) * inside;
+		float door = step(0.78,code);
+		float fres = 0.08 + door*0.10 + 0.4 * pow(1.0 - clamp(-dir.z, 0.0, 1.0), 3.0);
+		col = mix(shop * (1.0-door*0.28), pane(reflect(dir, vec3(0.0, 0.0, 1.0)), wn), fres * (1.0 - night * 0.7));
+		rough = mix(0.12,0.08,door);
+		// The photo already contains lit white shelves and lamps. A second strong
+		// emission boost at night used to clip those highlights into white sheets.
+		vec3 shop_light = texture(shop_e, uv).rgb;
+		float peak=max(max(shop_light.r,shop_light.g),shop_light.b);
+		float night_gain=1.05/(1.0+0.85*peak);
+		emis = shop_light * (0.29 + night * night_gain) * (1.0 - fres) * inside * (1.0-door*0.18);
 	} else if (code > 0.4) {
 		// interior mapping: trace the view ray into a box room behind the glass
 		vec3 dir = normalize(opos - ocam);

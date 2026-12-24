@@ -110,7 +110,7 @@ func _build_lamps() -> void:
 	halos.instance_count = n
 	for i in n:
 		var h := heads[i]
-		var gy := h.y - 8.45
+		var gy := h.y - StreetKit.LAMP_EMITTER.y
 		var q := PhysicsRayQueryParameters3D.create(h - Vector3(0, 0.6, 0), h - Vector3(0, 11.0, 0))
 		var hit := space.intersect_ray(q)
 		if not hit.is_empty():
@@ -118,22 +118,24 @@ func _build_lamps() -> void:
 			# something high under the lamp (a car, a shelter roof) is not the road: keep the pole's foot
 			if y < h.y - 7.0:
 				gy = y
-		pools.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
+		# Within the city, slope the light patch with the street instead of
+		# leaving a horizontal rectangle half under the terrain.
+		var slope := City.ground_basis(h.x,h.z) if maxf(absf(h.x),absf(h.z)) < City.END + City.RH else Basis.IDENTITY
+		pools.set_instance_transform(i, Transform3D(slope * Basis.from_scale(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
 		var tint:=lamp_tint(h)
 		pools.set_instance_color(i, tint * 0.30)
-		streaks.set_instance_transform(i, Transform3D(Basis(), Vector3(h.x, gy + 0.1, h.z)))
+		streaks.set_instance_transform(i, Transform3D(slope, Vector3(h.x, gy + 0.1, h.z)))
 		streaks.set_instance_color(i, tint * 0.97)
 		pools.set_instance_custom_data(i, Color(0, 0, 0, 0))
-		halos.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(2.6, 2.6, 2.6)), h - Vector3(0, 0.15, 0)))
+		halos.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(2.6, 2.6, 2.6)), h))
 		halos.set_instance_color(i, tint * 0.89)
 		halos.set_instance_custom_data(i, Color(0, 0, 0, 0))
 	# the light of every lit shop window spilling onto the pavement in front of it
 	for j in ns:
 		var sx: Transform3D = shops[j]
-		var out := sx.basis.z.normalized()
-		var right := sx.basis.x.normalized()
-		var c := sx.origin + out * 0.8
-		pools.set_instance_transform(n + j, Transform3D(Basis(right * 5.5, Vector3.UP, out * 5.5), Vector3(c.x, sx.origin.y + 0.05, c.z)))
+		# The high-side building foundation is not the pavement height.
+		# Anchor these static light pools directly to the sloping walkway.
+		pools.set_instance_transform(n + j, shop_pool(sx))
 		pools.set_instance_color(n + j, [SHOP_COL,Color(0.4,0.87,1),Color(1,0.48,0.26)][j%3] * 0.24)
 		pools.set_instance_custom_data(n + j, Color(0, 0, 0, 0))
 	shop_count = ns
@@ -146,6 +148,16 @@ func _build_lamps() -> void:
 	lamp_count = n
 	if main._test_mode:
 		print("NIGHTGLOW lamps=%d shops=%d" % [n, ns])
+
+
+## Night window spill follows the current city pavement, never the raised
+## building plinth. Shared by the renderer and the geometry regression.
+static func shop_pool(sx: Transform3D) -> Transform3D:
+	var out := sx.basis.z.normalized()
+	var right := sx.basis.x.normalized()
+	var c := sx.origin + out * 0.8
+	c.y = City.walk_y(c.x,c.z) + 0.05
+	return Transform3D(City.ground_basis(c.x,c.z) * Basis(right * 5.5, Vector3.UP, out * 5.5), c)
 
 
 func set_night(k: float) -> void:
