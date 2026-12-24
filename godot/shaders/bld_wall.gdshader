@@ -20,6 +20,16 @@ uniform vec3 frame_col : source_color = vec3(0.1);
 uniform float detail_range = 140.0;
 uniform float night = 0.0;
 uniform bool use_facade_texture = false;
+// Only real residential styles use a matching cheap far grid. The existing
+// photo facade styles and all other walls retain their materials unchanged.
+uniform bool real_facade_grid=false;
+uniform bool brick_facade_grid=false;
+uniform sampler2D facade_substrate : source_color,filter_linear_mipmap_anisotropic,repeat_enable;
+uniform sampler2D shops_atlas : source_color,filter_linear_mipmap,repeat_enable;
+uniform vec3 grid_tone0 : source_color=vec3(0.9);
+uniform vec3 grid_tone1 : source_color=vec3(0.9);
+uniform vec3 grid_tone2 : source_color=vec3(0.9);
+uniform int ceramic_spacing=0;
 uniform sampler2D facade_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D facade_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D facade_emission : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -33,6 +43,7 @@ varying float top;
 varying float is_roof;
 varying vec4 cust;
 varying vec3 wpos;
+varying vec3 face_axis;
 varying flat float bid;     // one whole number per building block, so neighbours light different rooms
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -47,9 +58,11 @@ void vertex() {
 	vec3 p = (VERTEX + vec3(0.5, 0.0, 0.5)) * sc;
 	is_roof = NORMAL.y > 0.5 ? 1.0 : 0.0;
 	if (abs(NORMAL.x) > 0.5) {
+		face_axis=vec3(0.0,0.0,-sign(NORMAL.x));
 		m = vec2(NORMAL.x > 0.0 ? sc.z - p.z : p.z, p.y);
 		face_w = sc.z;
 	} else {
+		face_axis=vec3(sign(NORMAL.z),0.0,0.0);
 		m = vec2(NORMAL.z > 0.0 ? p.x : sc.x - p.x, p.y);
 		face_w = sc.x;
 	}
@@ -64,10 +77,24 @@ void vertex() {
 
 #include "res://shaders/sky_refl.gdshaderinc"
 
+float facade_room(vec2 center,float storey){
+	float x=mod(floor(center.x+0.5),79.0);
+	float z=mod(floor(center.y+0.5),97.0);
+	float h=mod(x*47.0+z*79.0+storey*37.0,997.0);
+	return mod(h*h*3.0+h*13.0,997.0)/997.0;
+}
+
+// Analytically anti-aliased mask at real aperture dimensions.
+float aperture(vec2 p,vec2 halfsize,vec2 aa){
+	vec2 v=abs(p)-halfsize;
+	return (1.0-smoothstep(-aa.x,aa.x,v.x))*(1.0-smoothstep(-aa.y,aa.y,v.y));
+}
+
 void fragment() {
 	vec3 col = cust.rgb;
 	float rough = 0.88;
 	float metal = 0.0;
+	float spec=0.5;
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
 	vec3 emis = vec3(0.0);
 	bool photo_wall = false;
@@ -92,7 +119,92 @@ void fragment() {
 		}
 		// Photo facade (role 0.2): the photo from the top of the ground floor up, whole tiles of floors, starting at
 		// each face's corner. The shopfronts (3D) cover the ground floor.
-		if (use_facade_texture && cust.a > 0.15 && cust.a < 0.3) {
+		if(real_facade_grid && cust.a>0.15 && cust.a<0.3 && m.y>ground_h){
+			photo_wall=true;
+			int form=int(clamp(round((cust.a-0.20)/0.02),0.0,2.0));
+			float yy=m.y-ground_h;
+			float bi=floor(m.x/bay),storey=floor(yy/floor_h);
+			// Source models are each precisely 3 metres square before
+			// fitting; these are the measured glass coordinates of those models.
+			vec2 src=vec2((fract(m.x/bay)-0.5)*3.0,fract(yy/floor_h)*3.0);
+			vec2 aa=max(vec2(0.003),fwidth(src)*0.55);
+			float center=form==1?sign(src.x)*0.75:0.0;
+			float width=form==2?1.63:0.64;
+			vec2 pane=vec2(src.x-center,src.y-1.297617);
+			float outer=aperture(pane,vec2(width*0.5+0.105,0.825),aa);
+			float reveal=aperture(pane,vec2(width*0.5+0.042,0.768),aa);
+			float glass=aperture(pane,vec2(width*0.5,0.729865),aa);
+
+			// Match the near imported plaster/brick map and tint; not the old
+			// photograph of an entirely different building.
+			vec3 material_sample=texture(facade_substrate,vec2(m.x,-m.y)/(brick_facade_grid?1.4:3.0)).rgb;
+			vec3 tone=form==0?grid_tone0:(form==1?grid_tone1:grid_tone2);
+			float l=dot(material_sample,vec3(0.2126,0.7152,0.0722));
+			if(brick_facade_grid){
+				col=material_sample*vec3(.86,.88,.90);
+			}else{
+				col=mix(material_sample,vec3(l)*tone,.65);
+				float c_l=dot(col,vec3(.2126,.7152,.0722));
+				col*=clamp((c_l-.5)*1.09+.5,0.0,1.0)/max(c_l,.035);
+			}
+			// The real window's wood/metal surround, reveal and mullions are
+			// represented by its matching footprint in the already existing wall.
+			col=mix(col,col*0.84,outer);
+			col=mix(col,vec3(0.15,0.155,0.152),reveal);
+			float mullion=1.0-smoothstep(0.018-aa.y,0.018+aa.y,abs(src.y-1.28));
+			mullion=max(mullion,(1.0-smoothstep(0.017-aa.y,0.017+aa.y,abs(src.y-1.67))));
+			float thirds=abs(fract((pane.x/width+0.5)*3.0+0.5)-0.5)*width/3.0;
+			float bars=(1.0-smoothstep(0.015-aa.x,0.015+aa.x,thirds))*smoothstep(1.23,1.39,src.y);
+			mullion=max(mullion,bars);
+			if(form==2)mullion=max(mullion,1.0-smoothstep(0.022-aa.x,0.022+aa.x,abs(pane.x)));
+			glass*=1.0-clamp(mullion,0.0,1.0);
+			col=mix(col,vec3(.015,.022,.030),glass);
+			rough=mix(.85,.19,glass);
+			metal=glass*.04;
+			spec=mix(.16,.12,glass);
+			vec2 world_center=wpos.xz+face_axis.xz*((bi+.5)*bay-m.x);
+			float room=facade_room(world_center,storey);
+			float variant=fract(room*6.173+center*.44);
+			float lit=smoothstep(.42,.54,room+.06*(variant-.5));
+			vec3 warm=mix(vec3(1.0,.66,.35),vec3(1.0,.88,.66),variant);
+			vec3 depth=vec3(.19,.17,.15);
+			float lum=dot(depth,vec3(.2126,.7152,.0722));
+			vec3 lamplit=(mix(depth,vec3(lum),.76)*1.32+vec3(.033))*warm*1.85;
+			vec3 trans=depth*(.27*(1.0-night)+.035*night)+lamplit*night*lit;
+			vec3 wn=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
+			vec3 wv=normalize((INV_VIEW_MATRIX*vec4(VIEW,0.0)).xyz);
+			vec3 r=reflect(-wv,wn);
+			vec2 puv=vec2(atan(r.x,-r.z)/6.2831853+.5,.5-asin(clamp(r.y,-1.0,1.0))/3.1415927);
+			float f=.10+.84*pow(1.0-clamp(abs(dot(NORMAL,VIEW)),0.0,1.0),4.0);
+			vec3 reflection=textureLod(panorama,puv,1.15).rgb*(.19+.46*f)*(1.0-.82*night);
+			emis=glass*(trans*(1.0-f)+reflection);
+			// At distance the ceramic pier's relief is already subpixel.
+			// Keep the same narrow physical position and subdued glaze colors.
+			if(ceramic_spacing>0 && bi>0.0 && mod(bi,float(ceramic_spacing))==1.0){
+				float bx=fract(m.x/bay)*bay-.19;
+				float column=1.0-smoothstep(.24-aa.x,.26+aa.x,abs(bx));
+				float cobalt=1.0-smoothstep(.13-aa.x,.17+aa.x,abs(bx));
+				vec3 glaze=mix(vec3(.57,.49,.30),vec3(.035,.17,.26),cobalt);
+				col=mix(col,glaze,column);
+				emis*=1.0-column;
+			}
+		}else if(real_facade_grid && cust.a>0.15 && cust.a<0.3 && m.y<=ground_h){
+			// Existing shop meshes cover this cheap fallback up close. Once
+			// the signs and doors leave their range, keep the basic illuminated
+			// glass bays instead of a blank black ribbon at the foot of a block.
+			photo_wall=true;
+			float sx=fract(m.x/bay);
+			float sh=ground_h-1.4;
+			float pane=aperture(vec2(sx-.5,m.y-(sh*.5+.1)),vec2(.46,sh*.5),vec2(fwidth(sx),fwidth(m.y)));
+			float frame=max(1.0-smoothstep(.012,.026,abs(sx-.5)),1.0-smoothstep(.035,.07,abs(m.y-(sh-.25))));
+			pane*=1.0-frame;
+			float type=floor(hash(vec2(floor(m.x/bay),bid))*14.0);
+			vec3 shop=texture(shops_atlas,vec2((type+sx)/14.0,mix(1.0,.44,clamp((m.y-.1)/max(sh,.1),0.0,1.0)))).rgb;
+			col=mix(vec3(.16,.16,.17),vec3(.017,.022,.026),pane);
+			vec3 shop_tone=(type==2.0||type==7.0)?vec3(.72,.84,1.0):vec3(1.0,.83,.65);
+			emis=shop*(.58+.04*night)*pane*mix(vec3(1.0),shop_tone,night*.68);
+			rough=.50;spec=.15;
+		}else if (use_facade_texture && cust.a > 0.15 && cust.a < 0.3) {
 			photo_wall = true;
 			if (m.y > ground_h) {
 				vec2 uv = vec2(m.x / tile.x, 1.0 - (m.y - ground_h) / tile.y);
@@ -267,11 +379,13 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = metal;
+	SPECULAR=spec;
 	// Local shop lighting fades above the lintel. Window rows use different
 	// colour temperatures, tied to the facade rather than camera position.
 	float tenancy=fract(sin(floor(m.y/3.1)*34.37+bid*7.57)*531.73);
 	vec3 tint_lamp=mix(vec3(1.16,0.87,0.62),vec3(0.67,0.92,1.18),smoothstep(0.39,0.82,tenancy));
 	float shop=1.0-smoothstep(2.75,4.1,m.y);
-	EMISSION=emis*mix(vec3(1.0),tint_lamp*(1.02+0.22*shop),night);
+	// Real matched apartment panes already use the exact shared lamp tone.
+	EMISSION=real_facade_grid && cust.a>0.15 && cust.a<0.3?emis:emis*mix(vec3(1.0),tint_lamp*(1.02+0.22*shop),night);
 	EMISSION+=col*night*shop*0.064*tint_lamp;
 }

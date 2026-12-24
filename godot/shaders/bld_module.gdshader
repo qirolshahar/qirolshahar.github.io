@@ -8,10 +8,13 @@ uniform sampler2D shop_c : source_color, filter_linear_mipmap_anisotropic, repea
 uniform sampler2D shop_e : source_color, filter_linear_mipmap, repeat_enable;
 uniform float night = 0.0;
 uniform sampler2D rooms : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D stone_rough : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_enable;
 varying vec3 world_ray;
 uniform float lit_cut = 0.38;   // v74: rooms with cust.y above this have a lamp on at night (was 0.5)
 
+varying vec3 local_n;
 varying vec3 opos;      // position in the module's frame
 varying vec3 ocam;      // camera in the module's frame
 varying vec4 cust;
@@ -21,6 +24,7 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 
 void vertex() {
 	opos = VERTEX;
+	local_n = NORMAL;
 	world_ray = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD;
 	ocam = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 	cust = INSTANCE_CUSTOM;
@@ -43,10 +47,12 @@ void fragment() {
 	float rough = 0.8;
 	float metal = 0.0;
 	vec3 emis = vec3(0.0);
+	float spec = 0.5;
 	vec3 strip=mix(vec3(1.0,0.53,0.24),vec3(0.24,0.79,1.0),step(0.48,fract(cust.x*5.73)));
 	if(code>0.95){
 		col=strip*0.58;
-		emis=strip*(0.12+night*1.75);
+		emis=strip*(0.09+night*1.02);
+		spec=0.22;
 		rough=0.23;
 	} else if (code > 0.85) {
 		col = cust.yzw;
@@ -70,6 +76,11 @@ void fragment() {
 		rough = mix(0.9,0.48,rigid);
 		metal = 0.22*rigid;
 		col=mix(col,mix(col,vec3(0.12,0.14,0.16),0.40),rigid);
+		// The mesh has actual underside vertex shading, previously discarded
+		// by the canopy tint. Fine weave fades out before pixel aliasing.
+		float weave=cos(opos.x*250.0)*cos((opos.y+opos.z)*250.0);
+		float resolved_weave=1.0-smoothstep(0.003,0.018,max(fwidth(opos.x),fwidth(opos.y+opos.z)));
+		col *= mix(0.70,1.0,COLOR.r)*(1.0+0.035*weave*resolved_weave*(1.0-rigid));
 	} else if (code > 0.6) {
 		// shop photo: a 36 m strip of 14 shops, each module shows one of them
 		// v61: the photo sits 0.45 m behind the glass (parallax), the glass itself mirrors a little sky
@@ -84,14 +95,19 @@ void fragment() {
 		vec3 shop = texture(shop_c, uv).rgb * mix(0.18, 1.0, inside);
 		float door = step(0.78,code);
 		float fres = 0.08 + door*0.10 + 0.4 * pow(1.0 - clamp(-dir.z, 0.0, 1.0), 3.0);
-		col = mix(shop * (1.0-door*0.28), pane(reflect(dir, vec3(0.0, 0.0, 1.0)), wn), fres * (1.0 - night * 0.7));
-		rough = mix(0.12,0.08,door);
-		// The photo already contains lit white shelves and lamps. A second strong
-		// emission boost at night used to clip those highlights into white sheets.
-		vec3 shop_light = texture(shop_e, uv).rgb;
+		// Interior photography represents light transmitted through a dark glass
+		// surface, not sunlit wall paint. Previously the sun and the emission
+		// both lit the photo; white merchandise clipped into glaring sheets.
+		vec3 reflection=pane(reflect(dir,vec3(0.0,0.0,1.0)),wn);
+		vec3 shop_light=texture(shop_e,uv).rgb;
 		float peak=max(max(shop_light.r,shop_light.g),shop_light.b);
-		float night_gain=1.05/(1.0+0.85*peak);
-		emis = shop_light * (0.29 + night * night_gain) * (1.0 - fres) * inside * (1.0-door*0.18);
+		vec3 transmission=shop*(0.91-0.53*night)+shop_light*(0.08+night*0.90)/(1.0+0.55*peak);
+		transmission*=inside*(1.0-door*0.18);
+		col=vec3(0.017,0.022,0.026);
+		metal=0.025;
+		spec=0.18;
+		rough=mix(0.15,0.12,door);
+		emis=transmission*(1.0-fres)+reflection*fres*(0.46-0.32*night);
 	} else if (code > 0.4) {
 		// interior mapping: trace the view ray into a box room behind the glass
 		vec3 dir = normalize(opos - ocam);
@@ -183,6 +199,18 @@ void fragment() {
 	} else if (code > 0.2) {
 		rough = 0.35;
 		metal = 0.7;
+	} else if (code < 0.015 && UV2.x > 0.1) {
+		// Actual storefront plinths, not flat painted boxes. Use the existing
+		// stone photo on each face at physical scale; UV2 is only populated
+		// by the shop mesh. The door opening and collision are untouched.
+		vec3 n=abs(local_n);
+		vec2 st_uv=n.z>n.x&&n.z>n.y?opos.xy:(n.x>n.y?opos.zy:opos.xz);
+		st_uv*=0.85;
+		vec3 stone_c=texture(stone,st_uv).rgb;
+		float sl=dot(stone_c,vec3(0.2126,0.7152,0.0722));
+		col=mix(col,vec3(sl)*vec3(0.19,0.18,0.17),0.68);
+		rough=mix(0.66,0.94,texture(stone_rough,st_uv).r);
+		spec=0.23;
 	} else if (code > 0.02 && code < 0.1) {
 		// wrought iron balusters: drawn, not modelled
 		if (fract(opos.x / 0.13) > 0.22 && opos.y > 0.16 && opos.y < 0.96) discard;
@@ -197,5 +225,6 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = metal;
+	SPECULAR=spec;
 	EMISSION = emis;
 }

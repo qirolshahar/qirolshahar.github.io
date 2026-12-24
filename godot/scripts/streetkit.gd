@@ -278,7 +278,7 @@ static func led_material() -> StandardMaterial3D:
 		_led_material.albedo_color = Color("f5bb60")
 		_led_material.emission_enabled = true
 		_led_material.emission = Color("f5a641")
-		_led_material.emission_energy_multiplier = 0.85
+		_led_material.emission_energy_multiplier = 0.66
 		_led_material.roughness = 0.65
 	return _led_material
 
@@ -295,8 +295,8 @@ static func led_text_mesh(t: String) -> ArrayMesh:
 				if (int(glyph[row]) & (1 << (4 - col))) == 0:
 					continue
 				var pt := Vector3((k * 6 + col + 0.5) * pitch - width * 0.5, (3 - row) * pitch, 0)
-				var x := Vector3.RIGHT * pitch * 0.34
-				var y := Vector3.UP * pitch * 0.34
+				var x := Vector3.RIGHT * pitch * 0.42
+				var y := Vector3.UP * pitch * 0.42
 				K.quad(st, pt-x-y, pt+x-y, pt+x+y, pt-x+y, Vector3.BACK, Color.WHITE)
 	var mesh := st.commit()
 	mesh.surface_set_material(0,led_material())

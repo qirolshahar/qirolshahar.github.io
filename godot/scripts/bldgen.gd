@@ -75,6 +75,7 @@ const FACADE_FORMS := ["ClassicSmall", "ResidentialDouble", "ResidentialLarge"]
 # Cream limestone, cooler grey plaster, warm sand render. These quiet,
 # locally familiar tones vary an entire lot, not a random patchwork of bays.
 const FACADE_TONES := [Color("fff3df"), Color("ced9da"), Color("e3c7a5")]
+const FACADE_BASE_TONES := {"p_uz0":Color("f5ead4"),"p_uz1":Color("d8e1df"),"p_rs1":Color("e1c7a6"),"p_lf0":Color("ced4da"),"p_lf1":Color("e8e1d2")}
 var _actual_facades := {}
 var _ceramic_pier: Mesh
 # Atlas types retain their retail category, now with clear local Uzbek 3D names.
@@ -89,7 +90,8 @@ var _actual_windows := {}
 var _actual_window_batches: Array[MultiMeshInstance3D] = []
 var _wall_batches: Array[MultiMeshInstance3D] = []
 var _module_batches: Array = [] # [mesh, range multiplier]
-var _actual_glass: ShaderMaterial
+var _actual_glass_materials := {} # three shared glass materials matching the original pane geometry
+var _actual_frame_materials := {}
 var _unit_box: ArrayMesh
 var bodies: StaticBody3D
 var shop_fronts: Array[Transform3D] = []   ## every shop window (basis: right, up, out): NightGlow lights the pavement in front
@@ -277,11 +279,15 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 	# The same mild palette shift also reaches the cheap photo-wall fallback
 	# (role 0.2), so the style stays recognizable beyond the model range.
 	var mass_col := Color(tint,tint,tint*rng.randf_range(0.97,1.02),0.2)
-	if REAL_FACADES.has(sname) and not sname in ["p_lf0","p_lf1"]:
-		var tone:Color=Color.WHITE.lerp(FACADE_TONES[form],0.52)
-		mass_col.r*=tone.r
-		mass_col.g*=tone.g
-		mass_col.b*=tone.b
+	if REAL_FACADES.has(sname):
+		# The flat fallback reads this existing custom-data channel, in the
+		# same role interval, to draw the selected near model's real aperture grid.
+		mass_col.a=0.20+0.02*form
+		if not sname in ["p_lf0","p_lf1"]:
+			var tone:Color=Color.WHITE.lerp(FACADE_TONES[form],0.52)
+			mass_col.r*=tone.r
+			mass_col.g*=tone.g
+			mass_col.b*=tone.b
 	_wall(sname, chunk, base, Vector3(W,H,D),mass_col)
 	_wall(sname, chunk, base - Vector3(0, dh + 0.25, 0), Vector3(W + 0.16, dh + 0.6, D + 0.16), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 	_wall(sname, chunk, base + Vector3(0, gh - 0.45, 0), Vector3(W + 0.24, 0.45, D + 0.24), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
@@ -342,7 +348,7 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 				# draws: buildings, shops and the collision layout remain the same.
 				for k in floors:
 					var fit := Transform3D(basis, at + Vector3.UP * (gh + k * fh))
-					var room := float(absi(hash(Vector3i(roundi(at.x), k, roundi(at.z)))) % 100) / 100.0
+					var room := _facade_room_value(at,k)
 					_mod(sname, "facade_%d" % form, mchunk, fit, Color(room, 0, 0, 0))
 					# Modern Uzbek interpretation: vertical glazed geometric ceramic bands on
 					# selected bay piers, not a pasted image on each wall. Avoid the corner bays.
@@ -601,6 +607,19 @@ static func _facade_form(base: Vector3) -> int:
 	var lot := Vector2i(floori(p.x*2.0),floori(p.y*2.0))
 	return posmod(lot.x+lot.y*2, FACADE_FORMS.size())
 
+## Same small integer calculation as bld_wall.gdshader, with bounded
+## intermediate values exactly representable in shader floats. Window light
+## no longer changes independently when a room switches from mesh to wall LOD.
+static func _facade_room_value(at:Vector3,storey:int)->float:
+	var x:=posmod(floori(at.x+0.5),79)
+	var z:=posmod(floori(at.z+0.5),97)
+	var h:=posmod(x*47+z*79+storey*37,997)
+	return float(posmod(h*h*3+h*13,997))/997.0
+
+static func _facade_tone(sname:String,form:int)->Color:
+	return (FACADE_BASE_TONES[sname] as Color).lerp(FACADE_TONES[form],0.60)
+
+
 ## Existing style selects the masonry palette, form selects the real architecture.
 ## A finite catalogue (up to three shared meshes per existing material style).
 func _real_facade(sname: String, form := -1) -> Dictionary:
@@ -627,11 +646,7 @@ func _real_facade(sname: String, form := -1) -> Dictionary:
 	for i in source.get_surface_count():
 		var mat := source.surface_get_material(i)
 		if mat and String(mat.resource_name).containsn("glass"):
-			if not _actual_glass:
-				_actual_glass = ShaderMaterial.new()
-				_actual_glass.shader = preload("res://shaders/bld_real_glass.gdshader")
-				_actual_glass.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
-			source.surface_set_material(i, _actual_glass)
+			source.surface_set_material(i,_glass_material(resolved))
 		elif sname in ["p_lf0","p_lf1"] and mat and String(mat.resource_name).containsn("plaster"):
 			source.surface_set_material(i,_brick_material())
 		elif sname in ["p_lf0","p_lf1"] and mat and String(mat.resource_name).containsn("trim_"):
@@ -645,9 +660,10 @@ func _real_facade(sname: String, form := -1) -> Dictionary:
 			stucco.set_shader_parameter("wall_c", src.albedo_texture)
 			stucco.set_shader_parameter("wall_n", src.normal_texture)
 			stucco.set_shader_parameter("wall_r", src.roughness_texture)
-			var tones := {"p_uz0":Color("f5ead4"),"p_uz1":Color("d8e1df"),"p_rs1":Color("e1c7a6"),"p_lf0":Color("ced4da"),"p_lf1":Color("e8e1d2")}
-			stucco.set_shader_parameter("tint",(tones[sname] as Color).lerp(FACADE_TONES[resolved],0.60))
+			stucco.set_shader_parameter("tint",_facade_tone(sname,resolved))
 			source.surface_set_material(i,stucco)
+		elif mat is StandardMaterial3D:
+			source.surface_set_material(i,_architectural_material(mat))
 	holder.free()
 	var fitted := {"mesh": source, "adjust": Transform3D(Basis.from_scale(scl),shift)}
 	_actual_facades[cache_key] = fitted
@@ -671,7 +687,7 @@ func _real_window(sname: String) -> Dictionary:
 		holder.free()
 		_actual_windows[sname] = {}
 		return {}
-	var source := model.mesh
+	var source: Mesh = model.mesh.duplicate() as Mesh
 	var box := source.get_aabb()
 	var pane_w := 0.64 if desired.x < 1.45 else 1.63
 	# Clamp the complete architectural frame to its bay and storey. The previous raw
@@ -685,15 +701,39 @@ func _real_window(sname: String) -> Dictionary:
 	for i in source.get_surface_count():
 		var mat := source.surface_get_material(i)
 		if mat and String(mat.resource_name).containsn("glass"):
-			if not _actual_glass:
-				_actual_glass = ShaderMaterial.new()
-				_actual_glass.shader = preload("res://shaders/bld_real_glass.gdshader")
-				_actual_glass.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
-			source.surface_set_material(i, _actual_glass)
+			source.surface_set_material(i,_glass_material(0 if desired.x<1.45 else 2))
+		elif mat is StandardMaterial3D:
+			source.surface_set_material(i,_architectural_material(mat))
 	holder.free()
 	var result := {"mesh": source, "adjust": adjust}
 	_actual_windows[sname] = result
 	return result
+
+
+## Imported frame/sill source maps and alpha stay intact; anisotropic
+## filtering restores clarity at street-level grazing angles. Cache by source
+## texture/material object, not by building, retaining the original surface count.
+func _architectural_material(src: StandardMaterial3D) -> StandardMaterial3D:
+	var key:=src.get_instance_id()
+	if not _actual_frame_materials.has(key):
+		var crisp:=src.duplicate() as StandardMaterial3D
+		crisp.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_actual_frame_materials[key]=crisp
+	return _actual_frame_materials[key]
+
+
+## Actual source glass lies at two depths inside narrow/wide frames. The
+## source bounds are used by the shader rather than wrongly projected atlas UVs.
+func _glass_material(form:int) -> ShaderMaterial:
+	if not _actual_glass_materials.has(form):
+		var m:=ShaderMaterial.new()
+		m.shader=preload("res://shaders/bld_real_glass.gdshader")
+		m.set_shader_parameter("panorama",load("res://textures/env/city_refl.jpg"))
+		m.set_shader_parameter("rooms",load("res://assets/tex/gl1_c.jpg"))
+		m.set_shader_parameter("window_form",form)
+		m.set_shader_parameter("night",night)
+		_actual_glass_materials[form]=m
+	return _actual_glass_materials[form]
 
 
 func set_landscape_quality(level: int, building_range := 0.0) -> void:
@@ -732,6 +772,16 @@ func _wall_material(sname: String) -> ShaderMaterial:
 		m.set_shader_parameter("facade_emission", load("res://assets/tex/%s_e.jpg" % t))
 		m.set_shader_parameter("tile", ph.tile)
 		m.set_shader_parameter("gloss", ph.gloss)
+	m.set_shader_parameter("real_facade_grid",REAL_FACADES.has(sname))
+	if REAL_FACADES.has(sname):
+		var brick:=sname in ["p_lf0","p_lf1"]
+		m.set_shader_parameter("brick_facade_grid",brick)
+		m.set_shader_parameter("facade_substrate",load("res://assets/tex/landscape_brick_c.jpg" if brick else "res://assets/buildings/real_apartment_facades_modular_urban_apartments_facade_plaster_diff.jpg"))
+		m.set_shader_parameter("grid_tone0",_facade_tone(sname,0))
+		m.set_shader_parameter("grid_tone1",_facade_tone(sname,1))
+		m.set_shader_parameter("grid_tone2",_facade_tone(sname,2))
+		m.set_shader_parameter("ceramic_spacing",3 if sname=="p_uz0" else (2 if sname=="p_uz1" else 0))
+		m.set_shader_parameter("shops_atlas",load("res://assets/tex/shops_c.jpg"))
 	m.set_shader_parameter("kind", st.kind)
 	m.set_shader_parameter("floor_h", st.floor)
 	m.set_shader_parameter("ground_h", st.ground)
@@ -752,6 +802,8 @@ func _module_material() -> ShaderMaterial:
 		_mod_mat.shader = load("res://shaders/bld_module.gdshader")
 		_mod_mat.set_shader_parameter("rooms", load("res://assets/tex/gl1_c.jpg"))
 		_mod_mat.set_shader_parameter("panorama", load("res://textures/env/city_refl.jpg"))
+		_mod_mat.set_shader_parameter("stone",load("res://assets/tex/landscape_concrete_c.jpg"))
+		_mod_mat.set_shader_parameter("stone_rough",load("res://assets/tex/landscape_concrete_r.jpg"))
 		var shop := load("res://assets/tex/shops_c.jpg") as Texture2D
 		var shop_e := load("res://assets/tex/shops_e.jpg") as Texture2D
 		if shop:
@@ -767,8 +819,8 @@ func set_night(k: float) -> void:
 	night = k
 	if _mod_mat:
 		_mod_mat.set_shader_parameter("night", k)
-	if _actual_glass:
-		_actual_glass.set_shader_parameter("night", k)
+	for glass in _actual_glass_materials.values():
+		(glass as ShaderMaterial).set_shader_parameter("night",k)
 	for s in _wall_mat:
 		(_wall_mat[s] as ShaderMaterial).set_shader_parameter("night", k)
 
