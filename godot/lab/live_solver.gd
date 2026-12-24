@@ -4,6 +4,7 @@ extends RefCounted
 ## One instance is one world: cars, obstacles, water, wind. Everything goes through run(op, floats, ints).
 enum {VERSION,MODEL,CLEAR,CAR,SHAPE,SHAPE_SET,FIELD,CONTROL,STEP,NODES,MESH,TIE,INDEX,ATTR,REST,STATE,LIMITS}
 const API:=6.0
+const Profile:=preload("res://lab/live_profile.gd")
 const LIB:="qirol_crash"
 static var NO_INTS:=PackedInt32Array()
 static var NO_FLOATS:=PackedFloat32Array()
@@ -84,7 +85,9 @@ static func model(solver:RefCounted,id:int,glb:String)->PackedFloat32Array:
 		var raw:=file.get_buffer(file.get_length()).decompress_dynamic(-1,FileAccess.COMPRESSION_GZIP)
 		var nf:=raw.decode_u32(8)
 		var ni:=raw.decode_u32(12)
-		out=solver.run(MODEL,raw.slice(16,16+nf*4).to_float32_array(),raw.slice(16+nf*4,16+(nf+ni)*4).to_int32_array())
+		var floats:=raw.slice(16,16+nf*4).to_float32_array()
+		var ints:=raw.slice(16+nf*4,16+(nf+ni)*4).to_int32_array()
+		out=solver.run(MODEL,Profile.apply(id,floats,ints),ints)
 	if out.size()>1:_models[id]=out
 	return out
 

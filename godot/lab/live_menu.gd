@@ -1,6 +1,7 @@
 extends PanelContainer
 ## Native setup wizard for the live test range. Cards drive the existing solver options.
 const D = preload("res://lab/dynamics.gd")
+const Profile = preload("res://lab/live_profile.gd")
 const ACCENT = Color("78ded2")
 const GOLD = Color("ffc25e")
 const PALE = Color("f0f5fc")
@@ -202,7 +203,7 @@ func fill_grid(query:String)->void:
 		b.set_meta("id",i)
 		b.custom_minimum_size=Vector2(174,155)
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		b.tooltip_text=subtitle
+		b.tooltip_text=subtitle if step==0 else subtitle+"  ·  "+Profile.label(i)+" (taxminiy konstruksiya)"
 		grid.add_child(b)
 		cards.append(b)
 		var margin:=MarginContainer.new()
@@ -299,6 +300,9 @@ func settings()->void:
 	var intro:=text(p,lab.HINTS[lab.selected]+(" Natija: lokomotiv bilan bevosita kuchli zarbasi qayd etilgan mashinalar soni." if lab.selected==7 else ""),17,PALE)
 	intro.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var m:int=lab.selected
+	var structure:="Konstruksiya (taxminiy): "+Profile.label(lab.car)
+	if m==1 and lab.compare_enabled:structure="A: "+Profile.label(lab.car)+"   ·   B: "+Profile.label(lab.compare_car)+" (taxminiy)"
+	text(p,structure,14,ACCENT)
 	if m==4:
 		options(p,"Tushirish usuli","Kran yoki baland yo‘ldan haydash.",["Haydab sakrash","Kran · g‘ildiraklar","Kran · tom"],lab.fall,func(i):lab.fall=i;refresh())
 		number_setting(p,"Balandlik","Aniq metrni yozing. 1–500 m.",lab.height_m,1,500,"m",func(v):lab.height_m=v)
@@ -312,7 +316,7 @@ func settings()->void:
 		options(p,"Muzdagi ilashish","Koeffitsiyent — kichik son sirpanchiqroq.",["0.050","0.105","0.180","0.300"],maxi(0,[50,105,180,300].find(lab.grip)),func(i):lab.grip=[50,105,180,300][i])
 	if m==17:
 		options(p,"Gravitatsiya","Sayyorani tanlang.",D.WORLDS,lab.world,func(i):lab.world=i)
-	options(p,"Qo‘shimcha yuk","Avtomobilga yuklangan massa.",["0 kg","100 kg","250 kg","500 kg"],maxi(0,[0,100,250,500].find(lab.payload)),func(i):lab.payload=[0,100,250,500][i])
+	options(p,"Qo‘shimcha yuk","Har ikkala avtomobil uchun bir xil qo‘shimcha massa." if lab.compare_enabled and m==1 else "Avtomobilga yuklangan massa.",["0 kg","100 kg","250 kg","500 kg"],maxi(0,[0,100,250,500].find(lab.payload)),func(i):lab.payload=[0,100,250,500][i])
 	action(p,"Standart qiymatlar",func():lab.speed=lab._first_speed(m);lab.height_m=300;lab.payload=0;lab.grip=105;lab.world=1;lab.padded=false;lab.pole=0;lab.fall=0;refresh())
 	var help:=text(p,"W/S Gaz / tormoz   •   A/D Rul   •   C Kamera   •   R Qayta sinash   •   Esc Menyu\nNatijalar o‘yin fizikasi, zavod sinovi emas.",15,MUTED)
 	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

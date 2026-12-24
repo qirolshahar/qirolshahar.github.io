@@ -266,7 +266,8 @@ func make(with:RefCounted,t:Dictionary)->bool:
 		var s:Array=seats[k]
 		var at:Vector3=s[1]
 		var set_:=drive_set(s[0])
-		calls.append([Solver.CAR,PackedFloat32Array([at.x,at.y,at.z,s[2],s[3],set_[0],set_[1],1.0,D.CARS[s[0]][6]*1.0,set_[2],set_[3],t.payload if k==0 else 0.0,s[4]]),PackedInt32Array([int(cars[k].net[0])])])
+		var payload_:float=t.payload if k==0 or pair else 0.0
+		calls.append([Solver.CAR,PackedFloat32Array([at.x,at.y,at.z,s[2],s[3],set_[0],set_[1],1.0,D.CARS[s[0]][6]*1.0,set_[2],set_[3],payload_,s[4]]),PackedInt32Array([int(cars[k].net[0])])])
 	_rockets()
 	_probe()
 	return true

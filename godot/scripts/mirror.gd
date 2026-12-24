@@ -65,6 +65,13 @@ func _process(dt: float) -> void:
 	# a guard for weak graphics: when the game runs under ~30 fps for 3 s with the reflection on, it rests
 	# for 20 s (the puddles show the sky instead) and then tries again
 	_dt_avg = lerpf(_dt_avg, minf(dt, 0.2), 0.05)
+	var adaptive: bool = main.adaptive_graphics
+	# A fixed user preset cancels a previous automatic pause immediately.
+	if not adaptive and _rest > 0.0:
+		_rest = 0.0
+		_slow = 0.0
+		if mat:
+			mat.set_shader_parameter("mirror_on", 1.0)
 	if _rest > 0.0:
 		_rest -= dt
 		if _rest <= 0.0:
@@ -75,25 +82,33 @@ func _process(dt: float) -> void:
 		else:
 			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 			return
-	_slow = _slow + dt if _dt_avg > 1.0 / 30.0 else maxf(_slow - dt, 0.0)
-	if _slow > 3.0 and _guard:
+	_slow = (_slow + dt if _dt_avg > 1.0 / 30.0 else maxf(_slow - dt, 0.0)) if adaptive else 0.0
+	if _slow > 3.0 and _guard and adaptive:
 		_rest = 20.0
+		main._note = "Avtomatik grafika: nam yo‘l akslari vaqtincha osmon bilan almashtirildi"
+		main._note_t = 5.0
 		if mat:
 			mat.set_shader_parameter("mirror_on", 0.0)
 		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	# size: a third of the screen (a quarter on the lightest setting); the ripples hide the softness
-	var full: Vector2i = main.get_viewport().get_visible_rect().size
+	var view: Viewport = main.get_viewport()
+	var full := view.get_visible_rect().size * minf(view.scaling_3d_scale, 1.0)
 	var div := 4 if light else (3 if q <= 2 else 2)
-	var want := Vector2i(maxi(full.x / div, 64), maxi(full.y / div, 36))
+	var want := Vector2i(maxi(int(full.x / div), 64), maxi(int(full.y / div), 36))
 	if vp.size != want:
 		vp.size = want
 	vp.mesh_lod_threshold = 6.0 if light else 3.0
 	if light:
 		_frame += 1
 		# every second frame on built-in graphics, every third when the game is already a little slow
-		var every := 3 if _dt_avg > 1.0 / 45.0 else 2
+		var every := 3 if adaptive and _dt_avg > 1.0 / 45.0 else 2
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE if _frame % every == 0 else SubViewport.UPDATE_DISABLED
+	else:
+		# Switching q0 → q1+ in Forward+ must restore continuous updates.
+		# Otherwise the previous light-mode UPDATE_DISABLED can freeze the
+		# entire wet-road picture indefinitely.
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var mc: Camera3D = main.cam
 	var mx := mc.global_transform
 	# the road under the player: its height and its tilt on the hill

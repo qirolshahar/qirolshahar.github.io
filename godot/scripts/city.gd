@@ -12,6 +12,10 @@ const BOFF := 2
 const STADIUM := Vector2i(9, 6)
 const SIDEWALK_H := 0.18
 const ROAD_Y := 0.0
+const Batch = preload("res://scripts/geometry_batches.gd")
+const TREE_CELL := 30.0
+const SMALL_PROP_CELL := 30.0
+const LAMP_CELL := 45.0
 ## light = the OpenGL renderer for PCs without a graphics card: shorter draw distances
 var light := false
 var TREE_RANGE := 260.0
@@ -55,6 +59,8 @@ var special_places: Array = []  ## [kind, x0, z0, x1, z1, front (+1 / -1 along z
 var _templates := {}            ## file -> {aabb, big, small}
 var _bld_xf := {}               ## "file|chunk" -> Array of Transform3D
 var _plinths: Array = []
+var _large_building_batches: Array[GeometryInstance3D] = []
+var _small_building_batches: Array[GeometryInstance3D] = []
 var _rng := RandomNumberGenerator.new()
 var _deco_rng := RandomNumberGenerator.new()   ## its own dice for grass clumps and cafes, so the city's layout stays as it was
 var _kit_rng := RandomNumberGenerator.new()    ## and its own for the crates outside shops (v65), for the same reason
@@ -517,14 +523,14 @@ static func _bush_mesh(lo := false) -> Mesh:
 func _bush(pos: Vector3, size: Vector3, flowering := false, rng: RandomNumberGenerator = null) -> void:
 	# small shrubs (in planters) cast no shadow: one more shadow draw each for a shadow nobody sees
 	pos = lift(pos)
-	var key := ("bush_fl" if flowering else "bush") + "|" + str(_chunk(pos)) + ("|ns" if size.y < 0.6 else "")
+	var key := ("bush_fl" if flowering else "bush") + "|" + str(Batch.cell(pos, SMALL_PROP_CELL)) + ("|ns" if size.y < 0.6 else "")
 	if not _bush_xf.has(key):
 		_bush_xf[key] = []
 	var xf := Transform3D(Basis(Vector3.UP, (rng if rng else _rng).randf() * TAU).scaled(size), pos)
 	if clear_at(pos):
 		return
 	(_bush_xf[key] as Array).append(xf)
-	var cell := Vector2i(int(floor(pos.x / 30.0)), int(floor(pos.z / 30.0)))
+	var cell := Batch.cell(pos, SMALL_PROP_CELL)
 	if not _shell_xf.has(cell):
 		_shell_xf[cell] = []
 	(_shell_xf[cell] as Array).append(xf)
@@ -595,16 +601,10 @@ func _flush_shells() -> void:
 	mat.roughness = 0.98
 	for cell in _shell_xf:
 		var xfs: Array = _shell_xf[cell]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = xfs.size()
-		for i in xfs.size():
-			mm.set_instance_transform(i, xfs[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
+		var mmi := Batch.make_batch(mesh, xfs, Batch.world_bounds(mesh.get_aabb(), xfs))
 		mmi.material_override = mat
 		mmi.visibility_range_end = SHRUB_RANGE + 22.0
+		mmi.visibility_range_fade_mode = Batch.fade_mode(light)
 		mmi.visibility_range_end_margin = 4.0
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
@@ -651,15 +651,9 @@ func _flush_tufts() -> void:
 		(by_chunk[k] as Array).append(e)
 	for k in by_chunk:
 		var list: Array = by_chunk[k]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i][0])
-
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
+		var xfs: Array = list.map(func(e): return e[0])
+		var bounds := Batch.world_bounds(mesh.get_aabb(), xfs)
+		var mmi := Batch.make_batch(mesh, xfs, bounds)
 		mmi.visibility_range_end = 32.0 if light else 58.0
 		mmi.visibility_range_end_margin = 6.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED if light else GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
@@ -679,41 +673,33 @@ func _flush_bushes() -> void:
 	var lo_mesh: Mesh = null if OS.get_environment("LOD_OLD") in ["1", "bush"] else _bush_mesh(true)
 	for key in _bush_xf:
 		var xfs: Array = _bush_xf[key]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = xfs.size()
-		for i in xfs.size():
-			mm.set_instance_transform(i, xfs[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
+		if xfs.is_empty(): continue
+		var local_box := mesh.get_aabb().merge(lo_mesh.get_aabb()) if lo_mesh else mesh.get_aabb()
+		var bounds := Batch.world_bounds(local_box, xfs)
+		var mmi := Batch.make_batch(mesh, xfs, bounds)
 		mmi.material_override = _mats[String(key).get_slice("|", 0)]
 		mmi.visibility_range_end = TREE_RANGE * 0.7
 		mmi.visibility_range_end_margin = 20.0
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mmi.visibility_range_fade_mode = Batch.fade_mode(light)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not light and not String(key).ends_with("|ns") \
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+		var lmmi: MultiMeshInstance3D
 		if lo_mesh != null:
-			# beyond BUSH_NEAR the same shrubs as a coarser mound, no shadow (too small to see one)
+			# both ranges are measured from the exact same batch centre in either renderer
 			mmi.visibility_range_end = BUSH_NEAR
 			mmi.visibility_range_end_margin = 8.0
-			var lmm := MultiMesh.new()
-			lmm.transform_format = MultiMesh.TRANSFORM_3D
-			lmm.mesh = lo_mesh
-			lmm.instance_count = xfs.size()
-			for i in xfs.size():
-				lmm.set_instance_transform(i, xfs[i])
-			var lmmi := MultiMeshInstance3D.new()
-			lmmi.multimesh = lmm
+			lmmi = Batch.make_batch(lo_mesh, xfs, bounds)
 			lmmi.material_override = mmi.material_override
 			lmmi.visibility_range_begin = BUSH_NEAR
 			lmmi.visibility_range_begin_margin = 8.0
 			lmmi.visibility_range_end = TREE_RANGE * 0.7
 			lmmi.visibility_range_end_margin = 20.0
-			lmmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			lmmi.visibility_range_fade_mode = Batch.fade_mode(light)
 			lmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(lmmi)
+		_bush_pairs.append([mmi, lmmi])
+
 	_bush_xf.clear()
 	if not _verges.is_empty():
 		_quad_mm(_mats["grass"], _verges, Vector2(1, 1))
@@ -949,18 +935,27 @@ func _flush_buildings() -> void:
 		for part in ["big", "small"]:
 			if t[part] == null:
 				continue
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_custom_data = true
-			mm.mesh = t[part]
-			mm.instance_count = xfs.size()
-			for i in xfs.size():
-				mm.set_instance_transform(i, xfs[i][0])
-				mm.set_instance_custom_data(i, xfs[i][1])
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			mmi.visibility_range_end = BUILDING_RANGE if part == "big" else (140.0 if light else 220.0)
-			add_child(mmi)
+			var mesh: Mesh = t[part]
+			var groups: Array = [xfs]
+			if part == "small":
+				# Roof plant/railings are local detail, not the building mass.
+				# A whole two-block batch could disappear while the player was beside its edge.
+				var by_cell := {}
+				for item in xfs:
+					var cell := Batch.cell((item[0] as Transform3D).origin, PITCH)
+					if not by_cell.has(cell): by_cell[cell] = []
+					by_cell[cell].append(item)
+				groups = by_cell.values()
+			for group in groups:
+				var placements: Array = group.map(func(item): return item[0])
+				var custom: Array = group.map(func(item): return item[1])
+				var mmi := Batch.make_batch(mesh, placements, Batch.world_bounds(mesh.get_aabb(), placements), Transform3D.IDENTITY, custom)
+				mmi.visibility_range_end = BUILDING_RANGE if part == "big" else (140.0 if light else 220.0)
+				mmi.visibility_range_end_margin = 12.0 if part == "small" else 24.0
+				mmi.visibility_range_fade_mode = Batch.fade_mode(light)
+				if part == "big": _large_building_batches.append(mmi)
+				else: _small_building_batches.append(mmi)
+				add_child(mmi)
 	_bld_xf.clear()
 
 
@@ -1028,13 +1023,17 @@ func _build_buildings() -> void:
 
 
 # ---------------------------------------------------------------- parks, trees, props
-## Trees are drawn as MultiMeshes, one set per 3x3 blocks so the far ones can be culled.
+## Trees are instanced in compact cells so own LOD and view distance remain local.
 var _canopies := {}
 var _landscape_tree_batches: Array[MultiMeshInstance3D] = []
+var _tree_pairs: Array = [] # [near detail batches, far proxy]
+var _bush_pairs: Array = [] # [near detail, optional far]
+var _landscape_prop_batches: Array = [] # [mesh, type: 0=prop, 1=shelter]
+var _lamp_pairs: Array = [] # [near detail, optional far]
 var _landscape_grass_batches: Array[MultiMeshInstance3D] = []
 var _tree_parts := {}      ## kind -> Array of [Mesh, Transform3D, Material]
 var _tree_imp := {}        ## kind -> the tree's picture on crossed cards (v71), drawn past TREE_NEAR
-var TREE_NEAR := 135.0     ## blocks of trees whose middle is nearer than this are drawn in full 3D
+var TREE_NEAR := 135.0     ## cells of trees whose centre is nearer than this use the full tree geometry
 var _tree_xf := {}         ## "kind|chunk" -> Array of Transform3D
 var _tree_body: StaticBody3D
 var _tree_shape: CylinderShape3D
@@ -1067,8 +1066,13 @@ func _tree_kind(kind: String) -> Array:
 		holder.free()
 		_tree_parts[kind] = parts
 		return parts
-	var sc := load("res://assets/trees/" + kind + ".glb") as PackedScene
-	if sc:
+	var source := "res://assets/trees/" + kind + ".glb"
+	var lite := "res://props_lite/tree_" + kind + "_"
+	var use_lite := OS.get_environment("TREES_OLD") != "1" and ResourceLoader.exists(lite + "bark.res") \
+		and ResourceLoader.exists(lite + "leaf.res") and ResourceLoader.exists(lite + "imp.res")
+	# Don't load/instantiate the heavy source GLB just to discover the lite
+	# geometry is already available (as it is that way in the shipping game).
+	if use_lite or ResourceLoader.exists(source):
 		var bark := StandardMaterial3D.new()
 		bark.albedo_texture = load("res://assets/trees/" + kind + "_bark.jpg")
 		bark.roughness = 0.95
@@ -1085,13 +1089,15 @@ func _tree_kind(kind: String) -> Array:
 		leaf.backlight = Color(0.24, 0.28, 0.13)
 		# v71: lighter copies (tools/make_lite_trees.gd): a simpler trunk, half the leaf cards made bigger, and a
 		# picture of the tree on two crossed cards for the trees further away
-		var lite := "res://props_lite/tree_" + kind + "_"
-		if OS.get_environment("TREES_OLD") != "1" and ResourceLoader.exists(lite + "bark.res") \
-				and ResourceLoader.exists(lite + "leaf.res") and ResourceLoader.exists(lite + "imp.res"):
+		if use_lite:
 			parts.append([load(lite + "bark.res"), Transform3D(), bark])
 			parts.append([load(lite + "leaf.res"), Transform3D(), leaf])
 			_tree_imp[kind] = load(lite + "imp.res")
 		else:
+			var sc := load(source) as PackedScene
+			if not sc:
+				_tree_parts[kind] = parts
+				return parts
 			var holder := Node3D.new()
 			var root := sc.instantiate() as Node3D
 			holder.add_child(root)
@@ -1181,7 +1187,7 @@ func _tree(pos: Vector3, s: float, kind := "") -> Array:
 	var base := 0.8 if kind == "poplar" else 0.82
 	# Godot computes one LOD from each MultiMesh's closest AABB point. A 90 m block can
 	# otherwise force dozens of distant leaf meshes to the detail of the nearest tree.
-	var chunk := Vector2i(floori(pos.x / 30.0), floori(pos.z / 30.0)) if kind == "linden" else _chunk(pos)
+	var chunk := Batch.cell(pos, TREE_CELL)
 	var key := kind + "|" + str(chunk)
 	if not _tree_xf.has(key):
 		_tree_xf[key] = []
@@ -1212,55 +1218,55 @@ func _flush_trees() -> void:
 	for key in _tree_xf:
 		var kind: String = String(key).get_slice("|", 0)
 		var xfs: Array = _tree_xf[key]
+		var parts := _tree_kind(kind)
+		if parts.is_empty() or xfs.is_empty():
+			continue
 		var near := minf(TREE_NEAR, TREE_RANGE * 0.7)
-		var imp: Mesh = _tree_imp.get(kind) if _tree_kind(kind).size() > 0 else null
+		var imp: Mesh = _tree_imp.get(kind)
+		# Equal centres for all parts and both sides of a near/far handoff.
+		# A cropped crown or a narrower proxy must not shift the switch plane.
+		var family := parts.duplicate()
+		if imp:
+			family.append([imp, Transform3D.IDENTITY])
+		var bounds := Batch.world_bounds(Batch.family_bounds(family), xfs).grow(0.15) # foliage shader sway
+		var proxy: MultiMeshInstance3D
 		if imp != null:
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = imp
-			mm.instance_count = xfs.size()
-			for i in xfs.size():
-				mm.set_instance_transform(i, xfs[i])
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mmi.visibility_range_begin = near
-			mmi.visibility_range_begin_margin = 20.0
-			mmi.visibility_range_end = TREE_RANGE
-			mmi.visibility_range_end_margin = 30.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-			add_child(mmi)
-		for part in _tree_kind(kind):
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = part[0]
-			mm.instance_count = xfs.size()
-			for i in xfs.size():
-				mm.set_instance_transform(i, (xfs[i] as Transform3D) * (part[1] as Transform3D))
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
+			proxy = Batch.make_batch(imp, xfs, bounds)
+			proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			proxy.visibility_range_begin = near
+			proxy.visibility_range_begin_margin = 20.0
+			proxy.visibility_range_end = TREE_RANGE
+			proxy.visibility_range_end_margin = 30.0
+			proxy.visibility_range_fade_mode = Batch.fade_mode(light)
+			add_child(proxy)
+		var detail: Array[MultiMeshInstance3D] = []
+		for part in parts:
+			var mmi := Batch.make_batch(part[0], xfs, bounds, part[1])
 			var material := part[2] as StandardMaterial3D
 			if material and material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 				if not _canopies.has(kind):
 					var crown := ShaderMaterial.new()
 					crown.shader = preload("res://shaders/canopy.gdshader")
-					var bounds := mm.mesh.get_aabb()
+					var local := (part[0] as Mesh).get_aabb()
 					crown.set_shader_parameter("leaf_map", material.albedo_texture)
-					crown.set_shader_parameter("centre", bounds.get_center())
-					crown.set_shader_parameter("extent", bounds.size * 0.5)
+					crown.set_shader_parameter("centre", local.get_center())
+					crown.set_shader_parameter("extent", local.size * 0.5)
 					_canopies[kind] = crown
 				mmi.material_override = _canopies[kind]
 			elif material:
 				mmi.material_override = material
 			if not material:
-				# Preserve the real canopy silhouette, with automatic projected-size mesh LOD.
+				# Preserve real canopy silhouettes and their existing projected-size index LODs.
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 				mmi.lod_bias = 0.72 if light else 1.4
 				_landscape_tree_batches.append(mmi)
+				mmi.set_meta("tree_projected_lod", true)
 			mmi.visibility_range_end = near if imp != null else TREE_RANGE
 			mmi.visibility_range_end_margin = 20.0 if imp != null else 30.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED if light else GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			mmi.visibility_range_fade_mode = Batch.fade_mode(light)
 			add_child(mmi)
+			detail.append(mmi)
+		_tree_pairs.append([detail, proxy])
 	_tree_xf.clear()
 
 
@@ -1269,16 +1275,42 @@ func _flush_trees() -> void:
 func set_landscape_quality(level: int) -> void:
 	var q := clampi(level, 0, 4)
 	var bias: float = [0.58, 0.76, 1.0, 1.25, 1.45][q]
-	var tree_range: float = [150.0, 150.0, 185.0, 220.0, 260.0][q] if light else TREE_RANGE
+	var tree_range: float = [135.0, 150.0, 185.0, 220.0, 260.0][q] if light else [220.0, 260.0, 280.0, 310.0, 340.0][q]
 	var grass_range: float = [26.0, 32.0, 45.0, 58.0, 72.0][q] if light else [40.0, 58.0, 65.0, 80.0, 95.0][q]
-	for mmi in _landscape_tree_batches:
-		mmi.lod_bias = bias
-		mmi.visibility_range_end = tree_range
+	var prop_range: float = [52.0, 60.0, 80.0, 100.0, 110.0][q] if light else [90.0, 110.0, 125.0, 145.0, 165.0][q]
+	var building_range: float = [900.0, 940.0, 1100.0, 1275.0, 1450.0][q] if light else [1100.0, 1450.0, 1450.0, 1650.0, 1800.0][q]
+	var small_range: float = [120.0, 140.0, 170.0, 200.0, 220.0][q] if light else [180.0, 220.0, 240.0, 270.0, 300.0][q]
+	var lamp_range: float = [180.0, 220.0, 270.0, 330.0, 400.0][q] if light else [330.0, 400.0, 440.0, 480.0, 530.0][q]
+	for pair in _tree_pairs:
+		var proxy: MultiMeshInstance3D = pair[1]
+		var near := minf(TREE_NEAR, tree_range * 0.7)
+		if proxy:
+			proxy.visibility_range_begin = near
+			proxy.visibility_range_end = tree_range
+		for mmi in pair[0]:
+			if mmi.has_meta("tree_projected_lod"):
+				mmi.lod_bias = bias
+			mmi.visibility_range_end = near if proxy else tree_range
 	for mmi in _landscape_grass_batches:
 		mmi.lod_bias = bias
 		mmi.visibility_range_end = grass_range
+	for pair in _bush_pairs:
+		var far: MultiMeshInstance3D = pair[1]
+		var last := tree_range * 0.7
+		(pair[0] as MultiMeshInstance3D).visibility_range_end = BUSH_NEAR if far else last
+		if far: far.visibility_range_end = last
+	for entry in _landscape_prop_batches:
+		(entry[0] as MultiMeshInstance3D).visibility_range_end = prop_range * (2.0 if int(entry[1]) == 1 else 1.0)
+	for pair in _lamp_pairs:
+		var far: MultiMeshInstance3D = pair[1]
+		(pair[0] as MultiMeshInstance3D).visibility_range_end = LAMP_NEAR if far else lamp_range
+		if far: far.visibility_range_end = lamp_range
+	for g in _large_building_batches:
+		g.visibility_range_end = building_range
+	for g in _small_building_batches:
+		g.visibility_range_end = small_range
 	if _gen:
-		_gen.set_landscape_quality(q)
+		_gen.set_landscape_quality(q, building_range)
 
 
 func _build_parks() -> void:
@@ -1409,7 +1441,7 @@ func _prop(file: String, pos: Vector3, yaw: float, solid_r := 0.0) -> void:
 	pos = lift(pos)
 	if clear_at(pos):
 		return
-	var key := file + "|" + str(_chunk(pos))
+	var key := file + "|" + str(Batch.cell(pos, SMALL_PROP_CELL))
 	if not _prop_xf.has(key):
 		_prop_xf[key] = []
 	(_prop_xf[key] as Array).append(Transform3D(Basis(Vector3.UP, yaw), pos))
@@ -1442,20 +1474,17 @@ func _solid_box(pos: Vector3, yaw: float, size: Vector3) -> void:
 func _flush_props() -> void:
 	for key in _prop_xf:
 		var xfs: Array = _prop_xf[key]
-		for part in _prop_kind(String(key).get_slice("|", 0)):
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = part[0]
-			mm.instance_count = xfs.size()
-			for i in xfs.size():
-				mm.set_instance_transform(i, (xfs[i] as Transform3D) * (part[1] as Transform3D))
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
+		var parts := _prop_kind(String(key).get_slice("|", 0))
+		if parts.is_empty() or xfs.is_empty(): continue
+		var bounds := Batch.world_bounds(Batch.family_bounds(parts), xfs)
+		for part in parts:
+			var mmi := Batch.make_batch(part[0], xfs, bounds, part[1])
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mmi.visibility_range_end = PROP_RANGE
 			mmi.visibility_range_end_margin = 15.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			mmi.visibility_range_fade_mode = Batch.fade_mode(light)
 			add_child(mmi)
+			_landscape_prop_batches.append([mmi, 0])
 	_prop_xf.clear()
 
 
@@ -1483,24 +1512,19 @@ var _drains: Array = []       ## Transform3D of kerb drain grates
 func _chunked_mm(mesh: Mesh, xfs: Array, range_end: float) -> void:
 	var by_chunk := {}
 	for xf in xfs:
-		var k := _chunk((xf as Transform3D).origin)
+		var k := Batch.cell((xf as Transform3D).origin, minf(LAMP_CELL, range_end * 0.5))
 		if not by_chunk.has(k):
 			by_chunk[k] = []
 		(by_chunk[k] as Array).append(xf)
 	for k in by_chunk:
 		var list: Array = by_chunk[k]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
+		var mmi := Batch.make_batch(mesh, list, Batch.world_bounds(mesh.get_aabb(), list))
 		mmi.visibility_range_end = range_end
 		mmi.visibility_range_end_margin = 15.0
+		mmi.visibility_range_fade_mode = Batch.fade_mode(light)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if range_end>=120.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+		_landscape_prop_batches.append([mmi, 1 if range_end >= 120.0 else 0])
 
 
 func _flush_street_kit() -> void:
@@ -1720,43 +1744,34 @@ func _build_street_dressing() -> void:
 	var lamp_far_mesh: Mesh = null if OS.get_environment("LOD_OLD") in ["1", "lamp"] else StreetKit.street_light_far_mesh(_mats["lamp"])
 	var by_chunk := {}
 	for xf in lamps:
-		var k := _chunk((xf as Transform3D).origin)
+		var k := Batch.cell((xf as Transform3D).origin, LAMP_CELL)
 		if not by_chunk.has(k):
 			by_chunk[k] = []
 		(by_chunk[k] as Array).append(xf)
 	for k in by_chunk:
 		var list: Array = by_chunk[k]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = lamp_mesh
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
+		var local_box := lamp_mesh.get_aabb().merge(lamp_far_mesh.get_aabb()) if lamp_far_mesh else lamp_mesh.get_aabb()
+		var bounds := Batch.world_bounds(local_box, list)
+		var mmi := Batch.make_batch(lamp_mesh, list, bounds)
 		var lamp_end := 220.0 if light else 400.0
 		mmi.visibility_range_end = lamp_end
 		mmi.visibility_range_end_margin = 20.0
+		mmi.visibility_range_fade_mode = Batch.fade_mode(light)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+		var fmmi: MultiMeshInstance3D
 		if lamp_far_mesh != null:
-			# past LAMP_NEAR the same lamps are drawn as a plain pole, arm and head (the head still lights up at night)
 			mmi.visibility_range_end = LAMP_NEAR
 			mmi.visibility_range_end_margin = 10.0
-			var fmm := MultiMesh.new()
-			fmm.transform_format = MultiMesh.TRANSFORM_3D
-			fmm.mesh = lamp_far_mesh
-			fmm.instance_count = list.size()
-			for i in list.size():
-				fmm.set_instance_transform(i, list[i])
-			var fmmi := MultiMeshInstance3D.new()
-			fmmi.multimesh = fmm
+			fmmi = Batch.make_batch(lamp_far_mesh, list, bounds)
 			fmmi.visibility_range_begin = LAMP_NEAR
 			fmmi.visibility_range_begin_margin = 10.0
 			fmmi.visibility_range_end = lamp_end
 			fmmi.visibility_range_end_margin = 20.0
+			fmmi.visibility_range_fade_mode = Batch.fade_mode(light)
 			fmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(fmmi)
+		_lamp_pairs.append([mmi, fmmi])
 
 
 ## night factor 0..1 lights the lamp heads

@@ -98,7 +98,7 @@ func _add_car(k: int) -> void:
 	t.visible = false
 	var lane := k % lanes.size()
 	var dir := 1 if one_way or (k / 2) % 2 == 0 else -1
-	items.append({"car": t, "s": 0.0, "lane": lane, "dir": dir, "speed": speeds[lane], "live": false})
+	items.append({"car": t, "s": 0.0, "lane": lane, "dir": dir, "speed": speeds[lane], "cruise": speeds[lane] * _rng.randf_range(0.91, 1.05), "live": false})
 
 
 func _sample(s: float) -> Array:
@@ -148,18 +148,43 @@ func _place(it: Dictionary) -> void:
 	var right := tan.cross(Vector3.UP).normalized()
 	pos += right * lanes[it.lane]
 	t.where = pos
+	t._fwd = Vector3(tan.x, 0, tan.z).normalized()
 	t.speed = it.speed
 	t.global_transform = Transform3D(Basis.looking_at(-tan, Vector3.UP), pos + Vector3(0, 0.02, 0))
 	if hide_ends > 0.0:
 		var ss := fposmod(it.s, total)
 		t.visible = ss > hide_ends and ss < total - hide_ends
+	# Invisible specimens parked near the loop seam must not hit the player.
+	var layer := 1 if t.visible else 0
+	if t.collision_layer != layer:
+		t.collision_layer = layer
+		t.collision_mask = layer
 
 
 func _park(it: Dictionary, k: int) -> void:
 	var t: TrafficCar = it.car
 	t.visible = false
+	t.collision_layer = 0
+	t.collision_mask = 0
 	it.live = false
 	t.global_position = Vector3(0, -420, k * 8.0)
+	t.where = t.global_position
+
+
+## Bumper distance ahead along this closed lane, not the Euclidean
+## shortcut across a bend. Opposite directions/other lanes never count.
+func _following_gap(it: Dictionary, k: int) -> float:
+	var gap := 1e9
+	for j in items.size():
+		if j == k:
+			continue
+		var other: Dictionary = items[j]
+		if not other.live or other.lane != it.lane or other.dir != it.dir or not is_instance_valid(other.car):
+			continue
+		var ahead := fposmod((other.s - it.s) * it.dir, total)
+		if ahead < total * 0.5:
+			gap = minf(gap, ahead - (other.car.length + it.car.length) * 0.5)
+	return gap
 
 
 func step(dt: float, focus: Vector3, player_car: Car) -> void:
@@ -188,6 +213,7 @@ func step(dt: float, focus: Vector3, player_car: Car) -> void:
 			nw.lane = lane
 			nw.dir = dir
 			nw.speed = speeds[lane]
+			nw.cruise = speeds[lane] * _rng.randf_range(0.91, 1.05)
 			nw.s = ps - dir * near
 			items.insert(k, nw)
 			it = nw
@@ -196,28 +222,44 @@ func step(dt: float, focus: Vector3, player_car: Car) -> void:
 		if not _active or not it.live or absf(rel) > near:
 			# (re)start it out of sight: behind the player for its direction, spread along its lane
 			# a few tries for a spot clear of the other cars in the same lane
+			var placed := false
 			for attempt in 8:
 				var back: float = -it.dir * _rng.randf_range(near * 0.55, near * 0.95) if _active else _rng.randf_range(-near, near)
 				it.s = ps + back
 				if _lane_clear(it, k, 28.0):
+					placed = true
 					break
+			if not placed:
+				_park(it, k)
+				continue
+			it.speed = minf(it.cruise, 18.0)
 			t.visible = true
 			it.live = true
 			_place(it)
 			t.reset_physics_interpolation()
 			continue
-		# slow down behind the player's car when it is in the lane ahead
-		var target: float = speeds[it.lane]
+		# NPCs keep their own lane's headway too, not just a gap to the
+		# player. Otherwise fast cars eventually tunnel into slower cars.
+		var grip := clampf(Car.grip_k, 0.7, 1.0)
+		var target: float = it.cruise * sqrt(grip)
+		var gap := _following_gap(it, k)
 		var blocker: Node3D = player_car if player_car else (focus_body if is_instance_valid(focus_body) else null)
-		if blocker:
-			var to := blocker.global_position - t.where
-			var fwd := t.global_transform.basis.z
-			var ahead := to.dot(fwd)
-			var side := absf(to.dot(fwd.cross(Vector3.UP)))
-			if ahead > 0.0 and ahead < 45.0 and side < 2.6:
-				target = minf(target, maxf(0.0, ahead - 9.0) * 0.8)
-		it.speed = move_toward(it.speed, target, (3.0 if target > it.speed else 9.0) * dt)
-		it.s += it.dir * it.speed * dt
+		var at := blocker.global_position if blocker else focus
+		var to := at - t.where
+		var fwd := t.forward()
+		var ahead := to.dot(fwd)
+		var side := absf(to.dot(fwd.cross(Vector3.UP)))
+		var width := player_car.half_width if player_car else 0.4
+		var half := player_car.length * 0.5 if player_car else 0.4
+		if ahead > 0.0 and ahead < 65.0 and absf(to.y) < 3.5 and side < t.half_width + width + 0.35:
+			gap = minf(gap, ahead - t.length * 0.5 - half)
+		target = minf(target, TrafficCar.following_target(gap, grip, 1.45))
+		var old_speed: float = it.speed
+		it.speed = move_toward(it.speed, target, (3.0 * grip if target > it.speed else 9.0 * grip) * dt)
+		var travel := minf(it.speed * dt, maxf(0.0, gap - TrafficCar.FOLLOW_SPACE))
+		if dt > 0.0:
+			it.speed = travel / dt
+		it.s += it.dir * travel
 		_place(it)
 		if eye != null:
 			t.stand_off(t.where.distance_squared_to(eye.global_position) > (1600.0 if not t.far_off else 1369.0))
@@ -225,5 +267,9 @@ func step(dt: float, focus: Vector3, player_car: Car) -> void:
 			continue
 		var stepd: float = it.speed * dt
 		for w in t._wheels:
-			(w as Node3D).rotate_object_local(Vector3(0, 0, 1), -stepd / t._wheel_r)
+			(w as Node3D).rotate_object_local(w.get_meta("axle", Vector3(0, 0, 1)), -stepd / t._wheel_r)
+		var lamp := 3.5 if it.speed < old_speed - 0.01 or it.speed < 0.3 else 0.3 + Car.night_k * 1.4
+		if absf(lamp - t._lamp_was) > 0.02:
+			t._lamp_was = lamp
+			Car.set_brake_lamps(t, lamp)
 	_active = true

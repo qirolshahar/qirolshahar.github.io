@@ -5,6 +5,8 @@ extends RefCounted
 ## behind it), with balconies, shopfronts under awnings, floor bands, corner pilasters, a parapet and roof plant.
 ## Everything is instanced (MultiMesh per style and area), so a street of tower blocks costs a few dozen draws.
 
+const Batch = preload("res://scripts/geometry_batches.gd")
+
 var DETAIL_RANGE := 140.0     ## 3D windows/balconies are drawn up to here; further away the wall paints them
 
 ## Styles. Colours are sRGB. bay: window spacing, win: window w/h, sill: height of the sill above the floor.
@@ -79,6 +81,8 @@ var _brick_wall_material: ShaderMaterial
 var _brick_cornice_material: StandardMaterial3D
 var _actual_windows := {}
 var _actual_window_batches: Array[MultiMeshInstance3D] = []
+var _wall_batches: Array[MultiMeshInstance3D] = []
+var _module_batches: Array = [] # [mesh, range multiplier]
 var _actual_glass: ShaderMaterial
 var _unit_box: ArrayMesh
 var bodies: StaticBody3D
@@ -456,7 +460,7 @@ func _queue_shop_sign(sname: String, xf: Transform3D, cust: Color) -> void:
 	# True depth of letters remains constant when fitting text length to each facade.
 	var scl := Vector3(scale,scale,1.0)
 	var offset := Vector3(0,float(st.ground)-0.43,0.342)-box.get_center()*scl
-	var cell := Vector2i(floori(xf.origin.x/110.0),floori(xf.origin.z/110.0))
+	var cell := Batch.cell(xf.origin, 40.0)
 	var key := "%d|%d|%d" % [id,cell.x,cell.y]
 	if not _shop_sign_groups.has(key):
 		_shop_sign_groups[key] = []
@@ -466,16 +470,12 @@ func _flush_shop_signs() -> void:
 	for key in _shop_sign_groups:
 		var id := int(String(key).get_slice("|",0))
 		var list: Array = _shop_sign_groups[key]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _shop_sign(id)
-		mm.instance_count = list.size()
-		for i in list.size(): mm.set_instance_transform(i,list[i])
-		var display := MultiMeshInstance3D.new()
-		display.multimesh = mm
+		var mesh := _shop_sign(id)
+		var display := Batch.make_batch(mesh, list, Batch.world_bounds(mesh.get_aabb(), list))
 		display.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		display.visibility_range_end = 80.0 if light else 130.0
 		display.visibility_range_end_margin = 8.0
+		display.visibility_range_fade_mode = Batch.fade_mode(light)
 		city.add_child(display)
 		_shop_sign_batches.append(display)
 	_shop_sign_groups.clear()
@@ -484,26 +484,26 @@ func _flush_shop_signs() -> void:
 ## walls (plain boxes, a few triangles each) cast the sun's shadows across the streets; the window and shop
 ## details do not, which keeps the shadow pass cheap
 func _multimesh(mesh: Mesh, mat: Material, items: Array, range_end: float, cast := false, range_begin := 0.0) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = mesh
-	mm.instance_count = items.size()
-	for i in items.size():
-		mm.set_instance_transform(i, items[i][0])
-		mm.set_instance_custom_data(i, items[i][1])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
+	if items.is_empty(): return
+	var xfs: Array = items.map(func(item): return item[0])
+	var custom: Array = items.map(func(item): return item[1])
+	var mmi := Batch.make_batch(mesh, xfs, Batch.world_bounds(mesh.get_aabb(), xfs), Transform3D.IDENTITY, custom)
 	if mat:
 		mmi.material_override = mat
 	mmi.visibility_range_begin = range_begin
 	mmi.visibility_range_end = range_end
 	if range_begin > 0.0:
 		mmi.visibility_range_begin_margin = 5.0
-	if not mat:
+	if cast:
+		_wall_batches.append(mmi)
+		mmi.visibility_range_end_margin = 24.0
+	elif not mat:
 		mmi.visibility_range_end_margin = 8.0
 		_actual_window_batches.append(mmi)
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED if light else GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	else:
+		mmi.visibility_range_end_margin = 8.0
+		_module_batches.append([mmi, range_end / DETAIL_RANGE])
+	mmi.visibility_range_fade_mode = Batch.fade_mode(light)
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	city.add_child(mmi)
 
@@ -668,15 +668,20 @@ func _real_window(sname: String) -> Dictionary:
 	return result
 
 
-func set_landscape_quality(level: int) -> void:
+func set_landscape_quality(level: int, building_range := 0.0) -> void:
 	var q := clampi(level, 0, 4)
 	var bias: float = [0.60, 0.78, 1.0, 1.2, 1.45][q]
 	var dist: float = [95.0, 105.0, 130.0, 160.0, 190.0][q] if light else [120.0, 140.0, 160.0, 190.0, 220.0][q]
 	for mmi in _actual_window_batches:
 		mmi.lod_bias = bias
 		mmi.visibility_range_end = dist
+	for entry in _module_batches:
+		(entry[0] as MultiMeshInstance3D).visibility_range_end = dist * float(entry[1])
 	for sign in _shop_sign_batches:
 		sign.visibility_range_end = [70.0,85.0,110.0,140.0,170.0][q]
+	if building_range > 0.0:
+		for wall in _wall_batches:
+			wall.visibility_range_end = building_range
 
 
 func _wall_material(sname: String) -> ShaderMaterial:

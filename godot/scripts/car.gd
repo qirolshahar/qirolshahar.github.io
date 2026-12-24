@@ -29,10 +29,41 @@ var _brakes: Array = []        ## [front wheel, its brake caliper, where that si
 const ACROSS := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))     ## the models' axes in the car's: -90 degrees about up
 const FLIP := Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))      ## the engine turns every rolling wheel into its mirror image (that lit two-sided rims from behind: silver ones looked black); this turns the model back
 const LEANING := {"nissan_350z_2003": 10.0}      ## models whose wheels lean (degrees) in their very shape, not by the turn of the wheel's node
-const SAG := 0.021         ## how far the springs give under the standing car
 var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
 var _drive_force := 0.0
 var _brk_now := 0.0            ## brake pressure as it builds up and lets go
+## Player vehicle drivetrain estimates, matched to this game's own model roster (not certified factory data).
+## Unknown trim variants keep the original all-wheel traction.
+const FRONT_DRIVE := [
+	"chevrolet_cobalt_2014", "chevrolet_gentra", "daewoo_nexia_2", "chevrolet_malibu_2022",
+	"toyota_corolla_2014", "chevrolet_tracker_redline", "dacia_duster_2010", "mini_countryman_2017",
+	"generic_compact_2007", "generic_sedan_1995", "fiat_ducato_2014"]
+const REAR_DRIVE := [
+	"nissan_350z_2003", "mercedes_sl65amg_2008_black", "generic_hatchback_2011",
+	"generic_sedan_1990", "generic_sedan_1991", "generic_sedan_1994", "generic_sedan_1998",
+	"generic_sedan_1999", "generic_sedan_2003", "generic_wagon_1980", "generic_van_1992",
+	"mercedes_sprinter_2006", "iveco_daily_1982", "iveco_daily_2019", "mazda_titan_1992",
+	"shacman_x6000_2019"]
+const SPORT_DRIVE := ["nissan_350z_2003", "mercedes_sl65amg_2008_black", "nissan_skyline_gtr_1989",
+	"audi_tt_2014_roadster", "generic_hatchback_2011", "generic_sedan_2003"]
+const DRIVE_GEARS := [0.0, 0.17, 0.32, 0.48, 0.66, 0.88, 1.16]
+var drive_layout := "AWD"
+var wheelbase := 2.6
+var drive_gear := 1            ## virtual automatic used by both wheel torque and engine recording mixer
+var drive_rpm := 850.0
+var drive_load := 0.0
+var drive_shift := 0.0
+var ground_contact_ratio := 0.0
+var _electric := false
+var _diesel := false
+var _sport := false
+var _utility := false
+var _service_brake_scale := 1.55
+var _handbrake_grip := 0.94
+var _rolling_drag_area := 0.65
+var _traction_pressure := 1.0
+var _abs_pressure: Array[float] = []
+var _parking_pressure := 0.0
 var handbraking := false
 var _mis: Array = []
 var _model: Node3D = null
@@ -81,6 +112,7 @@ static func create(id: String, paint := -1, color := Color(0, 0, 0, 0), dress :=
 	var c := Car.new()
 	c.model_id = id
 	var m := sc.instantiate() as Node3D
+	if id==TRACKER_ID:preload("res://scripts/tracker_portal.gd").apply(m)
 	c._setup(m, paint, color)
 	c.livery = dress
 	Livery.dress(c, m, dress, id)
@@ -154,26 +186,30 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		var vw := VehicleWheel3D.new()
 		var front: bool = centre.z > 0.0
 		vw.use_as_steering = front
-		vw.use_as_traction = front if model_id == TRACKER_ID else true
+		vw.use_as_traction = true   # model-specific driven axle is assigned after mass/geometry are known
 		vw.wheel_radius = radius
 		# Higher rebound damping arrests the second hop on landing.
 		vw.wheel_rest_length = 0.12
 		vw.suspension_travel = 0.14
-		vw.suspension_stiffness = 115.0
+		var sport_spring := model_id in SPORT_DRIVE
+		vw.suspension_stiffness = 125.0 if sport_spring else (88.0 if box.size.y > 1.7 else 100.0)
 		vw.suspension_max_force = 30000.0
-		vw.damping_compression = 1.6
-		vw.damping_relaxation = 2.35
+		vw.damping_compression = 2.1
+		vw.damping_relaxation = 3.1
 		vw.wheel_friction_slip = 2.2 if front else 2.0
-		vw.wheel_roll_influence = 0.04   # small: the body leans in turns but does not tip over
+		vw.wheel_roll_influence = 0.07 if sport_spring else (0.12 if box.size.y > 1.7 else 0.09)
 		if model_id == TRACKER_ID:
 			vw.suspension_stiffness = 90.0
 			vw.suspension_travel = 0.16
-			vw.damping_compression = 2.0
-			vw.damping_relaxation = 2.9
+			vw.damping_compression = 2.35
+			vw.damping_relaxation = 3.45
 			vw.wheel_roll_influence = 0.10
 		# the VehicleWheel3D's own origin is the wheel centre (it hangs rest_length below its mount point)
 		# on its springs the car stands as high above its wheels as its author built it
-		vw.transform = Transform3D(FLIP, centre + Vector3(0, vw.wheel_rest_length - SAG, 0))
+		# Godot's normalized spring force supports its portion of curb mass after compression.
+		# Compensate the measured spring's static sag so the authored stance stays unchanged.
+		var standing_sag := 9.81 / (4.0 * vw.suspension_stiffness)
+		vw.transform = Transform3D(FLIP, centre + Vector3(0, vw.wheel_rest_length - standing_sag, 0))
 		# A frozen or teleported VehicleWheel can retain the previous world pose.
 		vw.set_meta("axle_local", centre)
 		add_child(vw)
@@ -234,8 +270,10 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	cs.shape=sh
 	cs.position=Vector3(centre.x,0,centre.z)
 	add_child(cs)
-	# low centre of mass: real cars keep it near axle height, which is what stops them rolling over in turns
-	center_of_mass = Vector3(0, ground + radius * 0.7, box.get_center().z * 0.5)
+	# Approximate curb-loaded CG above the road: not below the axles for every car.
+	# The real wheelbase/tyre contacts and anti-roll damping now keep the body stable.
+	var cg_height := clampf(box.size.y * 0.34, 0.40, 0.92)
+	center_of_mass = Vector3(0, ground + cg_height, box.get_center().z * 0.5)
 	angular_damp = 0.6
 	# vans and SUVs: heavier and slower
 	var vol := box.size.x * box.size.y * box.size.z
@@ -260,6 +298,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	# springs strong enough for a lorry's weight as well
 	for w in _wheels:
 		w.suspension_max_force = maxf(w.suspension_max_force, mass * 12.0)
+	_configure_drivetrain(box)
 
 
 static func _meshes(n: Node) -> Array:
@@ -645,96 +684,247 @@ func speed_kmh() -> float:
 	return linear_velocity.length() * 3.6
 
 
+## Per-model gameplay drivetrain and force limits. Total engine effort no longer doubles merely
+## because a second axle is driven. Brakes and suspension are scaled for actual vehicle load.
+func _configure_drivetrain(box: AABB) -> void:
+	drive_layout = "FWD" if model_id in FRONT_DRIVE else ("RWD" if model_id in REAR_DRIVE else "AWD")
+	_sport = model_id in SPORT_DRIVE
+	var roster := preload("res://lab/dynamics.gd")
+	for i in roster.CARS.size():
+		if roster.CARS[i][1] == model_id:
+			_electric = roster.ENGINES[i] == "ev"
+			_diesel = roster.ENGINES[i] == "ds8"
+			break
+	max_brake = clampf(110.0 * mass / 1250.0, 64.0, 1050.0)
+	var front_z := -INF
+	var rear_z := INF
+	var driven := 0
+	_abs_pressure.clear()
+	for w in _wheels:
+		w.use_as_traction = drive_layout == "AWD" or (w.use_as_steering if drive_layout == "FWD" else not w.use_as_steering)
+		if w.use_as_traction:
+			driven += 1
+		var z: float = (w.get_meta("axle_local") as Vector3).z
+		front_z = maxf(front_z, z)
+		rear_z = minf(rear_z, z)
+		_abs_pressure.append(1.0)
+	if driven == 0:
+		# A malformed/atypical wheel rig should still be drivable.
+		for w in _wheels:
+			w.use_as_traction = true
+		drive_layout = "AWD"
+	wheelbase = clampf(front_z - rear_z, 1.5, 7.0) if not _wheels.is_empty() else length * 0.6
+	# The prior max_engine was per axle: set sensible total tractive force from curb mass and game class.
+	var pull := 5.3
+	var tall := box.size.y > 1.63
+	_utility = tall or _diesel or mass > 2000.0
+	_service_brake_scale = 1.63 if _sport else (1.12 if mass > 4200.0 else (1.40 if _utility else 1.55))
+	_handbrake_grip = 0.83 if _sport else (1.08 if _utility else 0.94)
+	if _sport:
+		pull = 8.7
+	elif _electric:
+		pull = 7.8
+	elif mass > 4200.0:
+		pull = 2.5
+	elif _diesel:
+		pull = 3.5
+	elif tall:
+		pull = 4.8
+	if model_id == TRACKER_ID:
+		pull = 4.6
+	elif model_id == "chevrolet_malibu_2022":
+		pull = 6.2
+	max_engine = mass * pull
+	_rolling_drag_area = clampf(box.size.x * box.size.y * (0.27 if _sport else 0.32), 0.45, 3.2)
+
+
+## A small virtual automatic gearbox, not a full transmission simulation. Speed comes from the
+## longitudinal wheel motion; hysteresis prevents repeated gear shifts around a boundary.
+func _update_gearbox(dt: float, pedal: float, v: float, wheel_speed: float, contact: float) -> void:
+	var cap := maxf(14.0, top_speed * (1.0 + 0.05 * tune))
+	var speed := maxf(absf(v), minf(wheel_speed, absf(v) + 5.0) * 0.85)
+	drive_shift = maxf(drive_shift - dt, 0.0)
+	var wanted_gear := drive_gear
+	if _electric or v < -0.6:
+		wanted_gear = 1
+	elif drive_shift <= 0.0:
+		var shift_up := lerpf(0.76, 1.0, pedal)
+		if drive_gear < DRIVE_GEARS.size() - 1 and speed > cap * DRIVE_GEARS[drive_gear] * shift_up + 0.45:
+			wanted_gear += 1
+		elif drive_gear > 1 and speed < cap * DRIVE_GEARS[drive_gear - 1] * 0.68:
+			wanted_gear -= 1
+	if wanted_gear != drive_gear:
+		if not _electric and v >= -0.6:
+			drive_shift = 0.22
+		drive_gear = wanted_gear
+	var ratio: float = DRIVE_GEARS[drive_gear]
+	var idle_rpm := 760.0 if _diesel else 850.0
+	var redline := 3650.0 if _diesel else 5900.0
+	var target := lerpf(idle_rpm, redline, clampf(speed / maxf(cap * ratio, 1.0), 0.0, 1.0))
+	if _electric:
+		target = 800.0 + clampf(speed / cap, 0.0, 1.0) * 5400.0
+	elif v < -0.6:
+		target = lerpf(idle_rpm, redline * 0.84, clampf(speed / 12.0, 0.0, 1.0))
+	elif speed < 4.0:
+		# torque-converter launch slip fades as the wheels get moving
+		target += pedal * (1.0 - speed / 4.0) * (650.0 if _diesel else 1150.0)
+	if contact < 0.01 and not _electric:
+		target = lerpf(idle_rpm, redline * 0.65, pedal)
+	if engine_dead:
+		target = idle_rpm
+	drive_rpm = lerpf(drive_rpm, target, 1.0 - exp(-(10.0 if target > drive_rpm else 7.0) * dt))
+	var shift_fill := 1.0 - 0.65 * sin(PI * clampf(drive_shift / 0.22, 0.0, 1.0))
+	var desired_load := pedal * shift_fill * (0.0 if engine_dead else 1.0)
+	drive_load = lerpf(drive_load, desired_load, 1.0 - exp(-12.0 * dt))
+
+
 ## throttle -1..1 (negative brakes, then reverses), steer -1..1 (positive = left), handbrake
 func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void:
-	var fwd := global_transform.basis.z
+	var fwd := global_basis.z
 	var v := linear_velocity.dot(fwd)
-	var spd := linear_velocity.length()
-	# less steering lock at speed, like a real car (and like GTA's)
-	var fast := smoothstep(3.0, 32.0, absf(v))
-	var lock := max_steer * lerpf(1.0, 0.22, fast)
-	# Fine control near centre for sticks. Keyboard taps ramp in more slowly at speed.
-	var command := steer_in * lerpf(0.65, 1.0, absf(steer_in))
+	var spd := Vector2(linear_velocity.x, linear_velocity.z).length()
+	var grip := clampf(grip_k, 0.2, 1.15)
+	var contacts := 0
+	var front_count := 0
+	var rear_count := 0
+	var driven_count := 0
+	var driven_contacts := 0
+	var driven_grip := 1.0
+	var wheel_speed := 0.0
+	var support := Vector3.ZERO
+	for w in _wheels:
+		if w.use_as_steering:
+			front_count += 1
+		else:
+			rear_count += 1
+		if w.use_as_traction:
+			driven_count += 1
+		if w.is_in_contact():
+			contacts += 1
+			support += w.get_contact_normal()
+			if w.use_as_traction:
+				driven_contacts += 1
+				driven_grip = minf(driven_grip, w.get_skidinfo())
+				wheel_speed += absf(w.get_rpm()) * TAU * w.wheel_radius / 60.0
+	ground_contact_ratio = float(contacts) / maxf(_wheels.size(), 1)
+	wheel_speed /= maxf(driven_contacts, 1)
+	# Limit road-wheel angle by lateral acceleration and actual wheelbase, rather than just by
+	# a percentage of full lock. Reverse and wet roads also get this speed-sensitive assistance.
+	var fast := smoothstep(3.0, 28.0, spd)
+	var allowed_ay := (9.1 if _sport else 8.2) * grip
+	var corner_lock := atan(allowed_ay * wheelbase / maxf(spd * spd, 1.0))
+	var lock := minf(max_steer, corner_lock)
+	if handbrake:
+		lock = minf(max_steer, lock * (1.34 if _sport else (1.12 if _utility else 1.24)))
+	var command := clampf(steer_in, -1.0, 1.0) * lerpf(0.68, 1.0, absf(steer_in))
 	var returning := absf(command * lock) < absf(_steer) or command * _steer < 0.0
-	var rate := lerpf(2.3, 0.48, fast) * (1.65 if returning else 1.0)
+	var rate := lerpf(2.35, 0.76, fast) * (1.55 if returning else 1.0)
 	_steer = move_toward(_steer, command * lock, dt * rate)
-	# a bent wheel pulls the car to one side as it rolls
 	steering = _steer + steer_pull * clampf(spd / 8.0, 0.0, 1.0)
 	var eng := 0.0
 	var brk := 0.0
+	var pedal := 0.0
+	var cap := top_speed * (1.0 + 0.05 * tune)
 	if throttle > 0.01:
-		if v < -1.0:
+		if v < -0.6:
 			brk = max_brake * throttle
-		elif v < top_speed * (1.0 + 0.05 * tune):
-			eng = max_engine * (1.0 + 0.2 * tune) * throttle * lerpf(1.0, 0.4, clampf(v / (top_speed * (1.0 + 0.05 * tune)), 0.0, 1.0))
+		elif v < cap:
+			pedal = throttle
+			eng = max_engine * (1.0 + 0.2 * tune) * throttle * lerpf(1.0, 0.39, clampf(maxf(v, 0.0) / cap, 0.0, 1.0))
 	elif throttle < -0.01:
-		if v > 1.0:
+		if v > 0.6:
 			brk = max_brake * -throttle
 		elif v > -12.0:
-			eng = max_engine * 0.55 * throttle
+			pedal = -throttle
+			eng = max_engine * 0.55 * throttle * lerpf(1.0, 0.45, clampf(absf(v) / 12.0, 0.0, 1.0))
 	else:
-		# rolling to a stop with no pedal pressed it is held there, on a hill too, instead of rolling away
-		brk = lerpf(max_brake * 0.6, 2.0, clampf((absf(v) - 1.5) / 3.0, 0.0, 1.0))
-	# a battered engine pulls less and less
+		# Let a moving car coast; stronger hill hold only arrives at walking speed.
+		brk = lerpf(max_brake * 0.48, 1.0, smoothstep(0.25, 2.0, spd))
+	_update_gearbox(dt, pedal, v, wheel_speed, ground_contact_ratio)
 	var ew := maxf(engine_wear, damage * 0.6)
 	eng *= lerpf(1.0, 0.4, ew * ew) * (1.0 - wheel_drag)
 	if engine_dead:
 		eng = 0.0
-	# Build torque progressively. Let go immediately when braking or changing direction.
+	# Brief, rounded torque interruption accompanies an actual virtual shift. No full-power
+	# tug against a locked rear handbrake. Slowly restore torque after real contact/skid loss.
+	eng *= 1.0 - 0.65 * sin(PI * clampf(drive_shift / 0.22, 0.0, 1.0))
+	var traction_want := clampf(lerpf(0.38, 1.0, smoothstep(0.12, 0.75, driven_grip)), 0.38, 1.0)
+	if driven_contacts == 0:
+		traction_want = 0.15
+	elif spd < 1.5:
+		traction_want = maxf(traction_want, 0.72)
+	_traction_pressure = move_toward(_traction_pressure, traction_want, dt * (12.0 if traction_want < _traction_pressure else 2.7))
+	eng *= _traction_pressure
 	if eng * _drive_force <= 0.0:
 		_drive_force = 0.0
-	var rise := 4.8 * grip_k if absf(eng) > absf(_drive_force) else 12.0
+	var rise := 4.5 * grip if absf(eng) > absf(_drive_force) else 13.0
 	_drive_force = move_toward(_drive_force, eng, max_engine * rise * dt)
 	eng = _drive_force
-	# the brakes bite in over a moment instead of grabbing at once, and let go again quickly
-	_brk_now = move_toward(_brk_now, brk, dt * max_brake * (3.0 if brk > _brk_now else 10.0))
+	_brk_now = move_toward(_brk_now, brk, dt * max_brake * (3.7 if brk > _brk_now else 11.0))
 	brk = _brk_now
-	braking = brk / max_brake if brk > 3.0 else 0.0
+	braking = brk / max_brake if brk > max_brake * 0.025 else 0.0
 	handbraking = handbrake
-	# Approximate axle load shift using requested deceleration and a 0.54 m CG.
-	# Keep the original total brake effort. Reverse shifts load to the rear.
-	var decel := clampf(brk/max_brake,0.0,1.0)*grip_k*0.87
-	var transfer := decel*0.54/maxf(1.8,length*0.59)*clampf(v/3.0,-1.0,1.0)
-	var bias := clampf(0.56+transfer,0.38,0.75)
-	for wh in _wheels:
-		wh.engine_force = eng / _wheels.size() * 2.0 if wh.use_as_traction else 0.0
-		# more of the braking on the front wheels, and a wheel that starts to lock is eased off (ABS)
-		wh.brake = brk * 1.44 * (bias if wh.use_as_steering else 1.0-bias)
-		if brk > 20.0 and spd > 4.0 and wh.is_in_contact() and wh.get_skidinfo() < 0.35:
-			wh.brake *= 0.45
-		if handbrake and not wh.use_as_steering:
-			wh.brake = 40.0
-			wh.wheel_friction_slip = move_toward(wh.wheel_friction_slip, 1.1 * grip_k, dt * 7.0)
-		elif not wh.use_as_steering:
-			wh.wheel_friction_slip = move_toward(wh.wheel_friction_slip, 2.4 * grip_k, dt * 4.0)
-		else:
-			wh.wheel_friction_slip = 2.2 * grip_k
-	# keeps the tyres pressed to the road as speed builds (aerodynamic downforce), so the car does not go light
-	var contacts := 0
-	for wh in _wheels:
-		if wh.is_in_contact(): contacts+=1
-	if contacts>0:
-		apply_central_force(-global_transform.basis.y * mass * minf(spd * spd * 0.0045, 6.0) * float(contacts)/_wheels.size())
-	# anti-roll bar: push the body back upright when it leans hard (keeps cars on four wheels in fast turns)
-	var up := global_transform.basis.y
-	if up.y > 0.3:
-		var lean := up.cross(Vector3.UP)
-		apply_torque(lean * mass * 9.0 * (1.0 if up.y < 0.97 else 0.4))
-	set_brake_lamps(self, 4.0 if (brk > 3.0 or handbrake) else 0.4 + night_k * 1.4)
+	_parking_pressure = move_toward(_parking_pressure, 1.0 if handbrake else 0.0, dt * (9.0 if handbrake else 5.0))
+	# Use the same mass-scaled total service-brake impulse on all axle counts (~0.83g dry), transfer bias to the loaded
+	# end, and modulate pressure smoothly when a contact starts to skid instead of on/off braking.
+	var decel := clampf(brk / max_brake, 0.0, 1.0) * grip * 0.87
+	var transfer := decel * 0.54 / wheelbase * clampf(v / 3.0, -1.0, 1.0)
+	var bias := clampf(0.56 + transfer, 0.38, 0.75)
+	for k in _wheels.size():
+		var wh := _wheels[k]
+		var rear := not wh.use_as_steering
+		var powered := eng / maxf(driven_count, 1) if wh.use_as_traction else 0.0
+		if rear:
+			powered *= 1.0 - _parking_pressure
+		wh.engine_force = powered
+		var abs_want := 1.0
+		if braking > 0.18 and spd > 3.5 and wh.is_in_contact() and wh.get_skidinfo() < 0.5:
+			abs_want = lerpf(0.45, 0.86, smoothstep(0.05, 0.5, wh.get_skidinfo()))
+		_abs_pressure[k] = move_toward(_abs_pressure[k], abs_want, dt * (22.0 if abs_want < _abs_pressure[k] else 4.5))
+		var service := brk * grip * _service_brake_scale * ((1.0 - bias) / maxf(rear_count, 1) if rear else bias / maxf(front_count, 1))
+		wh.brake = service * _abs_pressure[k]
+		if rear:
+			wh.brake = maxf(wh.brake, max_brake * 0.49 * 2.0 / maxf(rear_count, 1) * _parking_pressure * grip)
+		var wanted_grip := (lerpf(2.38, _handbrake_grip, _parking_pressure) if rear else 2.28) * grip
+		wh.wheel_friction_slip = move_toward(wh.wheel_friction_slip, wanted_grip, dt * (8.0 if handbrake else 5.0))
+	if contacts > 0:
+		# Small speed-dependent air load; regular road cars don't gain half their weight at 100 km/h.
+		var normal := support.normalized() if support.length_squared() > 0.1 else Vector3.UP
+		var aero := 0.0016 if _sport else 0.00055
+		apply_central_force(-normal * mass * minf(spd * spd * aero, 1.6) * ground_contact_ratio)
+		var drag := (0.5 * 1.225 * _rolling_drag_area * v * v + mass * 9.81 * 0.010) * signf(v)
+		apply_central_force(-fwd * drag * smoothstep(0.1, 1.0, absf(v)))
+		# Ground-relative roll stiffness and roll damping only when tyres support the car.
+		# No artificial upright torque in the air, no force flattening the car on a banked road.
+		if contacts >= 2 and global_basis.y.dot(normal) > 0.45:
+			var roll_error := global_basis.y.cross(normal).dot(fwd)
+			var roll_rate := angular_velocity.dot(fwd)
+			apply_torque(fwd * mass * (roll_error * 13.5 - roll_rate * 3.2) * ground_contact_ratio)
+	set_brake_lamps(self, 4.0 if (braking > 0.025 or handbrake) else 0.4 + night_k * 1.4)
 
 
 func idle() -> void:
 	_drive_force = 0.0
+	_brk_now = 0.0
+	_traction_pressure = 1.0
+	_parking_pressure = 0.0
+	drive_gear = 1
+	drive_shift = 0.0
+	drive_load = 0.0
+	drive_rpm = 760.0 if _diesel else 850.0
 	_steer = move_toward(_steer, 0.0, 0.05)
 	braking = 0.0
 	handbraking = false
 	steering = move_toward(steering, 0.0, 0.05)
-	for wh in _wheels:
+	for k in _wheels.size():
+		var wh := _wheels[k]
+		_abs_pressure[k] = 1.0
 		wh.engine_force = 0.0
 		wh.brake = 8.0
+		wh.wheel_friction_slip = (2.28 if wh.use_as_steering else 2.38) * grip_k
 
 
-## 0..1: how much the tyres are sliding (lost grip, or the car moving sideways)
+## 0..1: genuine lateral tyre slide and solver skid, never just steering input.
 func tyre_slip() -> float:
 	var grip := 1.0
 	var on_ground := false
@@ -744,8 +934,11 @@ func tyre_slip() -> float:
 			grip = minf(grip, wh.get_skidinfo())
 	if not on_ground:
 		return 0.0
-	var side := absf(linear_velocity.dot(global_transform.basis.x))
-	return clampf(maxf((1.0 - grip) * 1.3 - 0.3, (side - 5.0) / 6.0), 0.0, 1.0)
+	var side := absf(linear_velocity.dot(global_basis.x))
+	var along := absf(linear_velocity.dot(global_basis.z))
+	var slip_angle := atan2(side, maxf(along, 0.8))
+	var slide := smoothstep(0.13, 0.48, slip_angle)
+	return clampf(maxf((1.0 - grip) * 1.15 - 0.26, slide) * smoothstep(1.5, 5.0, Vector2(linear_velocity.x, linear_velocity.z).length()), 0.0, 1.0)
 
 
 ## where a driver gets in / out: beside the driver's door, just behind where it swings open

@@ -10,7 +10,6 @@ extends Node
 
 const RATE := 22050
 const RPMS := [800.0, 1500.0, 2500.0, 3500.0, 4800.0, 6200.0]
-const GEARS := [0.0, 8.5, 16.0, 24.0, 33.0, 44.0, 60.0]   ## m/s where each gear tops out
 ## Which engine each car model has (sfx/engines/<set>/). The recorded sets are from Stunt Rally 3 (CryHam, CC BY 4.0,
 ## made in engine-sim); "dd" is the sedan from Drive & Destroy SFX (Rasterloom, tools/import_dd.py); "ev" is an electric motor made by tools/make_sfx.py. Models not listed get DEFAULT_ENGINE.
 const DEFAULT_ENGINE := "dd"
@@ -255,9 +254,19 @@ func _tick_engine(dt: float, car: Car) -> void:
 	if car == null or not is_instance_valid(car):
 		if _engine_on:
 			_fade_all(dt)
-			if not _on[0].playing:
-				_engine_on = false
+			# The 800-rpm layer may already be silent when exiting at high rpm; fade
+			# the entire mix, not merely that first layer.
+			var any_playing := false
+			for layer in _on + _off + [_road, _wind, _skid, _scrape]:
+				any_playing = any_playing or (layer as AudioStreamPlayer).playing
+			_engine_on = any_playing
 		_rpm = 900.0
+		_load = 0.0
+		_thr = 0.0
+		_gear = 1
+		_shift_t = 0.0
+		_slide_t = 0.0
+		_fast_brake = false
 		_skid_v = 0.0
 		_scrape_v = 0.0
 		return
@@ -271,45 +280,29 @@ func _tick_engine(dt: float, car: Car) -> void:
 			a.volume_db = -80.0
 			a.play(_rng.randf() * 0.5)
 		_prev_vel = car.linear_velocity
-	var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
+	# Playback follows the drivetrain's actual longitudinal speed, gear, torque and brake
+	# state, rather than independently inventing a second speed-based gearbox from key presses.
 	var vel := car.linear_velocity
-	var v := vel.length()
-	var fwd_v := vel.dot(car.global_transform.basis.z)
-	var pushing := (th > 0.05 and fwd_v > -1.0) or (th < -0.05 and fwd_v < 1.0)   # throttle, or reversing
-	_thr = lerpf(_thr, absf(th) if pushing else 0.0, 1.0 - exp(-10.0 * dt))
-	# gearbox: which gear this speed is in, and how far through it
+	var v := Vector2(vel.x, vel.z).length()
 	var ev := _set == "ev"
-	var g := 1
-	while not ev and g < GEARS.size() - 1 and v > GEARS[g]:
-		g += 1
+	var g := car.drive_gear
 	if g != _gear:
-		if not ev and g > _gear and _thr > 0.3:
-			_shift_t = 0.22          # the revs drop for a moment while the clutch is in
+		if not ev and g > _gear and car.drive_shift > 0.0 and car.drive_load > 0.2:
 			stats.gears += 1
-			_shot(_gear_snd, car.global_position, -14.0)
+			_shot(_gear_snd, car.global_position, -18.0)
 		_gear = g
-	_shift_t = maxf(_shift_t - dt, 0.0)
-	var lo: float = GEARS[g - 1]
-	var hi: float = GEARS[g]
-	var f := clampf((v - lo) / maxf(hi - lo, 0.1), 0.0, 1.0)
-	var want := lerpf(1700.0 if g > 1 else 850.0, 5800.0, f)
-	if ev:
-		want = 820.0 + clampf(v / 50.0, 0.0, 1.0) * 5300.0    # an electric motor: one gear, the whine just follows speed
-	if v < 1.5 and not ev:
-		want = 820.0 + _thr * 3200.0          # standing: revving in neutral
-	if not ev and car.handbraking and _thr > 0.3:
-		want = maxf(want, 2500.0 + _thr * 2500.0)
-	if _set=="ds8":want=clampf(want*0.68,730.0,3700.0)
-	if _shift_t > 0.0 and not ev:
-		want *= 0.7
-	_rpm = lerpf(_rpm, want, 1.0 - exp(-(8.0 if want > _rpm else 4.0) * dt))
-	_load = lerpf(_load, _thr if _shift_t <= 0.0 else 0.0, 1.0 - exp(-12.0 * dt))
+	_shift_t = car.drive_shift
+	_thr = lerpf(_thr, car.drive_load, 1.0 - exp(-13.0 * dt))
+	_rpm = lerpf(_rpm, car.drive_rpm, 1.0 - exp(-15.0 * dt))
+	_load = lerpf(_load, _thr, 1.0 - exp(-12.0 * dt))
 	# crossfade the two layers either side of the rpm (equal power), and pitch each a little toward it
 	var j := 0
 	while j < RPMS.size() - 2 and _rpm > RPMS[j + 1]:
 		j += 1
 	var u := clampf((_rpm - RPMS[j]) / (RPMS[j + 1] - RPMS[j]), 0.0, 1.0)
-	var loud := lerpf(0.55, 1.0, _load) * lerpf(0.8, 1.0, clampf(_rpm / 6000.0, 0.0, 1.0))
+	# Modest headroom for the adjacent equal-power RPM and load layers, wind, tyres and other city sounds.
+	var loud := lerpf(0.47, 0.91, _load) * lerpf(0.82, 1.0, clampf(_rpm / 6000.0, 0.0, 1.0))
+	if car.engine_dead:loud = 0.0
 	if ev:loud*=0.68*smoothstep(0.01,1.25,v)
 	for k in RPMS.size():
 		var w := 0.0
@@ -320,21 +313,21 @@ func _tick_engine(dt: float, car: Car) -> void:
 		var pitch := clampf(_rpm / RPMS[k], 0.5, 2.0)
 		_on[k].pitch_scale = pitch
 		_off[k].pitch_scale = pitch
-		_on[k].volume_db = linear_to_db(w * sqrt(_load) * loud + 0.00001) - 4.0
-		_off[k].volume_db = linear_to_db(w * sqrt(1.0 - _load) * loud + 0.00001) - 6.0
+		_on[k].volume_db = linear_to_db(w * sqrt(_load) * loud + 0.00001) - 7.0
+		_off[k].volume_db = linear_to_db(w * sqrt(1.0 - _load) * loud + 0.00001) - 9.0
 	# tyres on the road and the wind, both growing with speed
 	var sp := clampf(v / 40.0, 0.0, 1.0)
-	_road.volume_db = linear_to_db(sp * 0.7 + 0.00001) - 4.0
+	var road_level := sp * 0.65 * car.ground_contact_ratio
+	_road.volume_db = lerpf(_road.volume_db, linear_to_db(road_level + 0.00001) - 9.0, 1.0 - exp(-13.0 * dt))
 	_road.pitch_scale = 0.75 + sp * 0.6
-	_wind.volume_db = linear_to_db(maxf(0.0, (v - 12.0) / 35.0) * 0.8 + 0.00001) - 6.0
+	_wind.volume_db = lerpf(_wind.volume_db, linear_to_db(clampf((v - 12.0) / 35.0, 0.0, 1.0) * 0.7 + 0.00001) - 9.0, 1.0 - exp(-7.0 * dt))
 	_wind.pitch_scale = 0.8 + sp * 0.5
 	# tyre squeal: sliding, a locked handbrake, or braking hard at speed
 	var slip := car.tyre_slip()
 	if car.handbraking and v > 4.0:
-		slip = maxf(slip, clampf(v / 15.0, 0.4, 1.0))
-	if car.braking > 0.6 and v > 7.0:
-		slip = maxf(slip, (car.braking - 0.5) * clampf((v - 7.0) / 12.0, 0.0, 1.0) * 1.4)
-	slip = clampf((slip - 0.45) / 0.55, 0.0, 1.0)   # turning the wheel is silent: only a real slide or the handbrake
+		# A parking brake actually on a rolling rear tyre can scrub. Never squeal while airborne.
+		slip = maxf(slip, smoothstep(4.0, 16.0, v) * 0.65 * car.ground_contact_ratio)
+	slip = clampf((slip - 0.34) / 0.66, 0.0, 1.0) * car.ground_contact_ratio
 	if v < 2.0:
 		slip = 0.0
 	# and only once it lasts: a quick twitch of the wheel makes no sound
@@ -347,13 +340,13 @@ func _tick_engine(dt: float, car: Car) -> void:
 	stats.skid_max = maxf(stats.skid_max, _skid_v)
 	_skid.pitch_scale = 0.85 + clampf(v / 30.0, 0.0, 1.0) * 0.25
 	# brakes squeal as the car comes to a stop
-	if car.braking > 0.6 and v > 10.0:
+	if car.braking > 0.6 and v > 10.0 and car.tyre_slip() > 0.4:
 		_fast_brake = true
 	elif _fast_brake and v < 3.0 and car.braking > 0.1:
 		_fast_brake = false
 		stats.squeals += 1
 		_shot(_squeal[_rng.randi() % 2], car.global_position, -21.0)
-	elif car.braking <= 0.05 and v > 6.0:
+	elif car.braking <= 0.05:
 		_fast_brake = false
 	# scraping: the body (not the wheels) rubbing on anything while moving
 	var rubbing := false

@@ -119,8 +119,14 @@ func _grip(side:String) -> Transform3D:
 func _follow() -> void:
 	dst.reset_bone_poses()
 	var rel:=dst.global_transform.affine_inverse()*src.global_transform
-	dst.set_bone_pose_position(hip,rel*src.get_bone_global_pose(src_hip).origin)
-	for link in links:
+	var target:=rel*src.get_bone_global_pose(src_hip).origin
+	var hp:=dst.get_bone_parent(hip)
+	if hp>=0:target=dst.get_bone_global_pose(hp).affine_inverse()*target
+	dst.set_bone_pose_position(hip,target)
+	# Keep the neutral torso reference while approaching, entering and
+	# sitting. Switching to the old hard-coded torso bind frame made the
+	# visible outfit appear to fold as soon as the invisible driver rig took over.
+	for link in locomotion_links if seat.active() else links:
 		var j:int=link[1]
 		var parent:=dst.get_bone_global_pose(dst.get_bone_parent(j)).basis.orthonormalized()
 		var world:=rel.basis*src.get_bone_global_pose(link[0]).basis
@@ -142,8 +148,8 @@ func _follow_locomotion(speed:float) -> void:
 		var rotation:Basis=frame.inverse()*world*link[2]
 		dst.set_bone_pose_rotation(j,rotation.orthonormalized().get_rotation_quaternion())
 	if hero.loco and hero.is_on_floor() and hero.loco.jump==0 and hero.loco.air_w<0.05 and hero.loco.land_w<0.18:
-		_upright_gait(speed)
-		_relax_walk(speed)
+		if seat.exterior_reach<0.01:_upright_gait(speed)
+		if not seat.active():_relax_walk(speed)
 		_gait_stance(speed)
 	# Hands are not part of the torso/limb retarget; a completely flat bind
 	# pose looks stiff in a run. Keep the fingers gently relaxed and a little
@@ -253,7 +259,12 @@ func _choose(speed:float) -> String:
 	# Use a single speed-blended, phase-continuous set of real Rocketbox mocap
 	# for ordinary movement, including takeoff and landing. Previously a walk
 	# clip from a second rig restarted whenever it crossed the speed threshold.
-	if not legacy_locomotion and hero.loco and arms.kind==0 and not hero.hold and not seat.active() and not hero.auto and not arms.stowed and fists.w<=0.01 and not Input.is_physical_key_pressed(KEY_Y):
+	# Auto-walking to the door is still ordinary locomotion, including the
+	# backward/sideways steps while holding the door handle. Don't switch to
+	# the old bent-pose action retarget just because the gun has been stowed.
+	var on_foot:=not hero.hold and (not seat.active() or seat.place<0.01)
+	var locomoting:=hero.auto or arms.kind==0 or arms.stowed
+	if not legacy_locomotion and hero.loco and locomoting and on_foot and fists.w<=0.01 and not Input.is_physical_key_pressed(KEY_Y):
 		return "Locomotion"
 	if hero.hold or seat.active() or hero.auto or arms.stowed or fists.w>0.01 or not hero.is_on_floor() or arms._reload>0.0: return ""
 	if arms.kind==0 and Input.is_physical_key_pressed(KEY_Y):return "Blast"
@@ -276,7 +287,7 @@ func _choose(speed:float) -> String:
 func _pose(n:String,dt:float,speed:float) -> void:
 	if current!=n:
 		for i in previous.size():previous[i]=dst.get_bone_pose(i)
-		phase=0.16 if dt>0 and not seat.active() else 0.0
+		phase=0.16 if dt>0 else 0.0
 		ap.stop()
 		current=n
 		elapsed=0
@@ -402,48 +413,111 @@ func _reach(side:String,target:Vector3,pole:Vector3,palm:Basis,weight:float)->vo
 			var curl:=0.55 if finger=="Index" and side=="R_" else (1.12 if k==1 else 1.18)
 			dst.set_bone_pose_rotation(i,dst.get_bone_rest(i).basis.get_rotation_quaternion()*Quaternion(Vector3.BACK,curl*weight*(1 if side=="R_" else -1)))
 
-func _driver()->void:
-	var w:=seat.place*(1.0-clampf(seat.duck*1.3,0,1))
+## The high-detail outfit uses its own thigh/shin lengths. Solve ankles
+## on that visible rig, while keeping the already-retargeted foot orientation.
+func _driver_leg(side:String,goal:Vector3,pole:Vector3,w:float)->void:
+	var ia:=_joint(side+"Thigh")
+	var ib:=_joint(side+"Calf")
+	var a:=_world(side+"Thigh").origin
+	var b:=_world(side+"Calf").origin
+	var c:=_world(side+"Foot").origin
+	var l:=a.distance_to(b)
+	var r:=b.distance_to(c)
+	var d:=a.direction_to(goal)
+	if d.length_squared()<0.0001:return
+	var length:=clampf(a.distance_to(goal),absf(l-r)+0.002,l+r-0.002)
+	var along:=(l*l-r*r+length*length)/(2.0*length)
+	var bend:=pole.slide(d)
+	if bend.length_squared()<0.0001:bend=(b-a).slide(d)
+	if bend.length_squared()<0.0001:bend=Vector3.UP.slide(d)
+	var knee:=a+d*along+bend.normalized()*sqrt(maxf(0.0,l*l-along*along))
+	var foot_basis:=_world(side+"Foot").basis.orthonormalized()
+	_turn_joint(ia,Quaternion.IDENTITY.slerp(Quaternion(a.direction_to(b),a.direction_to(knee)),w))
+	b=_world(side+"Calf").origin
+	c=_world(side+"Foot").origin
+	_turn_joint(ib,Quaternion.IDENTITY.slerp(Quaternion(b.direction_to(c),b.direction_to(a+d*length)),w))
+	var local:=_world(side+"Calf").basis.orthonormalized().inverse()*foot_basis
+	dst.set_bone_pose_rotation(_joint(side+"Foot"),local.get_rotation_quaternion())
+
+
+## Put the visible palm on the real handle rather than trusting that the
+## driver rig and the detailed outfit have identical shoulder/arm lengths.
+func _driver_hand(side:String,target:Vector3,pole:Vector3,w:float)->void:
 	if w<0.001:return
+	var slot:Transform3D=grip[0 if side=="R_" else 1]
+	var palm:=_world(side+"Hand").basis.orthonormalized()*slot.basis
+	_reach(side,target,pole,palm,w)
+
+
+func _driver()->void:
 	var car:=seat.car
 	var xf:=car.get_global_transform_interpolated()
 	var up:=xf.basis.y.normalized()
 	var forward:=xf.basis.z.normalized()
 	var right:=-xf.basis.x.normalized()
-	var hip_pos:=_world("Hip").origin
-	var neck:=_world("Head").origin
-	var axis:=hip_pos.direction_to(neck)
-	var target:=(up-forward*0.14).normalized()
-	var q:=Quaternion.IDENTITY.slerp(Quaternion(axis,target),w)
-	_turn_joint(_joint("Waist"),q)
-	_turn_joint(_joint("Head"),q.inverse())
-	var height:=(xf.affine_inverse()*_world("Head").origin).y
-	var roof:=minf(car.roof-0.09,Seat.ceiling(car)+0.15)
-	var feet:=[_world("L_Foot").origin,_world("R_Foot").origin]
-	var lift:=clampf(roof-0.245-height,-0.06,0.255)
-	dst.set_bone_pose_position(hip,dst.get_bone_pose_position(hip)+dst.global_basis.inverse()*up*lift*w)
-	for index in 2:
-		var side:="L_" if index==0 else "R_"
-		var thigh:=_world(side+"Thigh").origin
-		var knee:=_world(side+"Calf").origin
-		var foot:=_world(side+"Foot").origin
-		var goal:Vector3=feet[index]
-		var leg:=thigh.direction_to(goal)
-		var l:=thigh.distance_to(knee)
-		var r:=knee.distance_to(foot)
-		var dist:=clampf(thigh.distance_to(goal),0.05,l+r-0.001)
-		var proj:=(l*l-r*r+dist*dist)/(2.0*dist)
-		var bend:=(knee-thigh).slide(leg).normalized()
-		var desired:=leg*proj+bend*sqrt(maxf(0,l*l-proj*proj))
-		_turn_joint(_joint(side+"Thigh"),Quaternion(thigh.direction_to(knee),desired.normalized()))
-		knee=_world(side+"Calf").origin
-		_turn_joint(_joint(side+"Calf"),Quaternion(knee.direction_to(_world(side+"Foot").origin),knee.direction_to(goal)))
-	var center:=xf*Seat.wheel_local(car)+up*maxf(0,lift-0.08)*0.8
-	for s in [-1.0,1.0]:
-		var angle:float=(0.48 if s>0 else PI-0.48)-seat._steer*1.6
-		var point:=center+(right*cos(angle)+(up*0.92-forward*0.39)*sin(angle))*0.17
-		var palm:=Basis.looking_at((forward-right*s*0.28).normalized(),up,true)
-		_reach("R_" if s>0 else "L_",point,-up+right*s*0.52,palm,seat.wheel*w)
+	var w:=seat.place*(1.0-clampf(seat.duck*1.3,0,1))
+	if w>0.001:
+		# Seat hip position is a measured point in each model. Never raise it
+		# simply to fill the gap under the roof (the old outfit appeared to
+		# hover above its cushion). Fit the torso using backrest/recline instead.
+		var hip_pos:=_world("Hip").origin
+		var axis:=hip_pos.direction_to(_world("Head").origin)
+		var target:=(up-forward*(0.19+seat._recline*0.82)).normalized()
+		var body_fit:=w*(1.0-0.72*maxf(seat.hand_l_w,seat.hand_r_w))
+		var correction:=Quaternion.IDENTITY.slerp(Quaternion(axis,target),body_fit*0.84)
+		_turn_joint(_joint("Waist"),correction)
+		_turn_joint(_joint("Head"),correction.inverse())
+		var roof:=minf(car.roof-0.01,Seat.ceiling(car))
+		var over:=(xf.affine_inverse()*(_world("Head").origin+up*0.16)).y-roof
+		if over>0.0:
+			_turn_joint(_joint("Waist"),Quaternion(right,clampf(over*2.7,0.0,0.38)*w))
+			_turn_joint(_joint("NeckTwist01"),Quaternion(right,clampf(over*1.7,0.0,0.22)*w))
+	# During the step, lock the visible ankles to the same real-world targets
+	# that the production entry poses use. For a fully seated person use the
+	# footwell of the actual car, not an arbitrary position inferred from the
+	# old rig's proportions.
+	if hero.hold:
+		for i in 2:
+			var name:="Left" if i==0 else "Right"
+			var side:="L_" if i==0 else "R_"
+			var k:float=seat.leg_in[i]
+			var source_ankle:=src.global_transform*src.get_bone_global_pose(src.find_bone(name+"Foot")).origin
+			var goal:=source_ankle
+			if seat.legs_out and seat.outside_targets.size()==2 and k<0.02:
+				goal=source_ankle.lerp(seat.outside_targets[i],seat.outside_w)
+			var lat:=Vector3(0.13 if i==0 else -0.13,0,0)+Vector3(0.06*car.side,0,0)
+			goal=goal.lerp(xf*(Seat.pedal_local(car)+lat),smoothstep(0.72,1.0,k)*seat.place)
+			var pole:=forward+up*0.6+right*(-0.16 if i==0 else 0.16)
+			_driver_leg(side,goal,pole,maxf(seat.sit,maxf(k,seat.outside_w if seat.legs_out else 0.0)))
+	# Hands stay on the actual steering wheel; accommodate the outfit using
+	# the arm's own joint lengths rather than moving the wheel's center upward.
+	if seat.wheel*w>0.001:
+		var center:=xf*Seat.wheel_local(car)
+		var excess:=0.0
+		# A real driver can lean a little forward when the fixed wheel is
+		# far away. Solve that reach with the torso, not a displaced pelvis,
+		# scaled arms or a fictitious taller steering wheel.
+		for s in [-1.0,1.0]:
+			var side:="R_" if s>0.0 else "L_"
+			var angle:float=(0.48 if s>0.0 else PI-0.48)-seat._steer*1.6
+			var point:=center+(right*cos(angle)+(up*0.92-forward*0.39)*sin(angle))*0.17
+			var sh:=_world(side+"Upperarm").origin
+			var elbow:=_world(side+"Forearm").origin
+			var wrist:=_world(side+"Hand").origin
+			var arm_length:=sh.distance_to(elbow)+elbow.distance_to(wrist)
+			excess=maxf(excess,sh.distance_to(point)-arm_length-0.025)
+		var lean:=clampf(excess*2.25,0.0,0.43)*seat.wheel*w
+		_turn_joint(_joint("Waist"),Quaternion(right,-lean))
+		_turn_joint(_joint("Head"),Quaternion(right,lean*0.65))
+		for s in [-1.0,1.0]:
+			var angle:float=(0.48 if s>0 else PI-0.48)-seat._steer*1.6
+			var point:=center+(right*cos(angle)+(up*0.92-forward*0.39)*sin(angle))*0.17
+			var palm:=Basis.looking_at((forward-right*s*0.28).normalized(),up,true)
+			_reach("R_" if s>0 else "L_",point,-up+right*s*0.52,palm,seat.wheel*w)
+	if seat.hand_l_w>0.001:
+		_driver_hand("L_",seat.hand_l,-up-right*0.35,seat.hand_l_w)
+	if seat.hand_r_w>0.001:
+		_driver_hand("R_",seat.hand_r,-up+right*0.35,seat.hand_r_w)
 
 func _rifle()->Transform3D:
 	var shoulder:=_world("R_Upperarm").origin

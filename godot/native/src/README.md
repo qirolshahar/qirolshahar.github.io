@@ -20,3 +20,5 @@ off. Once the wreck lies still it is one body again. No dent is drawn beforehand
   moment of a wall or a post is therefore held to a push 8 cm below the centre of mass (a chosen value, about half a metre
   above the road); over the 42 cars the tail now rises 2 degrees at 60 km/h and 15 at 110 on average, 36 at most. `rig NET wall 110 1 out.bin` prints the pitch.
 * `gdextension_interface.h` is Godot's own header (MIT, godotengine.org/license). The rest was written for this game.
+
+* Godot `lab/live_profile.gd` applies small construction-family coefficients to the packed member and rod arrays just before MODEL loads. These are gameplay estimates: SUV ladder frames carry more load low in the chassis, EV platform reinforcement is between the axles, while classic cars, roadsters and cab-over vehicles use different member distributions. The original net geometry, node masses and panel properties are untouched. No new native binary is required. `tools/test_vehicle_crash_profiles.gd` checks all 42 packed masses and an actual 60 km/h native wall comparison including the same SUV with its v204 coefficients.

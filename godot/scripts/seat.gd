@@ -10,6 +10,7 @@ var hero: Hero
 var car: Car = null            ## the car the body is posed against; null: nothing to do
 var sit := 0.0                 ## 0 standing .. 1 seated
 var duck := 0.0                ## head and back bowed under the door frame
+var exterior_reach:=0.0       ## bending down toward the outside handle with both feet on the pavement
 var place := 0.0               ## 0: the hero stays where main put it .. 1: hips on the seat, tilted with the car
 var yaw_k := 0.0               ## 0: the hero's own yaw .. 1: facing the car's way
 var wheel := 0.0               ## hands on the steering wheel
@@ -21,6 +22,8 @@ var hand_l_w := 0.0
 var leg_in := [0.0, 0.0]       ## left, right leg: 0 foot outside on the ground .. 1 in the footwell (lifted over the sill between)
 var legs_out := false          ## in a transition: the feet still outside stand on foot_out, not where the capture puts them
 var foot_out := Vector3.ZERO   ## world point on the ground beside the open door where the outside feet stand
+var outside_targets: Array[Vector3] = [] ## independent planted ankle goals during each step through the opening
+var outside_w:=1.0            ## blend off the outside goals as the actor returns to ordinary walking
 var roll := 0.0                ## sideways lean of the body (positive: the top towards the hero's right, into the car)
 var _recline := 0.0            ## extra lean back so the head stays under the roof (worked out while seated)
 var _hdrop := 0.0              ## and how much lower the hips sit, if leaning back is not enough
@@ -97,11 +100,17 @@ static func pedal_local(c: Car) -> Vector3:
 	return Vector3(hp.x, minf(c.floor_y + 0.2, hp.y - 0.12) if hp.y - c.floor_y < 0.8 else hp.y - 0.42, hp.z + 0.72)
 
 
+## Match Car._process exactly; opening and closing have different easing.
+static func door_fraction(c:Car)->float:
+	var k:=clampf(c.door_open,0.0,1.0)
+	return k*k*(3.0-2.0*k) if c.door_want>0.5 else k*(2.0-k)
+
+
 ## where the driver's door handle is now (follows the door as it swings), in world space
 static func handle_world(c: Car) -> Vector3:
 	var hp := hip_local(c)
 	if c._door:
-		var e := c.door_open * c.door_open * (3.0 - 2.0 * c.door_open)
+		var e := door_fraction(c)
 		var rest := Vector3(c.side * door_out(c), minf(hp.y + 0.38, c.floor_y + 1.35), c._hinge.z - c._door_len * 0.88)
 		var arm := rest - c._hinge
 		var rot := Basis(Vector3.UP, -c.side * Car.DOOR_ANGLE * e) * arm
@@ -113,7 +122,7 @@ static func handle_world(c: Car) -> Vector3:
 static func inner_handle_world(c: Car) -> Vector3:
 	var hp := hip_local(c)
 	if c._door:
-		var e := c.door_open * c.door_open * (3.0 - 2.0 * c.door_open)
+		var e := door_fraction(c)
 		var rest := Vector3(c.side * (door_out(c) - 0.12), hp.y + 0.3, c._hinge.z - c._door_len * 0.45)
 		var rot := Basis(Vector3.UP, -c.side * Car.DOOR_ANGLE * e) * (rest - c._hinge)
 		return c.global_transform * (c._hinge + rot)
@@ -158,6 +167,25 @@ func _process(dt: float) -> void:
 	F = Vector3(F.x, F.y, F.z).normalized()
 	var UP := hero.global_basis.y.normalized()
 	var R := F.cross(UP).normalized()
+	# A low handle is below the shoulder; reach it by bending at the knees
+	# and waist. Extending a short rig arm alone left the palm floating far
+	# from the door. Keep both ankles where the ordinary capture planted them.
+	if exterior_reach>0.001 and not hero.hold:
+		var k:=exterior_reach
+		var anchors:Array[Vector3]=[]
+		for name in ["LeftFoot","RightFoot"]:
+			anchors.append(_sk.global_transform*_sk.get_bone_global_pose(_b[name]).origin)
+		var parent:=_sk.get_bone_parent(_b.Hips)
+		var frame:=_sk.global_transform
+		if parent>=0:frame=frame*_sk.get_bone_global_pose(parent)
+		_sk.set_bone_pose_position(_b.Hips,_sk.get_bone_pose_position(_b.Hips)+frame.basis.inverse()*(-UP*0.22*k))
+		_turn(_b.Spine,R,-0.29*k)
+		_turn(_b.Spine1,R,-0.24*k)
+		_turn_neck(R,0.14*k)
+		for i in 2:
+			var name:="Left" if i==0 else "Right"
+			var hp_w:=_sk.global_transform*_sk.get_bone_global_pose(_b[name+"UpLeg"]).origin
+			_two_bone(_b[name+"UpLeg"],_b[name+"Leg"],_b[name+"Foot"],anchors[i],hp_w+F*0.6+R*(-0.1 if i==0 else 0.1),k)
 	# a bow of the back and the head (under the door frame), and the seated lean back against the seat
 	# (a positive turn about R tips the body back)
 	# seated, the back rests against a reclined seat back (more if the roof is low); the neck keeps the eyes level
@@ -182,7 +210,8 @@ func _process(dt: float) -> void:
 			var hip_w := _sk.global_transform * _sk.get_bone_global_pose(hip_b).origin
 			var outside := _sk.global_transform * _sk.get_bone_global_pose(_b[side + "Foot"]).origin
 			if legs_out:
-				outside = foot_out + R * s * 0.11
+				var i:=0 if s<0.0 else 1
+				outside = outside_targets[i] if outside_targets.size()==2 else foot_out + R * s * 0.11
 			elif k <= 0.0:
 				# no leg moved in (sitting down outside the car): feet forward in front of the lowered hips
 				outside = outside.lerp(hip_w + F * 0.62 - UP * 0.38, sit)
@@ -191,20 +220,21 @@ func _process(dt: float) -> void:
 			var sill := Vector3(hp.x + 0.12 * c.side, minf(c.floor_y + 0.3, hp.y), hp.z + 0.42) + lat
 			var inside := xf * sill.lerp(pedal_local(c) + lat, place)
 			var foot := outside.lerp(inside, k) + UP * sin(clampf(k, 0.0, 1.0) * PI) * 0.3
-			_two_bone(hip_b, _b[side + "Leg"], _b[side + "Foot"], foot, hip_w + F * 1.0 + UP * 0.6 + R * s * 0.15, 1.0)
+			var weight:=maxf(sit,maxf(k,outside_w if legs_out else 0.0))
+			_two_bone(hip_b, _b[side + "Leg"], _b[side + "Foot"], foot, hip_w + F * 1.0 + UP * 0.6 + R * s * 0.15, weight)
 	# the head must stay under the roof: lean back further (and sink the hips a little) until it does
 	if place > 0.9 and duck < 0.15 and _b.Head >= 0:
 		var head_w := _sk.global_transform * _sk.get_bone_global_pose(_b.Head).origin + UP * 0.2
 		var over := (xf.affine_inverse() * head_w).y - (ceiling(c) - 0.05)
 		if over > 0.0:
 			if _recline < 0.42:
-				_recline = minf(_recline + minf(over * 2.0, 0.04), 0.42)
+				_recline = minf(_recline + minf(over * 2.0, 2.4*dt), 0.42)
 			else:
-				_hdrop = minf(_hdrop + minf(over, 0.01), 0.12)
+				_hdrop = minf(_hdrop + minf(over, 0.6*dt), 0.12)
 		elif over < -0.06:
-			_hdrop = maxf(_hdrop - 0.003, 0.0)
+			_hdrop = maxf(_hdrop - 0.18*dt, 0.0)
 			if _hdrop <= 0.0:
-				_recline = maxf(_recline - 0.004, 0.0)
+				_recline = maxf(_recline - 0.24*dt, 0.0)
 	# hands on the wheel: grips at ten to two, turned with the steering
 	if wheel > 0.001:
 		_steer = lerpf(_steer, clampf(c._steer / maxf(c.max_steer, 0.01), -1.0, 1.0), 1.0 - exp(-12.0 * dt))
@@ -237,6 +267,7 @@ func clear() -> void:
 	car = null
 	sit = 0.0
 	duck = 0.0
+	exterior_reach=0.0
 	place = 0.0
 	yaw_k = 0.0
 	wheel = 0.0
@@ -244,7 +275,12 @@ func clear() -> void:
 	hand_l_w = 0.0
 	leg_in = [0.0, 0.0]
 	legs_out = false
+	outside_targets.clear()
+	outside_w=1.0
 	roll = 0.0
+	_fit_car=0
+	_recline=0.0
+	_hdrop=0.0
 	if hero:
 		hero.global_basis = Basis()
 		hero.reset_physics_interpolation()
@@ -296,11 +332,15 @@ func _two_bone(a: int, b: int, c: int, target_w: Vector3, pole_w: Vector3, w: fl
 	var lbc := B.distance_to(C)
 	var at := T - A
 	var lat := clampf(at.length(), absf(lab - lbc) + 0.01, (lab + lbc) * 0.999)
+	if at.length_squared()<0.0000001:at=C-A
+	if at.length_squared()<0.0000001:return
 	var ad := at.normalized()
 	var cos_a := clampf((lab * lab + lat * lat - lbc * lbc) / (2.0 * lab * lat), -1.0, 1.0)
 	var perp := (P - A) - ad * (P - A).dot(ad)
 	if perp.length() < 0.001:
-		perp = Vector3.DOWN
+		perp=(B-A).slide(ad)
+	if perp.length()<0.001:
+		perp=(Vector3.UP if absf(ad.y)<0.9 else Vector3.RIGHT).slide(ad)
 	perp = perp.normalized()
 	var E := A + (ad * cos_a + perp * sqrt(1.0 - cos_a * cos_a)) * lab
 	var Tc := A + ad * lat

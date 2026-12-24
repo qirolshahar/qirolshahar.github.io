@@ -293,6 +293,11 @@ func _verdict(k:int)->String:
 	var w:=worst if k==0 else worst_b
 	if not w.has("v") or not w.has("front"):return ""
 	var list:=["Zarba %d km/soat"%roundi(w.v*3.6)]
+	if yard.mode==1:
+		var mass_:float=yard.cars[k].net[4]+float(yard.test.payload)
+		list.append("%.0f kg"%mass_)
+		# Estimated translational energy at the strongest reported impact, not measured absorbed energy.
+		list.append("%.0f kJ (kinetik taxm.)"%(0.5*mass_*w.v*w.v/1000.0))
 	for row in [["front","old"],["rear","orqa"],["side","yon"],["top","tom"]]:
 		if w[row[0]]>0.06:list.append("%s ezilishi %d sm"%[row[1].capitalize() if list.size()==1 else row[1],roundi(w[row[0]]*100.0)])
 	list.append("%d g"%roundi(w.g))

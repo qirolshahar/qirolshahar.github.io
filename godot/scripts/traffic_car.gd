@@ -5,6 +5,9 @@ extends AnimatableBody3D
 ## it over, main.gd replaces it with a physical Car.
 
 const LANE := 2.6
+const STOP_OFFSET := 4.5
+const FOLLOW_SPACE := 2.5
+const NO_JUNCTION := Vector2i(-1, -1)
 
 var model_id := ""
 var paint := Car.AS_MADE
@@ -20,6 +23,17 @@ var half_width := 0.9
 var turning := false
 var gap := 1e9         ## free road ahead, filled in by Traffic each tick
 var stuck := 0.0
+## Traffic grants access only when the intersection and its chosen exit are clear.
+## Cars already committed continue over the zebra and through the junction even
+## when the light changes; the claim lasts until the rear bumper has cleared.
+var junction_permit := true
+var junction_claim := NO_JUNCTION
+var claim_axis := -1
+var claim_dir := 0
+var claim_straight := false
+var junction_wait := 0.0
+var _planned_key := NO_JUNCTION
+var _planned: Array = []
 var where := Vector3(0, -400, 0)   ## where the car is now (global_transform lags a physics step behind)
 ## out of the camera's view and away from the player: the body is moved only every 4th step and the wheels and
 ## brake lights rest (the car still drives, keeps its gap and stops at lights; `where` is always exact)
@@ -116,6 +130,14 @@ func place(a: int, ln: int, d: int, along: float) -> void:
 	s = along
 	turning = false
 	stuck = 0.0
+	junction_permit = true
+	junction_claim = NO_JUNCTION
+	claim_axis = -1
+	claim_dir = 0
+	claim_straight = false
+	junction_wait = 0.0
+	_planned_key = NO_JUNCTION
+	_planned.clear()
 	gap = 1e9
 	free_road = 0.0
 	speed = cruise * 0.7
@@ -175,38 +197,102 @@ func stand_off(on: bool) -> void:
 			n.reset_physics_interpolation()
 
 
-## light: "g", "a" or "r" for this car's road; returns false when it left the city and should be recycled
+## The road coordinate is the centre of the car, not its bumper.
+func next_junction() -> int:
+	var j := int(floor((s - City.ORG) / City.PITCH)) + (1 if dir > 0 else 0)
+	if dir < 0 and is_equal_approx(fposmod(s - City.ORG, City.PITCH), 0.0):
+		j -= 1
+	return j
+
+
+func junction_key(j: int) -> Vector2i:
+	return Vector2i(j, line) if axis == 0 else Vector2i(line, j)
+
+
+func stop_distance(j: int) -> float:
+	return dir * (City.gl(j) - dir * (City.RH + STOP_OFFSET) - s) - length * 0.5
+
+
+func _claim_junction(key: Vector2i, j: int) -> void:
+	if junction_claim == key:
+		return
+	var route := plan_junction(j)
+	junction_claim = key
+	claim_axis = axis
+	claim_dir = dir
+	claim_straight = not route.is_empty() and route[0] == axis and route[2] == dir
+
+
+## Yellow is a stop signal unless braking before the line is already
+## uncomfortable. A stationary queue must never begin moving on yellow.
+func may_enter(light: String, to_stop: float, grip: float) -> bool:
+	return light == "g" or (light == "a" and speed > 1.0 and to_stop <= speed * speed / (9.0 * grip) + 0.4)
+
+
+static func following_target(gap_: float, grip: float, headway := 1.25) -> float:
+	var clear := maxf(0.0, gap_ - FOLLOW_SPACE)
+	return minf(clear * grip / headway, sqrt(9.0 * grip * clear))
+
+
+## light: state for this approach; returns false when the car leaves the city.
 func tick(dt: float, light: String) -> bool:
 	var grip := clampf(Car.grip_k, 0.7, 1.0)
 	var target := cruise * sqrt(grip)
+	var j := -1
+	var to_stop := INF
+	var stop_limit := INF
+	var approach_key := NO_JUNCTION
+	var permitted := false
 	if not turning:
-		var j := int(floor((s - City.ORG) / City.PITCH)) + (1 if dir > 0 else 0)
-		if dir < 0 and is_equal_approx(fposmod(s - City.ORG, City.PITCH), 0.0):
-			j -= 1
-		var centre := City.gl(j)
-		var s_in := centre - dir * City.RH
-		var stop_at := centre - dir * (City.RH + 4.5)
-		var to_stop := dir * (stop_at - s) - length * 0.5
-		if light != "g" and to_stop > -0.5:
-			if light == "r" or to_stop > 6.0:
-				var distance := maxf(0.0, to_stop)
-				target = minf(target, minf(distance * 1.35, sqrt(6.5 * grip * distance)))
-		if dir * (s - s_in) >= 0.0:
-			if not _begin_turn(j):
-				return false
-	# keep a gap to whatever is ahead
+		j = next_junction()
+		if j < 0 or j > City.NB:
+			return false
+		approach_key = junction_key(j)
+		to_stop = stop_distance(j)
+		var committed := junction_claim == approach_key
+		permitted = committed or (junction_permit and may_enter(light, to_stop, grip))
+		if permitted and not committed and (light == "a" or (speed > 1.0 and to_stop <= speed * speed / (9.0 * grip) + 0.4)):
+			# Commit from the dilemma zone: a new crossing request or a
+			# change of signal must not force a sudden stop at the bumper.
+			_claim_junction(approach_key, j)
+		if not permitted:
+			stop_limit = maxf(0.0, to_stop)
+			target = minf(target, minf(stop_limit * 1.35, sqrt(6.5 * grip * stop_limit)))
+			junction_wait = junction_wait + dt if to_stop < 20.0 else 0.0
+		else:
+			junction_wait = 0.0
+	# Keep a gap to whatever is ahead (including a queue on a green light).
 	if turning and _next[0] != axis:
-		# Peak curvature of a symmetric quadratic corner occurs halfway through.
 		var radius := _p0.distance_to(_p1) * 0.7071
 		target = minf(target, sqrt(4.2 * grip * maxf(radius, 1.0)))
-	var clear := maxf(0.0, gap - 2.5)
-	target = minf(target, clear * grip / 1.25)
+	var clear := maxf(0.0, gap - FOLLOW_SPACE)
+	target = minf(target, following_target(gap, grip))
+	var old_speed := speed
 	var acc := 2.7 * grip if target > speed else 4.5 * grip
 	if clear < speed * speed / (9.0 * grip) or turning:
 		acc = 8.0
 	speed = move_toward(speed, target, acc * dt)
+	# Even a suddenly stopped leader, or a long frame, must not let the
+	# bumper tunnel through it or through a red stop line.
+	var travel := minf(speed * dt, minf(clear, stop_limit))
+	if dt > 0.0:
+		speed = travel / dt
 	stuck = stuck + dt if speed < 0.2 and target < 0.2 else 0.0
-	var step := speed * dt
+	var step := travel
+	if not turning:
+		if permitted and to_stop <= step + 0.001:
+			_claim_junction(approach_key, j)
+		# Split the step exactly at the entry of the curve. Previously we
+		# snapped back to _p0 one tick after the entry, and lost distance.
+		var to_entry := dir * (City.gl(j) - dir * City.RH - s)
+		if permitted and step >= to_entry:
+			s += dir * maxf(0.0, to_entry)
+			step -= maxf(0.0, to_entry)
+			if not _begin_turn(j):
+				return false
+		else:
+			s += dir * step
+			_apply(lane_pos(axis, line, dir, s), fwd_of(axis, dir))
 	if turning:
 		# Integrate distance along the Bezier so the car and its tyres agree.
 		var tangent := (_p1 - _p0).lerp(_p2 - _p1, _t)
@@ -225,35 +311,45 @@ func tick(dt: float, light: String) -> bool:
 			var pos := _p0 * u * u + _p1 * 2.0 * u * _t + _p2 * _t * _t
 			var tan := ((_p1 - _p0) * u + (_p2 - _p1) * _t).normalized()
 			_apply(pos, tan)
-	else:
-		s += dir * step
-		_apply(lane_pos(axis, line, dir, s), fwd_of(axis, dir))
-	if asleep:
-		return true
-	if far_off:
+	if junction_claim != NO_JUNCTION and not turning:
+		var centre := City.gl(junction_claim.x if axis == 0 else junction_claim.y)
+		if dir * (s - centre) - length * 0.5 > City.RH + STOP_OFFSET:
+			junction_claim = NO_JUNCTION
+	if asleep or far_off:
 		return true
 	for w in _wheels:
-		(w as Node3D).rotate_object_local(w.get_meta("axle", Vector3(0, 0, 1)), -step / _wheel_r)
-	var lamp := 3.5 if (target < speed - 0.5 or speed < 0.3) else 0.3 + Car.night_k * 1.4
+		(w as Node3D).rotate_object_local(w.get_meta("axle", Vector3(0, 0, 1)), -travel / _wheel_r)
+	var lamp := 3.5 if (speed < old_speed - 0.01 or speed < 0.3) else 0.3 + Car.night_k * 1.4
 	if absf(lamp - _lamp_was) > 0.02:
 		_lamp_was = lamp
 		Car.set_brake_lamps(self, lamp)
 	return true
 
 
-## at the entry of crossing j: choose where to go and set up the curve through it
-func _begin_turn(j: int) -> bool:
+## All legal exits, weighted toward straight travel.
+func junction_routes(j: int) -> Array:
 	var opts: Array = []
 	if j > 0 and j < City.NB:
 		opts.append([axis, line, dir, 0.6])
-	# right turn keeps traffic on the right; for axis 0 the right side is +z when going +x
 	var right := dir if axis == 0 else -dir
 	for turn in [[right, 0.22], [-right, 0.18]]:
 		var nd: int = turn[0]
 		if line + nd >= 0 and line + nd <= City.NB:
 			opts.append([1 - axis, j, nd, turn[1]])
+	return opts
+
+
+## Choose the route on approach so the controller can see if there is
+## room in its outgoing lane before granting a crossing.
+func plan_junction(j: int) -> Array:
+	var key := junction_key(j)
+	if _planned_key == key:
+		return _planned
+	_planned_key = key
+	_planned = []
+	var opts := junction_routes(j)
 	if opts.is_empty():
-		return false
+		return _planned
 	var total := 0.0
 	for o in opts:
 		total += o[3]
@@ -264,6 +360,14 @@ func _begin_turn(j: int) -> bool:
 		if r <= 0.0:
 			pick = o
 			break
+	_planned = [pick[0], pick[1], pick[2]]
+	return _planned
+
+
+func _begin_turn(j: int) -> bool:
+	var pick := plan_junction(j)
+	if pick.is_empty():
+		return false
 	var cross := City.gl(line)
 	_p0 = lane_pos(axis, line, dir, City.gl(j) - dir * City.RH)
 	_p2 = lane_pos(pick[0], pick[1], pick[2], (City.gl(j) + dir * City.RH) if pick[0] == axis else (cross + pick[2] * City.RH))

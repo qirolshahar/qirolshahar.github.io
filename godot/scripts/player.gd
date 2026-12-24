@@ -37,9 +37,24 @@ var auto_face := 0.0
 var face_lock := false     ## walking by itself but keeping auto_face (stepping back from a swinging door)
 var hold := false:        ## placed by the game (climbing into a seat): no walking, no collisions
 	set(v):
+		if v==hold:return
 		hold = v
 		collision_layer = 0 if v else _layer
 		collision_mask = 0 if v else _mask
+		# Snap the *controller* to rest, not the visible rig. Seat applies
+		# its own pose blend on top, starting in this same render frame.
+		velocity=Vector3.ZERO
+		want=Vector3.ZERO
+		_jump_wait=-1.0
+		_air_t=0.0
+		_pitch=0.0
+		_lean=0.0
+		_yaw_rate=0.0
+		_prev_yaw=yaw
+		_stop_armed=false
+		if loco:loco.stop_motion()
+		if mm:mm.w=0.0
+		if feet:feet.reset()
 var _layer := 1
 var _mask := 1
 
@@ -178,7 +193,7 @@ func _physics_process(dt: float) -> void:
 	if hold:
 		velocity = Vector3.ZERO
 		want = Vector3.ZERO
-		model.rotation.y = yaw
+		model.rotation = Vector3(0.0,yaw,0.0)
 		_pitch = 0.0
 		_yaw_rate=0.0
 		_prev_yaw=yaw
@@ -330,14 +345,23 @@ func _process(dt: float) -> void:
 		return
 	var hv := Vector3(velocity.x, 0, velocity.z)
 	if loco:
-		# while aiming the walk turns into stepping backwards or sideways (the body faces the crosshair)
+		# Facing a door is the same directional stepping problem as aiming.
+		# Use the real backward / sideways capture rather than moonwalking
+		# with a forward clip while our facing is intentionally locked.
 		var side := Vector2.ZERO
-		if aim_lock and hv.length() > 0.3:
+		var anim_speed:=hv.length()
+		if (aim_lock or (auto and face_lock)) and hv.length() > 0.15:
 			var l := Basis(Vector3.UP, -yaw) * hv.normalized()
 			side = Vector2(-l.x, maxf(-l.z, 0.0))
+		elif not hold and not auto and not aim_lock and is_on_floor() and hv.length()<0.65:
+			# While turning almost on the spot, shift the weight with a
+			# small captured side-step instead of spinning two idle feet.
+			var pivot:=smoothstep(1.7,4.8,absf(_yaw_rate))*(1.0-smoothstep(0.18,0.65,hv.length()))
+			anim_speed=maxf(anim_speed,0.68*pivot)
+			side.x=signf(_yaw_rate)*pivot
 		loco.side = loco.side.lerp(side, 1.0 - exp(-8.0 * dt))
 		loco.expression=move_toward(loco.expression,0.0 if hold or aim_lock else 1.0,dt*5.0)
-		loco.tick(dt, hv.length(), is_on_floor(), velocity.y)
+		loco.tick(dt, 0.0 if hold else anim_speed, is_on_floor() or hold, 0.0 if hold else velocity.y)
 		var ground := is_on_floor() and not hold and not aim_lock and loco.air_w < 0.05 \
 			and (loco.land_w < 0.05 or loco.settling) and loco.jump == 0
 		if mm:
@@ -345,7 +369,7 @@ func _process(dt: float) -> void:
 			# Leave a complete braking step before allowing the long idle
 			# take to play without reselection of the same few poses.
 			_still_for=_still_for+dt if ground and hv.length()<0.12 and want.length()<0.1 else 0.0
-			mm.tick(dt, yaw, hv, want, hv.length(), ground and _still_for<0.36 and maxf(hv.length(),want.length())<2.3)
+			mm.tick(dt, yaw, hv, want, hv.length(), ground and not face_lock and absf(loco.side.x)<0.12 and _still_for<0.36 and maxf(hv.length(),want.length())<2.3)
 			_mm_on = mm.w
 		if feet:
 			feet.weight = 1.0 if ground else 0.0

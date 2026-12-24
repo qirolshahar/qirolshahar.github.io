@@ -365,6 +365,25 @@ class Player:
 		idle_t = randf() * float(Loco.clips["Idle"].len)
 		idle_delay=2.8+fmod(s.get_instance_id()%171,7.9)
 
+	## A seated or externally held actor must not inherit a running, jumping,
+	## landing or side-step pose. Keep the idle take's phase (breathing) alive.
+	func stop_motion() -> void:
+		w_move=0.0
+		w_run=0.0
+		sprint=0.0
+		side=Vector2.ZERO
+		jump=0
+		jump_t=0.0
+		air_w=0.0
+		land_t=9.0
+		land_w=0.0
+		land_amt=0.0
+		settling=false
+		attention_time=0.0
+		gesture_weight=0.0
+		_pose(0.0,0.0)
+
+
 	## crouch and push off (the caller lifts the body after `crouch` seconds), or leap straight from a run
 	func start_jump(running: bool) -> void:
 		jump = 3 if running else 1

@@ -12,6 +12,7 @@ const CAR_IDS := ["chevrolet_cobalt_2014", "chevrolet_gentra", "daewoo_nexia_2",
 	"generic_sedan_1991", "generic_sedan_1994", "generic_sedan_1995", "generic_sedan_1998", "generic_sedan_1999",
 	"generic_sedan_2003", "generic_suv_1965", "generic_wagon_1980"]
 const QUALITY_NAMES := ["Past", "O'rta", "Yuqori", "Ultra", "Ultra 4K"]
+const GraphicsPace = preload("res://scripts/graphics_pace.gd")
 
 var city: City
 var hero: Hero
@@ -29,6 +30,8 @@ var menu: Control
 var _sharpen: ColorRect
 var _contact: MeshInstance3D
 var quality := 1
+var preferred_quality := 1
+var adaptive_graphics := true
 var shadows := true          ## sun shadows: on by default, the slow-PC governor turns them off first
 var _fps_acc := 0.0
 var _fps_n := 0
@@ -320,6 +323,7 @@ func _ready() -> void:
 		_respawn("QO'LGA OLINDINGIZ"))
 	police.wasted.connect(func(): _respawn("O'LDINGIZ"))
 	_hud()
+	get_viewport().size_changed.connect(_viewport_resized)
 	_load_settings()
 	_apply_quality()
 	daynight = DayNight.new()
@@ -692,7 +696,7 @@ func _prewarm() -> void:
 	_warming = true
 	if _light():
 		_plain = _software(_gpu)
-		if shadows and _plain and not _shadows_user and not _test_mode:
+		if shadows and _plain and not _shadows_user and not _test_mode and adaptive_graphics:
 			# the processor draws the picture: shadows always turned out too slow there, after every shader had been
 			# made once with them and once more without
 			shadows = false
@@ -784,7 +788,7 @@ func _prewarm() -> void:
 	# OpenGL renderer recompile every material on screen at once, and the picture freezes for seconds.
 	if _light():
 		_fit_picture(FINE.size() - 1)
-	if shadows and _light() and not _shadows_user and not _test_mode:
+	if shadows and _light() and not _shadows_user and not _test_mode and adaptive_graphics:
 		var ms := await _measure_frames(24)
 		print("STARTUP frame %.1f ms with shadows" % ms)
 		if ms > 38.0:
@@ -797,13 +801,15 @@ func _prewarm() -> void:
 		if _plain:
 			_pace_set = true
 		_fit_picture(_rough)
-	if _light() and not _test_mode and not _pace_set:
+	if _light() and not _test_mode and not _pace_set and adaptive_graphics:
 		# the picture size this PC can carry, found while the loading screen still covers it
 		for i in FINE.size():
 			if not _keep_pace(1000.0 / maxf(await _measure_frames(12), 0.1)):
 				break
 	_warming = false
 	_played = true
+	if adaptive_graphics and _light() and not _test_mode and (_plain or _rough > 0 or not shadows):
+		_picture_notice()
 	get_tree().create_timer(20.0, true, false, true).timeout.connect(_boot_done)
 	if _heal_note != "":
 		_note = _heal_note
@@ -1035,23 +1041,18 @@ func _environment() -> void:
 func _apply_quality() -> void:
 	_hitch_q = true
 	var vp := get_viewport()
-	env.ssao_enabled = quality >= 1 and not _light()
-	env.ssil_enabled = quality >= 3
-	env.ssr_enabled = quality >= 2
-	env.ssr_max_steps = 48
-	env.sdfgi_enabled = quality >= 3
+	var full_render := not _light()
+	# Do not briefly enable unavailable effects before turning them off in
+	# Compatibility. That can trigger redundant environment/shader updates.
+	env.ssao_enabled = quality >= 1 and full_render
+	env.ssil_enabled = quality >= 3 and full_render
+	env.ssr_enabled = quality >= 2 and full_render
+	env.sdfgi_enabled = quality >= 3 and full_render
 	env.sdfgi_use_occlusion = true
-	env.volumetric_fog_enabled = quality >= 3
+	env.volumetric_fog_enabled = quality >= 3 and full_render
 	env.volumetric_fog_density = 0.004
 	env.volumetric_fog_length = 180.0
 	env.glow_enabled = quality >= 1 and (daynight == null or daynight.night > 0.02)   # glow belongs to the night
-	if _light():
-		# the OpenGL renderer has no SSAO, SSR, SSIL, SDFGI, volumetric fog or TAA
-		env.ssao_enabled = false
-		env.ssil_enabled = false
-		env.ssr_enabled = false
-		env.sdfgi_enabled = false
-		env.volumetric_fog_enabled = false
 	sun.shadow_enabled = shadows
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [50.0, 65.0, 110.0, 200.0, 280.0][quality]
@@ -1061,11 +1062,12 @@ func _apply_quality() -> void:
 	env.sdfgi_cascades = 6 if quality >= 4 else 4
 	env.ssr_max_steps = 96 if quality >= 4 else 48
 	# screen-space effects: cheap half-size versions below Ultra, the full ones on Ultra 4K
-	RenderingServer.environment_set_ssao_quality(
-		[RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
-		RenderingServer.ENV_SSAO_QUALITY_HIGH, RenderingServer.ENV_SSAO_QUALITY_ULTRA][quality], quality < 3, 0.5, 2, 50.0, 300.0)
-	RenderingServer.environment_set_ssr_roughness_quality(
-		RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_HIGH if quality >= 4 else RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_LOW)
+	if full_render:
+		RenderingServer.environment_set_ssao_quality(
+			[RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
+			RenderingServer.ENV_SSAO_QUALITY_HIGH, RenderingServer.ENV_SSAO_QUALITY_ULTRA][quality], quality < 3, 0.5, 2, 50.0, 300.0)
+		RenderingServer.environment_set_ssr_roughness_quality(
+			RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_HIGH if quality >= 4 else RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_LOW)
 	# a crisp picture: full resolution from "O'rta" up, with multisample anti-aliasing (smooth edges, sharp textures)
 	# in place of TAA and FXAA, which both blur the whole frame; a sharpening pass then restores fine detail
 	vp.use_taa = false
@@ -1083,7 +1085,7 @@ func _apply_quality() -> void:
 		# supersample from a 1080p window. Smaller windows remain bounded at 2x.
 		# Other tiers and the compatibility governor retain their original budgets.
 		var h := float(DisplayServer.window_get_size().y)
-		vp.scaling_3d_scale = clampf(2160.0 / maxf(h, 1.0), 1.0, 2.0)
+		vp.scaling_3d_scale = GraphicsPace.ultra_scale(h)
 	if _sharpen:
 		_sharpen.visible = true
 		(_sharpen.material as ShaderMaterial).set_shader_parameter("amount", [0.42, 0.32, 0.29, 0.25, 0.22][quality])
@@ -1102,6 +1104,7 @@ func _load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
 		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, QUALITY_NAMES.size() - 1)
+		adaptive_graphics = bool(cf.get_value("gfx2", "automatic", true))
 		shadows = bool(cf.get_value("gfx2", "shadows", true))
 		_shadows_user = bool(cf.get_value("gfx2", "shadows_user", false))
 		# the sunny look (v30) relies on shadows: switch them on once for settings saved before it
@@ -1115,6 +1118,7 @@ func _load_settings() -> void:
 		if sc.load("user://safe.cfg") == OK and String(sc.get_value("safe", "pending", "")) == "lite":
 			quality = 0
 			shadows = false
+			adaptive_graphics = true
 			_shadows_user = false
 			sc.set_value("safe", "pending", "")
 			sc.set_value("safe", "lite_done", true)
@@ -1122,12 +1126,14 @@ func _load_settings() -> void:
 		var fs := bool(cf.get_value("gfx", "fullscreen", false))
 		if fs:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	preferred_quality = quality
 
 
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.load("user://settings.cfg")
-	cf.set_value("gfx2", "quality", quality)
+	cf.set_value("gfx2", "quality", preferred_quality)
+	cf.set_value("gfx2", "automatic", adaptive_graphics)
 	cf.set_value("gfx2", "shadows", shadows)
 	cf.set_value("gfx2", "look", 1)
 	cf.set_value("gfx2", "shadows_user", _shadows_user)
@@ -1246,6 +1252,7 @@ func _seat_in(c: Car) -> void:
 	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hero.visible = true
 	hero.auto = false
+	hero.face_lock = false
 	hero.hold = true
 	hero.velocity = Vector3.ZERO
 	hero.yaw = car.global_rotation.y
@@ -1255,10 +1262,13 @@ func _seat_in(c: Car) -> void:
 	seat.yaw_k = 1.0
 	seat.wheel = 1.0
 	seat.duck = 0.0
+	seat.exterior_reach=0.0
 	seat.hand_r_w = 0.0
 	seat.hand_l_w = 0.0
 	seat.leg_in = [1.0, 1.0]
 	seat.legs_out = false
+	seat.outside_targets.clear()
+	seat.outside_w=1.0
 	seat.roll = 0.0
 	arsenal.stow(true)
 	_car_cam_yaw = car.rotation.y
@@ -1320,7 +1330,7 @@ static func seat_point(c: Car) -> Vector3:
 ## where the hero stands beside the car, in the car's frame: k = 0 at the handle, 1 behind the swung-open door
 static func _stand_local(c: Car, k: float) -> Vector3:
 	var hp := Seat.hip_local(c)
-	var at_handle := Vector3(c.side * (c.half_width + 0.42), c.floor_y, (c._hinge.z - c._door_len * 0.98) if c._door else hp.z - 0.35)
+	var at_handle := Vector3(c.side * maxf(Seat.door_out(c)+0.39,c.half_width+0.32), c.floor_y, (c._hinge.z - c._door_len * 0.98) if c._door else hp.z - 0.35)
 	var behind := Vector3(c.side * (c.half_width + 0.55), c.floor_y, (c._hinge.z - c._door_len * 1.22) if c._door else hp.z - 0.6)
 	return at_handle.lerp(behind, k)
 
@@ -1333,12 +1343,57 @@ static func _gap_local(c: Car) -> Vector3:
 
 ## from the seat, the hand beside the door reaches for its inside
 func _door_hand(c: Car, k: float) -> void:
+	if not c._door:
+		seat.hand_l_w=0.0
+		seat.hand_r_w=0.0
+		return
 	if c.side > 0.0:
 		seat.hand_l = Seat.inner_handle_world(c)
 		seat.hand_l_w = k
 	else:
 		seat.hand_r = Seat.inner_handle_world(c)
 		seat.hand_r_w = k
+
+
+## Face the door and use the hand nearest its handle; don't cross the
+## body with the opposite arm on left- and right-hand drive vehicles.
+func _outside_door_hand(c:Car,k:float)->void:
+	seat.hand_l_w=0.0
+	seat.hand_r_w=0.0
+	if not c._door:return
+	var target:=Seat.handle_world(c)
+	if not _entry.has("reach_left"):
+		var left:=c.side>0.0
+		if hero.skel:
+			var li:=hero.skel.find_bone("LeftArm")
+			var ri:=hero.skel.find_bone("RightArm")
+			if li>=0 and ri>=0:
+				left=(hero.skel.global_transform*hero.skel.get_bone_global_pose(li).origin).distance_squared_to(target)<(hero.skel.global_transform*hero.skel.get_bone_global_pose(ri).origin).distance_squared_to(target)
+		_entry.reach_left=left
+	if _entry.reach_left:
+		seat.hand_l=target
+		seat.hand_l_w=k
+	else:
+		seat.hand_r=target
+		seat.hand_r_w=k
+
+
+## Underfoot ground beside the car (curbs and slopes aren't necessarily
+## level with the middle of its suspension). Keep the origin just clear
+## of a valid standing surface; never project the actor onto the car.
+func _door_ground(c:Car,p:Vector3)->Vector3:
+	var query:=PhysicsRayQueryParameters3D.create(p+Vector3.UP*0.55,p-Vector3.UP*0.8,hero._mask,[hero.get_rid(),c.get_rid()])
+	var hit:=get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty() and (hit.normal as Vector3).y>0.55:
+		p.y=(hit.position as Vector3).y+0.018
+	return p
+
+
+## World-space ankle at the side of the opening, facing the vehicle's
+## heading. A tiny clearance gives the sole room on sloped pavement.
+func _door_ankle(c:Car,foot:Vector3,i:int)->Vector3:
+	var lateral:=c.global_basis.x.normalized()
+	return _door_ground(c,foot+lateral*(0.11 if i==0 else -0.11))+Vector3.UP*0.092
 
 
 static func _smooth(a: float, b: float, x: float) -> float:
@@ -1361,6 +1416,11 @@ func _tick_entry(dt: float) -> void:
 		if _entry.phase == "walk":
 			hero.auto_to = door if hero.global_position.distance_to(door) < 2.0 else hero.auto_to
 		hero.auto_face = atan2(inward.x, inward.z)
+		if _entry.phase!="walk":
+			var to_handle:=Seat.handle_world(c)-hero.global_position
+			to_handle.y=0
+			if to_handle.length()>0.35:
+				hero.auto_face=atan2(to_handle.x,to_handle.z)
 	match _entry.phase:
 		"walk":
 			var to := door - hero.global_position
@@ -1383,10 +1443,10 @@ func _tick_entry(dt: float) -> void:
 				seat.yaw_k = 0.0
 				seat.wheel = 0.0
 		"reach":
-			# the right hand goes to the handle
-			seat.hand_r = Seat.handle_world(c)
-			seat.hand_r_w = _smooth(0.0, 0.3, _entry.t)
-			if _entry.t > 0.3:
+			# the nearer hand goes to the handle
+			seat.exterior_reach=_smooth(0.04,0.4,_entry.t) if c._door else 0.0
+			_outside_door_hand(c,_smooth(0.12,0.48,_entry.t))
+			if _entry.t > 0.53:
 				_entry.phase = "open"
 				_entry.t = 0.0
 				c.set_door(true)
@@ -1396,11 +1456,14 @@ func _tick_entry(dt: float) -> void:
 					(c.driver as JackedDriver).eject()
 		"open":
 			# the hand pulls the door round and the hero steps back behind it; let go once it is wide
-			seat.hand_r = Seat.handle_world(c)
-			seat.hand_r_w = 1.0 - _smooth(0.6, 0.9, c.door_open)
-			hero.auto_to = cxf * _stand_local(c, _smooth(0.0, 0.85, c.door_open))
+			var opening:=c.door_open if c._door else 1.0
+			# Initial pull unlatches the door; let its swing finish
+			# without forcing the arm to follow past its actual reach.
+			_outside_door_hand(c,1.0-_smooth(0.31,0.56,opening))
+			seat.exterior_reach=1.0-_smooth(0.33,0.72,opening)
+			hero.auto_to = cxf * _stand_local(c, _smooth(0.0, 0.85, opening))
 			# a car from the traffic: once the door is open, the driver is hauled out (and the hero steps back with them)
-			if _entry.jack and not _entry.get("pulled", false) and c.door_open > 0.6:
+			if _entry.jack and not _entry.get("pulled", false) and opening > 0.6:
 				_entry.pulled = true
 				_entry.pull_t = _entry.t
 				_spawn_driver(c, true)
@@ -1409,15 +1472,26 @@ func _tick_entry(dt: float) -> void:
 			if _entry.jack and _entry.get("pulled", false):
 				var pk := clampf((_entry.t - float(_entry.pull_t)) / 0.55, 0.0, 1.0)
 				hero.auto_to += -inward.normalized() * sin(pk * PI) * 0.6
-			if _entry.t > (1.35 if _entry.jack else 0.55) and c.door_open > 0.85 and (not _entry.jack or _entry.get("pulled", false)):
+			if _entry.t > (1.35 if _entry.jack else 0.55) and opening > 0.85 and (not _entry.jack or _entry.get("pulled", false)):
 				_entry.phase = "in"
 				_entry.t = 0.0
 				_entry.from = cxf.affine_inverse() * hero.global_position
 				_entry.yaw0 = hero.yaw
+				# Preserve actual last planted ankles as the body starts a
+				# separate step to the opening. Coordinates follow the car.
+				var inv:=cxf.affine_inverse()
+				var initial_feet: Array[Vector3]=[]
+				for n in ["LeftFoot","RightFoot"]:
+					var bi:=hero.skel.find_bone(n) if hero.skel else -1
+					var offset:=Vector3(cos(hero.yaw),0,-sin(hero.yaw))*(0.11 if n=="LeftFoot" else -0.11)
+					var ankle:=hero.skel.global_transform*hero.skel.get_bone_global_pose(bi).origin if bi>=0 else hero.global_position+offset+Vector3.UP*0.09
+					initial_feet.append(inv*ankle)
+				_entry.feet=initial_feet
 				hero.auto = false
 				hero.face_lock = false
 				hero.hold = true
-				seat.hand_r_w = 0.0
+				seat.exterior_reach=0.0
+				_outside_door_hand(c,0.0)
 		"in":
 			# like a person gets into a car: step into the gap facing forward, lift the right leg in over the sill,
 			# lower in sideways onto the seat with the head ducked under the frame, then lift the left leg in after it
@@ -1427,18 +1501,27 @@ func _tick_entry(dt: float) -> void:
 			var gap := _gap_local(c)
 			var near := 1 if c.side > 0.0 else 0        # the leg on the car's side goes in first
 			var base_l := from.lerp(gap + Vector3(0.1 * c.side, 0, 0), _smooth(0.0, 0.25, k))
-			seat.base = cxf * base_l
+			seat.base = _door_ground(c,cxf * base_l)
 			hero.global_position = seat.base
 			hero.yaw = _entry.yaw0
-			seat.foot_out = cxf * (gap + Vector3(0.14 * c.side, 0.08, 0.0))
-			seat.legs_out = k > 0.12
+			seat.foot_out = cxf*(gap+Vector3(0.14*c.side,0.0,0.0))
+			seat.legs_out = true
+			seat.outside_w=1.0
+			seat.outside_targets.clear()
+			for i in 2:
+				var moved:=_smooth(0.01,0.21,k) if i==near else _smooth(0.19,0.43,k)
+				var planted:Vector3=cxf*_entry.feet[i]
+				var goal:=_door_ankle(c,seat.foot_out,i)
+				seat.outside_targets.append(planted.lerp(goal,moved)+Vector3.UP*sin(moved*PI)*0.075)
 			seat.yaw_k = _smooth(0.0, 0.25, k)
-			seat.leg_in[near] = _smooth(0.2, 0.45, k)
-			seat.sit = _smooth(0.3, 0.8, k)
-			seat.place = _smooth(0.38, 0.85, k)
-			seat.roll = c.side * sin(_smooth(0.3, 0.9, k) * PI) * 0.4
-			seat.duck = sin(_smooth(0.28, 0.92, k) * PI) * 0.85
-			seat.leg_in[1 - near] = _smooth(0.72, 0.97, k)
+			seat.leg_in[near] = _smooth(0.21, 0.46, k)
+			seat.sit = _smooth(0.28, 0.8, k)
+			seat.place = _smooth(0.39, 0.86, k)
+			seat.roll = c.side * sin(_smooth(0.3, 0.9, k) * PI) * 0.33
+			# Duck before crossing the door frame, and only straighten
+			# once the pelvis and second leg are inside the cabin.
+			seat.duck = _smooth(0.16,0.43,k)*(1.0-_smooth(0.78,0.99,k))
+			seat.leg_in[1 - near] = _smooth(0.65, 0.96, k)
 			if k >= 1.0:
 				# seated: the car is the player's now, the left hand pulls the door shut, then goes to the wheel
 				_entry.phase = "shut"
@@ -1465,11 +1548,11 @@ func _tick_entry(dt: float) -> void:
 ## E in a slow car: the left hand opens the door, the legs swing out, the hero stands up beside it and the door
 ## shuts behind
 var _exit := {}
-const ENTRY_PACE := 1.6   ## getting in and out runs this much faster than the poses were timed at
+const ENTRY_PACE := 1.25  ## quick but deliberate: one distinct planted step per leg
 
 
 func _begin_exit() -> void:
-	if not _exit.is_empty() or car.linear_velocity.length() > 6.0:
+	if not _exit.is_empty() or car.linear_velocity.length() > 2.0:
 		return
 	if not _entry.is_empty():
 		_entry = {}
@@ -1496,7 +1579,7 @@ func _tick_exit(dt: float) -> void:
 			if _exit.t > 0.3 and c.door_want < 0.5:
 				c.set_door(true)
 				_play("door_open", c.global_position)
-			if _exit.t > 0.3 and c.door_open > 0.7:
+			if _exit.t > 0.3 and (c.door_open > 0.7 or not c._door):
 				_exit.phase = "out"
 				_exit.t = 0.0
 				# from here the base is outside the door: the hips lift off the seat towards it
@@ -1511,20 +1594,27 @@ func _tick_exit(dt: float) -> void:
 			var gap := _gap_local(c)
 			var near := 1 if c.side > 0.0 else 0
 			var out_l := (gap + Vector3(0.1 * c.side, 0, 0)).lerp(_stand_local(c, 1.0), _smooth(0.78, 1.0, k))
-			seat.base = cxf * out_l
+			seat.base = _door_ground(c,cxf*out_l)
 			hero.global_position = seat.base
-			seat.foot_out = cxf * (gap + Vector3(0.14 * c.side, 0.08, 0.0))
-			seat.legs_out = k < 0.8
+			seat.foot_out = cxf*(gap+Vector3(0.14*c.side,0.0,0.0))
+			seat.legs_out = true
+			seat.outside_w=1.0-_smooth(0.89,1.0,k)
+			seat.outside_targets.clear()
+			for i in 2:
+				var moved:=_smooth(0.74,0.9,k) if i==1-near else _smooth(0.82,0.98,k)
+				var from:=_door_ankle(c,seat.foot_out,i)
+				var goal:=_door_ankle(c,cxf*_stand_local(c,1.0),i)
+				seat.outside_targets.append(from.lerp(goal,moved)+Vector3.UP*sin(moved*PI)*0.075)
 			seat.yaw_k = 1.0
-			seat.leg_in[1 - near] = 1.0 - _smooth(0.0, 0.25, k)
-			seat.place = 1.0 - _smooth(0.18, 0.6, k)
-			seat.sit = 1.0 - _smooth(0.22, 0.7, k)
-			seat.roll = c.side * sin(_smooth(0.15, 0.7, k) * PI) * 0.35
-			seat.duck = sin(_smooth(0.12, 0.72, k) * PI) * 0.85
-			seat.leg_in[near] = 1.0 - _smooth(0.5, 0.75, k)
+			seat.leg_in[1 - near] = 1.0 - _smooth(0.06, 0.32, k)
+			seat.place = 1.0 - _smooth(0.23, 0.64, k)
+			seat.sit = 1.0 - _smooth(0.28, 0.75, k)
+			seat.roll = c.side * sin(_smooth(0.15, 0.7, k) * PI) * 0.28
+			seat.duck = _smooth(0.0,0.23,k)*(1.0-_smooth(0.64,0.84,k))
+			seat.leg_in[near] = 1.0 - _smooth(0.48, 0.79, k)
 			if k >= 1.0:
 				_stand_up()
-				hero.global_position = cxf * _stand_local(c, 1.0) + Vector3(0, 0.15, 0)
+				hero.global_position = _door_ground(c,cxf*_stand_local(c,1.0))
 				hero.reset_physics_interpolation()
 				hero.velocity = Vector3.ZERO
 				cam_yaw = cy + PI
@@ -1559,9 +1649,13 @@ func _leave_car(pushed: float) -> void:
 
 ## a sound a moment from now, where the car is then (a door that is still swinging shut)
 func _play_later(n: String, c: Node3D, after: float) -> void:
+	# Cars can be recycled before a delayed door sound fires. Keep a weak
+	# reference rather than capturing a node the timer may outlive.
+	var ref:WeakRef=weakref(c)
 	get_tree().create_timer(after, false).timeout.connect(func():
-		if is_instance_valid(c):
-			_play(n, c.global_position))
+		var target:=ref.get_ref() as Node3D
+		if is_instance_valid(target):
+			_play(n, target.global_position))
 
 
 func _spawn_driver(c: Car, drag := false) -> void:
@@ -1891,7 +1985,8 @@ func _physics_process(dt: float) -> void:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
 		var st := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
 		car.tune = engine_level
-		if arrested:
+		if arrested or _entry.get("phase","")=="shut":
+			# Player has sat down, but is still pulling the door shut.
 			car.drive(dt, 0.0, 0.0, true)
 		else:
 			car.drive(dt, th, st, Input.is_action_pressed("handbrake"))
@@ -2186,7 +2281,7 @@ func _process(dt: float) -> void:
 			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD  Yurish    Shift  Yugurish    N  Yomg‘irli tun    Esc  Menyu")
 	if photo_lens==2:_sync_focus()
 	if show_fps:
-		hud_fps.text = "%d FPS" % Engine.get_frames_per_second()
+		hud_fps.text = "%d FPS · %d%% 3D" % [Engine.get_frames_per_second(), roundi(get_viewport().scaling_3d_scale * 100.0)]
 	_p_speed.visible = car != null
 	_p_ammo.visible = car == null and hud_ammo.text != ""
 	# the key hints: shown when they change, then they fade away
@@ -2574,7 +2669,7 @@ func _hud() -> void:
 	# frame rate: off unless F3 turns it on
 	hud_fps = Hud.label(13, Hud.MUTED, 3)
 	hud_fps.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	hud_fps.position = Vector2(-90, 2)
+	hud_fps.position = Vector2(-176, 2)
 	hud_fps.visible = show_fps
 	layer.add_child(hud_fps)
 	menu = PanelContainer.new()
@@ -2616,13 +2711,23 @@ func _hud() -> void:
 		b.toggle_mode = true
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
+			# Choosing a preset explicitly locks it for this session and future launches.
+			# Enable automatic adjustment below if you prefer the FPS governor.
 			quality = i
-			if not _plain:
-				_rough = 0          # a choice made by hand gets the full-size picture and is judged afresh
-				_pace_set = false
-			_pace_was = 0.0
+			preferred_quality = i
+			adaptive_graphics = false
+			_reset_picture_governor()
 			_apply_quality())
 		row.add_child(b)
+	var auto_graphics := CheckButton.new()
+	auto_graphics.name = "AG"
+	auto_graphics.text = "Avtomatik grafika moslashuvi"
+	auto_graphics.toggled.connect(func(on: bool):
+		adaptive_graphics = on
+		quality = preferred_quality
+		_reset_picture_governor()
+		_apply_quality())
+	box.add_child(auto_graphics)
 	var sh := CheckButton.new()
 	sh.name = "SH"
 	sh.text = "Soyalar"
@@ -2741,7 +2846,10 @@ func _refresh_menu() -> void:
 			(row.get_child(i) as Button).button_pressed = i == quality
 	var ql := menu.find_child("QL", true, false) as Label
 	if ql:
-		ql.text = "Grafika: " + QUALITY_NAMES[quality]
+		ql.text = "Grafika: " + QUALITY_NAMES[quality] + (" · avtomatik" if adaptive_graphics else " · belgilangan")
+	var ag := menu.find_child("AG", true, false) as CheckButton
+	if ag:
+		ag.set_pressed_no_signal(adaptive_graphics)
 	var sh := menu.find_child("SH", true, false) as CheckButton
 	if sh:
 		sh.set_pressed_no_signal(shadows)
@@ -2756,6 +2864,21 @@ func _refresh_menu() -> void:
 	if wrow:
 		for i in wrow.get_child_count():
 			(wrow.get_child(i) as Button).button_pressed = i == weather_mode
+	_picture_line()
+	if menu.visible: _fit_menu()
+
+
+func _viewport_resized() -> void:
+	# Retarget only the full-renderer supersample. Avoid a shader rebuild
+	# or settings rewrite on every intermediate size while dragging a window.
+	if quality == 4 and not _light():
+		var vp := get_viewport()
+		var scale := GraphicsPace.ultra_scale(float(DisplayServer.window_get_size().y))
+		if not is_equal_approx(vp.scaling_3d_scale, scale):
+			vp.scaling_3d_scale = scale
+	if is_instance_valid(menu) and menu.visible:
+		_picture_line()
+		_fit_menu()
 
 
 ## what this PC draws, in one line of the menu: a photograph of it says why the picture looks as it does
@@ -2769,6 +2892,8 @@ func _picture_line() -> void:
 		px = Vector2((vp as Window).size) * vp.scaling_3d_scale
 	rl.text = "%s\nRasm: %d×%d (%d%%, %dx)  ·  %d kadr/s\n%s" % [rl.get_meta("name"), roundi(px.x), roundi(px.y),
 			roundi(vp.scaling_3d_scale * 100.0), 1 << int(vp.msaa_3d), roundi(Engine.get_frames_per_second()), RenderingServer.get_video_adapter_name()]
+	if quality == 4 and (px.x < 3840.0 or px.y < 2160.0):
+		rl.text += "\nUHD 4K uchun 3840×2160 render kerak."
 
 
 ## the whole menu on the screen: on a laptop's low screen its last buttons were below the edge, there it is drawn smaller
@@ -5683,27 +5808,44 @@ func _measure() -> void:
 	tree.quit()
 
 
-## If the PC cannot keep up, step the graphics down by itself: shadows first, then one quality level at a time.
+## A new user choice gets a clean measurement window and picture.
+func _reset_picture_governor() -> void:
+	_fps_t = 0.0
+	_fps_acc = 0.0
+	_fps_n = 0
+	_rough = 0
+	_pace_was = 0.0
+	_pace_from = 0
+	_pace_set = _plain
+	_back_t = 0
+	_back_left = 3
+	_gov_hold = 15.0
+
+
+## In automatic mode: adapt a slow PC and display every adjustment.
 func _governor(dt: float) -> void:
 	_note_t -= dt
 	if _note_t > 0.0:
 		hud_hint.text = _note
-	if _test_mode or _warming:
+		# The normal control hint may have faded out; the adjustment itself
+		# must always be visible, not only written to the console.
+		if _p_hint:
+			_p_hint.visible = true
+			_p_hint.modulate.a = clampf(_note_t, 0.0, 1.0)
+	if not adaptive_graphics or _test_mode or _warming:
 		return
 	if _gov_hold > 0.0:
 		_gov_hold -= dt
 		return
-	_fps_t += dt
+	var sample := GraphicsPace.sample_time(dt)
+	_fps_t += sample
 	if _fps_t < 0.0:
 		return
-	# a single long frame is a one-off (a shader or a model seen for the first time), not a slow PC
-	if dt > 0.2:
-		return
-	_fps_acc += 1.0 / maxf(dt, 0.001)
+	_fps_acc += sample
 	_fps_n += 1
-	if _fps_t < 5.0:
+	if _fps_t < GraphicsPace.WINDOW:
 		return
-	var avg := _fps_acc / maxf(_fps_n, 1)
+	var avg := GraphicsPace.rate(_fps_n, _fps_acc)
 	_fps_t = 0.0
 	_fps_acc = 0.0
 	_fps_n = 0
@@ -5711,14 +5853,15 @@ func _governor(dt: float) -> void:
 		return
 	if avg >= 26.0 and not (OS.get_cmdline_user_args().has("--govtest") and _note_t <= 0.0 and quality > 0):
 		return
-	# each change recompiles the materials on screen, so it is done behind a short notice, with the camera turned
-	# round once so nothing is left to compile in play, and the governor then waits before judging again
+	# The user selected automatic adaptation, and is told every adjustment.
+	# preferred_quality stays on disk, so a busy session cannot permanently
+	# turn an Ultra preset into Past for the next launch.
 	if shadows and not _shadows_user:
 		shadows = false
 		_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
 	elif quality > 0:
 		quality -= 1
-		_note = "Kompyuter sekin: grafika \"" + QUALITY_NAMES[quality] + "\" darajasiga tushirildi"
+		_note = "Kompyuter sekin: grafika %s darajasiga tushirildi" % QUALITY_NAMES[quality]
 	else:
 		return
 	_note_t = 5.0
@@ -5747,6 +5890,7 @@ func _keep_pace(avg: float) -> bool:
 		return false
 	_rough = to
 	_fit_picture(_rough)
+	_picture_notice()
 	_gov_hold = 1.0
 	print("GOVERNOR picture %d%% samples=%d at %.0f fps" % [roundi(FINE[_rough][0] * 100.0), 1 << int(FINE[_rough][1]), avg])
 	return true
@@ -5772,17 +5916,28 @@ func _pace_back(avg: float) -> bool:
 	_pace_set = false
 	_pace_was = 0.0
 	_fit_picture(_rough)
+	_picture_notice()
 	_gov_hold = 1.0
 	print("GOVERNOR picture back to %d%% samples=%d at %.0f fps" % [roundi(FINE[_rough][0] * 100.0), 1 << int(FINE[_rough][1]), avg])
 	return true
 
 
-## step -1: the settled one, or behind a loading cover a small plain picture. Shaders compile the same for it, and
-## the loading is over sooner.
+## Report dynamic resolution and anti-aliasing where the player can see them.
+func _picture_notice() -> void:
+	if not _warming:
+		_note = "Avtomatik grafika · " + GraphicsPace.label(get_viewport().scaling_3d_scale, get_viewport().msaa_3d) + " (Esc: boshqarish)"
+		_note_t = 5.0
+		if menu and menu.visible:
+			_refresh_menu()
+
+
+## step -1: the settled one, or behind a loading cover a small plain picture.
 func _fit_picture(step := -1) -> void:
 	var vp := get_viewport()
 	var cover := step < 0 and _warming
 	var fine: Array = PLAIN if _plain else FINE[_rough if step < 0 else step]
+	if not adaptive_graphics:
+		fine = GraphicsPace.fixed_compatibility(quality, _plain)
 	vp.scaling_3d_scale = 0.5 if cover else fine[0]
 	if cover or not fine[1]:
 		vp.msaa_3d = Viewport.MSAA_DISABLED
@@ -5958,9 +6113,12 @@ func _pick_renderer() -> bool:
 	if pick[0] == "gl_compatibility" and (first or want == "forward_plus"):
 		# the light renderer chosen for this PC, or forced on it: keep the city light enough for built-in graphics
 		cf.load("user://settings.cfg")
-		cf.set_value("gfx2", "quality", 0 if first else mini(int(cf.get_value("gfx2", "quality", 1)), 1))
-		if not first:
-			cf.set_value("gfx2", "shadows", false)
+		if first or bool(cf.get_value("gfx2", "automatic", true)):
+			cf.set_value("gfx2", "quality", 0 if first else mini(int(cf.get_value("gfx2", "quality", 1)), 1))
+			if not first:
+				cf.set_value("gfx2", "shadows", false)
+		# A locked preset keeps its compatibility-mode detail; renderer
+		# fallback is required by hardware, not an invisible quality choice.
 		cf.save("user://settings.cfg")
 	want = pick[0]
 	want_drv = pick[1]

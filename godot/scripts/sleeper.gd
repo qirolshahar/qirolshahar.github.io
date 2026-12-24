@@ -28,10 +28,12 @@ static func reach(g: GeometryInstance3D, k: float) -> float:
 
 ## everything under a node is given an end by its size (one that is already nearer stays)
 static func tiny(under: Node, k := TINY, least := 30.0) -> int:
+	# A managed batch has paired near/far ranges and a preset-specific limit.
+	# Overriding one of these would cause gaps or reset quality on one side.
 	var n := 0
 	for ch in under.find_children("*", "GeometryInstance3D", true, false):
 		var g := ch as GeometryInstance3D
-		if not (g is MeshInstance3D or g is MultiMeshInstance3D or g is Label3D) or g.has_meta("keep"):
+		if not (g is MeshInstance3D or g is MultiMeshInstance3D or g is Label3D) or g.has_meta("keep") or g.has_meta("managed_lod"):
 			continue
 		if g is MultiMeshInstance3D and ((g as MultiMeshInstance3D).multimesh == null or (g as MultiMeshInstance3D).multimesh.use_custom_data):
 			continue                        # the houses: seen from the hills
