@@ -69,6 +69,12 @@ const REAL_FACADES := {
 	"p_uz0": "ClassicSmall", "p_uz1": "ResidentialDouble",
 	"p_rs1": "ClassicSmall", "p_lf0": "ResidentialLarge", "p_lf1": "ResidentialLarge"
 }
+# Three existing full, imported PBR facade modules. Whole-lot selection
+# changes the architecture without moving a lot, window grid, or shop.
+const FACADE_FORMS := ["ClassicSmall", "ResidentialDouble", "ResidentialLarge"]
+# Cream limestone, cooler grey plaster, warm sand render. These quiet,
+# locally familiar tones vary an entire lot, not a random patchwork of bays.
+const FACADE_TONES := [Color("fff3df"), Color("ced9da"), Color("e3c7a5")]
 var _actual_facades := {}
 var _ceramic_pier: Mesh
 # Atlas types retain their retail category, now with clear local Uzbek 3D names.
@@ -265,10 +271,18 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 	var dh := lv.y - lv.x
 	base.y += lv.y   # the ground floor stands on the high side of its ground, a plinth fills down to the low side
 	var chunk := _chunk(base, 2)
+	var form := _facade_form(base)
 	var trim_col := _muted(_lin(ph.trim[rng.randi() % ph.trim.size()]), 0.15, 0.95)
 	var tint := rng.randf_range(0.9, 1.04)
-	# the mass wears the photo (role 0.2); a tint near white varies neighbouring blocks of the same photo
-	_wall(sname, chunk, base, Vector3(W, H, D), Color(tint, tint, tint * rng.randf_range(0.97, 1.02), 0.2))
+	# The same mild palette shift also reaches the cheap photo-wall fallback
+	# (role 0.2), so the style stays recognizable beyond the model range.
+	var mass_col := Color(tint,tint,tint*rng.randf_range(0.97,1.02),0.2)
+	if REAL_FACADES.has(sname) and not sname in ["p_lf0","p_lf1"]:
+		var tone:Color=Color.WHITE.lerp(FACADE_TONES[form],0.52)
+		mass_col.r*=tone.r
+		mass_col.g*=tone.g
+		mass_col.b*=tone.b
+	_wall(sname, chunk, base, Vector3(W,H,D),mass_col)
 	_wall(sname, chunk, base - Vector3(0, dh + 0.25, 0), Vector3(W + 0.16, dh + 0.6, D + 0.16), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 	_wall(sname, chunk, base + Vector3(0, gh - 0.45, 0), Vector3(W + 0.24, 0.45, D + 0.24), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
 	_wall(sname, chunk, base + Vector3(0, H, 0), Vector3(W + 0.4, 0.3, D + 0.4), Color(trim_col.r, trim_col.g, trim_col.b, 0.5))
@@ -329,7 +343,7 @@ func _photo_building(x0: float, z0: float, x1: float, z1: float, zone: String, s
 				for k in floors:
 					var fit := Transform3D(basis, at + Vector3.UP * (gh + k * fh))
 					var room := float(absi(hash(Vector3i(roundi(at.x), k, roundi(at.z)))) % 100) / 100.0
-					_mod(sname, "facade", mchunk, fit, Color(room, 0, 0, 0))
+					_mod(sname, "facade_%d" % form, mchunk, fit, Color(room, 0, 0, 0))
 					# Modern Uzbek interpretation: vertical glazed geometric ceramic bands on
 					# selected bay piers, not a pasted image on each wall. Avoid the corner bays.
 					if i>0 and ((sname=="p_uz1" and i%2==1) or (sname=="p_uz0" and i%3==1)):
@@ -389,8 +403,9 @@ func flush(building_range: float) -> void:
 		var module := String(key).get_slice("|", 1)
 		var range_end := DETAIL_RANGE if module != "shop" else DETAIL_RANGE * 1.3
 		var real: Dictionary = _real_window(sname) if module == "window" and sname in ["modern", "classic", "brick", "fins"] else {}
-		if module == "facade" or module == "ceramic":
-			real = _real_facade(sname) if module == "facade" else _real_ceramic(sname)
+		if module.begins_with("facade") or module == "ceramic":
+			var form := int(module.get_slice("_",1)) if module.contains("_") else -1
+			real = _real_facade(sname,form) if module.begins_with("facade") else _real_ceramic(sname)
 			if real.is_empty():
 				continue # source unavailable: original facade remains complete
 		if not real.is_empty():
@@ -578,16 +593,29 @@ func _brick_cornice() -> StandardMaterial3D:
 
 ## Genuine complete source facade bay: original wall cutout, fitted window and cornice.
 ## Each bay covers the entire existing storey (not a picture or added decorative rectangle).
-func _real_facade(sname: String) -> Dictionary:
-	if _actual_facades.has(sname):
-		return _actual_facades[sname]
+## Stable city lot grid, with no extra RNG draws. Neighboring residential
+## lots (the city's 2x2 layout, including across a road) select distinct
+## designs. The existing small placement jitter cannot cross the half block.
+static func _facade_form(base: Vector3) -> int:
+	var p := Vector2(base.x-City.ORG,base.z-City.ORG)/City.PITCH
+	var lot := Vector2i(floori(p.x*2.0),floori(p.y*2.0))
+	return posmod(lot.x+lot.y*2, FACADE_FORMS.size())
+
+## Existing style selects the masonry palette, form selects the real architecture.
+## A finite catalogue (up to three shared meshes per existing material style).
+func _real_facade(sname: String, form := -1) -> Dictionary:
 	if not REAL_FACADES.has(sname):
 		return {}
+	var resolved := FACADE_FORMS.find(REAL_FACADES[sname]) if form < 0 else clampi(form,0,FACADE_FORMS.size()-1)
+	var cache_key := "%s|%d" % [sname,resolved]
+	if _actual_facades.has(cache_key):
+		return _actual_facades[cache_key]
 	var scene := load("res://assets/buildings/real_apartment_facades.glb") as PackedScene
 	if not scene:
 		return {}
 	var holder := scene.instantiate() as Node3D
-	var model := holder.get_node_or_null(REAL_FACADES[sname]) as MeshInstance3D
+	var wanted: String = FACADE_FORMS[resolved]
+	var model := holder.get_node_or_null(wanted) as MeshInstance3D
 	if not model:
 		holder.free()
 		return {}
@@ -618,11 +646,11 @@ func _real_facade(sname: String) -> Dictionary:
 			stucco.set_shader_parameter("wall_n", src.normal_texture)
 			stucco.set_shader_parameter("wall_r", src.roughness_texture)
 			var tones := {"p_uz0":Color("f5ead4"),"p_uz1":Color("d8e1df"),"p_rs1":Color("e1c7a6"),"p_lf0":Color("ced4da"),"p_lf1":Color("e8e1d2")}
-			stucco.set_shader_parameter("tint",tones[sname])
+			stucco.set_shader_parameter("tint",(tones[sname] as Color).lerp(FACADE_TONES[resolved],0.60))
 			source.surface_set_material(i,stucco)
 	holder.free()
 	var fitted := {"mesh": source, "adjust": Transform3D(Basis.from_scale(scl),shift)}
-	_actual_facades[sname] = fitted
+	_actual_facades[cache_key] = fitted
 	return fitted
 
 
@@ -835,6 +863,15 @@ static func _bar(st: SurfaceTool, a: Vector3, b: Vector3, r: float, col: Color) 
 		_tri2(st, a + p0, b + p1, b + p0, n, col, 0.25)
 
 ## module meshes, in the bay's frame: x along the wall, y up from the floor, +z out of the wall (wall face at z = 0)
+static func _storefront_form(sname: String) -> int:
+	# 0 heritage canvas, 1 straight-sided canvas, 2 slim contemporary metal.
+	if sname in ["p_uz0","p_rs0","classic","p_rs1","p_gd0"]:
+		return 0
+	if sname in ["p_uz1","p_lf0","p_lf1","brick","p_bk0","p_tc0"]:
+		return 1
+	return 2
+
+
 func _module(sname: String, module: String) -> Mesh:
 	var key := sname + "|" + module
 	if _mesh.has(key):
@@ -934,8 +971,12 @@ func _module(sname: String, module: String) -> Mesh:
 				_box(st, Vector3(door_edge - 0.10, 1.04, 0.145), Vector3(0.036, 0.29, 0.035), hardware, 0.25, false, false)
 			# awning: sloped canvas, its colour from the instance (code 0.9), with side cheeks, a scalloped
 			# valance and two steel arms holding it out from the wall
-			var a0 := Vector3(0, sh + 0.55, 0.0)
-			var a1 := Vector3(0, sh + 0.05, 1.3)
+			var form := _storefront_form(sname)
+			var projection: float = [1.30,1.06,0.84][form]
+			var rise: float = [0.55,0.40,0.16][form]
+			var canopy_code := 0.88 if form == 2 else 0.9
+			var a0 := Vector3(0, sh + rise, 0.0)
+			var a1 := Vector3(0, sh + 0.05, projection)
 			var hw := bw / 2.0
 			var pts := [a0 + Vector3(-hw, 0, 0), a0 + Vector3(hw, 0, 0), a1 + Vector3(hw, 0, 0), a1 + Vector3(-hw, 0, 0)]
 			var nrm: Vector3 = ((pts[1] as Vector3) - (pts[0] as Vector3)).cross((pts[3] as Vector3) - (pts[0] as Vector3)).normalized()
@@ -944,38 +985,39 @@ func _module(sname: String, module: String) -> Mesh:
 			for idx in [0, 1, 2, 0, 2, 3]:
 				st.set_color(Color.WHITE)
 				st.set_normal(nrm)
-				st.set_uv(Vector2(0.9, 0))
+				st.set_uv(Vector2(canopy_code, 0))
 				st.add_vertex(pts[idx])
 			# the underside, so it is not see-through from the pavement
 			for idx in [0, 2, 1, 0, 3, 2]:
 				st.set_color(Color(0.55, 0.55, 0.55))
 				st.set_normal(-nrm)
-				st.set_uv(Vector2(0.9, 0))
+				st.set_uv(Vector2(canopy_code, 0))
 				st.add_vertex(pts[idx])
 			for sx in [-1.0, 1.0]:
-				var c0 := Vector3(sx * hw, sh + 0.55, 0.0)
-				var c1 := Vector3(sx * hw, sh + 0.05, 1.3)
-				var c2 := Vector3(sx * hw, sh - 0.2, 1.3)
-				var c3 := Vector3(sx * hw, sh - 0.05, 0.0)
-				_tri2(st, c0, c1, c2, Vector3(sx, 0, 0), Color.WHITE, 0.9)
-				_tri2(st, c0, c2, c3, Vector3(sx, 0, 0), Color.WHITE, 0.9)
+				var c0 := Vector3(sx * hw, sh + rise, 0.0)
+				var c1 := Vector3(sx * hw, sh + 0.05, projection)
+				var c2 := Vector3(sx * hw, sh - (0.2 if form!=2 else 0.035), projection)
+				var c3 := Vector3(sx * hw, sh - (0.05 if form!=2 else -0.02), 0.0)
+				_tri2(st, c0, c1, c2, Vector3(sx, 0, 0), Color.WHITE, canopy_code)
+				_tri2(st, c0, c2, c3, Vector3(sx, 0, 0), Color.WHITE, canopy_code)
 				# arm from the wall up to the awning's front bar
-				_bar(st, Vector3(sx * (hw - 0.15), sh - 0.55, 0.02), Vector3(sx * (hw - 0.15), sh + 0.02, 1.26), 0.025, _lin("2a2d31"))
-			_box(st, Vector3(0, sh + 0.03, 1.3), Vector3(bw, 0.05, 0.05), _lin("2a2d31"), 0.25, false, false)
-			var nsc := maxi(4, int(bw / 0.42))
+				_bar(st, Vector3(sx * (hw - 0.15), sh - 0.55, 0.02), Vector3(sx * (hw - 0.15), sh + 0.02, projection-0.04), 0.025, _lin("2a2d31"))
+			_box(st, Vector3(0, sh + 0.03, projection), Vector3(bw, 0.05, 0.05), _lin("2a2d31"), 0.25, false, false)
+			var nsc := maxi(4, int(bw / 0.42)) if form == 0 else 1
 			var step := bw / nsc
 			for i in nsc:
 				var x0 := -hw + i * step
-				var q0 := Vector3(x0, sh + 0.05, 1.31)
-				var q1 := Vector3(x0 + step, sh + 0.05, 1.31)
-				var q2 := Vector3(x0 + step, sh - 0.12, 1.31)
-				var q3 := Vector3(x0 + step * 0.5, sh - 0.24, 1.31)
-				var q4 := Vector3(x0, sh - 0.12, 1.31)
-				for tri in [[q0, q1, q2], [q0, q2, q3], [q0, q3, q4]]:
-					_tri2(st, tri[0], tri[1], tri[2], Vector3(0, 0, 1), Color.WHITE, 0.9)
+				var q0 := Vector3(x0, sh + 0.05, projection+0.01)
+				var q1 := Vector3(x0 + step, sh + 0.05, projection+0.01)
+				var q2 := Vector3(x0 + step, sh - (0.12 if form!=2 else 0.035), projection+0.01)
+				var q3 := Vector3(x0 + step * 0.5, sh - 0.24, projection+0.01)
+				var q4 := Vector3(x0, sh - (0.12 if form!=2 else 0.035), projection+0.01)
+				var tris := [[q0,q1,q2],[q0,q2,q3],[q0,q3,q4]] if form==0 else [[q0,q1,q2],[q0,q2,q4]]
+				for tri in tris:
+					_tri2(st, tri[0], tri[1], tri[2], Vector3(0, 0, 1), Color.WHITE, canopy_code)
 			# Recessed aluminium channel and narrow diffuser under the canopy.
-			_box(st,Vector3(0,sh-0.025,1.17),Vector3(hw*1.89,0.074,0.089),_lin("1f2529"),0.25)
-			_box(st,Vector3(0,sh-0.062,1.18),Vector3(hw*1.86,0.032,0.073),Color.WHITE,0.98)
+			_box(st,Vector3(0,sh-0.025,projection-0.13),Vector3(hw*1.89,0.074,0.089),_lin("1f2529"),0.25)
+			_box(st,Vector3(0,sh-0.062,projection-0.12),Vector3(hw*1.86,0.032,0.073),Color.WHITE,0.98)
 			# a double-sided blade sign at one end, standing out from the wall above the awning
 			var bx := hw - 0.35
 			_box(st, Vector3(bx, sh + 1.0, 0.06), Vector3(0.14, 0.1, 0.12), _lin("2a2d31"), 0.25, false, false)

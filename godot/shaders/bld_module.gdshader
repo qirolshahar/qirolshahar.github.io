@@ -53,10 +53,23 @@ void fragment() {
 		// canvas stripes
 		float shop_id = floor(cust.x * 14.0 + 0.5);
 		float cloth_style = mod(shop_id, 3.0);
+		// A coherent building palette is still visible, with the shop's own
+		// subdued brand colour on the cover rather than one colour across a block.
+		vec3 retail = vec3(0.16,0.19,0.21);
+		if(shop_id==0.0||shop_id==3.0||shop_id==5.0||shop_id==8.0) retail=vec3(0.30,0.090,0.034);
+		else if(shop_id==10.0||shop_id==11.0) retail=vec3(0.035,0.19,0.10);
+		else if(shop_id==2.0||shop_id==7.0) retail=vec3(0.040,0.13,0.23);
+		else if(shop_id==4.0||shop_id==9.0||shop_id==12.0) retail=vec3(0.21,0.065,0.13);
+		col=mix(col,retail,0.49);
+		float rigid=1.0-step(0.895,code);
 		// Keep a coordinated street colour, but vary the cloth finish per shop.
 		col = mix(col, mix(vec3(0.22,0.23,0.21),vec3(0.42,0.29,0.17),step(0.5,cloth_style)),0.13*cloth_style);
 		col *= mix(1.0, 0.85 + 0.15 * step(0.5, fract(opos.x * (1.6 + 0.45*cloth_style))), step(0.5,cloth_style));
-		rough = 0.9;
+		// Flat contemporary powder-coated awnings share the same mesh/material
+		// batch; canvas remains matte and striped, metal has a soft sheen.
+		rough = mix(0.9,0.48,rigid);
+		metal = 0.22*rigid;
+		col=mix(col,mix(col,vec3(0.12,0.14,0.16),0.40),rigid);
 	} else if (code > 0.6) {
 		// shop photo: a 36 m strip of 14 shops, each module shows one of them
 		// v61: the photo sits 0.45 m behind the glass (parallax), the glass itself mirrors a little sky
