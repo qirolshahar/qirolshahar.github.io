@@ -63,6 +63,7 @@ var ring_traffic: RingTraffic
 var mtn_traffic: RingTraffic
 var arsenal: Arsenal
 var fists: Fists                  ## bare-handed punches (real capture), when no gun is in hand
+var touch: CanvasLayer           ## v120: the phone's touch buttons (touch.gd), null on a PC
 var seat: Seat
 var posture: Posture
 var police: Police
@@ -129,6 +130,9 @@ const PLAIN := [0.85, Viewport.MSAA_DISABLED]
 ## frames a second below which a step is taken: the first, and the ones after it
 const PACE_FINE := 36.0
 const PACE_SIZE := 29.0
+var _fine: Array = FINE        ## the picture steps in use: FINE, or Phone.FINE on a phone (v120)
+var _pace_fine := PACE_FINE
+var _pace_size := PACE_SIZE
 var _rough := 0
 var _plain := false
 var _pace_was := 0.0          ## frames a second before the last step; 0: no step being judged
@@ -161,6 +165,13 @@ func _ready() -> void:
 		_test_mode = _test_mode or a.begins_with("--shots=")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_inputs()
+	if Phone.on():
+		# v120 phone: a steady 30 frames, smaller picture steps, and the governor judged against that cap
+		if not _test_mode:
+			Engine.max_fps = Phone.FPS
+		_fine = Phone.FINE
+		_pace_fine = Phone.PACE
+		_pace_size = Phone.PACE
 	if _pick_renderer():
 		return
 	if _boot_guard():
@@ -187,6 +198,9 @@ func _ready() -> void:
 	hero.reset_physics_interpolation()
 	Car.draw_range = 130.0 if _light() else 260.0
 	Car.lod = 0.45 if _light() else 1.0
+	if Phone.on():
+		Car.draw_range = Phone.DRAW
+		Car.lod = 0.3
 	_spawn_cars()
 	dealer = preload("res://scripts/dealer.gd").new()
 	dealer.name = "Dealer"
@@ -473,8 +487,14 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--savetest"):
 		_save_test()
 	else:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if not Phone.on():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		_load_progress()
+	if Phone.on() and not _test_mode or OS.get_cmdline_user_args().has("--touchtest"):
+		touch = preload("res://scripts/touch.gd").new()
+		touch.name = "Touch"
+		add_child(touch)
+		touch.setup(self)
 
 
 # ---------------------------------------------------------------- progress
@@ -792,7 +812,7 @@ func _prewarm() -> void:
 	# a slow PC: decide on shadows now, behind the loading screen. Switching them later, in play, makes the
 	# OpenGL renderer recompile every material on screen at once, and the picture freezes for seconds.
 	if _light():
-		_fit_picture(FINE.size() - 1)
+		_fit_picture(_fine.size() - 1)
 	if shadows and _light() and not _shadows_user and not _test_mode and adaptive_graphics:
 		var ms := await _measure_frames(24)
 		print("STARTUP frame %.1f ms with shadows" % ms)
@@ -808,7 +828,7 @@ func _prewarm() -> void:
 		_fit_picture(_rough)
 	if _light() and not _test_mode and not _pace_set and adaptive_graphics:
 		# the picture size this PC can carry, found while the loading screen still covers it
-		for i in FINE.size():
+		for i in _fine.size():
 			if not _keep_pace(1000.0 / maxf(await _measure_frames(12), 0.1)):
 				break
 	_warming = false
@@ -1100,6 +1120,12 @@ func _apply_quality() -> void:
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:
 		cam.far = [950.0, 1000.0, 1100.0, 1500.0, 2000.0][quality] if mountain == null else MountainRoad.FAR
+	if Phone.on():
+		# phone: simpler far models sooner, a nearer far plane (the fog hides it) and a small shadow map
+		vp.mesh_lod_threshold = 2.4 if quality == 0 else 1.6
+		RenderingServer.directional_shadow_atlas_set_size(1024, true)
+		if cam and mountain == null:
+			cam.far = minf(cam.far, Phone.FAR)
 	_save_settings()
 	if menu:
 		_refresh_menu()
@@ -1107,6 +1133,9 @@ func _apply_quality() -> void:
 
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
+	if Phone.on():
+		quality = 0          # a phone starts on the lightest graphics without sun shadows; the menu can raise them
+		shadows = false
 	if cf.load("user://settings.cfg") == OK:
 		quality = clampi(int(cf.get_value("gfx2", "quality", 1)), 0, QUALITY_NAMES.size() - 1)
 		adaptive_graphics = bool(cf.get_value("gfx2", "automatic", true))
@@ -1115,6 +1144,8 @@ func _load_settings() -> void:
 		# the sunny look (v30) relies on shadows: switch them on once for settings saved before it
 		if int(cf.get_value("gfx2", "look", 0)) < 1:
 			shadows = true
+		if Phone.on() and not _shadows_user:
+			shadows = false
 		time_mode = clampi(int(cf.get_value("world", "time", 0)), 0, 2)
 		weather_mode = clampi(int(cf.get_value("world", "weather", 0)), 0, Weather.NAMES.size() - 1)
 		mouse_sens = clampf(float(cf.get_value("input", "mouse_sens", 1.0)), 0.3, 2.5)
@@ -1964,6 +1995,17 @@ func _rainy_night() -> void:
 	daynight.set_mode(time_mode)
 	_refresh_menu()
 
+## v120 phone: a finger dragged over the right of the screen turns the camera as the mouse does
+func touch_look(rel: Vector2) -> void:
+	if get_tree().paused or arrested:
+		return
+	var sx := 0.0052 * mouse_sens
+	var sy := 0.0044 * mouse_sens * (-1.0 if mouse_invert else 1.0)
+	cam_yaw -= rel.x * sx
+	cam_pitch = clampf(cam_pitch + rel.y * sy, -1.2, 0.6)
+	_car_cam_yaw -= rel.x * sx
+
+
 func _unhandled_input(e: InputEvent) -> void:
 	if _boot_building or _lab_transition_busy:
 		return
@@ -2000,7 +2042,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				car_zoom = minf(1.6, car_zoom + 0.1)
 			else:
 				cam_dist = minf(9.0, cam_dist + 0.4)
-		elif menu and not menu.visible:
+		elif menu and not menu.visible and not Phone.on():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if arrested and not e.is_action_pressed("menu"):
 		return
@@ -2166,7 +2208,7 @@ func _near_detail(dt: float) -> void:
 					found.append([d, c])
 	found.sort_custom(func(a, b): return a[0] < b[0])
 	var now: Array = []
-	var slow := _rough >= FINE.size() - 1          # even the smallest picture is hard on this PC: one car, not three
+	var slow := _rough >= _fine.size() - 1          # even the smallest picture is hard on this PC: one car, not three
 	for i in mini(1 if slow else DETAIL_CARS, found.size()):
 		var c: Node3D = found[i][1]
 		now.append(c)
@@ -2223,7 +2265,7 @@ func _process(dt: float) -> void:
 		var v := car.linear_velocity
 		if v.length() > 2.0 and v.dot(cxf.basis.z) < -1.0:
 			target_yaw += PI
-		var free_look := Input.get_last_mouse_velocity().length() > 5.0
+		var free_look := bool(touch.get("looking")) if touch else Input.get_last_mouse_velocity().length() > 5.0
 		if not free_look:
 			_car_cam_yaw = lerp_angle(_car_cam_yaw, target_yaw, 1.0 - exp(-2.4 * dt))
 		# close behind the car (about 5.5 m for a sedan, a little more at speed); the wheel zooms
@@ -3017,7 +3059,7 @@ func _show_menu(on: bool) -> void:
 		_fit_menu()
 		get_tree().process_frame.connect(_fit_menu, CONNECT_ONE_SHOT)      # once more when its lines are laid out
 	get_tree().paused = on
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on or Phone.on() else Input.MOUSE_MODE_CAPTURED
 
 
 # ---------------------------------------------------------------- automated check (godot -- --selftest)
@@ -5991,11 +6033,11 @@ func _keep_pace(avg: float) -> bool:
 	var to := _rough
 	if _pace_was <= 0.0 or avg >= _pace_was * 1.06:
 		_pace_was = 0.0
-		if to < FINE.size() - 1 and avg < (PACE_FINE if to == 0 else PACE_SIZE):
+		if to < _fine.size() - 1 and avg < (_pace_fine if to == 0 else _pace_size):
 			_pace_from = to
 			_pace_was = avg
 			to += 1
-	elif _pace_from < to - 1 or not (FINE[_pace_from][1] and not FINE[to][1]):
+	elif _pace_from < to - 1 or not (_fine[_pace_from][1] and not _fine[to][1]):
 		to = _pace_from
 		_pace_was = 0.0
 		_pace_set = true
@@ -6007,7 +6049,7 @@ func _keep_pace(avg: float) -> bool:
 	_fit_picture(_rough)
 	_picture_notice()
 	_gov_hold = 1.0
-	print("GOVERNOR picture %d%% samples=%d at %.0f fps" % [roundi(FINE[_rough][0] * 100.0), 1 << int(FINE[_rough][1]), avg])
+	print("GOVERNOR picture %d%% samples=%d at %.0f fps" % [roundi(_fine[_rough][0] * 100.0), 1 << int(_fine[_rough][1]), avg])
 	return true
 
 
@@ -6033,7 +6075,7 @@ func _pace_back(avg: float) -> bool:
 	_fit_picture(_rough)
 	_picture_notice()
 	_gov_hold = 1.0
-	print("GOVERNOR picture back to %d%% samples=%d at %.0f fps" % [roundi(FINE[_rough][0] * 100.0), 1 << int(FINE[_rough][1]), avg])
+	print("GOVERNOR picture back to %d%% samples=%d at %.0f fps" % [roundi(_fine[_rough][0] * 100.0), 1 << int(_fine[_rough][1]), avg])
 	return true
 
 
@@ -6050,9 +6092,11 @@ func _picture_notice() -> void:
 func _fit_picture(step := -1) -> void:
 	var vp := get_viewport()
 	var cover := step < 0 and _warming
-	var fine: Array = PLAIN if _plain else FINE[_rough if step < 0 else step]
+	var fine: Array = PLAIN if _plain else _fine[_rough if step < 0 else step]
 	if not adaptive_graphics:
 		fine = GraphicsPace.fixed_compatibility(quality, _plain)
+		if Phone.on():
+			fine = Phone.FINE[0 if quality >= 1 else 1]
 	vp.scaling_3d_scale = 0.5 if cover else fine[0]
 	if cover or not fine[1]:
 		vp.msaa_3d = Viewport.MSAA_DISABLED
@@ -6208,8 +6252,8 @@ static func renderer_test() -> bool:
 
 ## true when the game is being restarted in the other renderer
 func _pick_renderer() -> bool:
-	if _test_mode or not _shipped():
-		return false
+	if _test_mode or not _shipped() or OS.has_feature("mobile"):
+		return false     # a phone keeps the light renderer and cannot start itself again
 	var sc := ConfigFile.new()
 	if sc.load("user://safe.cfg") == OK and String(sc.get_value("safe", "note", "")) != "":
 		_heal_note = String(sc.get_value("safe", "note", ""))

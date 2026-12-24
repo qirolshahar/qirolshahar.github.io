@@ -48,9 +48,12 @@ func setup(is_light: bool) -> void:
 	# a busier street: more cars and people, kept closer to the player so the cost stays about the same
 	car_count = 22 if light else 40
 	ped_count = 22 if light else 44
+	if Phone.on():
+		car_count = Phone.CARS
+		ped_count = Phone.PEOPLE
 	_rng.randomize()
 	_build_signals()
-	var names: Array = PEOPLE.slice(0, 8 if light else PEOPLE.size())
+	var names: Array = PEOPLE.slice(0, (5 if Phone.on() else 8) if light else PEOPLE.size())
 	for n in names:
 		var path := "res://assets/%s/%s.glb" % ["people_sd" if is_light else "people", n]
 		var sc: PackedScene

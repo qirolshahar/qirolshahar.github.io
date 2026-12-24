@@ -384,8 +384,9 @@ func tick(dt: float, enabled: bool) -> void:
 		aiming = false
 		_blend = move_toward(_blend, 0.0, dt * 6.0)
 		return
-	aiming = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or _hold > 0.0 or force_aim
-	var fire := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or force_fire
+	var mouse := not Phone.on()          # a phone's touches come as a left button too: there the touch buttons fire
+	aiming = (mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) or _hold > 0.0 or force_aim
+	var fire := (mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)) or force_fire
 	if fire:
 		_hold = 1.2
 		aiming = true

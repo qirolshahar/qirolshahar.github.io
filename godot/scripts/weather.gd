@@ -213,7 +213,7 @@ func _apply(force: bool) -> void:
 			mirror.mat = _puddle_mat
 			_puddle_mat.set_shader_parameter("mirror_tex", mirror.texture())
 	# the reflection camera: only while there is water to show it and we are out in the street
-	mirror.set_on(puddles != null and wet > 0.08 and not inside and OS.get_environment("MIRROR") != "0")
+	mirror.set_on(puddles != null and wet > 0.08 and not inside and OS.get_environment("MIRROR") != "0" and not Phone.on())
 	if asphalt.next_pass != puddles:
 		asphalt.next_pass = puddles
 	# v75: the pavements carry the same water film and puddles

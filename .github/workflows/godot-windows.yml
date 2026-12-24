@@ -177,4 +177,4 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 20
           done
-          gh release edit godot-latest --notes "Yangi Godot 4 kompyuter versiyasi. Windows 10/11 (64-bit): QirolShahar-Godot-Windows.zip ni oching va QirolShahar.exe ni ishga tushiring. Chromebook va Linux (x86_64): QirolShahar-Godot-Linux.tar.gz ni Linux fayllariga qo'ying, Terminalda: tar xzf QirolShahar-Godot-Linux.tar.gz && ./QirolShahar.x86_64 . Versiya ${{ github.run_number }}, commit ${GITHUB_SHA::7}."
+          gh release edit godot-latest --notes "Yangi Godot 4 kompyuter versiyasi. Windows 10/11 (64-bit): QirolShahar-Godot-Windows.zip ni oching va QirolShahar.exe ni ishga tushiring. Chromebook va Linux (x86_64): QirolShahar-Godot-Linux.tar.gz ni Linux fayllariga qo'ying, Terminalda: tar xzf QirolShahar-Godot-Linux.tar.gz && ./QirolShahar.x86_64 . Android telefon (64-bit): QirolShahar-Android.apk ni telefonda yuklab o'rnating. Versiya ${{ github.run_number }}, commit ${GITHUB_SHA::7}."

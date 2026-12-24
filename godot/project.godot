@@ -18,6 +18,11 @@ window/size/viewport_width=1920
 window/size/viewport_height=1080
 window/size/mode=2
 window/stretch/aspect="expand"
+; v120 phone: the HUD and menu laid out on a 1280x720 canvas, so text and buttons stay big enough to touch; landscape
+window/size/viewport_width.mobile=1280
+window/size/viewport_height.mobile=720
+window/stretch/mode.mobile="canvas_items"
+window/handheld/orientation=4
 window/vsync/vsync_mode=2
 
 [physics]
