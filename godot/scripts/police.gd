@@ -32,6 +32,7 @@ var _cop_pool: Array = []      ## ready officers: [holder node, model, skeleton]
 const Chase := preload("res://scripts/chase.gd")
 const POOL_CARS := 7            ## up to five chasing, two more for a roadblock
 const POOL_COPS := 8
+const HELI_STARS := 5           ## the Apache comes for five stars and nothing less
 const HELI_SPEED := 34.0        ## m/s: a fast car on a straight road can get away from it
 const HELI_HEIGHT := 30.0
 const HELI_SEES := 110.0        ## how far across the ground the helicopter keeps you in sight
@@ -40,13 +41,12 @@ var _block_t := 0.0
 var heli: Node3D = null
 var heli_on := false
 var _heli_v := Vector3.ZERO
-var _heli_rotor: Node3D
-var _heli_tail: Node3D
 var _heli_light: SpotLight3D
 var _heli_snd: AudioStreamPlayer3D
-var _heli_lamps: Array = []
 var _heli_fire := 3.0
 var _heli_note := false
+var _heli_burst := 0             ## shots left in this burst of the nose gun
+var _heli_shot_t := 0.0
 var _roof_t := 0.0
 var _heli_off := Vector2(10.0, 10.0)   ## where it hovers beside the player: over the lowest roof nearby, not on top of a tower
 var _roof_y := -1000.0           ## the highest roof under and ahead of the helicopter, so it flies over the towers
@@ -1698,121 +1698,14 @@ func _clear_block(bk: Dictionary) -> void:
 
 
 # ---------------------------------------------------------------- helicopter
-## a police helicopter built once while loading: navy and white body, glass nose, skids, two rotors, a searchlight
+## the black Apache, built once while loading (scripts/apache.gd)
 func _build_heli() -> void:
-	heli = Node3D.new()
+	heli = Apache.new()
 	heli.name = "PoliceHeli"
 	add_child(heli)
-	var navy := StandardMaterial3D.new()
-	navy.albedo_color = Color(0.07, 0.11, 0.25)
-	navy.metallic = 0.4
-	navy.roughness = 0.35
-	var white := StandardMaterial3D.new()
-	white.albedo_color = Color(0.9, 0.91, 0.93)
-	white.roughness = 0.4
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.08, 0.12, 0.16)
-	glass.metallic = 0.6
-	glass.roughness = 0.08
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.06, 0.06, 0.07)
-	dark.roughness = 0.6
-	var body := Node3D.new()
-	heli.add_child(body)
-	var cab := _mi(CapsuleMesh.new(), navy, body)
-	(cab.mesh as CapsuleMesh).radius = 1.15
-	(cab.mesh as CapsuleMesh).height = 4.6
-	cab.rotation.x = PI / 2.0
-	cab.scale = Vector3(1.0, 1.0, 0.9)
-	var stripe := _mi(BoxMesh.new(), white, body)
-	(stripe.mesh as BoxMesh).size = Vector3(2.34, 0.42, 3.2)
-	stripe.position = Vector3(0, -0.15, 0.2)
-	var nose := _mi(SphereMesh.new(), glass, body)
-	(nose.mesh as SphereMesh).radius = 1.0
-	(nose.mesh as SphereMesh).height = 1.8
-	nose.position = Vector3(0, 0.15, -1.75)
-	nose.scale = Vector3(1.05, 0.95, 1.1)
-	var boom := _mi(CylinderMesh.new(), white, body)
-	(boom.mesh as CylinderMesh).top_radius = 0.16
-	(boom.mesh as CylinderMesh).bottom_radius = 0.42
-	(boom.mesh as CylinderMesh).height = 5.0
-	boom.rotation.x = -PI / 2.0
-	boom.position = Vector3(0, 0.35, 4.3)
-	var fin := _mi(BoxMesh.new(), navy, body)
-	(fin.mesh as BoxMesh).size = Vector3(0.12, 1.3, 0.8)
-	fin.position = Vector3(0, 0.9, 6.6)
-	fin.rotation.x = -0.35
-	var tailplane := _mi(BoxMesh.new(), white, body)
-	(tailplane.mesh as BoxMesh).size = Vector3(1.5, 0.08, 0.45)
-	tailplane.position = Vector3(0, 0.4, 5.9)
-	for sx in [-1.0, 1.0]:
-		var word := Label3D.new()
-		word.text = "POLITSIYA"
-		word.font_size = 64
-		word.pixel_size = 0.006
-		word.modulate = Color(0.07, 0.11, 0.25)
-		word.outline_size = 0
-		word.position = Vector3(sx * 1.18, -0.15, 0.35)
-		word.rotation.y = sx * PI / 2.0
-		word.shaded = true
-		body.add_child(word)
-	var mast := _mi(CylinderMesh.new(), dark, body)
-	(mast.mesh as CylinderMesh).top_radius = 0.12
-	(mast.mesh as CylinderMesh).bottom_radius = 0.22
-	(mast.mesh as CylinderMesh).height = 0.6
-	mast.position = Vector3(0, 1.3, -0.1)
-	for sx in [-1.0, 1.0]:
-		var skid := _mi(CylinderMesh.new(), dark, body)
-		(skid.mesh as CylinderMesh).top_radius = 0.06
-		(skid.mesh as CylinderMesh).bottom_radius = 0.06
-		(skid.mesh as CylinderMesh).height = 3.6
-		skid.rotation.x = PI / 2.0
-		skid.position = Vector3(sx * 0.95, -1.45, -0.2)
-		for sz in [-1.0, 0.8]:
-			var strut := _mi(CylinderMesh.new(), dark, body)
-			(strut.mesh as CylinderMesh).top_radius = 0.05
-			(strut.mesh as CylinderMesh).bottom_radius = 0.05
-			(strut.mesh as CylinderMesh).height = 0.7
-			strut.position = Vector3(sx * 0.8, -1.15, sz)
-			strut.rotation.z = sx * 0.35
-	_heli_rotor = Node3D.new()
-	_heli_rotor.position = Vector3(0, 1.62, -0.1)
-	body.add_child(_heli_rotor)
-	for k in 4:
-		var blade := _mi(BoxMesh.new(), dark, _heli_rotor)
-		(blade.mesh as BoxMesh).size = Vector3(0.28, 0.04, 5.2)
-		blade.position = Vector3(0, 0, 2.6)
-		var arm := Node3D.new()
-		arm.rotation.y = k * PI / 2.0
-		_heli_rotor.add_child(arm)
-		blade.reparent(arm, false)
-	_heli_tail = Node3D.new()
-	_heli_tail.position = Vector3(0.18, 0.95, 6.75)
-	body.add_child(_heli_tail)
-	for k in 2:
-		var tb := _mi(BoxMesh.new(), dark, _heli_tail)
-		(tb.mesh as BoxMesh).size = Vector3(0.03, 1.3, 0.14)
-		tb.rotation.x = k * PI / 2.0
-	for k in 2:
-		var lamp := _mi(SphereMesh.new(), _red if k == 0 else _blue, body)
-		(lamp.mesh as SphereMesh).radius = 0.13
-		(lamp.mesh as SphereMesh).height = 0.26
-		lamp.position = Vector3(-0.6 if k == 0 else 0.6, -1.0, 0.6)
-		_heli_lamps.append(lamp)
-	_heli_light = SpotLight3D.new()
-	_heli_light.spot_range = 80.0
-	_heli_light.spot_angle = 13.0
-	_heli_light.light_energy = 0.0
-	_heli_light.shadow_enabled = false
-	_heli_light.light_color = Color(1.0, 0.97, 0.88)
-	_heli_light.position = Vector3(0, -1.2, -1.6)
-	heli.add_child(_heli_light)
-	_heli_snd = AudioStreamPlayer3D.new()
-	_heli_snd.stream = _make_rotor()
-	_heli_snd.unit_size = 40.0
-	_heli_snd.max_db = 2.0
-	_heli_snd.max_distance = 400.0
-	heli.add_child(_heli_snd)
+	(heli as Apache).build(_red, _blue)
+	_heli_light = heli.light
+	_heli_snd = heli.snd
 	heli.visible = false
 	heli.process_mode = Node.PROCESS_MODE_DISABLED
 	heli.global_position = Vector3(0, -600.0, 0)
@@ -1827,39 +1720,12 @@ func _mi(m: Mesh, mat: Material, parent: Node3D) -> MeshInstance3D:
 	return mi
 
 
-## the beat of the blades: a low thump about 18 times a second over a rush of air
-func _make_rotor() -> AudioStreamWAV:
-	var rate := 22050
-	var n := rate * 2
-	var data := PackedByteArray()
-	data.resize(n * 2)
-	var lp := 0.0
-	var seed := 12345
-	for i in n:
-		var t := float(i) / rate
-		seed = (seed * 1103515245 + 12345) & 0x7fffffff
-		var noise := float(seed) / 1073741823.5 - 1.0
-		lp += (noise - lp) * 0.08
-		var beat := fposmod(t * 18.0, 1.0)
-		var env := exp(-beat * 9.0)
-		var thump := sin(TAU * 62.0 * t) * env
-		var s := thump * 0.75 + lp * (0.35 + 0.65 * env) * 1.4
-		data.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 24000.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = rate
-	w.stereo = false
-	w.data = data
-	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	w.loop_end = n
-	return w
-
-
-## from four stars a helicopter flies over the chase and keeps a light on the player; returns true while it sees them
+## at five stars, and only then, the Apache flies over the chase and keeps a light on the player; returns true while it
+## sees them
 func _heli_tick(dt: float, p: Vector3) -> bool:
 	if heli == null:
 		return false
-	var want := stars >= 4
+	var want := stars >= HELI_STARS
 	if want and not heli_on:
 		heli_on = true
 		_heli_note = false
@@ -1926,11 +1792,7 @@ func _heli_tick(dt: float, p: Vector3) -> bool:
 	var local := heli.global_transform.basis.inverse() * flat
 	heli.rotation.x = lerpf(heli.rotation.x, clampf(-local.z * 0.012, -0.3, 0.3), 1.0 - exp(-3.0 * dt))
 	heli.rotation.z = lerpf(heli.rotation.z, clampf(local.x * 0.01, -0.3, 0.3), 1.0 - exp(-3.0 * dt))
-	_heli_rotor.rotation.y += dt * 38.0
-	_heli_tail.rotation.x += dt * 60.0
-	var on := fmod(_blink, 0.7) < 0.1
-	((_heli_lamps[0] as MeshInstance3D)).visible = on
-	((_heli_lamps[1] as MeshInstance3D)).visible = fmod(_blink + 0.35, 0.7) < 0.1
+	(heli as Apache).turn(dt, _blink)
 	var night: float = main.daynight.night if main.get("daynight") else 0.0
 	_heli_light.light_energy = (12.0 * night) if not leaving else 0.0
 	if not leaving:
@@ -1947,15 +1809,23 @@ func _heli_tick(dt: float, p: Vector3) -> bool:
 	if not _heli_note and dh < 120.0:
 		_heli_note = true
 		if main.has_method("show_msg"):
-			main.show_msg("Politsiya vertolyoti sizni kuzatyapti!", 3.0)
+			main.show_msg("★★★★★  Politsiya Apache’si tepangizda!", 3.5)
 	var hidden: bool = main.interiors != null and main.interiors.has_method("inside_any") and main.interiors.inside_any(p)
 	var sees := dh < HELI_SEES and not hidden
-	# five stars: a marksman leans out of the door
-	if sees and stars >= 5:
+	# the nose gun: three quick shots, then it looks for its aim again
+	if sees and _heli_burst > 0:
+		_heli_shot_t -= dt
+		if _heli_shot_t <= 0.0:
+			_heli_burst -= 1
+			_heli_shot_t = 0.11
+			(heli as Apache).shot()
+			main._play("rifle", heli.global_position)
+	if sees and stars >= HELI_STARS:
 		_heli_fire -= dt
 		if _heli_fire <= 0.0:
-			_heli_fire = _rng.randf_range(1.6, 2.6)
-			main._play("rifle", heli.global_position)
+			_heli_fire = _rng.randf_range(1.9, 3.0)
+			_heli_burst = 3
+			_heli_shot_t = 0.0
 			var speed: float = main.car.linear_velocity.length() if main.car else main.hero.velocity.length()
 			if _rng.randf() < clampf(0.35 - speed * 0.008, 0.08, 0.35):
 				if main.car:

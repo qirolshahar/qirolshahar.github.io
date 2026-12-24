@@ -1,0 +1,4 @@
+Military Helicopter AH-64 Apache (highpoly) by Vavtrudner, https://sketchfab.com/3d-models/military-helicopter-ah-64-apache-highpoly-507777436a0c470c8a46fe424d8c04c9
+Licensed under CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Modified: light game geometry with the original's detail baked into textures, black paint, "POLITSIYA" lettering and blue stripe, blurred rotors, lamps.
+No affiliation or endorsement implied.

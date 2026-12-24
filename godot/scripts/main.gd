@@ -3525,13 +3525,17 @@ func _shots(dir: String) -> void:
 			hero.reset_physics_interpolation()
 			police.reset()
 			police.cool_down = 0.0
-			police.crime(4)
+			police.crime(5)
 			police._heli_tick(0.016, p0)
 			police.heli.global_position = p0 + Vector3(10, maxf(police.HELI_HEIGHT, police._top_y(p0 + Vector3(10, 0, 10)) - p0.y + 12.0), 10)
 			var hp: Vector3 = police.heli.global_position
 			police.heli.rotation = Vector3(-0.08, 0.6, 0.0)
 			var hb: Basis = police.heli.global_transform.basis
-			cam.global_position = hp + hb.x * 12.0 + hb.z * 2.5 + Vector3(0, 1.5, 0)
+			cam.global_position = hp + hb.x * 17.0 - hb.z * 5.0 + Vector3(0, -2.5, 0)
+			cam.look_at(hp + hb.z * 1.5, Vector3.UP)],
+		["heli_past", func():
+			var hp: Vector3 = police.heli.global_position
+			cam.global_position = hp + Vector3(-9.0, -police.HELI_HEIGHT + 2.0, 15.0)
 			cam.look_at(hp, Vector3.UP)],
 		["roadblock", func():
 			test_cam = true
@@ -4139,8 +4143,8 @@ func _move_test() -> void:
 	print("MOVETEST ", res, " ok=", ok)
 
 
-## a four-star chase on a city street: a roadblock goes up ahead, the helicopter flies in and keeps over the player,
-## then everyone stands down
+## a chase on a city street: at four stars a roadblock goes up ahead and the sky stays empty; at five the Apache flies in
+## and keeps over the player; then everyone stands down
 func _chase_test() -> void:
 	var tree := get_tree()
 	var res := {}
@@ -4163,6 +4167,11 @@ func _chase_test() -> void:
 		res.block_dist = snappedf((bk.pos as Vector3).distance_to(hero.global_position), 0.1)
 		res.block_y = ys
 		res.block_cops = bk.cops.size()
+	for i in 40:
+		police.health = 100.0
+		await tree.physics_frame
+	res.empty_sky_at_4 = police.stars == 4 and not police.heli_on and not police.heli.visible
+	police.crime(5)
 	var t := 0.0
 	var near_t := 0.0
 	var dmin := 9999.0
@@ -4190,7 +4199,7 @@ func _chase_test() -> void:
 		and police.units.is_empty()
 	var ok: bool = res.block and res.block_cops >= 1 and absf(float(res.block_y[0])) < 1.0 and absf(float(res.block_y[1])) < 1.0 \
 		and res.heli_on and res.heli_dmin < 30.0 and res.heli_alt > 18.0 and res.heli_alt < 90.0 and res.heli_clear > 5.0 and res.heli_seen_s > 3.0 \
-		and res.stars >= 4 and res.cleared
+		and res.stars == 5 and res.empty_sky_at_4 and res.cleared
 	print("CHASETEST ", res, " ok=", ok)
 
 
