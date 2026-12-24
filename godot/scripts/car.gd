@@ -60,6 +60,12 @@ var _sport := false
 var _utility := false
 var _service_brake_scale := 1.55
 var _handbrake_grip := 0.94
+var drift_k := 0.0                    ## 1 on the mountain road: a slide begun there is held on the throttle
+var _hold := 0.0                      ## how much of a held slide is going on
+var _loose := 0.0                     ## how far the tyres have let go sideways
+var _roll_was: Array[float] = []
+var _course_was := 0.0
+var _course_rate := 0.0
 var _rolling_drag_area := 0.65
 var _traction_pressure := 1.0
 var _abs_pressure: Array[float] = []
@@ -465,6 +471,14 @@ static func _tracker_surface(kind: int) -> ShaderMaterial:
 	return _tracker_materials[kind]
 
 
+static func lacquer_place(a: Texture2D, b: Texture2D, k: float) -> void:
+	for m in _tracker_materials.values():
+		(m as ShaderMaterial).set_shader_parameter("panorama", a)
+		(m as ShaderMaterial).set_shader_parameter("next_refl", b)
+		(m as ShaderMaterial).set_shader_parameter("next_k", k)
+		(m as ShaderMaterial).set_shader_parameter("strips", 0.0 if b else 1.0)
+
+
 static var _tracker_details := {}
 
 
@@ -778,6 +792,41 @@ func _update_gearbox(dt: float, pedal: float, v: float, wheel_speed: float, cont
 	drive_load = lerpf(drive_load, desired_load, 1.0 - exp(-12.0 * dt))
 
 
+## the mountain road's drift: the handbrake with the wheel turned swings the tail out, and while the throttle stays in the
+## slide is held at an angle the driver chooses with the wheel (into the bend: wider, against it: back in line), as a good
+## driver's hands would hold it. Returns how far the front wheels may turn.
+func _slide(dt: float, v: float, spd: float, throttle: float, steer_in: float, handbrake: bool, contacts: int, lock: float) -> float:
+	var beta := atan2(linear_velocity.dot(global_basis.x), maxf(v, 0.8))       # + : going left of where the nose points
+	var angle := absf(beta)
+	var course := atan2(linear_velocity.x, linear_velocity.z)
+	var turning := wrapf(course - _course_was, -PI, PI) / dt if spd > 3.0 else 0.0
+	_course_was = course
+	_course_rate = lerpf(_course_rate, clampf(turning, -1.5, 1.5), 1.0 - exp(-8.0 * dt))
+	var keep := smoothstep(0.10, 0.24, angle) * (1.0 - smoothstep(1.0, 1.4, angle)) * smoothstep(5.0, 8.0, spd) * smoothstep(0.15, 0.6, throttle)
+	if handbrake:
+		keep = 0.0
+	_hold = move_toward(_hold, keep * drift_k, dt * (6.0 if keep > _hold else 2.2))
+	# a tyre going sideways holds about its own load, no more: that is what lets a car slide and not trip over its wheels
+	_loose = move_toward(_loose, drift_k * maxf(smoothstep(0.05, 0.20, angle), 0.6 if handbrake else 0.0) * smoothstep(3.0, 6.0, spd), dt * 7.0)
+	if contacts < 2 or v < 2.0:
+		return lock
+	var spin := angular_velocity.dot(global_basis.y)
+	var weight := mass * (length * length + 4.0 * half_width * half_width) / 12.0
+	if handbrake and spd > 7.0 and absf(steer_in) > 0.25 and angle < 0.75:
+		# the tail steps out on the side away from the bend
+		apply_torque(global_basis.y * weight * clampf(steer_in * 1.9 * (1.0 - smoothstep(0.40, 0.75, angle)) - spin, -2.0, 2.0) * 5.0 * drift_k)
+		return lerpf(lock, max_steer, 0.7 * drift_k)
+	if _hold > 0.01:
+		var way := -signf(beta)
+		var want := clampf(0.42 + 0.22 * steer_in * way, 0.16, 0.64)
+		var turn := _course_rate + way * (want - angle) * 3.2
+		apply_torque(global_basis.y * weight * clampf(turn - spin, -2.0, 2.0) * 6.0 * _hold)
+		if spd < 25.0 and spd > 1.0:
+			# the sliding tyres' drag, partly made good by the spinning ones
+			apply_central_force(linear_velocity / spd * mass * 4.2 * clampf(throttle, 0.0, 1.0) * _hold)
+	return lerpf(lock, max_steer, _hold)
+
+
 ## throttle -1..1 (negative brakes, then reverses), steer -1..1 (positive = left), handbrake
 func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void:
 	var fwd := global_basis.z
@@ -816,6 +865,13 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	var lock := minf(max_steer, corner_lock)
 	if handbrake:
 		lock = minf(max_steer, lock * (1.34 if _sport else (1.12 if _utility else 1.24)))
+	if drift_k > 0.0:
+		lock = _slide(dt, v, spd, throttle, steer_in, handbrake, contacts, lock)
+	elif _loose > 0.0 or _hold > 0.0:
+		_hold = 0.0
+		_loose = 0.0
+		for k in _wheels.size():
+			_wheels[k].wheel_roll_influence = _roll_was[k]
 	var command := clampf(steer_in, -1.0, 1.0) * lerpf(0.68, 1.0, absf(steer_in))
 	var returning := absf(command * lock) < absf(_steer) or command * _steer < 0.0
 	var rate := lerpf(2.35, 0.76, fast) * (1.55 if returning else 1.0)
@@ -853,6 +909,7 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		traction_want = 0.15
 	elif spd < 1.5:
 		traction_want = maxf(traction_want, 0.72)
+	traction_want = lerpf(traction_want, 1.0, _hold)
 	_traction_pressure = move_toward(_traction_pressure, traction_want, dt * (12.0 if traction_want < _traction_pressure else 2.7))
 	eng *= _traction_pressure
 	if eng * _drive_force <= 0.0:
@@ -885,7 +942,16 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		wh.brake = service * _abs_pressure[k]
 		if rear:
 			wh.brake = maxf(wh.brake, max_brake * 0.49 * 2.0 / maxf(rear_count, 1) * _parking_pressure * grip)
-		var wanted_grip := (lerpf(2.38, _handbrake_grip, _parking_pressure) if rear else 2.28) * grip
+		var wanted_grip := (lerpf(lerpf(2.38, 1.12, _hold), lerpf(_handbrake_grip, 0.5, drift_k), _parking_pressure) if rear else 2.28) * grip
+		if drift_k > 0.0:
+			if _roll_was.size() != _wheels.size():
+				_roll_was.clear()
+				for one in _wheels:
+					_roll_was.append(one.wheel_roll_influence)
+			wanted_grip = minf(wanted_grip, lerpf(2.38, (0.82 if rear else 1.0), _loose) * grip)
+			wh.wheel_roll_influence = lerpf(_roll_was[k], 0.02, _loose)
+			if wh.wheel_friction_slip > wanted_grip:
+				wh.wheel_friction_slip = wanted_grip
 		wh.wheel_friction_slip = move_toward(wh.wheel_friction_slip, wanted_grip, dt * (8.0 if handbrake else 5.0))
 	if contacts > 0:
 		# Small speed-dependent air load; regular road cars don't gain half their weight at 100 km/h.

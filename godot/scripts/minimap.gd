@@ -16,6 +16,7 @@ var main: Node
 var metres_per_px := 1.6
 var _inner: Control
 var _land: Node2D               ## roads, blocks, water: drawn once in metres
+var _hill: Node2D               ## the mountain road, while the player is up there
 var _marks: Control             ## pins, icons, the police, the player
 
 
@@ -39,6 +40,11 @@ func setup(m: Node) -> void:
 		var part := Node2D.new()
 		part.draw.connect(_draw_blocks.bind(part, cell))
 		_land.add_child(part)
+	_hill = Node2D.new()
+	_hill.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_hill.visible = false
+	_hill.draw.connect(_draw_hill)
+	_inner.add_child(_hill)
 	_marks = Control.new()
 	_marks.size = size
 	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -87,6 +93,12 @@ func _process(_dt: float) -> void:
 	metres_per_px = lerpf(metres_per_px, want, 0.05)
 	var k := 1.0 / metres_per_px
 	_land.transform = Transform2D(-_heading, Vector2(k, k), 0.0, Vector2(R, R) - (Vector2(_centre.x, _centre.z) * k).rotated(-_heading))
+	var up: bool = main.mountain != null
+	if up == _land.visible:
+		_land.visible = not up
+		_hill.visible = up
+		_hill.queue_redraw()
+	_hill.transform = _land.transform
 	_marks.queue_redraw()
 	if absf(wrapf(_heading - _north_was, -PI, PI)) > 0.004:
 		_north_was = _heading
@@ -147,8 +159,32 @@ func _places_for_map() -> Array:
 	return places
 
 
+## up on the mountain the map is just the road, with its speed cameras
+func _draw_hill() -> void:
+	var m: MountainRoad = main.mountain
+	if m == null:
+		return
+	var o := Vector2(MountainRoad.AT.x, MountainRoad.AT.z)
+	var pts := PackedVector2Array()
+	for i in range(0, m.line.size(), 4):
+		pts.append(o + Vector2(m.line[i].x, m.line[i].z))
+	pts.append(pts[0])
+	_hill.draw_rect(Rect2(o - Vector2(3000, 3000), Vector2(6000, 6000)), Color(0.24, 0.20, 0.155))
+	_hill.draw_polyline(pts, Color(0.16, 0.13, 0.10), 16.0)
+	_hill.draw_polyline(pts, ROAD, 9.0)
+
+
 func _draw_marks() -> void:
 	var c := _centre
+	if main.mountain:
+		for r in MountainRoad.RADARS:
+			_icon(_to_screen(main.mountain.at(r, 6.0), c), Color(0.95, 0.35, 0.3), "!")
+	else:
+		_draw_city_marks(c)
+	_draw_movers(c)
+
+
+func _draw_city_marks(c: Vector3) -> void:
 	for lm in main.city.landmarks:
 		var at := _to_screen(lm, c)
 		if at.distance_to(Vector2(R, R)) < R + 8.0:
@@ -177,6 +213,9 @@ func _draw_marks() -> void:
 		if ray.length() > R - 16.0:
 			gate = Vector2(R, R) + ray.normalized() * (R - 16.0)
 		_icon(gate, Color("f0a73d"), "T")
+
+
+func _draw_movers(c: Vector3) -> void:
 	# the police
 	for u in main.police.units:
 		var pc: Node3D = u.car

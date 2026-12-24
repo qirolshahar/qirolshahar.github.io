@@ -6,6 +6,8 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, unshaded, cull_back, shadows_disabled, fog_disabled;
 
 uniform sampler2D city_refl : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D next_refl : source_color, filter_linear_mipmap, repeat_enable;   // along the mountain road: the next picture
+uniform float next_k = 0.0;
 uniform float light_k = 1.0;     // daylight: 1 by day, low at night (set by DayNight)
 uniform vec3 lamp_position[4];
 uniform vec3 lamp_colour[4];
@@ -66,6 +68,7 @@ void fragment() {
 	float blur=window_glass?0.68:mix(0.25,1.25,ndv);
 	blur+=smoothstep(12.0,52.0,length(VERTEX))*1.15;
 	vec3 city = textureLod(city_refl, uv, max(0.45,blur-0.44*film)).rgb;
+	if (next_k > 0.0) city = mix(city, textureLod(next_refl, uv, max(0.45,blur-0.44*film)).rgb, next_k);
 	if(window_glass){
 		city*=mix(vec3(0.80,0.94,0.93),vec3(1.0),fres);
 		fres+=0.052*(1.0-fres);

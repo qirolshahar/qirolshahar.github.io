@@ -122,6 +122,8 @@ static func on_ground(xf: Transform3D) -> Transform3D:
 
 ## how far up the ground is under a point inside the city (nothing outside it, where the land has its own heights)
 static func rise(p: Vector3) -> float:
+	if p.x > MountainRoad.EDGE:
+		return MountainRoad.ground(p) - ROAD_Y      # the film's mountain road, a place of its own far to the east
 	if maxf(absf(p.x), absf(p.z)) > LAND_EDGE:
 		return 0.0
 	return hy(p.x, p.z)

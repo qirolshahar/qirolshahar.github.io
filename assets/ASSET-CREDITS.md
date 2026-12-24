@@ -262,3 +262,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   - "Toyota Corolla Levin AE92 GT APEX Kouki" by Nix_Dektara (https://sketchfab.com/Nix_Dektara), https://sketchfab.com/3d-models/toyota-corolla-levin-ae92-gt-apex-kouki-66dcbaf822ae47468655a604a83af703, CC-BY-4.0: in `generic_hatchback_2011`
   - "1970 Nissan Skyline - High Poly Interior" by Marc Ed (https://sketchfab.com/marc.edouard.lepine17), https://sketchfab.com/3d-models/1970-nissan-skyline-high-poly-interior-b00cbb09d26449d3ae89f0ec3f534bfe, CC-BY-4.0: in `generic_sedan_1999`
 - Police helicopter (v118, `godot/models/heli/`): "Military Helicopter AH-64 Apache (highpoly)" by Vavtrudner, https://sketchfab.com/3d-models/military-helicopter-ah-64-apache-highpoly-507777436a0c470c8a46fe424d8c04c9, CC-BY-4.0; light geometry with the original's detail baked in, black paint and lettering of our own
+- The mountain road (v119, `godot/models/mountain/`): laid out, textured and lit by us in Blender for the Tracker film, then carried into the
+  game with its light baked (`godot/tools/mountain/`). Made from Poly Haven assets, all CC0 1.0 (https://polyhaven.com): models
+  namaqualand_cliff_02, mountainside, namaqualand_boulder_02, namaqualand_boulder_03, searsia_lucida, grass_medium_01, wild_rooibos_bush;
+  textures marble_cliff_05, aerial_rocks_02, rocky_trail, gravel_floor_03, asphalt_02; sky kiara_8_sunset.

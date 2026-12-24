@@ -59,3 +59,15 @@ static func set_viewer(feet: Vector3, outdoor: bool) -> void:
 		if m:
 			(m as ShaderMaterial).set_shader_parameter("viewer", feet)
 			(m as ShaderMaterial).set_shader_parameter("outdoor", 1.0 if outdoor else 0.0)
+
+
+## what the paint and the windows mirror: the city's streets, or (up on the mountain road) two pictures of the place
+## between which the car is, blended by k
+static func set_place(a: Texture2D = null, b: Texture2D = null, k := 0.0) -> void:
+	var city := load("res://textures/env/city_refl.jpg") as Texture2D
+	for m in [_mat, _glass]:
+		if m:
+			(m as ShaderMaterial).set_shader_parameter("city_refl", a if a else city)
+			(m as ShaderMaterial).set_shader_parameter("next_refl", b)
+			(m as ShaderMaterial).set_shader_parameter("next_k", k if b else 0.0)
+	Car.lacquer_place(a if a else city, b, k if b else 0.0)

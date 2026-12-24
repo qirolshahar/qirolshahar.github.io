@@ -373,6 +373,11 @@ func _ready() -> void:
 			_shots(a.substr(8))
 	if OS.get_cmdline_user_args().has("--tracker-test"):
 		_tracker_test()
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--mountain=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--mountain="):
+				_mountain_test(a.substr(11))
 	elif OS.get_cmdline_user_args().has("--entertest"):
 		_test_mode = true
 		_enter_test()
@@ -1094,7 +1099,7 @@ func _apply_quality() -> void:
 		city.set_landscape_quality(quality)
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:
-		cam.far = [950.0, 1000.0, 1100.0, 1500.0, 2000.0][quality]
+		cam.far = [950.0, 1000.0, 1100.0, 1500.0, 2000.0][quality] if mountain == null else MountainRoad.FAR
 	_save_settings()
 	if menu:
 		_refresh_menu()
@@ -1724,6 +1729,8 @@ const LAB_OLDER := "res://lab/lab.gd"        # where the live solver has no libr
 const LiveSolver := preload("res://lab/live_solver.gd")
 const Gate := preload("res://scripts/crash_gate.gd")
 var crash_gate: Node3D
+var mountain: MountainRoad = null    ## the film's mountain road, while the player is up there
+var mtn_button: Button
 var _lab_transition_busy := false
 
 # F7 cycles standard framing, a clean wide frame and a portrait lens.
@@ -1873,6 +1880,74 @@ func _open_lab_gate() -> void:
 	cover.finish()
 	_lab_transition_busy = false
 
+
+## the film's mountain road: read from the disk behind the loading screen, then the player is up there
+func _go_mountain() -> void:
+	if _warming or _lab_transition_busy or mountain != null or arrested or _big_t > 0.0 or not (_entry.is_empty() and _exit.is_empty()):
+		return
+	_lab_transition_busy = true
+	menu.hide()
+	get_tree().paused = true
+	var cover := preload("res://scripts/loading_screen.gd").new()
+	cover.mountain_mode = true
+	add_child(cover)
+	cover.set_stage("Tog‘ yo‘li yuklanmoqda", 0.08)
+	var tree := get_tree()
+	await tree.process_frame
+	var files := MountainRoad.paths()
+	for f in files:
+		ResourceLoader.load_threaded_request(f)
+	var held: Array = []                    # kept until the scene has taken them, so nothing is read twice
+	for i in files.size():
+		while ResourceLoader.load_threaded_get_status(files[i]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await tree.process_frame
+		held.append(ResourceLoader.load_threaded_get(files[i]))
+		cover.set_stage("Tog‘ yo‘li yuklanmoqda", 0.08 + 0.72 * (i + 1.0) / files.size())
+	if held.has(null):
+		cover.queue_free()
+		_lab_transition_busy = false
+		_show_menu(false)
+		show_msg("Tog‘ yo‘li ochilmadi. Qayta urinib ko‘ring.", 5.0)
+		push_error("Mountain road failed to load")
+		return
+	var m := MountainRoad.new()
+	m.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(m)
+	m.setup(self)
+	cover.set_stage("Quyosh botmoqda", 0.9)
+	await tree.process_frame
+	mountain = m
+	m.enter(car == null)
+	_prev_speed = 0.0
+	# the picture is made once in every direction behind the cover, so nothing stops the first bend
+	for k in 6:
+		cam.look_at_from_position(m.at(14.0) + Vector3.UP * 2.0, m.at(14.0) + Vector3.UP * 1.8 + Vector3.FORWARD.rotated(Vector3.UP, k * TAU / 6.0) * 10.0)
+		await tree.process_frame
+	cam.global_position = car.global_position - car.global_basis.z * 6.0 + Vector3.UP * 2.2
+	cover.finish()
+	_lab_transition_busy = false
+	_reset_picture_governor()
+	_gov_hold = 8.0
+	_show_menu(false)
+	show_msg("Tog‘ yo‘li. Space — qo‘l tormoz bilan driftni boshlang, gazni qo‘yib yubormang. Chegara %d km/soat" % int(MountainRoad.RADAR_KMH), 7.0)
+
+
+func _leave_mountain() -> void:
+	if mountain == null or _lab_transition_busy:
+		return
+	_cancel_entry()
+	_exit = {}
+	mountain.grade(_sharpen.material as ShaderMaterial,false)
+	mountain.leave()
+	mountain = null
+	_cam_k = 0.0
+	_gov_hold = 8.0
+	if car:
+		cam.global_position = car.global_position - car.global_basis.z * 6.0 + Vector3.UP * 2.2
+		_car_cam_yaw = car.global_rotation.y
+	_show_menu(false)
+
+
 var drive_view:=0
 var _return_sky:=Vector2i(-1,-1)
 func _rainy_night() -> void:
@@ -1975,7 +2050,7 @@ func _physics_process(dt: float) -> void:
 	_phase = "physics"
 	if get_tree().paused:
 		return
-	if not _warming and not _lab_transition_busy and is_instance_valid(crash_gate):
+	if mountain == null and not _warming and not _lab_transition_busy and is_instance_valid(crash_gate):
 		var player_at := car.global_position if is_instance_valid(car) else hero.global_position
 		if crash_gate.call("track", player_at):
 			_open_lab_gate.call_deferred()
@@ -2002,7 +2077,9 @@ func _physics_process(dt: float) -> void:
 		_prev_speed = 0.0
 	_phase = "physics: traffic"
 	var pt := Time.get_ticks_usec()
-	if cam and not _warming:
+	if mountain:
+		mountain.physics(dt)
+	elif cam and not _warming:
 		# the traffic keeps clear of police cars standing in the road as of any parked car
 		var stand: Array = cars if police.units.is_empty() else cars + police.street_cars()
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, stand)
@@ -2194,7 +2271,8 @@ func _process(dt: float) -> void:
 		hud_car_hp.modulate = Color(1, 1, 1) if hp > 60 else (Color(1.0, 0.8, 0.35) if hp > 30 else Color(1.0, 0.45, 0.4))
 		var ait := Time.get_ticks_usec()
 		arsenal.tick(dt, false)
-		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
+		if mountain == null:
+			interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
 		_pt("arsenal+interiors", ait)
 		hud_ammo.text = ""
 		hud_cross.visible = false
@@ -2204,7 +2282,8 @@ func _process(dt: float) -> void:
 		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
 		var ait := Time.get_ticks_usec()
 		arsenal.tick(dt, not menu.visible and not arsenal.stowed)
-		interiors.tick(dt, hero.global_position, arsenal.aim_from, arsenal.aim_dir if arsenal.aiming and arsenal.kind != 0 else Vector3.ZERO)
+		if mountain == null:
+			interiors.tick(dt, hero.global_position, arsenal.aim_from, arsenal.aim_dir if arsenal.aiming and arsenal.kind != 0 else Vector3.ZERO)
 		_pt("arsenal+interiors", ait)
 		hero.aim_lock = arsenal.aiming
 		_aim_k = move_toward(_aim_k, 1.0 if arsenal.aiming else 0.0, dt * 5.0)
@@ -2303,10 +2382,14 @@ func _process(dt: float) -> void:
 			_contact.basis = Basis.looking_at(facing.slide(up).normalized(), up)
 			_contact.position = up * 0.027
 	var _t_daynight := Time.get_ticks_usec()
-	daynight.step(dt)
+	if mountain:
+		mountain.draw(dt)
+	else:
+		daynight.step(dt)
 	_pt("daynight", _t_daynight)
 	var _t_weather := Time.get_ticks_usec()
-	weather.step(dt)
+	if mountain == null:
+		weather.step(dt)
 	_pt("weather", _t_weather)
 	if photo_lens==0 and _sharpen:
 		var grade:=_sharpen.material as ShaderMaterial
@@ -2314,18 +2397,23 @@ func _process(dt: float) -> void:
 		grade.set_shader_parameter("rain",weather.wet)
 		grade.set_shader_parameter("moving",smoothstep(12.0,46.0,car.linear_velocity.length()) if car else 0.0)
 		grade.set_shader_parameter("soft_lights",quality>=1)
+		if mountain:
+			grade.set_shader_parameter("dusk",0.0)
+			grade.set_shader_parameter("rain",0.0)
+			mountain.grade(grade,true)
 	var _t_sound := Time.get_ticks_usec()
 	sound.step(dt)
 	if car_probe:
-		car_probe.visible = quality >= 1
-		if quality >= 1:
+		car_probe.visible = quality >= 1 and mountain == null
+		if car_probe.visible:
 			car_probe.step(dt, (car.global_position if car else hero.global_position))
 	_pt("sound", _t_sound)
 	radio.step(dt, car != null)
 	voices.step(dt)
 	hud_clock.text = daynight.clock_text() if time_mode == 0 else ""
-	missions.tick(dt)
-	var mt := missions.hud_text()
+	if mountain == null:
+		missions.tick(dt)
+	var mt := missions.hud_text() if mountain == null else ""
 	_p_mission.visible = mt != ""
 	if mt != "":
 		var nl := mt.find("\n")
@@ -2481,6 +2569,10 @@ func _respawn(caption: String) -> void:
 			_stand_up()
 			hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 			hero.visible = true
+	if mountain:
+		mountain.grade(_sharpen.material as ShaderMaterial,false)
+		mountain.leave()
+		mountain = null
 	police.reset()
 	interiors.drop_bag()
 	missions.on_respawn()
@@ -2695,6 +2787,14 @@ func _hud() -> void:
 	box.add_child(actions)
 	resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(resume)
+	mtn_button = Button.new()
+	mtn_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mtn_button.pressed.connect(func():
+		if mountain:
+			_leave_mountain()
+		else:
+			_go_mountain())
+	actions.add_child(mtn_button)
 	var lab_tip := Label.new()
 	lab_tip.text = "AVTOPOLIGON · shimoliy chekka"
 	lab_tip.add_theme_color_override("font_color", Color("ffc25e"))
@@ -2840,6 +2940,8 @@ func _hud() -> void:
 
 
 func _refresh_menu() -> void:
+	if mtn_button:
+		mtn_button.text = "Shaharga qaytish" if mountain else "Tog‘ yo‘liga chiqish"
 	var row := menu.find_child("Q", true, false)
 	if row:
 		for i in row.get_child_count():
@@ -2909,7 +3011,7 @@ func _fit_menu() -> void:
 func _show_menu(on: bool) -> void:
 	if on and photo_lens!=0:_set_lens(0)
 	if on:
-		_picture_line()
+		_refresh_menu()
 	menu.visible = on
 	if on:
 		_fit_menu()
@@ -4265,6 +4367,10 @@ func _spike_pit_test() -> void:
 		var st: Dictionary = bk.strip
 		var fwd: Vector3 = st.fwd
 		var at: Vector3 = (st.pos as Vector3) - fwd * 14.0 + (st.side as Vector3) * 1.5
+		for tcar in traffic.cars.duplicate():               # nobody else in the way
+			if (tcar as TrafficCar).where.distance_to(at) < 60.0:
+				traffic.cars.erase(tcar)
+				traffic._park_car(tcar)
 		_seat_in(c)
 		c.global_transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), Vector3(at.x, (st.pos as Vector3).y + 0.45, at.z))
 		c.linear_velocity = fwd * 14.0
@@ -7344,3 +7450,328 @@ func _tracker_test() -> void:
 		await tree.physics_frame
 	print("TRACKER TEST exited=", car == null, " PASS=", passed and car == null and _exit.is_empty())
 	tree.quit(0 if passed and car == null and _exit.is_empty() else 2)
+
+
+## the mountain road by itself: pictures from fixed places (MTN="s,off,up:s,off,up;...") into dir, then a drive round it
+func _mountain_test(dir: String) -> void:
+	while _warming:
+		await get_tree().process_frame
+	if dir == "test":
+		await _mountain_drive()
+		return
+	await _go_mountain()
+	await get_tree().create_timer(0.5).timeout
+	var t0 := Time.get_ticks_msec()
+	var spec := OS.get_environment("MTN")
+	if spec == "live":
+		await _mountain_live(dir)
+	elif spec != "":
+		DirAccess.make_dir_recursive_absolute(dir)
+		test_cam = true
+		hud_layer.visible = OS.get_environment("HUD") == "1"
+		var i := 0
+		for shot in spec.split(";"):
+			var ab := shot.split(":")
+			var a := ab[0].split_floats(",")
+			var b := ab[1].split_floats(",")
+			if a.size() > 3:                            # the car stands there too
+				mountain.put(car, a[3], a[4], a.size() > 5)
+			await get_tree().create_timer(0.6).timeout
+			cam.global_position = mountain.at(a[0], a[1]) + Vector3.UP * a[2]
+			cam.look_at(mountain.at(b[0], b[1]) + Vector3.UP * b[2])
+			cam.fov = float(OS.get_environment("FOV")) if OS.get_environment("FOV") != "" else 50.0
+			mountain._see(a[0])
+			for k in 6:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_jpg("%s/m%d.jpg" % [dir, i], 0.93)
+			print("MOUNTAIN shot ", i, " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+				" tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+			i += 1
+		test_cam = false
+	print("MOUNTAIN done ms=", Time.get_ticks_msec() - t0)
+	get_tree().quit()
+
+
+## MTN=live: the game as the player sees it (its own camera and screen marks): a slide with its dust, then five stars.
+## Only the frames that are kept get drawn, so this runs on a machine without a graphics card too.
+func _mountain_live(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	var m := mountain
+	var tree := get_tree()
+	var hz := float(Engine.physics_ticks_per_second)
+	var snap := func(tag: String) -> void:
+		RenderingServer.render_loop_enabled = true
+		for k in 2:
+			await tree.process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [dir, tag], 0.93)
+		print("MOUNTAIN live ", tag, " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			" tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " kmh=", int(car.speed_kmh()) if car else 0, " stars=", police.stars, " s=", snappedf(m.near(car.global_position, m._hint).x, 0.1) if car else 0.0, " cam=", m.near(cam.global_position, m._hint), " h=", snappedf(cam.global_position.y - m.at(m.near(cam.global_position, m._hint).x).y, 0.1),
+			" slide=", snappedf(m.slide_time, 0.1), " puffs=", m._dust[1].filter(func(q: Dictionary) -> bool: return q.t < q.life).size())
+		RenderingServer.render_loop_enabled = false
+	RenderingServer.render_loop_enabled = false
+	for start in ([] if OS.get_environment("ONLY") == "slide" else [20.0, 330.0]):
+		m.put(car, start, MountainRoad.LANE)
+		var t := 0.0
+		while t < 6.0:
+			_mtn_pilot(22.0)
+			await tree.physics_frame
+			t += 1.0 / hz
+		await snap.call("drive%d" % int(start))
+	var bend0 := 0.0
+	var most := 0.0
+	for k in range(90, m.bend.size()):                      # the sharpest bend that has the sun on it
+		var worth := absf(m.bend[k]) * m.sunlit(float(k), 0.0) * m.sunlit(k + 12.0, 0.0)
+		if worth > most:
+			most = worth
+			bend0 = float(k)
+	print("MOUNTAIN live bend ", bend0)
+	m.put(car, bend0 - 75.0, MountainRoad.LANE)
+	car.linear_velocity = m.along(bend0 - 75.0) * 18.0
+	sound._prev_vel = car.linear_velocity
+	var way := signf(m.bend[int(bend0) % m.bend.size()])
+	var t := 0.0
+	var held := 0.0
+	var kept := 0
+	while t < 6.0 and kept < 3:
+		var w := m.near(car.global_position, m._hint)
+		var d := m.gap(bend0, w.x)
+		if d < -13.0:
+			_mtn_pilot(19.0)
+		elif d < -4.0:
+			_mtn_keys(0.6, way, true)
+		else:
+			var v := car.linear_velocity
+			_mtn_keys(0.9, clampf(v.normalized().cross(m.along(w.x + 7.0)).y * 3.0 + w.y * 0.16, -1.0, 1.0), false)
+			held += 1.0 / hz
+			if held > 0.35 + kept * 0.7:
+				await snap.call("slide%d" % kept)
+				kept += 1
+		await tree.physics_frame
+		t += 1.0 / hz
+	police.cool_down = 0.0
+	m.put(car, 1010.0, MountainRoad.LANE)
+	t = 0.0 if OS.get_environment("ONLY") != "slide" else 99.0
+	kept = 0
+	while t < 26.0 and kept < 4 and car:
+		police.stars = 5
+		police.health = 100.0
+		car.damage = 0.0
+		_mtn_pilot(17.0)
+		await tree.physics_frame
+		t += 1.0 / hz
+		var up: Node3D = police.heli
+		if up and up.visible and cam.is_position_in_frustum(up.global_position) and t > 5.0 + kept * 4.0:
+			await snap.call("five%d" % kept)
+			kept += 1
+	RenderingServer.render_loop_enabled = true
+
+
+## a driver for the test: holds the lane, brakes for the bends (keys pressed as a player would)
+func _mtn_pilot(top: float, off := MountainRoad.LANE) -> void:
+	var w := mountain.near(car.global_position, mountain._hint)
+	var speed := car.linear_velocity.length()
+	var l: Vector3 = car.global_transform.affine_inverse() * mountain.at(w.x + 5.0 + speed * 0.32, off)
+	var ang := atan2(l.x, l.z)
+	var want := top
+	for k in 8:
+		var b := absf(mountain.bend[int(fposmod(w.x + k * 7.0, mountain.length)) % mountain.bend.size()])
+		want = minf(want, sqrt(6.0 / maxf(b, 0.001) + 2.0 * 5.0 * k * 7.0) * 0.9)
+	_mtn_keys(clampf((want - speed) * 0.5, -1.0, 1.0), clampf(ang * 2.0, -1.0, 1.0), false)
+
+
+func _mtn_keys(th: float, st: float, hb: bool) -> void:
+	for a in [["move_fwd", th], ["move_back", -th], ["move_left", st], ["move_right", -st], ["handbrake", 1.0 if hb else 0.0]]:
+		if a[1] > 0.01:
+			Input.action_press(a[0], a[1])
+		else:
+			Input.action_release(a[0])
+
+
+## the police cars taken off the road, so that what is in the air can be looked at in peace
+func _mtn_alone() -> void:
+	for u in police.units:
+		if is_instance_valid(u.car):
+			u.car.queue_free()
+	police.units.clear()
+
+
+## --mountain=test: up there on foot, a lap, a slide, the posts, the drop, the speed camera, the police, the Apache only
+## at five stars, back to the city; then once more in the player's own car
+func _mountain_drive() -> void:
+	var tree := get_tree()
+	var hz := float(Engine.physics_ticks_per_second)
+	var res := {}
+	var home := hero.global_position
+	await _go_mountain()
+	if mountain == null:
+		print("MOUNTAINTEST could not get there ok=false")
+		tree.quit(1)
+		return
+	var m := mountain
+	res.lent = car != null and car == m.loaner and not city.visible
+	for i in 60:
+		await tree.physics_frame
+	res.stands = snappedf(car.global_position.y - m.at(14.0).y, 0.01)
+	# a lap
+	var quick := OS.get_environment("MTNLOG") == "1"
+	var s0 := m.near(car.global_position).x
+	var gone := 0.0
+	var worst := 0.0
+	var low := 9.0
+	var t := 0.0
+	var fast := 0.0
+	while gone < m.length - 20.0 and t < 150.0 and not quick:
+		_mtn_pilot(24.0)
+		await tree.physics_frame
+		t += 1.0 / hz
+		var w := m.near(car.global_position, m._hint)
+		gone += m.gap(s0, w.x)
+		s0 = w.x
+		worst = maxf(worst, absf(w.y - MountainRoad.LANE))
+		low = minf(low, car.global_position.y - m.at(w.x).y)
+		fast = maxf(fast, car.speed_kmh())
+	res.lap = [int(gone), int(t), snappedf(worst, 0.1), snappedf(low, 0.01), int(fast), police.stars, m._post_down.size()]
+	var ok_lap: bool = gone > m.length - 25.0 and worst < 3.0 and low > -0.5 and police.stars == 0
+	# a slide begun with the handbrake and held on the throttle, in the film's bend
+	m.best_slide = 0.0
+	var best_s := 0.0
+	var sharp := 0.0
+	for i in m.bend.size():
+		if absf(m.bend[i]) > sharp:
+			sharp = absf(m.bend[i])
+			best_s = float(i)
+	if quick and OS.get_environment("MTNAT") != "":
+		best_s = float(OS.get_environment("MTNAT"))
+	var way := signf(m.bend[int(best_s)])
+	m.put(car, best_s - 40.0, MountainRoad.LANE)
+	car.linear_velocity = m.along(best_s - 40.0) * 19.0
+	sound._prev_vel = car.linear_velocity
+	t = 0.0
+	var angle := 0.0
+	while t < 7.0:
+		var w := m.near(car.global_position, m._hint)
+		var d := m.gap(best_s, w.x)
+		var f := car.global_basis.z
+		var v := car.linear_velocity
+		var slip := atan2(v.dot(car.global_basis.x), maxf(v.dot(f), 0.5))      # + : the tail hangs out to the right
+		angle = maxf(angle, absf(slip) if v.length() > 7.0 else 0.0)
+		if d < -24.0:
+			_mtn_pilot(19.0)
+		elif d < -14.0:
+			_mtn_keys(0.6, way, true)
+		else:
+			var turn := v.normalized().cross(m.along(w.x + 7.0)).y                # where the road goes, seen from where the car goes
+			_mtn_keys(0.9, clampf(turn * 3.0 + w.y * 0.16, -1.0, 1.0), false)
+		await tree.physics_frame
+		t += 1.0 / hz
+		if OS.get_environment("MTNLOG") == "1" and int(t * hz) % 12 == 0:
+			print("SLIDE t=", snappedf(t, 0.01), " d=", snappedf(d, 0.1), " off=", snappedf(w.y, 0.1), " kmh=", int(car.speed_kmh()), " slip=", snappedf(rad_to_deg(slip), 0.1), " rate=", snappedf(car._course_rate, 0.01), " bend=", snappedf(m.bend[int(w.x)], 0.001), " hold=", snappedf(car._hold, 0.01), " hb=", car.handbraking, " loose=", snappedf(car._loose, 0.01), " roll=", snappedf(rad_to_deg(car.rotation.z), 0.1), " spin=", snappedf(car.angular_velocity.y, 0.01), " y=", snappedf(car.global_position.y - m.at(w.x, w.y).y, 0.01), " touch=", car._wheels.map(func(q: VehicleWheel3D) -> int: return int(q.is_in_contact())))
+	if quick:
+		tree.quit()
+		return
+	_mtn_keys(0, 0, false)
+	res.slide = [snappedf(m.best_slide, 0.1), snappedf(rad_to_deg(angle), 1.0), m._dust[1].size()]
+	# over the edge, through the posts, and back on the road
+	m.put(car, 420.0, 0.0)
+	var out := m.right_at(420)
+	car.global_transform.basis = Basis.looking_at(-out, Vector3.UP)
+	car.linear_velocity = out * 17.0
+	var before := m._post_down.size()
+	var deep := 0.0
+	t = 0.0
+	while t < 9.0:
+		await tree.physics_frame
+		t += 1.0 / hz
+		deep = minf(deep, car.global_position.y - m.at(m._hint).y)
+	res.wear = snappedf(car.damage, 0.01)
+	res.fell = [m._post_down.size() - before, snappedf(deep, 0.1), snappedf(car.global_position.y - m.at(m.near(car.global_position).x).y, 0.01)]
+	# the speed camera, and the police cars it brings
+	police.reset()
+	police.cool_down = 0.0
+	m.put(car, MountainRoad.RADARS[0] - 30.0, MountainRoad.LANE)
+	car.linear_velocity = m.along(MountainRoad.RADARS[0] - 30.0) * 30.0
+	sound._prev_vel = car.linear_velocity
+	t = 0.0
+	while t < 2.0:
+		_mtn_keys(0.4, 0.0, false)
+		await tree.physics_frame
+		t += 1.0 / hz
+	res.radar = police.stars
+	police.stars = maxi(police.stars, 2)
+	t = 0.0
+	var near_ := 999.0
+	var lost := 0
+	while t < 28.0 and near_ > 9.0 and car:
+		police.health = 100.0
+		_mtn_pilot(15.0)
+		await tree.physics_frame
+		t += 1.0 / hz
+		if car == null:
+			break
+		for u in police.units:
+			var c: Car = u.car
+			if is_instance_valid(c):
+				near_ = minf(near_, c.global_position.distance_to(car.global_position))
+	for u in police.units:
+		if is_instance_valid(u.car) and u.car.global_position.y < m.at(m.near(u.car.global_position).x).y - 5.0:
+			lost += 1
+	res.police = [police.units.size(), snappedf(near_, 0.1), lost, snappedf(t, 0.1)]
+	print("MOUNTAINTEST so far ", res)
+	police.reset()
+	police.cool_down = 0.0
+	# four stars: an empty sky; five: the Apache, up from below the edge
+	police.stars = 4
+	for i in int(3.0 * hz):
+		police.health = 100.0
+		police.stars = 4
+		_mtn_alone()
+		_mtn_pilot(13.0)
+		await tree.physics_frame
+	res.sky_at_4 = police.heli_on
+	police.stars = 5
+	await tree.physics_frame
+	await tree.physics_frame
+	var from: float = police.heli.global_position.y - m.at(m._hint).y if police.heli else 0.0
+	var close := 999.0
+	var up := -99.0
+	t = 0.0
+	while t < 14.0:
+		police.health = 100.0
+		police.stars = 5
+		_mtn_alone()
+		_mtn_pilot(13.0)
+		await tree.physics_frame
+		t += 1.0 / hz
+		var hp: Vector3 = police.heli.global_position
+		close = minf(close, Vector2(hp.x - car.global_position.x, hp.z - car.global_position.z).length())
+		up = hp.y - m.at(m._hint).y
+	res.apache = [police.heli_on, snappedf(from, 0.1), snappedf(close, 0.1), snappedf(up, 0.1)]
+	_mtn_keys(0, 0, false)
+	# home again
+	_leave_mountain()
+	for i in 5:
+		await tree.physics_frame
+	res.home = [car == null, city.visible, snappedf(hero.global_position.distance_to(home), 0.1), police.stars, cam.environment == null]
+	# and once more in the player's own car
+	var own: Car = null
+	for c in cars:
+		if own == null or c.global_position.distance_to(hero.global_position) < own.global_position.distance_to(hero.global_position):
+			own = c
+	_seat_in(own)
+	var place := own.global_position
+	await _go_mountain()
+	for i in 30:
+		await tree.physics_frame
+	var there := car == own and mountain != null and mountain.loaner == null and own.global_position.x > MountainRoad.EDGE
+	_leave_mountain()
+	for i in 30:
+		await tree.physics_frame
+	res.own = [there, car == own, snappedf(own.global_position.distance_to(place), 0.1)]
+	var ok: bool = res.lent and absf(res.stands) < 0.25 and ok_lap and res.slide[0] >= 1.5 and res.fell[0] >= 1 and res.fell[1] < -6.0 \
+		and absf(res.fell[2]) < 0.4 and res.radar == 1 and res.police[0] >= 1 and res.police[1] < 30.0 and not res.sky_at_4 \
+		and res.apache[0] and res.apache[1] < -10.0 and res.apache[2] < 45.0 and res.apache[3] > 3.0 and res.apache[3] < 30.0 \
+		and res.home[0] and res.home[1] and res.home[2] < 1.0 and res.home[3] == 0 and res.home[4] and there and res.own[1] and res.own[2] < 1.5
+	print("MOUNTAINTEST ", res, " ok=", ok)
+	tree.quit(0 if ok else 1)

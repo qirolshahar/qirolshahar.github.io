@@ -3,6 +3,9 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 // Intact, smooth black automotive lacquer. One material pass, so it
 // cannot fight with the same body's depth as the old overlay did.
 uniform sampler2D panorama : source_color,filter_linear_mipmap,repeat_enable;
+uniform sampler2D next_refl : source_color,filter_linear_mipmap,repeat_enable;
+uniform float next_k=0.0;
+uniform float strips=1.0;            // the soft street-light bars in the lacquer; none up in the mountains
 uniform vec3 base_tint : source_color = vec3(0.018,0.020,0.024);
 uniform bool tinted_glass=false;
 uniform float reflection_strength=0.78;
@@ -19,6 +22,7 @@ void fragment(){
 	float fres=0.065+0.935*pow(1.0-face,4.0);
 	vec2 uv=vec2(atan(r.x,-r.z)/6.2831853+0.5,0.5-asin(clamp(r.y,-1.0,1.0))/3.1415927);
 	vec3 env=textureLod(panorama,uv,tinted_glass?0.65:mix(1.6,0.45,polish)).rgb;
+	if(next_k>0.0) env=mix(env,textureLod(next_refl,uv,tinted_glass?0.65:mix(1.6,0.45,polish)).rgb,next_k);
 	// Downward rays see dark asphalt; sky reflections stay smooth and tinted.
 	env=mix(env*0.70,vec3(0.045,0.052,0.060),1.0-smoothstep(-0.42,-0.10,r.y));
 	// Keep the paint nearly black; brighten only the real sky and lit architecture highlights.
@@ -27,7 +31,7 @@ void fragment(){
 	vec2 horiz=normalize(r.xz+vec2(0.000001));
 	float left=pow(max(dot(horiz,normalize(vec2(-0.7,0.72))),0.0),10.0)*exp(-pow((r.y-0.44)/0.055,2.0));
 	float right=pow(max(dot(horiz,normalize(vec2(1.0,-0.15))),0.0),12.0)*exp(-pow((r.y-0.37)/0.043,2.0));
-	vec3 strip=left*vec3(0.98,0.86,0.67)+right*vec3(0.76,0.86,1.0);
+	vec3 strip=strips*(left*vec3(0.98,0.86,0.67)+right*vec3(0.76,0.86,1.0));
 	ALBEDO=tinted_glass?vec3(0.004,0.006,0.008):base_tint;
 	METALLIC=tinted_glass?0.05:mix(0.16,0.28,polish);
 	ROUGHNESS=roughness_value;

@@ -284,6 +284,9 @@ func _player_pos() -> Vector3:
 
 
 func _spawn_unit() -> void:
+	if main.mountain:
+		main.mountain.police_spawn(self)
+		return
 	var p := _player_pos()
 	for attempt in 20:
 		var ax := _rng.randi() % 2
@@ -397,6 +400,10 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 	if dist > 28.0:
 		wp = _waypoint(pos, target, c.global_transform.basis.z)
 	u.pit_t = maxf(float(u.get("pit_t", 0.0)) - dt, 0.0)
+	if main.mountain:
+		if main.mountain.police_drive(self, u, dt):
+			return
+		wp = target
 	if stars >= 3 and pc and dist < 26.0 and u.reverse <= 0.0 and pc.linear_velocity.length() > 12.0:
 		if _pit(u, c, pc, dt):
 			return
@@ -545,6 +552,8 @@ func _spawn_cop(at: Vector3, posted: bool) -> Dictionary:
 
 
 static func _on_pavement(p: Vector3) -> bool:
+	if p.x > MountainRoad.EDGE:
+		return false
 	var u := fposmod(p.x - City.ORG, City.PITCH)
 	var v := fposmod(p.z - City.ORG, City.PITCH)
 	return u > City.RH and u < City.PITCH - City.RH and v > City.RH and v < City.PITCH - City.RH
@@ -1398,7 +1407,7 @@ func step(dt: float) -> void:
 		_spawn_unit()
 	var seen := false
 	_block_t -= dt
-	if stars >= 3 and blocks.is_empty() and _block_t <= 0.0 and main.car != null:
+	if stars >= 3 and blocks.is_empty() and _block_t <= 0.0 and main.car != null and main.mountain == null:
 		_block_t = 6.0
 		if try_roadblock(main.car.global_position, main.car.linear_velocity):
 			_block_t = 40.0
@@ -1732,6 +1741,8 @@ func _heli_tick(dt: float, p: Vector3) -> bool:
 		var a := _rng.randf() * TAU
 		var from := p + Vector3(cos(a), 0, sin(a)) * 260.0
 		heli.global_position = Vector3(from.x, maxf(p.y, City.rise(from)) + HELI_HEIGHT + 12.0, from.z)
+		if main.mountain:
+			heli.global_position = main.mountain.heli_from(p)      # up out of the depth, as in the film
 		heli.reset_physics_interpolation()
 		_heli_v = Vector3.ZERO
 		heli.visible = true
@@ -1746,6 +1757,8 @@ func _heli_tick(dt: float, p: Vector3) -> bool:
 		var away := hp - p
 		away.y = 0.0
 		goal = hp + (away.normalized() if away.length() > 1.0 else Vector3.FORWARD) * 80.0 + Vector3(0, 14.0, 0)
+	elif main.mountain:
+		goal = main.mountain.heli_goal(p)
 	else:
 		var lead: Vector3 = (main.car.linear_velocity if main.car else Vector3.ZERO) * 1.2
 		lead.y = 0.0
@@ -1762,7 +1775,9 @@ func _heli_tick(dt: float, p: Vector3) -> bool:
 					_heli_off = o
 		goal = Vector3(p.x + lead.x + _heli_off.x, ground + HELI_HEIGHT, p.z + lead.z + _heli_off.y)
 	_roof_t -= dt
-	if _roof_t <= 0.0:
+	if main.mountain:
+		_roof_y = -1000.0
+	elif _roof_t <= 0.0:
 		_roof_t = 0.3
 		var ahead := Vector3(_heli_v.x, 0, _heli_v.z)
 		_roof_y = maxf(maxf(_top_y(hp), _top_y(hp + ahead * 0.8)), _top_y(goal))

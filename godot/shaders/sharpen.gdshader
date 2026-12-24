@@ -14,6 +14,37 @@ uniform float rain;
 uniform float moving;
 uniform bool soft_lights;
 uniform bool smooth_edges = false;
+// v119, the mountain road: the film's own tone curve and grade, and the glare round the low sun
+uniform bool film = false;
+uniform vec2 sun_at = vec2(-9.0);
+uniform float sun_up = 0.0;
+
+vec3 graded(vec3 v, vec2 uv, float aspect){
+	// from the engine's plain AgX to the film's (Medium High Contrast), fitted to its own pictures within 0.7 %
+	vec3 t=((((0.7373*v-0.909)*v-1.0331)*v+1.781)*v+0.4554)*v+0.0004;
+	t=mix(vec3(dot(t,vec3(0.2126,0.7152,0.0722))),t,1.02);
+	if(sun_up>0.0){
+		vec2 d=(uv-sun_at)*vec2(aspect,1.0);
+		float seen=0.0;
+		for(int i=0;i<4;i++){
+			vec2 o=vec2(float(i%2)-0.5,float(i/2)-0.5)*0.012;
+			seen+=smoothstep(0.90,0.985,textureLod(screen_tex,clamp(sun_at+o,vec2(0.002),vec2(0.998)),0.0).g);
+		}
+		float r2=dot(d,d);
+		float glare=0.55*exp(-r2*900.0)+0.24*exp(-r2*70.0)+0.10*exp(-r2*9.0)+0.12*exp(-d.y*d.y*9000.0-d.x*d.x*14.0);
+		t+=(vec3(1.0)-t)*vec3(1.0,0.84,0.62)*glare*seen*0.25*sun_up;
+	}
+	t=clamp(t,vec3(0.0),vec3(1.0));
+	t+=0.16*(t*t*(3.0-2.0*t)-t)-0.012;
+	float l=dot(t,vec3(0.30,0.59,0.11));
+	t+=clamp(1.0-l*1.9,0.0,1.0)*vec3(-0.014,0.004,0.020)+clamp(l*1.6-0.6,0.0,1.0)*vec3(0.022,0.004,-0.030);
+	t=max(l+(t-l)*1.06,vec3(0.0));
+	t/=1.0+max(t-0.86,vec3(0.0))*0.55;
+	vec2 q=uv-0.5;
+	t*=1.0-0.62*max(q.x*q.x*1.15+q.y*q.y-0.05,0.0);
+	float g=fract(sin(dot(floor(uv/vec2(0.00078125,0.001388889)),vec2(12.9898,78.233))+fract(TIME)*61.7)*43758.5453);
+	return t+(g-0.5)*0.016;
+}
 
 float lum(vec3 c){ return dot(c,vec3(0.299,0.587,0.114)); }
 float at(vec2 uv){ return lum(textureLod(screen_tex,uv,0.0).rgb); }
@@ -81,6 +112,13 @@ void fragment() {
 	float shade=1.0-smoothstep(0.05,0.63,y);
 	// Retain fine local contrast but limit ringing against rooflines and bright lamps.
 	res=clamp(res,mn-vec3(0.012),mx+vec3(0.012));
+	if(film){
+		if(moving>0.01){
+			vec2 off=delta*dot(delta,delta)*moving*0.05;
+			res=mix(res,0.5*(texture(screen_tex,SCREEN_UV-off).rgb+texture(screen_tex,SCREEN_UV-off*0.46).rgb),moving*smoothstep(0.08,0.41,dot(delta,delta))*0.5);
+		}
+		COLOR=vec4(clamp(graded(res,SCREEN_UV,px.y/px.x),0.0,1.0),1.0);
+	}else{
 	float vivid=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
 	float chroma=1.0-0.13*smoothstep(0.23,0.72,vivid)*(1.0-0.5*dusk);
 	res=mix(vec3(dot(res,vec3(0.2126,0.7152,0.0722))),res,chroma);
@@ -106,4 +144,5 @@ void fragment() {
 	res*=(min(peak,0.84)+0.16*(1.0-exp(-excess/0.16)))/peak;
 	res*=1.0-0.14*dot(delta,delta);
 	COLOR = vec4(clamp(res, 0.0, 1.0), 1.0);
+	}
 }
