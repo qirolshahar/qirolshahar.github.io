@@ -1,0 +1,18 @@
+; v123: a tiny phone app, to tell whether a phone takes any APK made this way. It shows one line of text.
+config_version=5
+
+[application]
+
+config/name="Qirol Shahar sinov"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+
+[display]
+
+window/handheld/orientation=4
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

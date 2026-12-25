@@ -1,0 +1,101 @@
+name: Qirol Shahar Android check
+
+# v123: a tiny test app (QirolShahar-Sinov.apk on godot-latest) to tell a phone that refuses every APK made this way
+# from one that refuses only the big game, and a check of the released game APK on an Android 14 emulator.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/android-hello/**', '.github/workflows/android-check.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-check
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.4.1
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Godot and the Android template
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSLo godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          curl -sSLo tpl.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          unzip -q tpl.tpz 'templates/android_release.apk' 'templates/version.txt'
+          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          rm -f tpl.tpz godot.zip
+          echo "GODOT=$RUNNER_TEMP/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.4.tres"
+      - name: Build the tiny test app
+        run: |
+          set -eo pipefail
+          K="$RUNNER_TEMP/build.keystore"
+          P="$(openssl rand -hex 16)"
+          keytool -genkeypair -keystore "$K" -storetype PKCS12 -alias qirolshahar -keyalg RSA -keysize 2048 \
+            -validity 10000 -storepass "$P" -keypass "$P" -dname "CN=Qirol Shahar, O=Qirol Shahar, C=UZ" >/dev/null
+          echo "::add-mask::$P"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$K" GODOT_ANDROID_KEYSTORE_RELEASE_USER=qirolshahar GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$P"
+          cd .github/android-hello
+          "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
+          mkdir -p build
+          "$GODOT" --headless --path . --export-release "Android" build/hello.apk 2>&1 | tail -5
+          mv build/hello.apk "$RUNNER_TEMP/QirolShahar-Sinov.apk"
+          ls -la "$RUNNER_TEMP/QirolShahar-Sinov.apk"
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify -v --min-sdk-version 34 "$RUNNER_TEMP/QirolShahar-Sinov.apk" | head -6
+      - name: The released game APK, checked as an Android 14 phone would
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          curl -sSL -o "$RUNNER_TEMP/QirolShahar-Android.apk" https://github.com/${{ github.repository }}/releases/download/godot-latest/QirolShahar-Android.apk
+          ls -la "$RUNNER_TEMP/QirolShahar-Android.apk"
+          sha256sum "$RUNNER_TEMP/QirolShahar-Android.apk"
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
+          "$BT/zipalign" -c -p 4 "$RUNNER_TEMP/QirolShahar-Android.apk" && echo "zipalign ok"
+          "$BT/apksigner" verify -v --min-sdk-version 34 "$RUNNER_TEMP/QirolShahar-Android.apk" | head -6
+          "$BT/aapt2" dump badging "$RUNNER_TEMP/QirolShahar-Android.apk" | grep -E "^package|sdkVersion|targetSdk|native-code" || true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install both on an Android 14 emulator
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disk-size: 8G
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/android-hello/test.sh "$RUNNER_TEMP/QirolShahar-Sinov.apk" "$RUNNER_TEMP/QirolShahar-Android.apk"
+      - name: Put the test app on the godot-latest release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s "$RUNNER_TEMP/QirolShahar-Sinov.apk"
+          gh release upload godot-latest "$RUNNER_TEMP/QirolShahar-Sinov.apk" --clobber --repo ${{ github.repository }}
