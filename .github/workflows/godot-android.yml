@@ -83,6 +83,10 @@ jobs:
           (cd tools && npm ci --no-audit --no-fund >/dev/null 2>&1 || npm i --no-audit --no-fund >/dev/null)
           node tools/prep.mjs
           "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
+          # v122: every 3D texture GPU-compressed and at most 1024 px on the phone, then imported again
+          # (v120 kept many lossless and full size: a 1.74 GB APK that phones refused to install)
+          python3 -I tools/mobile_textures.py . 1024
+          "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
           df -h /
       - name: Self-test with the phone settings
         timeout-minutes: 20
@@ -103,7 +107,27 @@ jobs:
           "$BT/apksigner" verify --print-certs godot/build/QirolShahar.apk | head -3
           "$BT/aapt" dump badging godot/build/QirolShahar.apk | head -3 || true
           mv godot/build/QirolShahar.apk godot/build/QirolShahar-Android.apk
-          test "$(stat -c %s godot/build/QirolShahar-Android.apk)" -lt 2000000000
+          ls -la godot/build/QirolShahar-Android.apk
+          # a phone has to copy and check the whole file to install it: keep it well under a gigabyte
+          test "$(stat -c %s godot/build/QirolShahar-Android.apk)" -lt 1000000000
+          python3 -I godot/tools/apk_report.py godot/build/QirolShahar-Android.apk
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install the APK on an Android phone emulator and start it
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disk-size: 8G
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash godot/tools/apk_install_test.sh godot/build/QirolShahar-Android.apk
       - name: Publish to the godot-latest release
         env:
           GH_TOKEN: ${{ github.token }}
