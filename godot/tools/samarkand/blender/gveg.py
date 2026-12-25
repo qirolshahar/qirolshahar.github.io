@@ -15,7 +15,7 @@ trees=[];plant=[]
 LUMPS=[('goramir',262,297,496,531)]                  # black pieces the photographs left by the kerb
 for mon in('registan','goramir','bibixonim'):
     J=[j for j,p in enumerate(P) if p['mon']==mon];q=FL[mon];H=np.array(q['h'],np.float32).reshape(q['d'],q['w']);H[H<-900]=np.nan;H=np.where(np.isfinite(H),H,np.nanmedian(H));H=nd.median_filter(H,15)
-    DK=[];C=[];VG=[];HT=[];AR=[];WL=[]
+    GN=[];DK=[];C=[];VG=[];HT=[];AR=[];WL=[]
     for j in J:
         a=A[j];r=P[j]['res'];nx=d['lay'][str(r)][0];im=IM[r];l=P[j]['layer'];t=a['p'][a['i']];uv=a['uv'][a['i']];S=[]
         for w in((1/3,1/3,1/3),(.7,.15,.15),(.15,.7,.15),(.15,.15,.7)):
@@ -23,7 +23,7 @@ for mon in('registan','goramir','bibixonim'):
         s=np.mean(S,0);c=t.mean(1);ar=np.linalg.norm(np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0]),axis=1)/2
         ix=(c[:,0]-q['x0']).astype(int).clip(0,q['w']-1);iz=(c[:,2]-q['z0']).astype(int).clip(0,q['d']-1);h=c[:,1]-H[iz,ix];R,G_,B_=s.T;lum=s.mean(1)
         veg=(G_>R*.97)&(G_>B_*1.10)|(lum<34)&(G_>=R*.93)&(G_>=B_);dark=lum<40;wall=(R>G_*1.06)&(lum>60)|(B_>G_*1.0)&(lum>48)
-        DK.append(dark);C.append(c);VG.append(veg&(a['col'][a['i'][:,0],0]>0));HT.append(h);AR.append(ar);WL.append(wall)
+        DK.append(dark);GN.append(G_>R*1.0);C.append(c);VG.append(veg&(a['col'][a['i'][:,0],0]>0));HT.append(h);AR.append(ar);WL.append(wall)
     c,v,h,ar,wl,dk=map(np.concatenate,(C,VG,HT,AR,WL,DK))
     for m0,x0_,x1_,z0_,z1_ in LUMPS:
         if m0==mon:
@@ -46,6 +46,13 @@ for mon in('registan','goramir','bibixonim'):
     sm=nd.gaussian_filter(top,1.2);R_=9;pk=(sm==nd.maximum_filter(sm,R_))&(nd.maximum_filter(top,3)>3.6)&(st<.1)
     for z0_,x0_ in np.argwhere(pk):plant.append([mon,x0_+q['x0']+.5,z0_+q['z0']+.5,float(H[z0_,x0_]),float(nd.maximum_filter(top,3)[z0_,x0_])])
     print(mon,'to plant',int(pk.sum()))
+    if mon=='registan':
+        # what stands alone on the lawns and the square (stumps, stalls, heaps, spikes): out with it, the ground is made good below
+        ex=np.concatenate([np.ptp(A[j]['p'][A[j]['i']][:,:,1],axis=1) for j in J]);tp=np.concatenate([A[j]['p'][A[j]['i']][:,:,1].max(1) for j in J])-H[z_,x_]
+        occ=np.zeros((D_,W_),bool);up_=(tp>.35)&~gone;occ[z_[up_],x_[up_]]=True;lb,nl=nd.label(occ,np.ones((3,3)));cn=np.bincount(lb.ravel());hm=nd.maximum_filter1d(np.zeros(1),1) if 0 else np.zeros(nl+1);np.maximum.at(hm,lb[z_[up_],x_[up_]],tp[up_])
+        small=(cn<170)&(hm<9);small[0]=False;kill=up_&small[lb[z_,x_]]&(h<9);print(mon,'standing alone',int(small.sum()),'triangles',int(kill.sum()),'largest kept',sorted(cn[1:][~small[1:]])[-6:],'smallest kept',sorted(cn[1:][~small[1:]])[:6])
+        wn=np.zeros((D_,W_),bool);wn[z_[wl&(h>1.2)&~kill],x_[wl&(h>1.2)&~kill]]=True;wn=nd.binary_dilation(wn)
+        kill|=~gone&(v|dk)&(tp>.25)&(h<2.6)&(ex>.25)&~wn[z_,x_];print(mon,'with the spikes',int(kill.sum()));gone|=kill
     near=np.zeros((D_,W_),bool);near[z_[gone],x_[gone]]=True;near=nd.binary_dilation(near,iterations=2);sf=np.zeros(len(c),bool);sf[near[z_,x_]&~gone&(h<1.3)&(v|dk)]=True;k0=0;fl_=0
     for j in J:
         n_=len(A[j]['i']);t=np.unique(A[j]['i'][sf[k0:k0+n_]].ravel());k0+=n_;p=A[j]['p'];ix_=(p[t,0]-q['x0']).astype(int).clip(0,W_-1);iz_=(p[t,2]-q['z0']).astype(int).clip(0,D_-1);hh=p[t,1]-H[iz_,ix_];t=t[(hh>.04)&(hh<1.5)];ix_=(p[t,0]-q['x0']).astype(int).clip(0,W_-1);iz_=(p[t,2]-q['z0']).astype(int).clip(0,D_-1)
@@ -56,20 +63,25 @@ for mon in('registan','goramir','bibixonim'):
     # the ground that lay in the trees' shade is black in the photographs, or was never seen: lawn (Registan) or paving
     C2=[];k0=0;pt=0
     zone2=nd.binary_dilation(near,iterations=2);lawn=mon=='registan'
+    # lawn where the ground around is green, paving elsewhere
+    gn=np.concatenate(GN);lit=(np.abs(h)<.35)&~gone&~dk;la=np.zeros((D_,W_));lg=np.zeros((D_,W_));np.add.at(la,(z_[lit],x_[lit]),ar[lit]);np.add.at(lg,(z_[lit&gn],x_[lit&gn]),ar[lit&gn]);ld=np.zeros((D_,W_));np.add.at(ld,(z_[dk&~wl&(np.abs(h)<.5)],x_[dk&~wl&(np.abs(h)<.5)]),ar[dk&~wl&(np.abs(h)<.5)])
+    LW=nd.gaussian_filter(lg+.35*ld,3)>.36*(nd.gaussian_filter(la+ld,3)+1e-6);print(mon,'lawn cells',int(LW.sum()))
     for j in J:
-        a=A[j];n_=len(a['i']);sl=slice(k0,k0+n_);k0+=n_;t=a['p'][a['i']];cc_=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0]);up=np.abs(cc_[:,1])>.7*np.linalg.norm(cc_,axis=1);hh=t[:,:,1].mean(1)-H[z_[sl],x_[sl]];f_=up&(np.abs(hh)<.5)&zone2[z_[sl],x_[sl]]&~gone[sl]
+        a=A[j];n_=len(a['i']);sl=slice(k0,k0+n_);k0+=n_;t=a['p'][a['i']];cc_=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0]);up=np.abs(cc_[:,1])>.7*np.linalg.norm(cc_,axis=1);hh=t[:,:,1].mean(1)-H[z_[sl],x_[sl]];f_=up&(np.abs(hh)<(1.2 if lawn else .5))&(lawn|zone2[z_[sl],x_[sl]])&~gone[sl]
         for m0,x0_,x1_,z0_,z1_ in LUMPS:
             if m0==mon:ce=t.mean(1);bx=(ce[:,0]>x0_-6)&(ce[:,0]<x1_+6)&(ce[:,2]>z0_)&(ce[:,2]<z1_+6)&(hh<1.0)&dk[sl]&~gone[sl]
         if mon!='goramir':bx=np.zeros(n_,bool)
         m_=(f_&dk[sl]&~wl[sl])|bx;v_=np.unique(a['i'][m_].ravel());a['col'][v_,0]=0;pt+=len(v_)
-        if lawn:a['col'][v_,1]=0
-        nn_=a['n'][a['i'][:,0]];g0=np.sign((cc_[:400]*nn_[:400]).sum());u_=up&(cc_[:,1]*g0>0)&(np.abs(hh)<.8)&~gone[sl];tt=t[u_];ar2=np.linalg.norm(cc_[u_],axis=1)/2;kk=np.maximum(4,np.ceil(ar2*48)).astype(int);i_=np.repeat(np.arange(len(tt)),kk);r_=np.random.default_rng(3).random((len(i_),2));o_=r_.sum(1)>1;r_[o_]=1-r_[o_];C2.append(tt[i_,0]+(tt[i_,1]-tt[i_,0])*r_[:,:1]+(tt[i_,2]-tt[i_,0])*r_[:,1:])
-    C2=np.concatenate(C2);sub=np.zeros((D_*2,W_*2),bool);sub[((C2[:,2]-q['z0'])*2).astype(int).clip(0,2*D_-1),((C2[:,0]-q['x0'])*2).astype(int).clip(0,2*W_-1)]=True
+        if lawn:vl=v_[LW[(a['p'][v_,2]-q['z0']).astype(int).clip(0,D_-1),(a['p'][v_,0]-q['x0']).astype(int).clip(0,W_-1)]];a['col'][vl,1]=0
+        nn_=a['n'][a['i'][:,0]];g0=np.sign((cc_[:400]*nn_[:400]).sum());u_=up&(cc_[:,1]*g0>0)&(np.abs(hh)<.8)&~gone[sl];tt=t[u_];ar2=np.linalg.norm(cc_[u_],axis=1)/2;kk=np.maximum(4,np.ceil(ar2*150)).astype(int);i_=np.repeat(np.arange(len(tt)),kk);r_=np.random.default_rng(3).random((len(i_),2));o_=r_.sum(1)>1;r_[o_]=1-r_[o_];C2.append(tt[i_,0]+(tt[i_,1]-tt[i_,0])*r_[:,:1]+(tt[i_,2]-tt[i_,0])*r_[:,1:])
+    C2=np.concatenate(C2);sub=np.zeros((D_*4,W_*4),bool);sub[((C2[:,2]-q['z0'])*4).astype(int).clip(0,4*D_-1),((C2[:,0]-q['x0'])*4).astype(int).clip(0,4*W_-1)]=True
     HR=np.array(q['h'],np.float32).reshape(D_,W_);H0=HR>-900;HR=np.where(H0,HR,np.nan);j_=nd.distance_transform_edt(~H0,return_distances=False,return_indices=True);HR=HR[tuple(j_)];HR=nd.median_filter(HR,3)
-    full=sub.reshape(D_,2,W_,2).all((1,3));hole=nd.binary_dilation(~full&H0)&H0
+    full=sub.reshape(D_,4,W_,4).all((1,3));hole=nd.binary_dilation(~full&H0)&H0;rim=nd.binary_dilation(H0,iterations=4)&~H0;hole|=rim
     qz,qx=np.nonzero(hole[:-1,:-1]);w1=W_+1;nn=np.stack([qz*w1+qx,qz*w1+qx+1,(qz+1)*w1+qx+1,(qz+1)*w1+qx],1);tr=np.concatenate([nn[:,[0,1,2]],nn[:,[0,2,3]]]);us,iv=np.unique(tr,return_inverse=True);iv=iv.reshape(-1,3)
-    gx_,gz_=us%w1,us//w1;Yh=nd.map_coordinates(HR,[gz_-.5,gx_-.5],order=1,mode='nearest');vv=np.stack([gx_+q['x0'],Yh-.05,gz_+q['z0']],1).astype(np.float32);co=np.full((len(us),4),255,np.uint8);co[:,0]=0
-    if lawn:co[zone2[np.minimum(gz_,D_-1),np.minimum(gx_,W_-1)],1]=0
+    gx_,gz_=us%w1,us//w1;Yh=nd.map_coordinates(HR,[gz_-.5,gx_-.5],order=1,mode='nearest');
+    # past the edge of the scan the patch runs on under the city's own ground
+    LD=np.load(os.path.dirname(G)+'/tmpl/land.npy');hy=nd.map_coordinates(LD,[(gz_+q['z0']+1600)/20,(gx_+q['x0']+2600)/20],order=1);H1=nd.binary_erosion(H0,iterations=2,border_value=1);inn=H1[np.minimum(gz_,D_-1),np.minimum(gx_,W_-1)];Yh=np.where(inn,Yh-.05,np.minimum(Yh-.05,hy-.10));vv=np.stack([gx_+q['x0'],Yh,gz_+q['z0']],1).astype(np.float32);co=np.full((len(us),4),255,np.uint8);co[:,0]=0
+    if lawn:co[LW[np.minimum(gz_,D_-1),np.minimum(gx_,W_-1)],1]=0
     bj=min(J,key=lambda j:np.hypot(*(np.array(P[j]['o'])[[0,2]]-[vv[:,0].mean(),vv[:,2].mean()]))) if len(us) else J[0]
     fill=None
     if len(us):
