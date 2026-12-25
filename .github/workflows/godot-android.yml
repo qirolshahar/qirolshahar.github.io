@@ -95,22 +95,52 @@ jobs:
           "$GODOT" --headless --path godot -- --selftest --phone 2>&1 | tee "$RUNNER_TEMP/selftest.log" | grep -E 'SELFTEST|RENDERTEST|SCRIPT ERROR' || true
           grep -q 'SELFTEST walked' "$RUNNER_TEMP/selftest.log"
           ! grep -q 'SCRIPT ERROR' "$RUNNER_TEMP/selftest.log"
-      - name: Export the APK
+      - name: Export the APK and the game data
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eo pipefail
           mkdir -p godot/build
-          "$GODOT" --headless --path godot --export-release "Android" build/QirolShahar.apk 2>&1 | tail -20
+          # v124: a new version number every build, so a phone sees each APK as an update
+          CODE=$((200 + ${{ github.run_number }}))
+          sed -i "s/^version\/code=.*/version\/code=$CODE/; s/^version\/name=.*/version\/name=\"1.$CODE\"/" godot/export_presets.cfg
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
+          "$GODOT" --headless --path godot --export-release "Android" build/QirolShahar-full.apk 2>&1 | tail -5
+          "$GODOT" --headless --path godot --export-pack "Android" build/data.pck 2>&1 | tail -5
           ls -la godot/build
-          test -s godot/build/QirolShahar.apk
+          test -s godot/build/QirolShahar-full.apk
+          PACK="QirolShahar-Data-$CODE.pck"
+          mv godot/build/data.pck "godot/build/$PACK"
+          SIZE=$(stat -c %s "godot/build/$PACK")
+          test "$SIZE" -lt 1900000000
+          echo "PACK=$PACK" >> "$GITHUB_ENV"
+          # v124: the phone APK is small (Samsung refused the 757 MB one); the game data comes as the .pck above,
+          # fetched by the game at its first start
+          URL="https://github.com/${{ github.repository }}/releases/download/godot-latest/$PACK"
+          python3 -I godot/tools/apk_split.py godot/build/QirolShahar-full.apk godot/build/small.apk "$URL" "$SIZE" "$PACK"
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
-          "$BT/apksigner" verify --print-certs godot/build/QirolShahar.apk | head -3
-          "$BT/aapt" dump badging godot/build/QirolShahar.apk | head -3 || true
-          mv godot/build/QirolShahar.apk godot/build/QirolShahar-Android.apk
+          "$BT/zipalign" -p -f 4 godot/build/small.apk godot/build/QirolShahar-Android.apk
+          # signed every way Android knows (v1, v2, v3), as the test app that installed on the Galaxy A23
+          "$BT/apksigner" sign --ks "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH" --ks-pass env:GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD \
+            --ks-key-alias qirolshahar --min-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled true \
+            --v3-signing-enabled true --v4-signing-enabled false godot/build/QirolShahar-Android.apk
+          "$BT/apksigner" verify -v godot/build/QirolShahar-Android.apk | head -4
+          "$BT/zipalign" -c -p 4 godot/build/QirolShahar-Android.apk && echo "zipalign ok"
+          "$BT/aapt2" dump badging godot/build/QirolShahar-Android.apk | grep -E "^package|targetSdk|native-code|uses-permission" || true
           ls -la godot/build/QirolShahar-Android.apk
-          # a phone has to copy and check the whole file to install it: keep it well under a gigabyte
-          test "$(stat -c %s godot/build/QirolShahar-Android.apk)" -lt 1000000000
+          test "$(stat -c %s godot/build/QirolShahar-Android.apk)" -lt 150000000
           python3 -I godot/tools/apk_report.py godot/build/QirolShahar-Android.apk
+      - name: Put the game data on the release (the APK follows once it passes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd godot/build
+          for i in 1 2 3; do
+            gh release upload godot-latest "$PACK" --clobber && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
       - name: Enable KVM for the Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -120,7 +150,7 @@ jobs:
         timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 34
           arch: x86_64
           target: google_apis
           disk-size: 8G
@@ -138,3 +168,7 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 20
           done
+          # game data of older versions: only the newest two stay
+          gh api "repos/${{ github.repository }}/releases/tags/godot-latest" --jq '.assets[] | select(.name|startswith("QirolShahar-Data-")) | "\(.id) \(.name)"' \
+            | sort -t- -k3 -n | head -n -2 | while read -r id nm; do
+              echo "removing old $nm"; gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$id"; done
