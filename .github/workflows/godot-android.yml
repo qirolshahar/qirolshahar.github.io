@@ -83,7 +83,7 @@ jobs:
           (cd tools && npm ci --no-audit --no-fund >/dev/null 2>&1 || npm i --no-audit --no-fund >/dev/null)
           node tools/prep.mjs
           "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
-          # v122: every 3D texture GPU-compressed and at most 1024 px on the phone, then imported again
+          # v122: every 3D texture GPU-compressed, at most 1024 px (512 for cars, people, props), no shadow meshes, then imported again
           # (v120 kept many lossless and full size: a 1.74 GB APK that phones refused to install)
           python3 -I tools/mobile_textures.py . 1024
           "$GODOT" --headless --import --path . >/dev/null 2>&1 || true

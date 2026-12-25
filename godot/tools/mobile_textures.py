@@ -15,6 +15,10 @@ import sys
 root = sys.argv[1]
 LIMIT = int(sys.argv[2]) if len(sys.argv) > 2 else 1024
 KEEP = ("ui/", "fonts/")
+## close-up detail matters less on a phone screen than memory does (a Galaxy A23 has 4 GB for everything):
+## cars, people and street props get half of that
+SMALL = ("assets/vehicles/", "assets/people/", "assets/people_sd/", "assets/props/", "lab/", "assets/decals/")
+scenes = 0
 
 changed = 0
 seen = 0
@@ -32,16 +36,26 @@ for dirpath, dirs, files in os.walk(root):
         path = os.path.join(dirpath, name)
         with open(path, encoding="utf-8") as f:
             text = f.read()
+        if 'importer="scene"' in text:
+            # the phone draws no sun shadows by default: no second copy of every mesh just for them
+            new = re.sub(r"^meshes/create_shadow_meshes=true$", "meshes/create_shadow_meshes=false", text, flags=re.M)
+            if new != text:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(new)
+                scenes += 1
+            continue
         if 'importer="texture"' not in text:
             continue
         seen += 1
+        lim = LIMIT // 2 if rel.startswith(SMALL) else LIMIT
         new = re.sub(r"^compress/mode=0$", "compress/mode=2", text, flags=re.M)
-        new = re.sub(r"^process/size_limit=\d+$", "process/size_limit=%d" % LIMIT, new, flags=re.M)
+        new = re.sub(r"^process/size_limit=\d+$", "process/size_limit=%d" % lim, new, flags=re.M)
         if "process/size_limit=" not in new:
-            new = new.replace("[params]\n", "[params]\n\nprocess/size_limit=%d\n" % LIMIT, 1)
+            new = new.replace("[params]\n", "[params]\n\nprocess/size_limit=%d\n" % lim, 1)
         if new != text:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(new)
             changed += 1
 
-print("MOBILE TEXTURES %d of %d textures set to GPU-compressed, at most %d px" % (changed, seen, LIMIT))
+print("MOBILE TEXTURES %d of %d textures set to GPU-compressed, at most %d px (%d for cars, people, props); %d scenes "
+      "without shadow meshes" % (changed, seen, LIMIT, LIMIT // 2, scenes))
