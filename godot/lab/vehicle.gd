@@ -179,6 +179,10 @@ func build(id: int,serial:=0) -> void:
 			hub.position=original.origin
 			var tilt:=Node3D.new()
 			tilt.basis=original.basis.orthonormalized()
+			var upright:=Basis.IDENTITY
+			if Car.LEANING.has(spec[1]):                      # leans in its very shape: stood up straight in a hub that leans, so that it turns true
+				tilt.basis=Basis(Vector3.RIGHT,deg_to_rad(Car.LEANING[spec[1]])*(1.0 if original.origin.z<0.0 else -1.0))
+				upright=tilt.basis.inverse()
 			hub.add_child(tilt)
 			var spinner:=Node3D.new()
 			var tyres:Array[ShaderMaterial]=[]
@@ -188,7 +192,7 @@ func build(id: int,serial:=0) -> void:
 				for mesh in Car._meshes(part):_fe_wheel_finish(mesh as MeshInstance3D,part.position,group)
 				fe_wheels.append([FE_WHEEL.get(part_name,"FL"),group])
 			part.reparent(spinner,false)
-			part.transform=Transform3D(Basis.from_scale(original.basis.get_scale()),Vector3.ZERO)
+			part.transform=Transform3D(upright*Basis.from_scale(original.basis.get_scale()),Vector3.ZERO)
 			wheels.append([hub,hub.position,hub.position.x>0,spinner,tyres,part_name])
 			continue
 		if part_name.begins_with("H_"):                     # a front brake steers with its wheel, but does not turn

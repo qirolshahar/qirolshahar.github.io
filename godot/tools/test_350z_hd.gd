@@ -31,6 +31,39 @@ func _run() -> void:
 	var wheels_ok := car._wheels.size() == 4 and lab.wheels.size() == 4
 	for wheel in car._wheels:
 		wheels_ok = wheels_ok and wheel.transform.is_finite() and wheel.wheel_radius > 0.25
+	var wobble := 0.0
+	for wheel in lab.wheels:
+		wobble = maxf(wobble, _wobble(wheel[3]))
+	wheels_ok = wheels_ok and wobble < 1.5
 	var ok := wheels_ok and car._door != null and car.length > 4.0 and car.length < 5.0
-	print("350Z HD TEST ok=", ok, " length=", car.length, " city_wheels=", car._wheels.size(), " lab_wheels=", lab.wheels.size())
+	print("350Z HD TEST ok=", ok, " length=", car.length, " city_wheels=", car._wheels.size(), " lab_wheels=", lab.wheels.size(), " lab_wobble=%.2f deg" % wobble)
 	quit(0 if ok else 1)
+
+
+## How far (degrees) the plane of the tyre leans away from the axle it turns about: such a wheel wobbles.
+func _wobble(spinner: Node3D) -> float:
+	var points := PackedVector3Array()
+	for m in Car._meshes(spinner):
+		for i in m.mesh.get_surface_count():
+			points.append_array(Car._rel_xform(m, spinner) * (m.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+	var radius := 0.0
+	for p in points:
+		radius = maxf(radius, Vector2(p.x, p.y).length())
+	var low := PackedFloat32Array()
+	var high := PackedFloat32Array()
+	low.resize(36)
+	high.resize(36)
+	low.fill(9.0)
+	high.fill(-9.0)
+	for p in points:
+		if Vector2(p.x, p.y).length() > radius * 0.9:
+			var k := int(fposmod(atan2(p.y, p.x), TAU) / TAU * 36.0) % 36
+			low[k] = minf(low[k], p.z)
+			high[k] = maxf(high[k], p.z)
+	var sum := Vector2.ZERO
+	var seen := 0
+	for k in 36:
+		if high[k] > -8.0:
+			sum += Vector2.from_angle((k + 0.5) / 36.0 * TAU) * (low[k] + high[k]) * 0.5
+			seen += 1
+	return rad_to_deg((sum * 2.0 / maxf(seen, 1.0) / radius).length())
