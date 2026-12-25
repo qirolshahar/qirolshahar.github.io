@@ -183,15 +183,7 @@ func _apply(force: bool) -> void:
 		var mi := _curtains[i]
 		mi.visible = old_rain and rain > 0.02 and not inside and (i == 0 or main.quality >= 2)
 		(mi.material_override as ShaderMaterial).set_shader_parameter("amount", rain * (1.0 if i == 0 else 0.8))
-	var asphalt:ShaderMaterial=main.city._mats["asphalt"]
-	var pave:ShaderMaterial=main.city._mats["pave"]
-	asphalt.set_shader_parameter("wet",wet)
-	pave.set_shader_parameter("wet",wet)
-	var curb: StandardMaterial3D = main.city._mats["curb"]
-	curb.roughness = lerpf(0.84, 0.48, wet)
-	curb.albedo_color = Color(0.86, 0.86, 0.83) * lerpf(1.0, 0.74, wet)
-	for stripe in ["paint", "yellow"]:
-		(main.city._mats[stripe] as ShaderMaterial).set_shader_parameter("wet", wet)
+	main.city.set_wet(wet)
 	CarGloss.set_weather(wet, cloud)
 	Hero.set_dampness(0.0 if inside else rain)
 	# standing water: a puddle pass over the asphalt while the roads are wet
@@ -214,23 +206,7 @@ func _apply(force: bool) -> void:
 			_puddle_mat.set_shader_parameter("mirror_tex", mirror.texture())
 	# the reflection camera: only while there is water to show it and we are out in the street
 	mirror.set_on(puddles != null and wet > 0.08 and not inside and OS.get_environment("MIRROR") != "0" and not Phone.on())
-	if asphalt.next_pass != puddles:
-		asphalt.next_pass = puddles
-	# v75: the pavements carry the same water film and puddles
-	var pp: Material = null if OS.get_environment("RAIN_OLD") == "1" else puddles
-	if pave.next_pass != pp:
-		pave.next_pass = pp
-	if main.city.relief:
-		for key in ["water", "terrain"]:
-			var surface := main.city.relief._mats.get(key) as ShaderMaterial
-			if surface:
-				surface.set_shader_parameter("damp", rain if key == "water" else wet)
-	for k in ["ring", "ramp"]:
-		var rm = main.city.relief._mats.get(k) if main.city.relief else null
-		if rm is ShaderMaterial:
-			(rm as ShaderMaterial).set_shader_parameter("wet", wet)
-			if (rm as Material).next_pass != puddles:
-				(rm as Material).next_pass = puddles
+	main.city.set_puddles(puddles)
 	if main.daynight and main.daynight.glow:
 		# the lamps' painted streaks only help where there is no real reflection
 		if main.daynight.glow._lamp_streaks:

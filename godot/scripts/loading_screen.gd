@@ -16,10 +16,9 @@ var _shown := 0.06
 var _clock := 0.0
 var _done := false
 var gate_mode := false
-var mountain_mode := false          ## the film's mountain road
 
 func _ready() -> void:
-	layer = 120 if gate_mode or mountain_mode else 80
+	layer = 120 if gate_mode else 80
 	add_to_group(GROUP)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if DisplayServer.get_name() == "headless":
@@ -35,7 +34,7 @@ func _ready() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_photo = TextureRect.new()
-	_photo.texture = load("res://ui/avtopoligon_loading.png") as Texture2D if gate_mode else (load("res://ui/tog_yoli_loading.webp") as Texture2D if mountain_mode else ART)
+	_photo.texture = load("res://ui/avtopoligon_loading.png") as Texture2D if gate_mode else ART
 	_photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -55,12 +54,12 @@ func _ready() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_label("eyebrow", "Q I R O L   /   C R A S H   T E S T" if gate_mode else ("Q I R O L   /   D R I F T" if mountain_mode else "O C H I Q   D U N Y O"), GOLD)
-	_label("title", "AVTOPOLIGON" if gate_mode else ("TOG‘ YO‘LI" if mountain_mode else "QIROL SHAHAR"), WHITE)
-	_label("location", "Mashinalar va sinov maydoni tayyorlanmoqda" if gate_mode else ("Jarlik yoqasi, quyosh botishi" if mountain_mode else "Yo‘lni o‘zingiz tanlang"), MUTED)
+	_label("eyebrow", "Q I R O L   /   C R A S H   T E S T" if gate_mode else "O C H I Q   D U N Y O", GOLD)
+	_label("title", "AVTOPOLIGON" if gate_mode else "QIROL SHAHAR", WHITE)
+	_label("location", "Mashinalar va sinov maydoni tayyorlanmoqda" if gate_mode else "Yo‘lni o‘zingiz tanlang", MUTED)
 	_status = _label("status", "O‘yin yuklanmoqda", WHITE)
 	_mark = _label("marker", "●", GOLD)
-	var signature := _label("signature", "SINOV REJIMI" if gate_mode else ("TOG‘ REJIMI" if mountain_mode else "SHAHAR REJIMI"), MUTED)
+	var signature := _label("signature", "SINOV REJIMI" if gate_mode else "SHAHAR REJIMI", MUTED)
 	signature.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_rail = ColorRect.new()
 	_rail.color = Color(0.74,0.83,0.94,0.28)
@@ -152,7 +151,7 @@ func finish() -> void:
 		queue_free()
 		return
 	_shown = 1.0
-	set_stage("Sinov maydoni tayyor" if gate_mode else ("Yo‘l ochiq" if mountain_mode else "Qirol Shaharga xush kelibsiz"), 1.0)
+	set_stage("Sinov maydoni tayyor" if gate_mode else "Qirol Shaharga xush kelibsiz", 1.0)
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tween := create_tween()
 	tween.tween_property(_ui, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_SINE)

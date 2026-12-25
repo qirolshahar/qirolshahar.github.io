@@ -1,10 +1,9 @@
 class_name Ped
 extends Node3D
-## A pedestrian: walks round a block on the pavement and now and then crosses at a corner on the zebra when the
-## cars on that road have red. The walk is a seamless 1.3 s stretch of the real motion capture (frames 538-578,
+## A pedestrian: walks along the pavements, takes a turning now and then and crosses the street on the zebra when the
+## cars have red, or have stopped. The walk is a seamless 1.3 s stretch of the real motion capture (frames 538-578,
 ## a steady straight walk at 0.92 m/s); standing uses the idle capture. Loops are joined by inertialization.
 
-const INSET := 3.4
 const WALK_A := 538
 const WALK_B := 578
 const IDLE_A := 60
@@ -17,23 +16,23 @@ const RUN_LOOP := [5139, 5163, 1.536]   ## the capture's jog, for running away
 
 var model: Node3D
 var skel: Skeleton3D
-var bx := 0
-var bz := 0
-var p := 0.0
+var net: RoadNet
+var path := 0            ## the pavement it walks on
+var zebra := -1          ## the zebra it waits at or crosses on
+var p := 0.0             ## metres along the pavement
 var dir := 1
 var speed := 1.1
 var state := "walk"      ## walk, wait, cross, knocked, flee, dead
 var yaw := 0.0
 var vel := Vector3.ZERO
-var _cross_from := Vector3.ZERO
-var _cross_to := Vector3.ZERO
 var _cross_points := PackedVector3Array()
 var _cross_point := 0
 var _flee_after_cross := false
 var _flee_from := Vector3.ZERO
-var _cross_axis := 0
-var _next := [0, 0, 0]   ## bx, bz, corner after crossing
-var _wait := 0.0
+var _next := [0, 0.0]    ## the pavement on the other side and the place on it
+var waited := 0.0
+var _link := 1e9         ## where along this pavement the next turning is
+var _link_n := -1
 var _knock_t := 0.0
 var _fall_dir:=Vector3.FORWARD
 var _fall_pose:Dictionary={}
@@ -84,27 +83,10 @@ var dlg_next := 0.0
 var speaking := 0.0       ## seconds of the line this person is saying now (the head moves as they talk)
 
 
-static func side_len() -> float:
-	return City.PITCH - 2.0 * City.RH - 2.0 * INSET
-
-
-static func ring_pos(bx_: int, bz_: int, pp: float, lane := 0.0) -> Vector3:
-	var L := side_len()
-	var x0 := City.gl(bx_) + City.RH + INSET + lane
-	var z0 := City.gl(bz_) + City.RH + INSET + lane
-	var q := fposmod(pp, 4.0 * L)
-	var side := int(q / L)
-	var f := (q - side * L) * (L - 2.0 * lane) / L
-	L -= 2.0 * lane
-	var x1 := x0 + L
-	var z1 := z0 + L
-	var v: Vector3
-	match side:
-		0: v = Vector3(x0 + f, City.SIDEWALK_H, z0)
-		1: v = Vector3(x1, City.SIDEWALK_H, z0 + f)
-		2: v = Vector3(x1 - f, City.SIDEWALK_H, z1)
-		_: v = Vector3(x0, City.SIDEWALK_H, z1 - f)
-	return City.lift(v)
+## a place on the pavement it walks, metres along it
+func spot(pp: float) -> Vector3:
+	var q := net.path_at(path, clampf(pp, 0.0, net.paths[path].length), _lane)
+	return Vector3(q.x, City.walk_y(q.x, q.y), q.y)
 
 
 func setup(scene: PackedScene) -> void:
@@ -143,11 +125,11 @@ func setup(scene: PackedScene) -> void:
 		_neck = skel.find_bone("Neck")
 
 
-func place(bx_: int, bz_: int, pp: float, d: int) -> void:
-	bx = bx_
-	bz = bz_
+func place(k: int, pp: float, d_: int) -> void:
+	path = k
 	p = pp
-	dir = d
+	dir = d_
+	zebra = -1
 	state = "walk"
 	_lane = _lane_target()
 	follow_pace = 1.0
@@ -170,8 +152,9 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 	_fall_offscreen=0.0
 	if skel and was_fallen:skel.reset_bone_poses()
 	_idle_t = 0.0
-	position = ring_pos(bx, bz, p, _lane)
-	var ahead:=ring_pos(bx,bz,p+dir*0.18,_lane)-position
+	_seek_link()
+	position = spot(p)
+	var ahead:=spot(p+dir*0.3)-position
 	yaw=atan2(ahead.x,ahead.z)
 	_look=0.0
 	_anim_time=0.0
@@ -187,13 +170,25 @@ func place(bx_: int, bz_: int, pp: float, d: int) -> void:
 	reset_physics_interpolation()
 
 
-## Keep right on each side of the block; a small bias keeps the crowd
+## Keep right; a small bias keeps the crowd
 ## natural while opposing walkers can pass without sharing one line.
 func _lane_target() -> float:
-	return (0.82 if dir > 0 else -0.7) + _lane_bias
+	return (0.45 * dir) + _lane_bias
 
 
-## allowed(axis): may a walker cross along that axis now (0 = along x, 1 = along z)
+## the next turning of this pavement in the way it walks
+func _seek_link() -> void:
+	_link = 1e9 * dir
+	_link_n = -1
+	var q := net.paths[path]
+	for i in q.links.size():
+		var at: float = q.links[i][0]
+		if (at - p) * dir > 0.6 and (at - _link) * dir < 0.0:
+			_link = at
+			_link_n = i
+
+
+## allowed(this): may it step out on its zebra now
 func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 	_anim_time=minf(0.18,_anim_time+dt)
 	_turn_intent=0.0
@@ -203,9 +198,11 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 		"flee":
 			_flee_t -= dt
 			p += dir * _run_speed * dt
-			var pos2 := ring_pos(bx, bz, p, _lane)
-			vel = (pos2 - position) / maxf(dt, 0.0001)
-			position = pos2
+			_at_end(true)
+			if state == "flee":
+				var pos2 := spot(p)
+				vel = (pos2 - position) / maxf(dt, 0.0001)
+				_move(pos2, dt)
 			if _flee_t <= 0.0:
 				state = "walk"
 		"walk":
@@ -221,13 +218,11 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 					if randf() < 0.3:
 						dir = -dir
 			else:
-				var L := side_len()
-				var before: float = floorf(p / L)
 				# facing well away from the way on (turned back after a stop): turn on the spot first, stepping
-				var ahead := ring_pos(bx, bz, p + dir * 0.3, _lane) - position
+				var ahead := spot(p + dir * 0.3) - position
 				ahead.y = 0.0
 				var head := atan2(ahead.x, ahead.z)
-				var look_ahead:=ring_pos(bx,bz,p+dir*0.87,_lane)-position
+				var look_ahead:=spot(p+dir*0.87)-position
 				_turn_intent=wrapf(atan2(look_ahead.x,look_ahead.z)-yaw,-PI,PI)
 				if ahead.length() > 0.05 and absf(wrapf(head - yaw, -PI, PI)) > 2.2:
 					yaw = rotate_toward(yaw,head,4.2*dt)
@@ -247,13 +242,12 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 				var pace := 1.0 - 0.42 * smoothstep(0.25, 1.65, bend)
 				sp = minf(sp, speed * minf(pace, clampf(_pause_in / 0.65, 0.18, 1.0))) * minf(_follow_smoothed, follow_pace)
 				p += dir * sp * dt
-				var after: float = floorf(p / L)
-				if before != after and randf() < 0.4:
-					var corner := posmod(int(after if dir > 0 else before), 4)
-					_choose_crossing(corner)
-				var pos := ring_pos(bx, bz, p, _lane)
+				_at_end(false)
+				if state != "walk":
+					return true
+				var pos := spot(p)
 				vel = (pos - position) / maxf(dt, 0.0001)
-				position = pos
+				_move(pos, dt)
 				_pause_in -= dt
 				if _pause_in <= 0.0 and state == "walk":
 					_idle_t = randf_range(2.5, 9.0)
@@ -271,18 +265,18 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 				yaw = lerp_angle(yaw, atan2(tm.x, tm.z), 1.0 - exp(-5.0 * dt))
 		"wait":
 			vel = Vector3.ZERO
-			_wait += dt
+			waited += dt
 			if not _cross_points.is_empty():
 				var facing := _cross_points[0] - position
 				if facing.length_squared() > 0.01:
 					yaw = rotate_toward(yaw, atan2(facing.x, facing.z), 2.8 * dt)
-			if allowed.call(_cross_axis):
+			if allowed.call(self):
 				state = "cross"
-			elif _wait > 40.0:
+			elif waited > 45.0:
 				state = "walk"
+				zebra = -1
+				_seek_link()
 		"cross":
-			if _cross_points.is_empty():
-				_cross_points.append(_cross_to)
 			var to := _cross_points[_cross_point] - position
 			to.y = 0.0
 			var goal_speed := _run_speed if _flee_after_cross else speed * 1.3
@@ -294,11 +288,12 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 			if to.length() <= step + 0.001:
 				_cross_point += 1
 				if _cross_point >= _cross_points.size():
-					bx = _next[0]
-					bz = _next[1]
-					p = _next[2] * side_len()
-					dir = 1 if randf() < 0.5 else -1
-					position = ring_pos(bx, bz, p, _lane)
+					path = _next[0]
+					p = _next[1]
+					zebra = -1
+					var len_ := net.paths[path].length
+					dir = 1 if p < 1.0 else -1 if p > len_ - 1.0 else (1 if randf() < 0.5 else -1)
+					_seek_link()
 					vel = Vector3.ZERO
 					state = "walk"
 					_cross_points.clear()
@@ -307,7 +302,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 						_flee_after_cross = false
 						flee(_flee_from)
 			if state == "cross":
-				position.y = City.rise(position) + (City.SIDEWALK_H if _on_pavement() else City.ROAD_Y)
+				position.y = move_toward(position.y, City.walk_y(position.x, position.z), dt * 0.9)
 
 	if vel.length() > 0.2:
 		var delta:=wrapf(atan2(vel.x,vel.z)-yaw,-PI,PI)
@@ -363,58 +358,87 @@ func _look_at_player(dt: float) -> void:
 		skel.set_bone_pose_rotation(bi, Quaternion((pg.inverse() * ng).orthonormalized()))
 
 
-func _on_pavement() -> bool:
-	var u := fposmod(position.x - City.ORG, City.PITCH)
-	var v := fposmod(position.z - City.ORG, City.PITCH)
-	return u > City.RH and u < City.PITCH - City.RH and v > City.RH and v < City.PITCH - City.RH
+## up and down kerbs in a step, not a jump
+func _move(to: Vector3, dt: float) -> void:
+	var y := position.y
+	position = to
+	if absf(to.y - y) < 0.6:
+		position.y = move_toward(y, to.y, dt * 0.9)
 
 
-## corner: 0 = (x0,z0), 1 = (x1,z0), 2 = (x1,z1), 3 = (x0,z1)
-func _choose_crossing(corner: int) -> void:
-	var table := {0: [[0, -1, 3], [-1, 0, 1]], 1: [[0, -1, 2], [1, 0, 0]], 2: [[0, 1, 1], [1, 0, 3]], 3: [[0, 1, 0], [-1, 0, 2]]}
-	var opts: Array = []
-	for o in table[corner]:
-		if bx + o[0] >= 0 and bx + o[0] < City.NB and bz + o[1] >= 0 and bz + o[1] < City.NB:
-			opts.append(o)
-	if opts.is_empty():
+## a turning or the end of the pavement reached: now and then it takes it, at the end it has to
+func _at_end(running: bool) -> void:
+	var q := net.paths[path]
+	var end := (p >= q.length - 0.05) if dir > 0 else (p <= 0.05)
+	if _link_n >= 0 and (p - _link) * dir >= 0.0:
+		var l: Array = q.links[_link_n]
+		_seek_link()
+		var z: int = l[3]
+		if end or randf() < (0.12 if running else 0.45 if z < 0 else 0.35):
+			if z < 0:
+				_go_over(int(l[1]), l[2])
+				return
+			if not running:
+				prepare_crossing(int(l[1]), l[2], z, l[4])
+				return
+	if end:
+		var opts: Array = []
+		for l: Array in q.links:
+			if absf(l[0] - p) < 1.5:
+				opts.append(l)
+		if not opts.is_empty() and (not running or randf() < 0.7):
+			var l: Array = opts[randi() % opts.size()]
+			if l[3] < 0:
+				_go_over(int(l[1]), l[2])
+				return
+			if not running:
+				prepare_crossing(int(l[1]), l[2], l[3], l[4])
+				return
+		dir = -dir
+		p = clampf(p, 0.0, q.length)
+		_seek_link()
+
+
+## on to another pavement that joins this one: a few steps straight over
+func _go_over(k: int, pp: float) -> void:
+	var was := position
+	path = k
+	p = pp
+	var len_ := net.paths[k].length
+	dir = 1 if pp < 1.0 else -1 if pp > len_ - 1.0 else (1 if randf() < 0.5 else -1)
+	_seek_link()
+	var to := spot(p)
+	if was.distance_to(to) < 0.4 or state == "flee":
 		return
-	var o: Array = opts[randi() % opts.size()]
-	p = corner * side_len()
-	position = ring_pos(bx, bz, p, _lane)
-	prepare_crossing(bx + o[0], bz + o[1], o[2])
-
-
-## Build a route across the actual painted stripes rather than diagonally
-## across the corner or outside the zebra. Each walk direction has a small
-## right-hand lateral offset, letting opposite directions pass.
-func prepare_crossing(nbx: int, nbz: int, corner: int) -> void:
-	_cross_from = position
-	_cross_to = ring_pos(nbx, nbz, float(corner) * side_len(), _lane)
-	_cross_axis = 1 if nbz != bz else 0
-	_next = [nbx, nbz, corner]
-	var key := crossing_key()
-	var cx := City.gl(key.x)
-	var cz := City.gl(key.y)
-	var a := _cross_from
-	var b := _cross_to
-	if _cross_axis == 0:
-		var z := cz + signf(_cross_from.z - cz) * (City.RH + 2.2) + signf(_cross_to.x - _cross_from.x) * 0.48
-		a = Vector3(cx + signf(_cross_from.x - cx) * (City.RH + 0.45), 0, z)
-		b = Vector3(cx + signf(_cross_to.x - cx) * (City.RH + 0.45), 0, z)
-	else:
-		var x := cx + signf(_cross_from.x - cx) * (City.RH + 2.2) - signf(_cross_to.z - _cross_from.z) * 0.48
-		a = Vector3(x, 0, cz + signf(_cross_from.z - cz) * (City.RH + 0.45))
-		b = Vector3(x, 0, cz + signf(_cross_to.z - cz) * (City.RH + 0.45))
-	_cross_points = PackedVector3Array([a, b, _cross_to])
+	_next = [k, pp]
+	zebra = -1
+	_cross_points = PackedVector3Array([to])
 	_cross_point = 0
-	_wait = 0.0
+	_flee_after_cross = false
+	state = "cross"
+
+
+## over the painted stripes. Each walk direction has a small right-hand offset, letting opposite directions pass.
+func prepare_crossing(k: int, pp: float, z: int, from_a: bool) -> void:
+	zebra = z
+	_next = [k, pp]
+	var q: Dictionary = net.zebras[z]
+	var a: Vector2 = q.a if from_a else q.b
+	var b: Vector2 = q.b if from_a else q.a
+	if a.distance_to(Vector2(position.x, position.z)) > b.distance_to(Vector2(position.x, position.z)):
+		var c := a
+		a = b
+		b = c
+	var w := (b - a).normalized()
+	var r := Vector2(-w.y, w.x) * (0.5 + randf_range(-0.25, 0.25))
+	var e := net.path_at(k, pp)
+	_cross_points = PackedVector3Array([Vector3(a.x + r.x, 0, a.y + r.y), Vector3(b.x + r.x, 0, b.y + r.y), Vector3(e.x, 0, e.y)])
+	for i in 3:
+		_cross_points[i].y = City.walk_y(_cross_points[i].x, _cross_points[i].z)
+	_cross_point = 0
+	waited = 0.0
 	_flee_after_cross = false
 	state = "wait"
-
-
-func crossing_key() -> Vector2i:
-	var middle := (_cross_from + _cross_to) * 0.5
-	return Vector2i(roundi((middle.x - City.ORG) / City.PITCH), roundi((middle.z - City.ORG) / City.PITCH))
 
 
 ## shot: falls where it stands and stays down
@@ -439,7 +463,7 @@ func flee(pos: Vector3) -> void:
 		_flee_from = pos
 		return
 	if state != "flee":
-		var ahead := ring_pos(bx, bz, p + dir * 2.0, _lane) - position
+		var ahead := spot(p + dir * 2.0) - position
 		if ahead.dot(position - pos) < 0.0:
 			dir = -dir
 	state = "flee"
@@ -496,7 +520,7 @@ func _tick_fall(dt:float,in_view:bool,near_cam:bool) -> bool:
 			var h:=vel.slide(Vector3.UP).move_toward(Vector3.ZERO,8.0*dt)
 			vel=Vector3(h.x,0,h.z)
 		position+=vel*dt
-		var ground:=City.rise(position)+(City.SIDEWALK_H if _on_pavement() else City.ROAD_Y)
+		var ground:=City.walk_y(position.x,position.z)
 		if position.y<=ground and vel.y<=0.0:
 			position.y=ground
 			vel.y=0.0
@@ -574,7 +598,7 @@ func _pose_fall(ground:float) -> void:
 		var i:=skel.find_bone(sample[0])
 		if i<0:continue
 		var pt:=skel.global_transform*skel.get_bone_global_pose(i).origin
-		var gy:=City.rise(pt)+(City.SIDEWALK_H if City.on_pavement(pt.x,pt.z) else City.ROAD_Y)
+		var gy:=City.walk_y(pt.x,pt.z)
 		support=maxf(support,gy+float(sample[1])-pt.y)
 	model.position.y+=support
 

@@ -143,10 +143,9 @@ static func slope_box(st: SurfaceTool, a: Vector3, c: Vector3, w: float, h: floa
 
 
 # ---------------------------------------------------------------- the building
-static func build(it: Node, b, x0: float, z0: float, x1: float, z1: float, front_z: int) -> Dictionary:
+static func build(it: Node, b, at: Transform3D) -> Dictionary:
 	b.root = Node3D.new()
-	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 5.0))
-	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	b.root.transform = at
 	it.add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)

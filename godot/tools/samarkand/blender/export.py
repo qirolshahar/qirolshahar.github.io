@@ -1,0 +1,96 @@
+# the city -> meshes for the game, cut into pieces; one file of bytes and a table of what is where
+# usage: export.py W full.pkl LIGHT OUTDIR
+import sys,json,math,pickle,os,numpy as np,collections
+W,PKL,LT,OUT=sys.argv[1:5]; os.makedirs(OUT,exist_ok=True); D=pickle.load(open(PKL,'rb')); L=json.load(open(W+'/out/layout2.json')); X0,Z0,X1,Z1=L['area']; G=L['land']; H=np.array(G['h']); GX,GZ,ST=G['x0'],G['z0'],G['step']
+BIN=open(OUT+'/city.bin','wb'); TAB=[]; BIG=240.; CELL=80.
+def put(a):
+    a=np.ascontiguousarray(a); o=BIN.tell(); BIN.write(a.tobytes()); return [o,a.nbytes]
+def mesh(kind,cx,cz,p,n,uv,col,idx,uv2=None,**kw):
+    """positions are kept near the middle of the piece"""
+    o=np.array([X0+(cx+.5)*kw.get('cell',BIG),0,Z0+(cz+.5)*kw.get('cell',BIG)]); r=dict(kind=kind,o=[float(o[0]),0.0,float(o[2])],p=put((p-o).astype('<f4')),n=put(n.astype('<f4')),uv=put(uv.astype('<f4')),col=put((np.clip(col,0,1)*255).round().astype(np.uint8)),i=put(idx.astype('<i4')),nv=len(p),nt=len(idx)//3)
+    if uv2 is not None: r['uv2']=put(uv2.astype('<f4'))
+    r.update({k:v for k,v in kw.items() if k!='cell'}); TAB.append(r)
+def land_n(x,z):
+    u=(x-GX)/ST; v=(z-GZ)/ST; gy,gx=np.gradient(H,ST); i=np.clip(u.astype(int),0,H.shape[1]-2); j=np.clip(v.astype(int),0,H.shape[0]-2); a=u-i; b=v-j
+    f=lambda q:q[j,i]*(1-a)*(1-b)+q[j,i+1]*a*(1-b)+q[j+1,i]*(1-a)*b+q[j+1,i+1]*a*b
+    n=np.stack([-f(gx),np.ones_like(a),-f(gy)],1); return n/np.linalg.norm(n,axis=1)[:,None]
+def group(v,f,cell):
+    c=v[f].mean(1); cx=np.clip(((c[:,0]-X0)//cell).astype(int),0,int((X1-X0)//cell)); cz=np.clip(((c[:,2]-Z0)//cell).astype(int),0,int((Z1-Z0)//cell)); k=cx*1000+cz; od=np.argsort(k,kind='stable'); u,s=np.unique(k[od],return_index=True)
+    for a,b,q in zip(s,list(s[1:])+[len(od)],u): yield int(q)//1000,int(q)%1000,od[a:b]
+def compact(arrs,f):
+    """only the corners these triangles use, each once"""
+    ix,inv=np.unique(f.ravel(),return_inverse=True); return [a[ix] for a in arrs],inv
+# ---- the ground
+LAY=['asphalt','asphalt2','service','parking','walk','lane','ped','green','yard','stone','kerb','ariq','paint','granite','gdark','gred','soil','water','zinc','slate','red','flat','cope','rbrick']; LI={k:i for i,k in enumerate(LAY)}
+def flatset(names,src,smooth):
+    V=[];N=[];U=[];C=[];F=[];m=0
+    for k in names:
+        if k not in src: continue
+        v,uv,f=src[k][:3]; v=v.astype(np.float64); p=v[f]; fn=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]); a=np.linalg.norm(fn,axis=1); ok=a>1e-7; f,fn=f[ok],fn[ok]/a[ok][:,None]
+        n=np.zeros_like(v); np.add.at(n,f.ravel(),np.repeat(fn,3,0)); n/=np.maximum(np.linalg.norm(n,axis=1),1e-9)[:,None]
+        if smooth: up=n[:,1]>.9; n[up]=land_n(v[up,0],v[up,2])
+        V.append(v); N.append(n); U.append(uv); c=np.ones((len(v),4)); c[:,0]=LI[k]/255.; C.append(c); F.append(f+m); m+=len(v)
+    return [np.concatenate(q) for q in(V,N,U,C,F)]
+G_=[k for k in LAY[:18] if k not in('paint',)]+['rbrick']
+for kind,names in(('ground',G_),('paint',['track','patch','patch2','paint','yellow','hole'])):
+    if kind=='paint': LI.update(track=128,yellow=0,patch=64,patch2=190,hole=32); LI['paint']=255
+    V,N,U,C,F=flatset(names,D['flat'],True); C[:,1]=(np.abs(N[:,1])>.5)      # 1: lies flat
+    for cx,cz,q in group(V,F,BIG): (p,n,u,c),i=compact([V,N,U,C],F[q]); mesh(kind,cx,cz,p,n,u,c,i)
+# the same triangles are what cars drive on
+LI['cap']=0; V,N,U,C,F=flatset([k for k in G_ if k not in('ariq','water')]+['cap'],D['flat'],True)
+SOL=collections.defaultdict(list)
+for cx,cz,q in group(V,F,BIG): SOL[(cx,cz)].append(V[F[q]].reshape(-1,3))
+# ---- the roofs
+V,N,U,C,F=flatset(['zinc','slate','red','flat','cope'],D['roof'],False)
+ev,eu,ef,ec=D['wall']['eave']; p=ev[ef].astype(float); fn=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]); fn/=np.maximum(np.linalg.norm(fn,axis=1),1e-9)[:,None]; en=np.zeros((len(ev),3)); en[ef.ravel()]=np.repeat(fn,3,0); cc=np.ones((len(ev),4)); cc[:,0]=LI['cope']/255.; F=np.concatenate([F,ef+len(V)]); V=np.concatenate([V,ev]); N=np.concatenate([N,en]); U=np.concatenate([U,eu]); C=np.concatenate([C,cc])
+for x,y,z,r in D['dome']:      # turquoise domes on a drum
+    a=np.linspace(0,2*math.pi,29); prof=[(r*.98,-.05*r),(r*.98,.85*r)]+[(r*math.cos(t),.8*r+r*1.18*math.sin(t)) for t in np.linspace(0,math.pi/2,9)]; base=len(V); P=np.array([(x+q[0]*math.cos(t),y+q[1],z+q[0]*math.sin(t)) for q in prof for t in a]); nn=np.array([(math.cos(t),0,math.sin(t)) if k<2 else (math.cos(t)*math.cos(e_),math.sin(e_),math.sin(t)*math.cos(e_)) for k,e_ in enumerate([0,0]+list(np.linspace(0,math.pi/2,9))) for t in a]); cc=np.ones((len(P),4)); cc[:,0]=LI['cope']/255.; cc[2*29:,1:4]=(.10,.52,.60); f=[]
+    for k in range(len(prof)-1):
+        for i in range(28): q=k*29+i; f+=[(q,q+29,q+30),(q,q+30,q+1)]
+    f=np.array(f)+base; V=np.concatenate([V,P]); N=np.concatenate([N,nn]); U=np.concatenate([U,np.stack([P[:,0],P[:,2]],1)/2]); C=np.concatenate([C,cc]); F=np.concatenate([F,f])
+q=np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]); w=(q*N[F[:,0]]).sum(1)<0; F[w]=F[w][:,::-1]
+for cx,cz,q in group(V,F,BIG): (p,n,u,c),i=compact([V,N,U,C],F[q]); mesh('roof',cx,cz,p,n,u,c,i)
+# ---- the walls: pictures far away, real shapes near
+A=np.load(LT+'/walls_uv.npz'); P_,AW,AH=A['P'],int(A['AW']),int(A['AH']); WA=D['walls']
+FR=['mah_a','mah_b','mah_c','mah_d','mah_e','mah_f','mah_up','rus_a','rus_b','pub_a','pub_b','dom_a','dom_b','sac_a']+[f'shop{k}' for k in range(9)]+['mah_plain','rus_plain','pub_plain','mod_a','mod_b','mod_up','mod_dom']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
+def light_uv(p,w):
+    a=WA[w]; d=a[:,2:4]-a[:,0:2]; l2=np.maximum((d**2).sum(1),1e-9); t=((p[:,[0,2]]-a[:,0:2])*d).sum(1)/l2; h=(p[:,1]-a[:,4])/np.maximum(a[:,5]-a[:,4],1e-6); q=P_[w]; return np.stack([(q[:,0]+.5+np.clip(t,0,1)*(q[:,2]-1))/AW,(q[:,1]+q[:,3]-.5-np.clip(h,0,1)*(q[:,3]-1))/AH],1)
+V=[];N=[];U=[];C=[];F=[];U2=[];SW=[];m=0
+for k,(v,uv,f,c) in D['wall'].items():
+    if k=='eave': continue
+    t=FI['mah_plain' if k=='gable' else k]; nq=len(v)//4; wd=np.repeat(D['wid'][k][:,0],4); a=WA[wd]; d=a[:,2:4]-a[:,0:2]; l=np.maximum(np.hypot(*d.T),1e-6)[:,None]; d=d/l; n=np.stack([-d[:,1],np.zeros(len(d)),d[:,0]],1)
+    p=v[f].astype(float); fn=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]); fl=(fn*n[f[:,0]]).sum(1)<0; f=f.copy(); f[fl]=f[fl][:,::-1]
+    cc=np.ones((len(v),4)); cc[:,:3]=c; cc[:,3]=t/255.; st=D['wst'].get(k,np.zeros(nq,np.int8)); V.append(v); N.append(n); U.append(uv); U2.append(light_uv(v.astype(float),wd)); C.append(cc); F.append(f+m); m+=len(v); s=st[(f[:,0]//4)]; SW.append(s)
+V,N,U,U2,C,F,SW=[np.concatenate(q) for q in(V,N,U,U2,C,F,SW)]; V=V.astype(float)
+for kind,sel,cell in(('wall',SW==0,BIG),('street',SW>0,CELL)):
+    f=F[sel]
+    for cx,cz,q in group(V,f,cell): (p,n,u,u2,c),i=compact([V,N,U,U2,C],f[q]); mesh(kind,cx,cz,p,n,u,c,i,u2,cell=cell)
+# ---- the shapes of the fronts and where each one stands
+S=np.load(W+'/out/fronts.npz'); SH={}
+for k in FR:
+    for lod in(0,1):
+        if f'{k}_{lod}_p' not in S.files: continue
+        p,n,u,s,f=[S[f'{k}_{lod}_{q}'] for q in 'pnusf']; c=np.ones((len(p),4)); c[:,0]=FI[k]/255.; c[:,1]=s; q=p[f].astype(float); fn=np.cross(q[:,1]-q[:,0],q[:,2]-q[:,0]); w=(fn*n[f[:,0]]).sum(1)<0; f=f.copy(); f[w]=f[w][:,::-1]
+        r=dict(kind='shape',name=k,lod=lod,p=put(p.astype('<f4')),n=put(n.astype('<f4')),uv=put(u.astype('<f4')),col=put((c*255).round().astype(np.uint8)),i=put(f.ravel().astype('<i4')),nv=len(p),nt=len(f),size=[float(v) for v in S[k+'_size']]); TAB.append(r)
+UN=D['units']; cells=collections.defaultdict(list); ID=np.zeros((((len(UN)+1023)//1024),1024,4),np.float32)
+for j,(t,ex,y,ez,dx,dz,sx,sy,wd,k0,k1,r_,g_,b_) in enumerate(UN):
+    w=WA[wd]; q=P_[wd]; TW,TH=S[t+'_size']; h0=(y-w[4])/(w[5]-w[4]); ID[j//1024,j%1024]=((q[0]+.5+k0*(q[2]-1))/AW,(k1-k0)*(q[2]-1)/AW/TW,(q[1]+q[3]-.5-h0*(q[3]-1))/AH,-sy*(q[3]-1)/(w[5]-w[4])/AH)
+    nx,nz=-dz,dx; th=math.degrees(math.atan2(SUN[0]*dx+SUN[2]*dz,SUN[0]*nx+SUN[2]*nz)); k=int((th+90)//11.25) if abs(th)<89.9 else -1; mx,mz=ex+dx*sx*TW/2,ez+dz*sx*TW/2; cx,cz=int((mx-X0)//CELL),int((mz-Z0)//CELL)
+    cells[(cx,cz,t)].append((dx*sx,0,nx,ex-(X0+(cx+.5)*CELL),0,sy,0,y,dz*sx,0,nz,ez-(Z0+(cz+.5)*CELL),r_,g_,b_,1,j%1024,j//1024,k,(wd*37%101)/101))      # rows of the matrix, tint, own numbers
+for (cx,cz,t),q in cells.items(): TAB.append(dict(kind='units',name=t,o=[X0+(cx+.5)*CELL,0.0,Z0+(cz+.5)*CELL],n=len(q),buf=put(np.array(q,'<f4'))))
+idt=put(ID.astype('<f4'))
+# ---- what stops a car: the walls of the houses
+for w in WA:
+    pass
+wm=(WA[:,0:2]+WA[:,2:4])/2; y=WA[:,4]; low=(WA[:,5]-WA[:,4]>1.0)&(np.hypot(WA[:,2]-WA[:,0],WA[:,3]-WA[:,1])>.25); B=WA[low]; top=np.minimum(B[:,5],B[:,4]+14)
+Q=np.stack([np.stack([B[:,0],B[:,4],B[:,1]],1),np.stack([B[:,2],B[:,4],B[:,3]],1),np.stack([B[:,2],top,B[:,3]],1),np.stack([B[:,0],B[:,4],B[:,1]],1),np.stack([B[:,2],top,B[:,3]],1),np.stack([B[:,0],top,B[:,1]],1)],1); cx=np.clip((wm[low,0]-X0)//BIG,0,(X1-X0)//BIG).astype(int); cz=np.clip((wm[low,1]-Z0)//BIG,0,(Z1-Z0)//BIG).astype(int)
+WS=collections.defaultdict(list)
+for i,(a,b) in enumerate(zip(cx,cz)): WS[(int(a),int(b))].append(Q[i])
+rv,_,rf=flatset(['flat'],D['roof'],False)[0],0,flatset(['flat'],D['roof'],False)[4]
+for cx_,cz_,q in group(rv,rf,BIG): WS[(cx_,cz_)].append(rv[rf[q]].reshape(-1,3))      # flat roofs can be stood on
+for k in sorted(set(SOL)|set(WS)):
+    o=np.array([X0+(k[0]+.5)*BIG,0,Z0+(k[1]+.5)*BIG]); g=np.concatenate(SOL[k]) if k in SOL else np.zeros((0,3)); w=np.concatenate(WS[k]) if k in WS else np.zeros((0,3)); TAB.append(dict(kind='solid',o=[float(v) for v in o],ground=put((g-o).astype('<f4')),walls=put((w-o).astype('<f4')),ng=len(g)//3,nw=len(w)//3))
+BIN.close(); json.dump(dict(area=[X0,Z0,X1,Z1],layers=LAY,fronts=FR,ids=idt,ids_h=ID.shape[0],parts=TAB),open(OUT+'/city.json','w'))
+t=collections.Counter(); n=collections.Counter()
+for r in TAB: n[r['kind']]+=1; t[r['kind']]+=r.get('nt',0)+r.get('ng',0)+r.get('nw',0)+(r['n'] if r['kind']=='units' else 0)
+print(dict(n),dict(t),os.path.getsize(OUT+'/city.bin')//1000000,'MB atlas',AW,AH)

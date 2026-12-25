@@ -22,10 +22,13 @@ uniform vec3 plane_n = vec3(0.0, 1.0, 0.0);   // the road plane that picture was
 uniform float plane_d = 0.0;
 uniform float mirror_far = 160.0;
 
+uniform bool city = false;     // Samarkand's ground: water stands on its paved parts only (the kind is in the colour)
+varying flat float lay;
 varying vec3 wpos;
 varying vec3 wnrm;
 
 void vertex() {
+	lay = COLOR.r * 255.0;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
@@ -76,6 +79,7 @@ vec3 sky_guess(vec3 R) {
 }
 
 void fragment() {
+	if (city && (wnrm.y < 0.9 || abs(lay - 7.5) < 1.0 || lay > 16.5)) discard;
 	vec2 p = wpos.xz;
 	float n = wp_noise(p * 0.21) * 0.58 + wp_noise(p * 0.57 + 3.7) * 0.3 + wp_noise(p * 1.9 + 9.1) * 0.12;
 	float thr = mix(0.82, 0.5, wet);

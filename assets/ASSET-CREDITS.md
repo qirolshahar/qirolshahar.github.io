@@ -266,3 +266,15 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   game with its light baked (`godot/tools/mountain/`). Made from Poly Haven assets, all CC0 1.0 (https://polyhaven.com): models
   namaqualand_cliff_02, mountainside, namaqualand_boulder_02, namaqualand_boulder_03, searsia_lucida, grass_medium_01, wild_rooibos_bush;
   textures marble_cliff_05, aerial_rocks_02, rocky_trail, gravel_floor_03, asphalt_02; sky kiara_8_sunset.
+- The city of Samarkand (v125, `godot/models/samarkand/`, built by `godot/tools/samarkand/`): laid out, textured and lit by us in Blender.
+  - Streets, buildings, crossings, trees along the streets: © OpenStreetMap contributors (https://www.openstreetmap.org/copyright), Open Database Licence (ODbL) 1.0.
+  - Heights of the ground: Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/; Tilezen, Mapzen; made from SRTM and other open height data).
+  - Scans of the monuments, all by Global Digital Heritage and GDH-Afrika (https://sketchfab.com/GlobalDigitalHeritage), licensed under CC-BY-NC-4.0
+    (http://creativecommons.org/licenses/by-nc/4.0/): **credit is required and no commercial use is allowed. They must be replaced, or permission obtained, before the game is sold.**
+    - "Registan Complex, Samarkand, Uzbekistan- Drone", https://sketchfab.com/3d-models/registan-complex-samarkand-uzbekistan-drone-6a828d5314994cc28e8e14e4b0ede08e
+    - "Gūr-i Amīr, Samarkand, Uzbekistan", https://sketchfab.com/3d-models/gur-i-amir-samarkand-uzbekistan-fd795227e0bc4f61bc1e4e453d29a74b
+    - "Bibi-Khanym Mosque, Samarkand, Uzbekistan", https://sketchfab.com/3d-models/bibi-khanym-mosque-samarkand-uzbekistan-c830abac7e854e22b51b13b807f0c912
+    - "Samarkand Timor Throne Statue", https://sketchfab.com/3d-models/samarkand-timor-throne-statue-7bed064cd1a946d5aaac1a5cb5adceaa
+    - Changed for the game: simplified, textures repacked, trees and people caught by the photographs taken out, the ground made good, light worked out anew.
+  - Surfaces (ground, walls, bark): Poly Haven (https://polyhaven.com), CC0 1.0: asbestos_sheet_02, asphalt_02, asphalt_04, bark_platanus, beige_wall_002, bitumen, blue_painted_planks, blue_plaster_weathered, box_profile_metal_sheet, brick_wall_003, brick_wall_09, brick_wall_11, brown_planks_03, clay_plaster, concrete_pavement, concrete_pavers_03, corrugated_iron, dry_decay_leaves, floor_pavement, granite_tile_03, granite_tile_04, grass_ground, gravel_concrete_03, green_rough_planks, grey_plaster_02, grey_plaster_03, herringbone_pavement_02, japanese_sycamore, leafy_grass, marble_01, park_dirt, wood_planks.
+  - House fronts, road signs, lamps, benches, fences and trees were made by us in Blender.

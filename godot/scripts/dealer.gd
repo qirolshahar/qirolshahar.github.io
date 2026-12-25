@@ -18,24 +18,24 @@ var _near := -1              ## index into _display of the car the player stands
 var _glass: StandardMaterial3D
 var _lamp: OmniLight3D       ## one light over the cars at night (no shadows, so it costs little)
 var _night := -1.0
-var showroom: Array = []     ## [cx, cz, y, front]: Interiors builds the showroom there (main calls it after setup)
+var showroom := Transform3D()   ## Interiors builds the showroom there (main calls it after setup)
+var has_room := false
 
 
 func setup(m: Node) -> void:
 	main = m
-	var lot: Array = m.city.dealer_lot
-	if lot.is_empty():
+	if not m.city.lots.has("dealer"):
 		return
-	var x0: float = lot[0]
-	var z0: float = lot[1]
-	var x1: float = lot[2]
-	var z1: float = lot[3]
-	var front: int = lot[4]
-	var fz := z1 if front > 0 else z0       ## the street side
-	var bz := z0 if front > 0 else z1       ## the back
-	var cx := (x0 + x1) * 0.5
-	var y: float = City.lift(Vector3(cx, City.SIDEWALK_H, (z0 + z1) * 0.5)).y
-	showroom = [cx, bz + front * 6.5, y, front]
+	# everything below is measured on the lot itself: 32 m square, the street towards +Z
+	global_transform = m.city.lot_xf("dealer")
+	var x0 := -15.0
+	var fz := 15.0                          ## the street side
+	var bz := -15.0                         ## the back
+	var cx := 0.0
+	var y := 0.0
+	var front := 1
+	showroom = global_transform * Transform3D(Basis(), Vector3(cx, y, bz + front * 6.5))
+	has_room = true
 	_build_sign(cx, fz - front * 1.2, y, front)
 	_lamp = OmniLight3D.new()
 	_lamp.light_color = Color(1.0, 0.92, 0.8)
@@ -64,7 +64,7 @@ func setup(m: Node) -> void:
 			yaw = (0.0 if front > 0 else PI) - 0.55
 			px = at.x
 			pz = at.z
-		c.global_transform = Transform3D(Basis(Vector3.UP, yaw), at)
+		c.transform = Transform3D(Basis(Vector3.UP, yaw), at)
 		c.reset_physics_interpolation()
 		c.idle()
 		c.freeze = true

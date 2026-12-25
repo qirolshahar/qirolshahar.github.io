@@ -5,14 +5,13 @@ extends Node3D
 ## back out. People stand waiting at the shelters near the player. Built from simple shapes (no model file), with
 ## no lights of their own (glowing materials only), so the built-in graphics cost stays where it was.
 
-const PULL := 4.85         ## how far the bus moves out of its lane to stand at the kerb
 const SCENES := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_m07", "rb_f02"]
 
 var traffic: Traffic
 var buses: Array = []
 var riders: Array = []
-var stops: Array = []      ## {a, ln, d, s, xf, key}
-var by_road := {}          ## "a:ln:d" -> stops on that side of that road, by s
+var stops: Array = []      ## {e, s, xf, key, out}: the piece of street, metres along it, the shelter, how far right the kerb is
+var by_road := {}          ## piece of street -> its stops, by s
 var _people: Array = []
 var _rng := RandomNumberGenerator.new()
 var _scan := 0.0
@@ -25,16 +24,16 @@ func setup(tr: Traffic, bus_stops: Array, is_light: bool) -> void:
 		var st := _stop_record(xf)
 		if not st.is_empty():
 			stops.append(st)
-			if not by_road.has(st.key):
-				by_road[st.key] = []
-			by_road[st.key].append(st)
+			if not by_road.has(st.e):
+				by_road[st.e] = []
+			by_road[st.e].append(st)
 	for k in by_road:
 		(by_road[k] as Array).sort_custom(func(a, b): return a.s < b.s)
 	for n in SCENES:
 		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if is_light else "people", n]) as PackedScene
 		if sc:
 			_people.append(sc)
-	var routes := [["12", "MARKAZ"], ["7", "QIROL BOZOR"], ["21", "TOG' YO'LI"]]
+	var routes := [["12", "REGISTON"], ["7", "SIYOB BOZORI"], ["21", "TOG' YO'LI"]]
 	for k in (1 if is_light else 2):
 		var b := Bus.new()
 		b.mgr = self
@@ -53,37 +52,31 @@ func setup(tr: Traffic, bus_stops: Array, is_light: bool) -> void:
 			riders.append(r)
 
 
-## which road, side and place along it a shelter stands at; {} when it is not by a city road
+## which piece of street a shelter stands at and where along it; {} when no bus can come by
 func _stop_record(xf: Transform3D) -> Dictionary:
-	var nrm := Vector3(xf.basis.z.x, 0, xf.basis.z.z).normalized()
-	var kerb := xf.origin + nrm * 2.4
-	var centre := kerb + nrm * City.RH
-	var a := 0 if absf(nrm.z) > absf(nrm.x) else 1
-	var c := centre.z if a == 0 else centre.x
-	var ln := roundi((c - City.ORG) / City.PITCH)
-	if ln < 0 or ln > City.NB or absf(City.gl(ln) - c) > 1.0:
+	var on := traffic.net.nearest_edge(xf.origin, 25.0)
+	if on.is_empty():
 		return {}
-	var d := 0
-	if a == 0:
-		d = 1 if kerb.z > City.gl(ln) else -1
-	else:
-		d = -1 if kerb.x > City.gl(ln) else 1
-	var s := kerb.x if a == 0 else kerb.z
-	return {"a": a, "ln": ln, "d": d, "s": s, "xf": xf, "key": "%d:%d:%d" % [a, ln, d]}
+	var e := traffic.net.edges[on[0]]
+	if e.dead or e.yard or float(on[1]) < 22.0 or float(on[1]) > e.length - 8.0 or float(on[2]) < 0.0:
+		return {}
+	return {"e": int(on[0]), "s": float(on[1]), "xf": xf, "key": "%d:%d" % [on[0], int(on[1])], "out": e.width * 0.5}
 
 
-## the next shelter ahead of a bus on the road it is on (not the one it just left)
-func next_stop(b: Bus) -> Dictionary:
-	var list: Array = by_road.get("%d:%d:%d" % [b.axis, b.line, b.dir], [])
-	var best := {}
-	var bd := 1e9
-	for st in list:
-		if st == b.served:
-			continue
-		var dd: float = b.dir * (float(st.s) - b.s)
-		if dd > 2.0 and dd < bd:
-			bd = dd
-			best = st
+## the next shelter ahead of a bus, on the piece of street it is on or the one it turns into (not the one it just left)
+## and how many metres of its way are left to it: [stop, metres]
+func next_stop(b: Bus) -> Array:
+	var best: Array = []
+	for st in by_road.get(b.edge, []):
+		var dd: float = float(st.s) - b.along()
+		if st != b.served and dd > 2.0 and (best.is_empty() or dd < best[1]):
+			best = [st, dd]
+	var t := b.turn()
+	if best.is_empty() and t and t.to != b.edge:
+		for st in by_road.get(t.to, []):
+			var dd: float = t.d1 - b.d + float(st.s) - t.s1
+			if st != b.served and (best.is_empty() or dd < best[1]):
+				best = [st, dd]
 	return best
 
 
@@ -119,22 +112,15 @@ func _spawn(bus: Bus, focus: Vector3, look: Vector3) -> bool:
 		return false
 	for attempt in 16:
 		var st: Dictionary = stops[_rng.randi() % stops.size()]
-		var back := _rng.randf_range(30.0, 44.0)
-		var along: float = float(st.s) - st.d * back
-		# stay inside the block (the start of the block side is City.RH past the crossing)
-		var seg := int(floor((along - City.ORG) / City.PITCH))
-		var lo := City.gl(seg) + City.RH + 7.0
-		var hi := City.gl(seg + 1) - City.RH - 7.0
-		if along < lo or along > hi:
-			continue
-		var pos := TrafficCar.lane_pos(st.a, st.ln, st.d, along)
+		var back := minf(_rng.randf_range(30.0, 44.0), float(st.s) - 7.0)
+		var pos := traffic.net.at3(int(st.e), float(st.s) - back)
 		var rel := pos - Vector3(focus.x, 0, focus.z)
 		var dist := rel.length()
 		if dist < 75.0 or dist > 220.0 or (dist < 150.0 and rel.dot(look) > 0.0):
 			continue
 		var clear := true
 		for o in traffic.cars:
-			if (o as TrafficCar).where.distance_to(pos) < 20.0:
+			if Vector2(o.where.x - pos.x, o.where.z - pos.z).length() < 20.0:
 				clear = false
 				break
 		if not clear:
@@ -154,11 +140,10 @@ func spawn_at(bus: Bus, st: Dictionary, back: float) -> void:
 	bus.cur = {}
 	bus.dwell = 0.0
 	bus._pull = 0.0
-	bus._lat = 0.0
-	bus._lat_v = 0.0
 	bus._door_t = 0.0
 	bus._opened = false
-	bus.place(st.a, st.ln, st.d, float(st.s) - st.d * back)
+	bus.net = traffic.net
+	bus.place(int(st.e), float(st.s) - back, traffic.net.edges[st.e].lanes.size() - 1)
 	traffic.cars.append(bus)
 
 
@@ -192,9 +177,9 @@ func _place_waiting(focus: Vector3) -> void:
 			if not want.has(rd.stop) and rd.global_position.distance_to(focus) > 60.0:
 				rd.hide_away()
 			else:
-				at[rd.stop.key + str(rd.stop.s)] = int(at.get(rd.stop.key + str(rd.stop.s), 0)) + 1
+				at[rd.stop.key] = int(at.get(rd.stop.key, 0)) + 1
 	for st in want:
-		var id: String = st.key + str(st.s)
+		var id: String = st.key
 		var have: int = at.get(id, 0)
 		var goal := 1 + int(absf(float(st.s)) * 7.0) % 2 + (1 if _close_bus(st) else 0)
 		while have < goal:
@@ -255,8 +240,6 @@ class Bus extends TrafficCar:
 	var served := {}        ## the one it just left
 	var dwell := 0.0
 	var _pull := 0.0
-	var _lat := 0.0
-	var _lat_v := 0.0
 	var _door_t := 0.0
 	var _opened := false
 	const MODEL := "iveco_daily_1982"      ## a real minibus: windows all round and seats behind them
@@ -271,7 +254,7 @@ class Bus extends TrafficCar:
 		var sc := load("res://assets/vehicles/" + MODEL + ".glb") as PackedScene
 		var m := sc.instantiate() as Node3D
 		_setup(m)
-		cruise = randf_range(8.5, 10.0)
+		keen = randf_range(0.82, 0.92)
 		var dy := m.position.y
 		_door = m.get_node_or_null("D_R") as Node3D
 		if _door:
@@ -342,37 +325,32 @@ class Bus extends TrafficCar:
 				_opened = false
 		elif not turning:
 			_door_t = move_toward(_door_t, 0.0, dt * 1.3)
-			var key := "%d:%d:%d" % [axis, line, dir]
-			if cur.is_empty() or cur.key != key:
-				cur = mgr.next_stop(self)
+			var nx := mgr.next_stop(self)
+			cur = nx[0] if not nx.is_empty() else {}
 			if not cur.is_empty():
-				var dd: float = dir * (float(cur.s) - s)
-				if dd < -1.5:
-					served = cur
-					cur = {}
-				else:
-					gap = minf(gap, maxf(dd, 0.0) * 0.8 + 2.5)
-					want = clampf(1.0 - (dd - 3.0) / 38.0, 0.0, 1.0)
-					if dd < 0.9 and speed < 0.5:
-						dwell = randf_range(6.0, 8.0)
-						speed = 0.0
+				var dd: float = nx[1] - 2.0
+				gap = minf(gap, maxf(dd, 0.0) * 0.8 + 2.5)
+				want = clampf(1.0 - (dd - 3.0) / 38.0, 0.0, 1.0) if int(cur.e) == edge else 0.0
+				if dd < 0.9 and speed < 0.5 and want > 0.0:
+					dwell = randf_range(6.0, 8.0)
+					speed = 0.0
 		var rate := maxf(speed, 1.5) / (26.0 if want > _pull else 22.0)
 		if turning:
 			rate *= 3.0
 		_pull = move_toward(_pull, want, dt * rate)
 		var e := _pull * _pull * (3.0 - 2.0 * _pull)
-		_lat_v = lerpf(_lat_v, (e * PULL - _lat) / maxf(dt, 0.001), 1.0 - exp(-8.0 * dt))
-		_lat = e * PULL
+		# (from its lane to a hand's breadth from the kerb)
+		var q := net.edges[edge]
+		var to := e * maxf(0.0, q.width * 0.5 - half_width - 0.35 - q.lanes[mini(lane, q.lanes.size() - 1)])
+		side_v = lerpf(side_v, (to - side) / maxf(dt, 0.001), 1.0 - exp(-8.0 * dt))
+		side = to
 		if _door:
 			_door.basis = Basis(Vector3.UP, 1.15 * smoothstep(0.0, 1.0, _door_t)) * _door_rest
 		return super.tick(dt, light)
 
-	func _apply(pos: Vector3, fwd: Vector3) -> void:
-		var o := Vector3(0, 0, dir) if axis == 0 else Vector3(-dir, 0, 0)
-		var f := fwd
-		if not turning and speed > 0.3:
-			f = (fwd * speed + o * _lat_v).normalized()
-		super._apply(pos + o * _lat, f)
+	## a bus keeps to the lane by the kerb, but for a turn across the road
+	func _lane_for(e: int, turn: Array) -> int:
+		return 0 if not turn.is_empty() and turn[1] < -0.5 else net.edges[e].lanes.size() - 1
 
 	## where a person steps in or out: just outside a door on the kerb side
 	func door_pos(front: bool) -> Vector3:
@@ -422,7 +400,7 @@ class Rider extends Node3D:
 		visible = true
 		var side := xf.basis.x * (-1.4 + k * 1.1 + randf_range(-0.2, 0.2))
 		var p := xf.origin + side + xf.basis.z * randf_range(0.9, 1.5)
-		position = City.lift(Vector3(p.x, City.SIDEWALK_H, p.z))
+		position = Vector3(p.x, City.walk_y(p.x, p.z), p.z)
 		yaw = atan2(xf.basis.z.x, xf.basis.z.z) + randf_range(-0.5, 0.5)
 		model.rotation.y = yaw
 		reset_physics_interpolation()
@@ -439,12 +417,11 @@ class Rider extends Node3D:
 		state = "alight"
 		visible = true
 		var p := b.door_pos(false)
-		position = City.lift(Vector3(p.x, City.SIDEWALK_H, p.z))
+		position = Vector3(p.x, City.walk_y(p.x, p.z), p.z)
 		var xf: Transform3D = st.xf
 		# off the bus, across the pavement, then along it one way or the other
 		var along := xf.basis.x * (1.0 if randf() < 0.5 else -1.0)
-		target = City.lift(Vector3(position.x, City.SIDEWALK_H, position.z) - xf.basis.z * 1.6 + along * 14.0)
-		target.y = position.y
+		target = position - xf.basis.z * 1.6 + along * 14.0
 		_ext = 0.6 + randf() * 0.5
 		reset_physics_interpolation()
 
@@ -467,7 +444,7 @@ class Rider extends Node3D:
 					return
 				v = 1.25
 				position += d.normalized() * minf(v * dt, d.length())
-				position.y = City.rise(position) + City.SIDEWALK_H
+				position.y = City.walk_y(position.x, position.z)
 				yaw = lerp_angle(yaw, atan2(d.x, d.z), 1.0 - exp(-8.0 * dt))
 			"alight":
 				if _ext > 0.0:
@@ -479,7 +456,7 @@ class Rider extends Node3D:
 					return
 				v = 1.15
 				position += d.normalized() * minf(v * dt, d.length())
-				position.y = City.rise(position) + City.SIDEWALK_H
+				position.y = City.walk_y(position.x, position.z)
 				yaw = lerp_angle(yaw, atan2(d.x, d.z), 1.0 - exp(-7.0 * dt))
 		model.rotation.y = yaw
 		# v117: how often the bones move follows how near they are; out of view they rest

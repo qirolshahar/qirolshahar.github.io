@@ -39,7 +39,7 @@ func _begin_drag() -> void:
 	var door := car.door_point()
 	_drag_from = car.global_transform * Vector3(car.half_width * 0.28, 0.0, car.length * 0.04)
 	_drag_from.y = door.y
-	_drag_to = Vector3(door.x, City.rise(door) + (City.SIDEWALK_H if _on_pavement_at(door) else City.ROAD_Y), door.z) + out * 0.9
+	_drag_to = Vector3(door.x, City.walk_y(door.x, door.z), door.z) + out * 0.9
 	_drag_from.y = _drag_to.y
 	_drag_yaw = atan2(out.x, out.z)        # facing out of the car, towards the player pulling
 	position = _drag_from
@@ -62,7 +62,7 @@ func thrown_out() -> void:
 	out.y = 0.0
 	out = out.normalized()
 	visible = true
-	position = Vector3(door.x, City.rise(door) + (City.SIDEWALK_H if _on_pavement_at(door) else City.ROAD_Y), door.z) + out * 0.5
+	position = Vector3(door.x, City.walk_y(door.x, door.z), door.z) + out * 0.5
 	reset_physics_interpolation()
 	state = "knocked"
 	_knock_t = 0.0
@@ -76,9 +76,7 @@ func thrown_out() -> void:
 
 
 static func _on_pavement_at(p: Vector3) -> bool:
-	var u := fposmod(p.x - City.ORG, City.PITCH)
-	var v := fposmod(p.z - City.ORG, City.PITCH)
-	return u > City.RH and u < City.PITCH - City.RH and v > City.RH and v < City.PITCH - City.RH
+	return City.on_pavement(p.x, p.z)
 
 
 ## false once the driver is gone for good (main removes them)
@@ -139,7 +137,7 @@ func step(dt: float) -> bool:
 			else:
 				vel = to / maxf(d, 0.001) * RUN
 				position += vel * dt
-				position.y = City.rise(position) + (City.SIDEWALK_H if _on_pavement() else City.ROAD_Y)
+				position.y = City.walk_y(position.x, position.z)
 				# lost the car: it drives away faster than they can run
 				_lost = _lost + dt if (d > 14.0 and sp > 7.0) or d > GIVE_UP_DIST else maxf(_lost - dt, 0.0)
 				if _lost > 3.0:
@@ -173,7 +171,7 @@ func step(dt: float) -> bool:
 		"walk_off":
 			vel = _away * speed
 			position += vel * dt
-			position.y = City.rise(position) + (City.SIDEWALK_H if _on_pavement() else City.ROAD_Y)
+			position.y = City.walk_y(position.x, position.z)
 			if _t > 25.0 or (_t > 8.0 and position.distance_to(main.cam.global_position) > 70.0):
 				return false
 	if vel.length() > 0.2:
@@ -200,6 +198,9 @@ func eject() -> void:
 	thrown_out()
 
 
+var _way := {}
+
+
 ## drive the taken-back car down the road, away from the player, at a calm speed
 func _drive(dt: float) -> void:
 	var c := car
@@ -209,7 +210,7 @@ func _drive(dt: float) -> void:
 	if away.length() < 0.1:
 		away = c.global_transform.basis.z
 	var target := pos + away.normalized() * 400.0
-	var wp: Vector3 = main.police._waypoint(pos, target, c.global_transform.basis.z)
+	var wp: Vector3 = Police._waypoint(pos, target, c.global_transform.basis.z, _way)
 	var local := c.global_transform.affine_inverse() * wp
 	var ang := atan2(local.x, local.z)
 	var steer := clampf(ang * 1.6, -1.0, 1.0)

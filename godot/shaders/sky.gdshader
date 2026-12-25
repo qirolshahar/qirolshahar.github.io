@@ -93,27 +93,28 @@ void sky() {
 		col = mix(col, mix(cloud_shade, col * 0.6, night), cloud_cover * 0.35 * smoothstep(0.02, 0.25, d.y));
 		col = mix(col, mix(vec3(0.22, 0.23, 0.26), col * 0.4, night), storm * 0.6 * smoothstep(0.02, 0.25, d.y));
 	}
-	// far mountains on the horizon: the high snowy range to the north and north-east, lower blue ridges elsewhere
+	// far mountains on the horizon: the Zarafshan range in the south with snow on its peaks, low blue ridges elsewhere
 	if (d.y < 0.16 && d.y > -0.05) {
 		float az = atan(d.x, -d.z);
-		float north = 1.0 - smoothstep(0.2, 1.9, abs(az - 0.35));
-		float r1 = (0.02 + 0.105 * north) * (0.45 + 0.75 * fbm(vec2(az * 3.1 + 11.0, 0.5)));
+		float north = 1.0 - smoothstep(0.2, 1.5, abs(mod(az - 2.75 + PI, TAU) - PI));
+		float r1 = (0.014 + 0.062 * north) * (0.45 + 0.75 * fbm(vec2(az * 3.1 + 11.0, 0.5)));
 		r1 += 0.012 * noise(vec2(az * 40.0, 2.0)) * (0.3 + north);
-		float r2 = (0.012 + 0.03 * north) * (0.5 + 0.7 * fbm(vec2(az * 5.3 + 3.0, 4.2)));
+		float r2 = (0.008 + 0.016 * north) * (0.5 + 0.7 * fbm(vec2(az * 5.3 + 3.0, 4.2)));
 		vec3 haze = mix(sky_horizon_color, ground_horizon_color, 0.25);
 		if (d.y < r1) {
 			vec3 far_col = mix(vec3(0.33, 0.41, 0.55), haze, 0.3 + 0.28 * smoothstep(0.0, 0.06, r1 - d.y) + 0.23 * storm);
 			// snow on the high peaks, lit on the sun's side
-			float snowline = r1 - (0.018 + 0.01 * noise(vec2(az * 60.0, 1.0))) * north;
-			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.05, 0.09, r1) * smoothstep(0.5, 0.9, north);
+			float snowline = r1 - (0.012 + 0.007 * noise(vec2(az * 60.0, 1.0))) * north;
+			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.034, 0.055, r1) * smoothstep(0.5, 0.9, north);
 			far_col = mix(far_col, mix(vec3(0.93, 0.95, 1.0), haze, 0.65 * storm), sn * 0.9 * (1.0 - 0.75 * night));
 			// Break the snow line into ridges and shaded gullies.
 			float gully=noise(vec2(az*98.0+d.y*34.0,d.y*28.0));
 			far_col*=1.0+(gully-0.5)*0.31*north*(1.0-storm);
+			far_col = mix(far_col, vec3(0.30, 0.32, 0.35), storm * 0.85);      // (behind the rain hardly to be seen)
 			col = mix(far_col, col * 0.45, night * 0.96);
 		}
 		if (d.y < r2) {
-			vec3 near_col = mix(vec3(0.27, 0.38, 0.36), haze, 0.28);
+			vec3 near_col = mix(vec3(0.33, 0.37, 0.40), haze, 0.55);
 			col = mix(near_col, col * 0.25, night * 0.85);
 		}
 	}

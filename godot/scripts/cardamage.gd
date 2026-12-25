@@ -1319,6 +1319,8 @@ func _tick_engine(dt: float) -> void:
 
 
 func _ignite() -> void:
+	if OS.has_environment("HURTLOG"):
+		print("IGNITE ", car.name, " at ", car.global_position.snappedf(0.1), " damage=", car.damage)
 	car.engine_dead = true
 	car.damage = 1.0
 	car.engine_wear = 1.0

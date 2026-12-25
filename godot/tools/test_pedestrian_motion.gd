@@ -26,6 +26,11 @@ func _shot(n:String,at:Vector3,off:Vector3)->void:
 	root.get_texture().get_image().save_png(image_dir.path_join(n+".png"))
 
 func _run()->void:
+	# the pavements of the real streets
+	var streets: Dictionary = load("res://models/samarkand/net.res").more
+	City._load_land(streets)
+	City.roads = RoadNet.new()
+	City.roads.setup(streets)
 	seed(9431)
 	for n in ["move_left","move_right","move_fwd","move_back","sprint","jump","walk"]:
 		if not InputMap.has_action(n):InputMap.add_action(n)
@@ -168,6 +173,7 @@ func _run()->void:
 	floor_body.position.y=City.rise(Vector3.ZERO)+City.ROAD_Y-0.2
 	for case in range(3):
 		var ped:=Ped.new()
+		ped.net=City.roads
 		stage.add_child(ped)
 		ped.setup(load("res://assets/people_sd/"+("rb_f05" if case==2 else "rb_m03")+".glb"))
 		ped.position=City.lift(Vector3(0,City.ROAD_Y,0))
@@ -203,7 +209,7 @@ func _run()->void:
 		_check(bend>0.25 and ped._fall_settled and ped.vel.length()<0.01 and min_joint>=0.0 and max_joint<0.55 and torso_max<0.32 and alive,"directional articulated fall settles and remains visible")
 		for i in 120:alive=ped.tick(1.0/60,permitted,false,false)
 		_check(not alive,"off-camera body recycles after delay")
-		ped.place(7,7,12.0,1)
+		ped.place(7,12.0,1)
 		_check(ped.state=="walk" and absf(ped.model.rotation.x)<0.01 and not ped._fall_settled,"pooled person returns upright")
 		ped.queue_free()
 		await process_frame
@@ -277,6 +283,7 @@ func _record_clip(player:Hero,skin:Node,floor_body:StaticBody3D,dir:String)->voi
 		await process_frame
 	for case in range(3):
 		var ped:=Ped.new()
+		ped.net=City.roads
 		stage.add_child(ped)
 		ped.setup(load("res://assets/people/"+("rb_f05" if case==2 else "rb_m03")+".glb"))
 		ped.position=City.lift(Vector3(0,City.ROAD_Y,0))

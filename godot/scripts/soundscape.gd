@@ -386,7 +386,7 @@ func _tick_city(dt: float, car: Car) -> void:
 	var high := clampf((at0.y - 15.0) / 70.0, 0.0, 1.0)
 	# (a car's cabin muffles the street)
 	var wx = main.weather
-	var rain: float = wx.rain if wx and main.mountain == null else 0.0
+	var rain: float = wx.rain if wx else 0.0
 	var storm: float = rain if wx and wx.state == "storm" else 0.0
 	var birds := clampf(1.0 - night * 1.6, 0.0, 1.0) * (0.35 if inside else 1.0) * (1.0 - clampf(rain * 1.5, 0.0, 1.0))
 	_loop_to(_rain, rain * (0.7 if inside else 1.0), dt)

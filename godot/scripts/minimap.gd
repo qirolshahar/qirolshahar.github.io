@@ -16,7 +16,7 @@ var main: Node
 var metres_per_px := 1.6
 var _inner: Control
 var _land: Node2D               ## roads, blocks, water: drawn once in metres
-var _hill: Node2D               ## the mountain road, while the player is up there
+var _map: Texture2D             ## (held on to: the drawing alone does not keep it)
 var _marks: Control             ## pins, icons, the police, the player
 
 
@@ -36,15 +36,6 @@ func setup(m: Node) -> void:
 	_land.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF      # moved every drawn frame, not every tick
 	_land.draw.connect(_draw_land)
 	_inner.add_child(_land)
-	for cell in 16:
-		var part := Node2D.new()
-		part.draw.connect(_draw_blocks.bind(part, cell))
-		_land.add_child(part)
-	_hill = Node2D.new()
-	_hill.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	_hill.visible = false
-	_hill.draw.connect(_draw_hill)
-	_inner.add_child(_hill)
 	_marks = Control.new()
 	_marks.size = size
 	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -93,12 +84,6 @@ func _process(_dt: float) -> void:
 	metres_per_px = lerpf(metres_per_px, want, 0.05)
 	var k := 1.0 / metres_per_px
 	_land.transform = Transform2D(-_heading, Vector2(k, k), 0.0, Vector2(R, R) - (Vector2(_centre.x, _centre.z) * k).rotated(-_heading))
-	var up: bool = main.mountain != null
-	if up == _land.visible:
-		_land.visible = not up
-		_hill.visible = up
-		_hill.queue_redraw()
-	_hill.transform = _land.transform
 	_marks.queue_redraw()
 	if absf(wrapf(_heading - _north_was, -PI, PI)) > 0.004:
 		_north_was = _heading
@@ -113,41 +98,15 @@ func _to_screen(p: Vector3, c: Vector3) -> Vector2:
 
 ## the land, once, in metres: _land's own transform puts the player in the middle and turns it with the camera
 func _draw_land() -> void:
-	var e := City.END + City.RH
-	_land.draw_rect(Rect2(-e, -e, 2.0 * e, 2.0 * e), ROAD)
-	var rel: Relief = main.city.relief
-	if rel == null:
-		return
-	_land.draw_polyline(rel.river, WATER, 26.0)
-	for r in rel.ramps:
-		_land.draw_line(Vector2(r[0].x, r[0].z), Vector2(r[1].x, r[1].z), ROAD, Relief.CW)
-	var rg := PackedVector2Array()
-	for i in range(0, rel.ring.size(), 3):
-		rg.append(Vector2(rel.ring[i].x, rel.ring[i].z))
-	rg.append(rg[0])
-	_land.draw_polyline(rg, ROAD, Relief.RW)
-	var mr := PackedVector2Array()
-	for i in range(0, rel.mtn.size(), 3):
-		mr.append(Vector2(rel.mtn[i].x, rel.mtn[i].z))
-	if mr.size() > 1:
-		_land.draw_polyline(mr, ROAD, Relief.CW)
-
-
-## the blocks of one sixteenth of the city (a part that is off the map is not drawn)
-func _draw_blocks(part: Node2D, cell: int) -> void:
-	var w := City.PITCH - 2.0 * City.RH
-	var side := (2.0 * City.END + 2.0 * City.RH) / 4.0
-	for b in main.city.blocks:
-		var cx := clampi(int((b.x0 + w * 0.5 + City.END + City.RH) / side), 0, 3)
-		var cz := clampi(int((b.z0 + w * 0.5 + City.END + City.RH) / side), 0, 3)
-		if cz * 4 + cx != cell:
-			continue
-		var col := PARK if b.type == "park" or b.type == "stadium" else BLOCK
-		part.draw_rect(Rect2(b.x0, b.z0, w, w), col)
-		if b.type != "park" and b.type != "stadium":
-			# lots: four buildings with a little courtyard between them
-			part.draw_rect(Rect2(b.x0 + w * 0.5 - 1.5, b.z0, 3.0, w), col.darkened(0.12))
-			part.draw_rect(Rect2(b.x0, b.z0 + w * 0.5 - 1.5, w, 3.0), col.darkened(0.12))
+	_land.draw_rect(Rect2(City.X0 - 900.0, City.Z0 - 900.0, City.X1 - City.X0 + 1800.0, City.Z1 - City.Z0 + 1800.0), LAND)
+	_map = load(City.DIR + "map.webp")
+	_land.draw_texture_rect(_map, Rect2(City.X0, City.Z0, City.X1 - City.X0, City.Z1 - City.Z0), false)
+	_draw_hills()
+	for k in main.city.gates:
+		var g: Transform3D = main.city.gates[k]
+		var a := g * Vector3(0, 0, 40.0)
+		var b := g * Vector3(0, 0, -6.0 if k == "mountain" else -60.0)
+		_land.draw_line(Vector2(a.x, a.z), Vector2(b.x, b.z), ROAD, 13.0)
 
 
 ## Keep the actual draw list testable; mission availability is owned by Missions.
@@ -159,34 +118,38 @@ func _places_for_map() -> Array:
 	return places
 
 
-## up on the mountain the map is just the road, with its speed cameras
-func _draw_hill() -> void:
-	var m: MountainRoad = main.mountain
+## the mountain north of the city: its land, the road up to it and the loop
+func _draw_hills() -> void:
+	var m: MountainRoad = main.hills
 	if m == null:
 		return
-	var o := Vector2(MountainRoad.AT.x, MountainRoad.AT.z)
-	var pts := PackedVector2Array()
-	for i in range(0, m.line.size(), 4):
-		pts.append(o + Vector2(m.line[i].x, m.line[i].z))
-	pts.append(pts[0])
-	_hill.draw_rect(Rect2(o - Vector2(3000, 3000), Vector2(6000, 6000)), Color(0.24, 0.20, 0.155))
-	_hill.draw_polyline(pts, Color(0.16, 0.13, 0.10), 16.0)
-	_hill.draw_polyline(pts, ROAD, 9.0)
+	_land.draw_rect(Rect2(City.X0 - 900.0, City.Z0 - 2200.0, City.X1 - City.X0 + 1800.0, 2200.0), Color(0.24, 0.20, 0.155))
+	for w: MountainRoad.Way in [m.climb, m.loop]:
+		var pts := PackedVector2Array()
+		for i in range(0, w.line.size(), 4):
+			pts.append(Vector2(w.line[i].x, w.line[i].z))
+		pts.append(pts[0] if w.closed else Vector2(w.line[-1].x, w.line[-1].z))
+		_land.draw_polyline(pts, Color(0.16, 0.13, 0.10), 16.0)
+	for w: MountainRoad.Way in [m.climb, m.loop]:
+		var pts := PackedVector2Array()
+		for i in range(0, w.line.size(), 4):
+			pts.append(Vector2(w.line[i].x, w.line[i].z))
+		pts.append(pts[0] if w.closed else Vector2(w.line[-1].x, w.line[-1].z))
+		_land.draw_polyline(pts, ROAD, 9.0)
 
 
 func _draw_marks() -> void:
 	var c := _centre
 	if main.mountain:
 		for r in MountainRoad.RADARS:
-			_icon(_to_screen(main.mountain.at(r, 6.0), c), Color(0.95, 0.35, 0.3), "!")
-	else:
-		_draw_city_marks(c)
+			_icon(_to_screen(main.mountain.loop.at(r, 6.0), c), Color(0.95, 0.35, 0.3), "!")
+	_draw_city_marks(c)
 	_draw_movers(c)
 
 
 func _draw_city_marks(c: Vector3) -> void:
 	for lm in main.city.landmarks:
-		var at := _to_screen(lm, c)
+		var at := _to_screen(lm[1], c)
 		if at.distance_to(Vector2(R, R)) < R + 8.0:
 			_marks.draw_circle(at, 9.0 / 1.6, Color(0.18, 0.62, 0.78))
 	# places you can go in; mission locations obey current mission focus
@@ -196,10 +159,6 @@ func _draw_city_marks(c: Vector3) -> void:
 			"restaurant": [Color(0.4, 0.65, 0.95), "R"], "clothes": [Color(0.85, 0.45, 0.85), "Y"],
 			"home": [Color(0.3, 0.85, 0.95), "U"], "podyezd": [Color(0.85, 0.72, 0.5), "P"]}.get(pl.kind, [Color(0.4, 0.85, 0.55), "D"])
 		_icon(at, ic[0], ic[1])
-	# the lookout at the top of the mountain road
-	var rl: Relief = main.city.relief
-	if rl and rl.mtn.size() > 1:
-		_icon(_to_screen(rl.mtn[rl.mtn.size() - 1], c), Color(0.75, 0.55, 0.95), "C")
 	# jobs and the goal
 	for s in main.missions.starts_for_map():
 		_pin(_to_screen(s, c), Color(1.0, 0.82, 0.2))
@@ -213,6 +172,15 @@ func _draw_city_marks(c: Vector3) -> void:
 		if ray.length() > R - 16.0:
 			gate = Vector2(R, R) + ray.normalized() * (R - 16.0)
 		_icon(gate, Color("f0a73d"), "T")
+	# v125: and so is the way up to the mountain road
+	if main.hills and main.mountain == null:
+		var up := _to_screen(main.city.gates.mountain.origin, c)
+		var way := up - Vector2(R, R)
+		if way.length() > R - 15.0:
+			up = Vector2(R, R) + way.normalized() * (R - 15.0)
+		_marks.draw_circle(up, 10.5, Color(0, 0, 0, 0.85))
+		_marks.draw_circle(up, 9.0, Color("ff8a3c"))
+		_marks.draw_colored_polygon(PackedVector2Array([up + Vector2(-6.4, 4.4), up + Vector2(-1.4, -5.6), up + Vector2(1.4, -1.6), up + Vector2(2.9, -3.6), up + Vector2(6.6, 4.4)]), Color(0.13, 0.09, 0.07))
 
 
 func _draw_movers(c: Vector3) -> void:

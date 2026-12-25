@@ -342,11 +342,10 @@ func _flight(b: Build, x0: float, x1: float, za: float, ya: float, zb: float, yb
 	b.body.add_child(cs)
 
 
-func add_bank(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+func add_bank(at: Transform3D) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
-	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5))
-	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	b.root.transform = at
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
@@ -1736,12 +1735,10 @@ func _shop_sides(b:Build, finish:Color, lining:Color, legend:String) -> void:
 			b.box(false,"paint",drain+Vector3(-side*0.055,y,0),Vector3(0.244,0.044,0.124),frame)
 
 
-func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+func add_shop(at: Transform3D) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
-	b.root.position = Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 6.0)
-	b.root.position = City.lift(b.root.position)   # downtown is level, so one lift suits the whole building
-	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	b.root.transform = at
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
@@ -1819,12 +1816,12 @@ func add_shop(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 					for k in count:
 						if z >= 2.6:
 							break
-						var at := gc + Vector3(side * 0.43, y + 0.015 + h * 0.5, z + w * 0.5)
+						var spot := gc + Vector3(side * 0.43, y + 0.015 + h * 0.5, z + w * 0.5)
 						var yaw := 0.0 if side > 0 else PI
 						if use_can:
-							cans.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(w, h, w)), at), col, design])
+							cans.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(w, h, w)), spot), col, design])
 						else:
-							packs.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(0.15, h, w - 0.012)), at), col, design])
+							packs.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(0.15, h, w - 0.012)), spot), col, design])
 						z += w + 0.004
 					z += 0.02
 		b.box(true, "glow", gc + Vector3(0, 2.0, 2.85), Vector3(1.05, 0.34, 0.04), K.lin(goods[gi * 3]))
@@ -1903,12 +1900,11 @@ const FOOD := {"cafe": ["Qahva va somsa", 15], "restaurant": ["Osh va choy", 40]
 
 ## kind "cafe": a bright coffee shop with small tables; "restaurant": a larger Uzbek restaurant with a tapchan
 ## and long tables. Inside, E buys a meal (full health) at the counter.
-func add_eatery(kind: String, x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+func add_eatery(kind: String, at: Transform3D) -> void:
 	var cafe := kind == "cafe"
 	var b := Build.new()
 	b.root = Node3D.new()
-	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 6.0))
-	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	b.root.transform = at
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
@@ -2099,11 +2095,10 @@ const OUTFITS := [["rb_m02", "Sport uslubi", 300], ["rb_m03", "Kundalik", 400], 
 
 ## a clothes shop: seven outfits on stands along the walls, racks of shirts, a mirror and a till. E next to an
 ## outfit buys it and the player wears it from then on.
-func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+func add_clothes(at: Transform3D) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
-	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 6.0))
-	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	b.root.transform = at
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
@@ -2226,11 +2221,10 @@ func add_clothes(x0: float, z0: float, x1: float, z1: float, front_z: int) -> vo
 ## plants, and the name on a dark feature wall. cx, cz, y: the middle of its floor; front: +1 or -1, the street side.
 const SHOWROOM_CAR := Vector3(4.0, 0.32, -0.3)
 
-func add_showroom(cx: float, cz: float, y: float, front: int) -> void:
+func add_showroom(at: Transform3D) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
-	b.root.position = Vector3(cx, y, cz)
-	b.root.rotation.y = 0.0 if front > 0 else PI
+	b.root.transform = at
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
@@ -2459,16 +2453,15 @@ var _home: Dictionary = {}
 
 
 ## a block of flats next door to the player's own, with a stair hall you can walk in and climb to the roof
-func add_podyezd(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+func add_podyezd(at: Transform3D) -> void:
 	var b := Build.new()
-	places.append(Podyezd.build(self, b, x0, z0, x1, z1, front_z))
+	places.append(Podyezd.build(self, b, at))
 
 
-func add_home(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
+func add_home(at: Transform3D) -> void:
 	var b := Build.new()
 	b.root = Node3D.new()
-	b.root.position = City.lift(Vector3((x0 + x1) * 0.5, City.SIDEWALK_H, (z0 + z1) * 0.5 + front_z * 5.0))
-	b.root.rotation.y = 0.0 if front_z > 0 else PI
+	b.root.transform = at
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
@@ -2742,7 +2735,7 @@ func add_home(x0: float, z0: float, x1: float, z1: float, front_z: int) -> void:
 	b.solid(false, "matte", Vector3(gx, 0.03, 3.0), Vector3(4.6, 0.06, 8.3), K.lin("9a9890"))
 	# the drive: from the garage floor down (or up) to the pavement in front, wherever the street lies on its hill
 	var pave: Vector3 = b.root.transform * Vector3(gx, 0, 10.6)
-	var pave_y := City.rise(pave) + City.SIDEWALK_H - b.root.position.y
+	var pave_y := City.walk_y(pave.x, pave.z) - b.root.position.y
 	var ra := Vector3(gx, 0.06, 7.1)
 	var rc := Vector3(gx, pave_y + 0.02, 10.6)
 	var rbs := Basis.looking_at(-(rc - ra).normalized(), Vector3.UP)

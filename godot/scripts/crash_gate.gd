@@ -1,5 +1,5 @@
 extends Node3D
-## North gate of the separate crash-test zone. Tracks the player only, not
+## Gate of the separate crash-test zone, at the west end of Firdavsiy street. Tracks the player only, not
 ## passing AI traffic. Crossing is swept so fast cars cannot skip the line.
 const SPAN := 6.55
 const REARM := 2.6
@@ -52,7 +52,7 @@ func _ready() -> void:
 	_box(Vector3(0.0, 5.82, 0.54), Vector3(10.0, 0.047, 0.045), amber)
 	_sign("AVTOPOLIGON", Vector3(0.0, 5.35, 0.56), 0.016, 56, Color("fff0cc"))
 	_sign("Q I R O L    /    C R A S H   T E S T", Vector3(0.0, 4.91, 0.56), 0.012, 24, Color("d9a454"))
-	# Ground graphics conform to the street's slope, with no raised collision.
+	# Ground graphics lie on the level road before it, with no raised collision.
 	for lane in range(-5, 6):
 		_panel(Vector2(float(lane) * 1.12, 0.03), Vector2(0.72,0.36), stripe, 0.018)
 	for side in [-1.0,1.0]:
@@ -127,6 +127,6 @@ func _panel(p: Vector2, sz: Vector2, mat: Material, height: float) -> void:
 	var corners := [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]
 	for i in [0,1,2,1,3,2]:
 		var at: Vector2 = p + (corners[i] as Vector2) * sz * 0.5
-		var y := City.hy(global_position.x + at.x, global_position.z + at.y) - global_position.y
+		var y := 0.0           # the road is level before the gate (City._way_out)
 		st.set_normal(Vector3.UP)
 		st.add_vertex(Vector3(at.x,y+height,at.y))

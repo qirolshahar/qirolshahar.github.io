@@ -59,15 +59,21 @@ func setup(m: Node) -> void:
 		var root: Node3D = pl.root
 		var half: Vector3 = pl.half
 		# out in front of the door, on the pavement
-		var p := root.to_global(Vector3(-3.5, 0.0, half.z + 4.5))
+		var p := root.to_global(Vector3(-3.5, 0.0, half.z + (2.0 if pl.kind == "shop" else 4.0)))
+		p.y = maxf(City.walk_y(p.x, p.z), minf(root.global_position.y, City.walk_y(p.x, p.z) + 0.6)) + 0.03
 		_add_start(pl.kind, p, root)
 	# the delivery job starts next to the spawn point
-	_add_start("delivery", main.city.spawn_point + Vector3(3.0, 0.0, -6.0))
-	# the driving jobs: on the road near the start, in the kerb lane
-	var g6 := City.gl(6)
-	_add_start("taxi", City.lift(Vector3(g6 + 5.0, 0.02, g6 + 48.0)))
-	_add_start("race", City.lift(Vector3(g6 + 5.0, 0.02, g6 + 72.0)))
-	_add_start("escape", City.lift(Vector3(g6 + 42.0, 0.02, g6 + 5.0)))
+	var by: Vector3 = main.city.spawn_point
+	for k in 48:
+		var p := by + Vector3(cos(k * TAU / 16.0), 0, sin(k * TAU / 16.0)) * (6.0 + 2.0 * floorf(k / 16.0))
+		if City.kind_at(p.x, p.z) == 2 and City.kind_at(p.x + 1.0, p.z + 1.0) == 2 and City.kind_at(p.x - 1.0, p.z - 1.0) == 2:
+			by = Vector3(p.x, City.walk_y(p.x, p.z), p.z)
+			break
+	_add_start("delivery", by)
+	# the driving jobs: on the streets near the start, by the kerb
+	var spots := _by_kerb(main.city.spawn_point, 3)
+	for k in spots.size():
+		_add_start(CAR_KINDS[k], spots[k])
 	if main._test_mode:
 		print("SELFTEST missions starts=", _starts.size(), " far=", _far_point(main.city.spawn_point).snappedf(0.1))
 	# car workshops by the petrol stations: drive in slowly to fix and respray the car
@@ -336,49 +342,87 @@ func _begin_taxi() -> void:
 	if not people.is_empty():
 		_passenger = Npc.new()
 		add_child(_passenger)
-		_passenger.global_position = City.lift(Vector3(t.origin.x, City.SIDEWALK_H, t.origin.z) + t.basis.z * 1.3)
+		var wait := t.origin + t.basis.z * 1.3
+		_passenger.global_position = Vector3(wait.x, City.walk_y(wait.x, wait.z), wait.z)
 		_passenger.setup(people[_rng.randi() % people.size()], atan2(t.basis.z.x, t.basis.z.z))
 	objective = "Yo'lovchini bekatdan oling"
 
 
-## a route through the street grid: each leg turns onto a cross street and runs one to three blocks
+## a round through the town by its real streets: to three places some way off and on, a checkpoint every 170 metres
 func _begin_race() -> void:
 	var pp := _player_pos()
-	var i := clampi(roundi((pp.x - City.ORG) / City.PITCH), 1, City.NB - 1)
-	var j := clampi(roundi((pp.z - City.ORG) / City.PITCH), 1, City.NB - 1)
+	var net := City.roads
 	_route.clear()
-	var seen := {Vector2i(i, j): true}
-	var along_x := _rng.randf() < 0.5
-	var total := _flat_d(pp, Vector3(City.gl(i), 0, City.gl(j)))
-	var last := City.lift(Vector3(City.gl(i), 0.02, City.gl(j)))
-	_route.append(last)
-	var guard := 0
-	while _route.size() < RACE_POINTS and guard < 60:
-		guard += 1
-		var ok := false
-		for attempt in 12:
-			var n := _rng.randi_range(1, 3) * (1 if _rng.randf() < 0.5 else -1)
-			var ni := i + (n if along_x else 0)
-			var nj := j + (0 if along_x else n)
-			if ni < 1 or ni > City.NB - 1 or nj < 1 or nj > City.NB - 1 or seen.has(Vector2i(ni, nj)):
-				continue
-			i = ni
-			j = nj
-			ok = true
+	var from := pp
+	var head: Vector3 = main.car.global_transform.basis.z if main.car else Vector3.ZERO
+	var line := PackedVector3Array()
+	var total := 0.0
+	for leg in 24:
+		if total > 170.0 * RACE_POINTS:
 			break
-		along_x = not along_x
-		if not ok:
+		var a := _rng.randf() * TAU
+		var to := from + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(300.0, 520.0)
+		var on := net.nearest_edge(to, 80.0)
+		if not City.inside(to.x, to.z, 120.0) or on.is_empty() or net.edges[on[0]].rank < 2 or net.edges[on[0]].dead:
 			continue
-		seen[Vector2i(i, j)] = true
-		var p := City.lift(Vector3(City.gl(i), 0.02, City.gl(j)))
-		total += _flat_d(last, p)
-		last = p
-		_route.append(p)
+		var way := net.route(from, to, head)
+		if way.size() < 2:
+			continue
+		for p in net.line(way, 10.0):
+			if not line.is_empty():
+				total += line[line.size() - 1].distance_to(p)
+			line.append(p)
+		from = line[line.size() - 1]
+		head = line[line.size() - 1] - line[line.size() - 2]
+	var gone := 0.0
+	var next := 110.0
+	for k in range(1, line.size()):
+		gone += line[k].distance_to(line[k - 1])
+		if gone >= next and _route.size() < RACE_POINTS and _flat_d(line[k], pp) > 40.0:
+			next = gone + 170.0
+			_route.append(City.lift(line[k] + Vector3(0, 0.02, 0)))
+	if _route.is_empty():
+		_route.append(_far_point(pp))
 	_cp = 0
 	_set_goal(_route[0])
 	_goal.scale = Vector3(2.6, 1.0, 2.6)
-	timer = 15.0 + total / 15.0
+	timer = 25.0 + (110.0 + 170.0 * (_route.size() - 1)) / 10.5
 	objective = "Nazorat nuqtalaridan o'ting: 1/%d" % _route.size()
+
+
+## places by the kerb of the streets round a point, not at a crossing and not next to each other
+func _by_kerb(at: Vector3, n: int) -> Array:
+	var net := City.roads
+	var found: Array = []
+	for i: int in net.edges_near(at, 170.0):
+		var e := net.edges[i]
+		if e.yard or e.dead or e.rank < 2 or e.length < 50.0:
+			continue
+		var s := 20.0
+		while s < e.length - 20.0:
+			var p := net.at3(i, s, e.lanes[e.lanes.size() - 1])
+			found.append([_flat_d(p, at), p])
+			s += 12.0
+	found.sort_custom(func(a, b): return a[0] < b[0])
+	var out: Array = []
+	for f: Array in found:
+		var ok: bool = f[0] > 30.0
+		for o: Vector3 in out:
+			ok = ok and _flat_d(o, f[1]) > 45.0
+		if ok:
+			out.append(City.lift(f[1] + Vector3(0, 0.02, 0)))
+			if out.size() == n:
+				break
+	return out
+
+
+## how far it is to drive from one place to another
+func _drive_d(a: Vector3, b: Vector3) -> float:
+	var way := City.roads.route(a, b)
+	var d := 0.0
+	for i in way:
+		d += City.roads.edges[i].length + 8.0
+	return maxf(d, _flat_d(a, b))
 
 
 ## For indoor jobs the entrance, not a second yellow start, is the active
@@ -477,8 +521,12 @@ func _stop_near(from: Vector3, dmin: float, dmax: float) -> Array:
 	while tries < 60:
 		tries += 1
 		var t: Transform3D = stops[_rng.randi() % stops.size()]
-		var p := t.origin + t.basis.z * 3.6      # out on the kerb lane in front of the shelter
-		p.y = City.rise(p) + 0.02
+		# out on the kerb lane in front of the shelter
+		var on := City.roads.nearest_edge(t.origin, 30.0)
+		if on.is_empty():
+			continue
+		var e := City.roads.edges[on[0]]
+		var p := City.lift(City.roads.at3(int(on[0]), float(on[1]), e.lanes[e.lanes.size() - 1]) + Vector3(0, 0.02, 0))
 		var d := _flat_d(p, from)
 		if d > dmin and d < dmax:
 			return [p, t]
@@ -553,7 +601,7 @@ func tick(dt: float) -> void:
 				if main.car != null:
 					step = 1
 					_set_goal(_far_point(pp))
-					timer = 40.0 + _flat_d(pp, _goal_pos) / 7.0
+					timer = 40.0 + _drive_d(pp, _goal_pos) / 8.0
 					objective = "Mashinani ko'k belgiga olib boring"
 			else:
 				timer -= dt
@@ -589,7 +637,7 @@ func _tick_taxi(dt: float, pp: Vector3) -> void:
 			var dest: Array = _stop_near(pp, 220.0, 480.0)
 			_set_goal(dest[0])
 			var d := _flat_d(pp, _goal_pos)
-			timer = 25.0 + d / 9.0
+			timer = 25.0 + _drive_d(pp, _goal_pos) / 8.5
 			_time0 = timer
 			_fare = 300 + int(d * 2.0)
 			main.show_msg("Yo'lovchi o'tirdi. Manzilga eltib qo'ying", 3.0)

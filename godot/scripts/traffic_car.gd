@@ -1,40 +1,55 @@
 class_name TrafficCar
 extends AnimatableBody3D
-## A car driven by the city: keeps to the right-hand inner lane, stops at red lights and behind whatever is ahead,
-## and picks straight / left / right at each crossing. It is a moving solid body; when the player hits it or takes
-## it over, main.gd replaces it with a physical Car.
+## A car driven by the city along Samarkand's real streets: it keeps to its lane, stops at red lights, gives way on the
+## smaller streets and at zebras, and stays behind whatever is ahead. The way ahead is a line of points that always
+## reaches further than the car can brake. It is a moving solid body; when the player hits it or takes it over, main.gd
+## replaces it with a physical Car.
 
-const LANE := 2.6
-const STOP_OFFSET := 4.5
 const FOLLOW_SPACE := 2.5
-const NO_JUNCTION := Vector2i(-1, -1)
+const AHEAD := 62.0            ## metres of road laid out before the car
+const STEP := 3.0
 
+
+## a crossing on the way
+class Turn:
+	var d0 := 0.0              ## metres along the car's way where it leaves its street
+	var d1 := 0.0              ## and where it is on the next one
+	var s1 := 0.0              ## metres along that one
+	var stop := 0.0            ## where the front bumper waits
+	var from := -1
+	var to := -1
+	var lane := 0              ## the lane it comes into
+	var cross := -1
+	var angle := 0.0
+	var ctl := false           ## a real crossing: needs leave to go
+	var n0 := 0                ## how many points the way had before it
+	var line := PackedVector2Array()    ## the curve itself, for telling who is in whose way
+
+
+var net: RoadNet
 var model_id := ""
 var paint := Car.AS_MADE
 var livery := ""
-var axis := 0          ## 0: road runs along x (z fixed), 1: road runs along z (x fixed)
-var line := 0          ## index of the road line, its coordinate is City.gl(line)
-var dir := 1
-var s := 0.0           ## coordinate along the road
+var edge := -1                 ## the piece of street it is on
+var lane := 0
 var speed := 0.0
-var cruise := 11.0
+var keen := 1.0                ## how near the driver goes to the street's speed
 var length := 4.5
 var half_width := 0.9
-var turning := false
-var gap := 1e9         ## free road ahead, filled in by Traffic each tick
+var gap := 1e9                 ## free road ahead, filled in by Traffic each tick
+var hold := 1e9                ## metres to a zebra with people on it (Traffic)
 var stuck := 0.0
-## Traffic grants access only when the intersection and its chosen exit are clear.
-## Cars already committed continue over the zebra and through the junction even
-## when the light changes; the claim lasts until the rear bumper has cleared.
-var junction_permit := true
-var junction_claim := NO_JUNCTION
-var claim_axis := -1
-var claim_dir := 0
-var claim_straight := false
-var junction_wait := 0.0
-var _planned_key := NO_JUNCTION
-var _planned: Array = []
+var behind: Variant = null     ## what it keeps its distance from (Traffic)
+var siren := 0.0               ## seconds a police car's siren still sounds right behind: it moves on, whatever the light
+var turning := false
+## Traffic lets a car go when nobody's way across the crossing meets its own and there is room beyond it. A car that has
+## been let go keeps the crossing until its rear bumper is clear, whatever the light does.
+var permit := true
+var claimed := false
+var wait := 0.0
 var where := Vector3(0, -400, 0)   ## where the car is now (global_transform lags a physics step behind)
+var side := 0.0                ## metres it stands right of its lane (a bus at its stop)
+var side_v := 0.0
 ## out of the camera's view and away from the player: the body is moved only every 4th step and the wheels and
 ## brake lights rest (the car still drives, keeps its gap and stops at lights; `where` is always exact)
 var asleep := false
@@ -48,23 +63,25 @@ var _near_parts: Array = []
 var _lamp_was := -1.0
 var _fwd := Vector3(0, 0, 1)
 var _nap := 0
-var _p0 := Vector3.ZERO
-var _p1 := Vector3.ZERO
-var _p2 := Vector3.ZERO
-var _t := 0.0
-var _len := 1.0
-var _next := [0, 0, 1]   ## axis, line, dir after the crossing
 var _wheels: Array = []
 var _wheel_r := 0.33
 
-
-static func lane_pos(a: int, ln: int, d: int, along: float) -> Vector3:
-	var c := City.gl(ln)
-	return Vector3(along, 0, c + d * LANE) if a == 0 else Vector3(c - d * LANE, 0, along)
-
-
-static func fwd_of(a: int, d: int) -> Vector3:
-	return Vector3(d, 0, 0) if a == 0 else Vector3(0, 0, d)
+var d := 0.0                   ## metres along its way
+var e0 := 0.0                  ## where along its way the street it is on begins
+var turns: Array[Turn] = []    ## the crossings ahead (the first one may be being crossed)
+var pts := PackedVector2Array()
+var cum := PackedFloat32Array()
+var vmax := PackedFloat32Array()    ## how fast each place can be taken
+var zebras: Array = []         ## [metres along the way, zebra]
+var _tail_e := -1              ## the street and place the way is laid out to
+var _tail_s := 0.0
+var _tail_lane := 0
+var _after: Array = []         ## [edge, turn angle] that comes after the tail's street
+var _planned := false
+var _then: Array = []          ## and what after that; the lane to come into and how much of both streets the curve takes
+var _nl := 0
+var _cut := 0.0
+var _over := false             ## the way ends here
 
 
 static func create(id: String, col: Color) -> TrafficCar:
@@ -120,55 +137,274 @@ func _setup(model: Node3D) -> void:
 	cs.shape = sh
 	cs.position = Vector3(box.get_center().x, box.size.y * 0.5, box.get_center().z)
 	add_child(cs)
-	cruise = randf_range(9.5, 13.0)
+	keen = randf_range(0.78, 1.0)
 
 
-func place(a: int, ln: int, d: int, along: float) -> void:
-	axis = a
-	line = ln
-	dir = d
-	s = along
-	turning = false
+## on a street, `s` metres along it
+func place(e: int, s: float, ln := -1) -> void:
+	edge = e
 	stuck = 0.0
-	junction_permit = true
-	junction_claim = NO_JUNCTION
-	claim_axis = -1
-	claim_dir = 0
-	claim_straight = false
-	junction_wait = 0.0
-	_planned_key = NO_JUNCTION
-	_planned.clear()
+	permit = true
+	claimed = false
+	wait = 0.0
 	gap = 1e9
+	hold = 1e9
 	free_road = 0.0
-	speed = cruise * 0.7
+	turning = false
 	asleep = false
 	_nap = 0
-	_apply(lane_pos(a, ln, d, along), fwd_of(a, d))
+	side = 0.0
+	side_v = 0.0
+	turns.clear()
+	zebras.clear()
+	_over = false
+	_planned = false
+	_after = _choose(e)
+	lane = ln if ln >= 0 else _lane_for(e, _after)
+	pts = PackedVector2Array()
+	cum = PackedFloat32Array()
+	vmax = PackedFloat32Array()
+	_tail_e = e
+	_tail_lane = lane
+	_tail_s = maxf(0.0, s - 5.0)
+	d = s - _tail_s
+	e0 = -_tail_s
+	_note_zebras(e, _tail_s, 0.0)
+	_add(net.at(e, _tail_s, net.edges[e].lanes[lane]))
+	_lay()
+	speed = _limit() * 0.8
+	_apply()
 	reset_physics_interpolation()
 
 
-func _apply(pos: Vector3, fwd: Vector3) -> void:
-	var f := Vector3(fwd.x, 0.0, fwd.z).normalized()
+# ---------------------------------------------------------------- the way ahead
+## where to go from the end of a street: mostly on, now and then round a corner; never into a yard or a dead end if
+## there is another way
+func _choose(e: int, not_to := -1) -> Array:
+	var best: Array = []
+	var total := 0.0
+	var opts := net.edges[e].next
+	for pass_ in 2:
+		for o: Array in opts:
+			var q := net.edges[o[0]]
+			if o[0] == not_to:
+				continue
+			var w := 0.6 if absf(o[1]) < 0.5 else 0.2 if absf(o[1]) < 2.5 else 0.004
+			w *= 0.5 + q.rank * 0.5
+			if q.yard or q.dead:
+				w = 0.0 if pass_ == 0 else 1.0
+			elif q.out:
+				w *= 0.1
+			if w <= 0.0:
+				continue
+			total += w
+			if randf() * total < w:
+				best = o
+		if not best.is_empty():
+			break
+	return best
+
+
+func _lane_for(e: int, turn: Array) -> int:
+	var n := net.edges[e].lanes.size()
+	if n < 2:
+		return 0
+	if turn.is_empty() or absf(turn[1]) < 0.5:
+		return randi() % n
+	return n - 1 if turn[1] > 0.0 else 0
+
+
+func _add(p: Vector2) -> void:
+	var n := pts.size()
+	if n > 0:
+		var l := p.distance_to(pts[n - 1])
+		if l < 0.05:
+			return
+		cum.append(cum[n - 1] + l)
+	else:
+		cum.append(0.0)
+	pts.append(p)
+	vmax.append(99.0)
+	if n >= 2:
+		var a := pts[n - 1] - pts[n - 2]
+		var b := p - pts[n - 1]
+		var bend := absf(a.angle_to(b)) / maxf((a.length() + b.length()) * 0.5, 0.3)
+		if bend > 0.004:
+			vmax[n - 1] = maxf(3.2, sqrt(3.4 / bend))
+
+
+func _note_zebras(e: int, s: float, at: float) -> void:
+	for z: Array in net.edges[e].zebras:
+		if z[0] > s:
+			zebras.append([at + z[0] - s, int(z[1])])
+
+
+## the crossing at the end of the tail's street: what comes after it, hence which lane to come into
+func _plan() -> void:
+	_planned = true
+	var e := net.edges[_tail_e]
+	var n := net.edges[_after[0]]
+	var ang: float = _after[1]
+	_then = _choose(_after[0])
+	_nl = _lane_for(_after[0], _then)
+	if absf(ang) < 0.5:
+		# straight on: those side by side stay side by side (counted from the kerb); one lane over at most for the next turn
+		var to := maxi(n.lanes.size() - (e.lanes.size() - _tail_lane), 0)
+		_nl = to if _then.is_empty() or absf(_then[1]) < 0.5 else clampi(_nl, maxi(to - 1, 0), mini(to + 1, n.lanes.size() - 1))
+	# how much of both streets the curve takes: enough for a car to get round
+	var room := e.pts[e.pts.size() - 1].distance_to(n.pts[0])
+	_cut = clampf(6.5 * tan(minf(absf(ang), 2.2) * 0.5) - room * 0.5, 0.0, 9.0)
+	if absf(e.lanes[_tail_lane] - n.lanes[_nl]) > 0.3:
+		_cut = maxf(_cut, 7.0 - room * 0.5)
+
+
+## lay the way out until it is AHEAD metres past the car
+func _lay() -> void:
+	while not _over and cum[cum.size() - 1] < d + AHEAD:
+		var e := net.edges[_tail_e]
+		if _after.is_empty():
+			# the street ends here
+			while _tail_s < e.length - 0.1:
+				_tail_s = minf(_tail_s + STEP, e.length)
+				_add(net.at(_tail_e, _tail_s, e.lanes[_tail_lane]))
+			_over = true
+			return
+		if not _planned:
+			_plan()
+		var n := net.edges[_after[0]]
+		var ang: float = _after[1]
+		var nl := _nl
+		var ca := minf(_cut, maxf(0.0, (e.length - _tail_s) - 0.5)) if e.length - _tail_s < _cut + 0.5 else _cut
+		var cb := minf(_cut, n.length * 0.45)
+		var stop_s := e.length - ca
+		if stop_s - _tail_s > STEP * 1.5:
+			_tail_s += STEP
+			_add(net.at(_tail_e, _tail_s, e.lanes[_tail_lane]))
+			continue
+		if _tail_s < stop_s - 0.05:
+			_tail_s = stop_s
+			_add(net.at(_tail_e, _tail_s, e.lanes[_tail_lane]))
+		var t := Turn.new()
+		t.from = _tail_e
+		t.to = _after[0]
+		t.lane = nl
+		t.cross = e.b
+		t.angle = ang
+		t.ctl = net.cross_n[e.b] > 2 or e.phase >= 0
+		t.n0 = pts.size()
+		t.d0 = cum[cum.size() - 1]
+		t.stop = t.d0 - (e.length - ca) + minf(e.stop, e.length - ca + length * 0.5 - 0.5)
+		var p0 := pts[pts.size() - 1]
+		var p2 := net.at(t.to, cb, n.lanes[nl])
+		var far := p0.distance_to(p2)
+		if far > 0.3:
+			var w0 := net.way(t.from, _tail_s)
+			var w2 := net.way(t.to, cb)
+			# Bezier: leaves along the one street, arrives along the other
+			var k := clampf(tan(minf(absf(ang), 2.4) * 0.25) * 4.0 / 3.0 / maxf(2.0 * sin(minf(absf(ang), 2.4) * 0.5), 0.01), 0.33, 0.62) * far
+			var c0 := p0 + w0 * k
+			var c1 := p2 - w2 * k
+			var m := clampi(ceili(far / 2.0), 2, 14)
+			t.line.append(p0)
+			for i in range(1, m + 1):
+				var p := p0.bezier_interpolate(c0, c1, p2, float(i) / m)
+				_add(p)
+				t.line.append(p)
+		t.line.append(net.at(t.to, minf(cb + 5.0, n.length), n.lanes[nl]))
+		t.d1 = cum[cum.size() - 1]
+		t.s1 = cb
+		turns.append(t)
+		_note_zebras(t.to, cb, t.d1)
+		_tail_e = t.to
+		_tail_s = cb
+		_tail_lane = nl
+		_after = _then
+		_planned = false
+
+
+## another way out of the crossing ahead, when the one chosen stays blocked
+func rethink() -> void:
+	if turns.is_empty() or claimed:
+		return
+	var t := turns[0]
+	var o := _choose(t.from, t.to)
+	if o.is_empty():
+		return
+	pts.resize(t.n0)
+	cum.resize(t.n0)
+	vmax.resize(t.n0)
+	var z: Array = []
+	for q: Array in zebras:
+		if q[0] <= t.d0:
+			z.append(q)
+	zebras = z
+	turns.clear()
+	_tail_e = t.from
+	_tail_lane = lane
+	_tail_s = t.d0 - e0
+	_after = o
+	_planned = false
+	_over = false
+	_lay()
+
+
+func _index(at: float) -> int:
+	return clampi(cum.bsearch(at, false) - 1, 0, cum.size() - 2)
+
+
+func way_at(at: float) -> Vector2:
+	var i := _index(at)
+	return pts[i].lerp(pts[i + 1], (at - cum[i]) / maxf(cum[i + 1] - cum[i], 0.001))
+
+
+## what the street and the bends ahead allow
+func _limit() -> float:
+	var v := net.edges[edge].speed * keen
+	var i := _index(d)
+	var reach := d + speed * speed / 5.0 + 6.0
+	while i < cum.size() and cum[i] < reach:
+		if vmax[i] < 60.0:
+			v = minf(v, sqrt(vmax[i] * vmax[i] + 5.0 * maxf(0.0, cum[i] - d - 1.0)))
+		i += 1
+	return v
+
+
+func _apply() -> void:
+	var hl := length * 0.3
+	var a := way_at(d + hl)
+	var b := way_at(maxf(d - hl, 0.0))
+	var f2 := (a - b).normalized()
+	if f2 == Vector2.ZERO:
+		f2 = Vector2(_fwd.x, _fwd.z)
+	var mid := (a + b) * 0.5
+	if side != 0.0 or side_v != 0.0:
+		mid += Vector2(-f2.y, f2.x) * side
+		if speed > 0.3:
+			f2 = (f2 * speed + Vector2(-f2.y, f2.x) * side_v).normalized()
+	_put(Vector3(mid.x, 0, mid.y), Vector3(f2.x, 0, f2.y))
+
+
+func _put(pos: Vector3, f: Vector3) -> void:
 	_fwd = f
 	if asleep:
 		_nap += 1
 		if _nap % 4 != 0:
-			where = pos + Vector3(0, City.rise(pos), 0)
+			where = Vector3(pos.x, City.hy(pos.x, pos.z), pos.z)
 			return
 	# follow the street's rise and fall: pitch from the ground ahead and behind, roll from either side
 	var sd := Vector3(-f.z, 0.0, f.x)
 	var hl := length * 0.4
-	var yf := City.rise(pos + f * hl)
-	var yb := City.rise(pos - f * hl)
-	var yl := City.rise(pos + sd * 0.8)
-	var yr := City.rise(pos - sd * 0.8)
+	var yf := City.hy(pos.x + f.x * hl, pos.z + f.z * hl)
+	var yb := City.hy(pos.x - f.x * hl, pos.z - f.z * hl)
+	var yl := City.hy(pos.x + sd.x * 0.8, pos.z + sd.z * 0.8)
+	var yr := City.hy(pos.x - sd.x * 0.8, pos.z - sd.z * 0.8)
 	var ahead := (f * (2.0 * hl) + Vector3(0, yf - yb, 0)).normalized()
 	var up := (sd * 1.6 + Vector3(0, yl - yr, 0)).normalized().cross(ahead).normalized()
 	if up.y < 0.0:
 		up = -up
 	var y := (yf + yb) * 0.5
-	where = pos + Vector3(0, y, 0)
-	global_transform = Transform3D(Basis.looking_at(-ahead, up), pos + Vector3(0, y + City.ROAD_Y, 0))
+	where = Vector3(pos.x, y, pos.z)
+	global_transform = Transform3D(Basis.looking_at(-ahead, up), Vector3(pos.x, y + City.ROAD_Y, pos.z))
 
 
 func forward() -> Vector3:
@@ -197,30 +433,14 @@ func stand_off(on: bool) -> void:
 			n.reset_physics_interpolation()
 
 
-## The road coordinate is the centre of the car, not its bumper.
-func next_junction() -> int:
-	var j := int(floor((s - City.ORG) / City.PITCH)) + (1 if dir > 0 else 0)
-	if dir < 0 and is_equal_approx(fposmod(s - City.ORG, City.PITCH), 0.0):
-		j -= 1
-	return j
+## the crossing it comes to, or is on
+func turn() -> Turn:
+	return turns[0] if not turns.is_empty() else null
 
 
-func junction_key(j: int) -> Vector2i:
-	return Vector2i(j, line) if axis == 0 else Vector2i(line, j)
-
-
-func stop_distance(j: int) -> float:
-	return dir * (City.gl(j) - dir * (City.RH + STOP_OFFSET) - s) - length * 0.5
-
-
-func _claim_junction(key: Vector2i, j: int) -> void:
-	if junction_claim == key:
-		return
-	var route := plan_junction(j)
-	junction_claim = key
-	claim_axis = axis
-	claim_dir = dir
-	claim_straight = not route.is_empty() and route[0] == axis and route[2] == dir
+## metres from the front bumper to where it has to wait
+func stop_distance() -> float:
+	return turns[0].stop - d - length * 0.5 if not turns.is_empty() else INF
 
 
 ## Yellow is a stop signal unless braking before the line is already
@@ -234,42 +454,38 @@ static func following_target(gap_: float, grip: float, headway := 1.25) -> float
 	return minf(clear * grip / headway, sqrt(9.0 * grip * clear))
 
 
-## light: state for this approach; returns false when the car leaves the city.
+## light: what the crossing ahead shows this street; returns false when the car's way ends (it leaves the city).
 func tick(dt: float, light: String) -> bool:
 	var grip := clampf(Car.grip_k, 0.7, 1.0)
-	var target := cruise * sqrt(grip)
-	var j := -1
+	_lay()
+	if _over and d > cum[cum.size() - 1] - length * 0.5:
+		return false
+	var target := _limit() * sqrt(grip)
+	var t := turn()
 	var to_stop := INF
 	var stop_limit := INF
-	var approach_key := NO_JUNCTION
-	var permitted := false
-	if not turning:
-		j = next_junction()
-		if j < 0 or j > City.NB:
-			return false
-		approach_key = junction_key(j)
-		to_stop = stop_distance(j)
-		var committed := junction_claim == approach_key
-		permitted = committed or (junction_permit and may_enter(light, to_stop, grip))
-		if permitted and not committed and (light == "a" or (speed > 1.0 and to_stop <= speed * speed / (9.0 * grip) + 0.4)):
-			# Commit from the dilemma zone: a new crossing request or a
-			# change of signal must not force a sudden stop at the bumper.
-			_claim_junction(approach_key, j)
-		if not permitted:
-			stop_limit = maxf(0.0, to_stop)
-			target = minf(target, minf(stop_limit * 1.35, sqrt(6.5 * grip * stop_limit)))
-			junction_wait = junction_wait + dt if to_stop < 20.0 else 0.0
+	if t and t.ctl and not claimed:
+		to_stop = stop_distance()
+		var ok := permit and may_enter(light, to_stop, grip)
+		if ok:
+			wait = 0.0
+			if light == "a" or to_stop <= speed * speed / (9.0 * grip) + 0.4:
+				# Commit from the dilemma zone: a new crossing request or a
+				# change of signal must not force a sudden stop at the bumper.
+				claimed = true
 		else:
-			junction_wait = 0.0
+			stop_limit = maxf(0.0, to_stop)
+			wait = wait + dt if to_stop < 20.0 else 0.0
+	if hold < stop_limit:
+		stop_limit = maxf(0.0, hold)
+	if stop_limit < INF:
+		target = minf(target, minf(stop_limit * 1.35, sqrt(6.5 * grip * stop_limit)))
 	# Keep a gap to whatever is ahead (including a queue on a green light).
-	if turning and _next[0] != axis:
-		var radius := _p0.distance_to(_p1) * 0.7071
-		target = minf(target, sqrt(4.2 * grip * maxf(radius, 1.0)))
 	var clear := maxf(0.0, gap - FOLLOW_SPACE)
 	target = minf(target, following_target(gap, grip))
 	var old_speed := speed
 	var acc := 2.7 * grip if target > speed else 4.5 * grip
-	if clear < speed * speed / (9.0 * grip) or turning:
+	if clear < speed * speed / (9.0 * grip):
 		acc = 8.0
 	speed = move_toward(speed, target, acc * dt)
 	# Even a suddenly stopped leader, or a long frame, must not let the
@@ -278,43 +494,24 @@ func tick(dt: float, light: String) -> bool:
 	if dt > 0.0:
 		speed = travel / dt
 	stuck = stuck + dt if speed < 0.2 and target < 0.2 else 0.0
-	var step := travel
-	if not turning:
-		if permitted and to_stop <= step + 0.001:
-			_claim_junction(approach_key, j)
-		# Split the step exactly at the entry of the curve. Previously we
-		# snapped back to _p0 one tick after the entry, and lost distance.
-		var to_entry := dir * (City.gl(j) - dir * City.RH - s)
-		if permitted and step >= to_entry:
-			s += dir * maxf(0.0, to_entry)
-			step -= maxf(0.0, to_entry)
-			if not _begin_turn(j):
-				return false
-		else:
-			s += dir * step
-			_apply(lane_pos(axis, line, dir, s), fwd_of(axis, dir))
-	if turning:
-		# Integrate distance along the Bezier so the car and its tyres agree.
-		var tangent := (_p1 - _p0).lerp(_p2 - _p1, _t)
-		var mid := minf(1.0, _t + 0.25 * step / maxf(tangent.length(), 0.01))
-		_len = maxf(0.01, 2.0 * (_p1 - _p0).lerp(_p2 - _p1, mid).length())
-		_t += step / _len
-		if _t >= 1.0:
-			turning = false
-			axis = _next[0]
-			line = _next[1]
-			dir = _next[2]
-			s = (_p2.x if axis == 0 else _p2.z) + dir * (_t - 1.0) * _len
-			_apply(lane_pos(axis, line, dir, s), fwd_of(axis, dir))
-		else:
-			var u := 1.0 - _t
-			var pos := _p0 * u * u + _p1 * 2.0 * u * _t + _p2 * _t * _t
-			var tan := ((_p1 - _p0) * u + (_p2 - _p1) * _t).normalized()
-			_apply(pos, tan)
-	if junction_claim != NO_JUNCTION and not turning:
-		var centre := City.gl(junction_claim.x if axis == 0 else junction_claim.y)
-		if dir * (s - centre) - length * 0.5 > City.RH + STOP_OFFSET:
-			junction_claim = NO_JUNCTION
+	d += travel
+	turning = t != null and d > t.d0 and d < t.d1 and absf(t.angle) > 0.3
+	if t:
+		if t.ctl and not claimed and d + length * 0.5 > t.stop + 0.3:
+			claimed = true
+		if edge != t.to and d >= t.d1:
+			edge = t.to
+			lane = t.lane
+			e0 = t.d1 - t.s1
+		if d - length * 0.5 > t.d1 + 0.5:
+			turns.pop_front()
+			claimed = false
+			permit = false
+	while not zebras.is_empty() and zebras[0][0] < d - length * 0.5:
+		zebras.pop_front()
+	if d > 240.0:
+		_trim()
+	_apply()
 	if asleep or far_off:
 		return true
 	for w in _wheels:
@@ -326,57 +523,28 @@ func tick(dt: float, light: String) -> bool:
 	return true
 
 
-## All legal exits, weighted toward straight travel.
-func junction_routes(j: int) -> Array:
-	var opts: Array = []
-	if j > 0 and j < City.NB:
-		opts.append([axis, line, dir, 0.6])
-	var right := dir if axis == 0 else -dir
-	for turn in [[right, 0.22], [-right, 0.18]]:
-		var nd: int = turn[0]
-		if line + nd >= 0 and line + nd <= City.NB:
-			opts.append([1 - axis, j, nd, turn[1]])
-	return opts
+## metres along the street it is on
+func along() -> float:
+	return d - e0
 
 
-## Choose the route on approach so the controller can see if there is
-## room in its outgoing lane before granting a crossing.
-func plan_junction(j: int) -> Array:
-	var key := junction_key(j)
-	if _planned_key == key:
-		return _planned
-	_planned_key = key
-	_planned = []
-	var opts := junction_routes(j)
-	if opts.is_empty():
-		return _planned
-	var total := 0.0
-	for o in opts:
-		total += o[3]
-	var r := randf() * total
-	var pick: Array = opts[0]
-	for o in opts:
-		r -= o[3]
-		if r <= 0.0:
-			pick = o
-			break
-	_planned = [pick[0], pick[1], pick[2]]
-	return _planned
-
-
-func _begin_turn(j: int) -> bool:
-	var pick := plan_junction(j)
-	if pick.is_empty():
-		return false
-	var cross := City.gl(line)
-	_p0 = lane_pos(axis, line, dir, City.gl(j) - dir * City.RH)
-	_p2 = lane_pos(pick[0], pick[1], pick[2], (City.gl(j) + dir * City.RH) if pick[0] == axis else (cross + pick[2] * City.RH))
-	if pick[0] == axis:
-		_p1 = (_p0 + _p2) * 0.5
-	else:
-		var np0 := lane_pos(pick[0], pick[1], pick[2], 0.0)
-		_p1 = Vector3(np0.x, 0, _p0.z) if axis == 0 else Vector3(_p0.x, 0, np0.z)
-	_next = [pick[0], pick[1], pick[2]]
-	_t = 0.0
-	turning = true
-	return true
+## forget the road already driven
+func _trim() -> void:
+	var k := _index(d - 12.0)
+	if k < 1:
+		return
+	var off := cum[k]
+	pts = pts.slice(k)
+	vmax = vmax.slice(k)
+	cum = cum.slice(k)
+	for i in cum.size():
+		cum[i] -= off
+	d -= off
+	e0 -= off
+	for z: Array in zebras:
+		z[0] -= off
+	for t in turns:
+		t.d0 -= off
+		t.d1 -= off
+		t.stop -= off
+		t.n0 -= k

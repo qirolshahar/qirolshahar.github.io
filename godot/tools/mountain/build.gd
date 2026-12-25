@@ -3,7 +3,7 @@ extends SceneTree
 ## Turns the meshes written out of Blender into models/mountain/mountain.scn: small pieces, each knowing from which
 ## stretches of the road it can be seen, with thinner copies for far away.
 
-const LODS := ["cliff", "mountain", "boulder", "valley"]
+const LODS := ["cliff", "mountain", "foot", "boulder", "valley"]
 
 
 func _init() -> void:

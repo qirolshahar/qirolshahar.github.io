@@ -82,8 +82,9 @@ func _wide(apart:float)->float:
 
 static func way(a:float)->Vector3:return Vector3(cos(a),0,-sin(a))
 
-## t: s of real time since the last picture.
-func follow(car:Node3D,t:float,gone:bool)->void:
+## t: s of real time since the last picture; moved: how far the car's own time went on between the two. The eye goes along
+## by exactly that much: with the time of the clock the car shook to and fro in the picture wherever pictures come unevenly.
+func follow(car:Node3D,t:float,gone:bool,moved:=-1.0)->void:
 	var o:PackedFloat32Array=car.last
 	if o.is_empty():return
 	clock+=t
@@ -103,7 +104,7 @@ func follow(car:Node3D,t:float,gone:bool)->void:
 		yaw=heading
 		steady=turn
 	else:
-		look+=v*t*0.98
+		look+=v*(moved if moved>=0.0 else t)
 		look=look.lerp(target,1.0-exp(-t*9.0))
 		if look.distance_to(target)>14.0:look=target
 	# behind the car: between where its nose points and where it really goes

@@ -1,14 +1,8 @@
 class_name Traffic
 extends Node3D
-## City life near the player: traffic lights at every crossing, cars that drive by the rules and pedestrians on the
-## pavements. Cars and people are kept in a ring around the player; far ones are recycled to new spots.
+## City life near the player: cars that drive Samarkand's streets by the rules and pedestrians on its pavements. Cars and
+## people are kept in a ring around the player; far ones are recycled to new spots.
 
-const CYCLE := 36.0
-const GREEN_TIME := 13.0
-const AMBER_TIME := 3.0
-const WALK_WINDOW := 6.0
-## Each 18 s directional phase finishes with two seconds all-red.
-## Pedestrians already on a zebra remain protected locally until they clear it.
 ## models that stay parked: show cars, a racing car, trucks too long for the lanes' turns
 const NOT_DRIVEN := ["audi_q7_2015", "generic_sedan_1998", "volvo_ex30_2024", "fiat_ducato_2014"]
 const TAXI_IDS := ["chevrolet_cobalt_2014", "daewoo_nexia_2", "toyota_corolla_2014"]
@@ -22,7 +16,7 @@ var ped_count := 26
 var cars: Array[TrafficCar] = []
 var peds: Array[Ped] = []
 var time := 0.0
-var _mats := {}          ## "r0", "a0", "g0", "r1"... lamp materials per road axis
+var net: RoadNet
 var _people: Array = []
 var _car_scenes := {}    ## model id -> PackedScene, all loaded up front
 var _models: Array = []    ## the same models, each as often as it should be met
@@ -52,7 +46,7 @@ func setup(is_light: bool) -> void:
 		car_count = Phone.CARS
 		ped_count = Phone.PEOPLE
 	_rng.randomize()
-	_build_signals()
+	net = (get_parent().city as City).net
 	var names: Array = PEOPLE.slice(0, (5 if Phone.on() else 8) if light else PEOPLE.size())
 	for n in names:
 		var path := "res://assets/%s/%s.glb" % ["people_sd" if is_light else "people", n]
@@ -77,6 +71,7 @@ func setup(is_light: bool) -> void:
 	if not _people.is_empty():
 		for k in ped_count:
 			var pd := Ped.new()
+			pd.net = net
 			add_child(pd)
 			pd.setup(_people[k % _people.size()])
 			_park_ped(pd)
@@ -100,6 +95,7 @@ func _new_pooled_car() -> void:
 			dress = Livery.ADS[_rng.randi() % Livery.ADS.size()]
 	var t := TrafficCar.make(id, col, _car_scenes[id], dress)
 	add_child(t)
+	t.net = net
 	_park_car(t)
 
 
@@ -126,165 +122,68 @@ func pooled() -> Array:
 	return a
 
 
-# ---------------------------------------------------------------- traffic lights
-## state of the lights for cars on roads along an axis: "g", "a" or "r"
-func light_for(axis: int) -> String:
-	var t := fposmod(time, CYCLE)
-	var half := CYCLE / 2.0
-	var local := t if axis == 0 else fposmod(t - half, CYCLE)
-	if local < GREEN_TIME:
-		return "g"
-	if local < GREEN_TIME + AMBER_TIME:
-		return "a"
-	return "r"
-
-
-## people may cross along an axis when the cars they walk across have red
-func walk_allowed(axis: int) -> bool:
-	return light_for(axis) == "g" and fposmod(time, CYCLE / 2.0) < WALK_WINDOW
-
-
-func _lamp_mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = c
-	return m
-
-
-func _build_signals() -> void:
-	for ax in 2:
-		_mats["r%d" % ax] = _lamp_mat(Color.RED)
-		_mats["a%d" % ax] = _lamp_mat(Color.ORANGE)
-		_mats["g%d" % ax] = _lamp_mat(Color.GREEN)
-		_mats["h%d" % ax] = _lamp_mat(Color.RED)     # don't walk
-		_mats["w%d" % ax] = _lamp_mat(Color.WHITE)   # walk
-	var poles: Array = []
-	var body := StaticBody3D.new()
-	add_child(body)
-	for i in City.NB + 1:
-		for j in City.NB + 1:
-			var c := Vector3(City.gl(i), 0, City.gl(j))
-			for ax in 2:
-				for d in [-1, 1]:
-					# the approach must be a road inside the city
-					var idx := i if ax == 0 else j
-					if idx - d < 0 or idx - d > City.NB:
-						continue
-					var fwd := TrafficCar.fwd_of(ax, d)
-					var right := Vector3(0, 0, d) if ax == 0 else Vector3(-d, 0, 0)
-					# a mast arm on the far right corner, reaching back over the lanes towards the waiting cars
-					var base := c + fwd * (City.RH + 0.9) + right * (City.RH + 0.9) + Vector3(0, City.SIDEWALK_H, 0)
-					base = City.lift(base)
-					var xf := Transform3D(Basis.looking_at(fwd, Vector3.UP), base)
-					poles.append([xf, ax])
-					var cs := CollisionShape3D.new()
-					var sh := CylinderShape3D.new()
-					sh.radius = 0.2
-					sh.height = 7.0
-					cs.shape = sh
-					cs.position = base + Vector3(0, 3.5, 0)
-					body.add_child(cs)
-	# v117: a mast is one mesh with its lenses, all masts of a block are one draw (it was six: four materials, two lots of
-	# lenses). Every lens picks its colour from the shared table by its own number and its mast's road.
-	_lens_mat = StreetKit.kit_mat()
-	_lens_keys = ["r0", "a0", "g0", "h0", "w0", "r1", "a1", "g1", "h1", "w1"]
-	_mm_masts(StreetKit.signal_mesh(), poles)
-	_update_lamps()
-
-
-var _lens_keys: Array = []
-var _lens_mat: ShaderMaterial
-
-
-## one MultiMesh per city block, drawn only near the camera
-func _mm_masts(mesh: Mesh, items: Array) -> void:
-	var by_chunk := {}
-	for it in items:
-		var k := City._chunk((it[0] as Transform3D).origin)
-		if not by_chunk.has(k):
-			by_chunk[k] = []
-		(by_chunk[k] as Array).append(it)
-	for k in by_chunk:
-		var list: Array = by_chunk[k]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true          # white: the light renderer takes the custom data for a colour when there is none
-		mm.use_custom_data = true
-		mm.mesh = mesh
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i][0])
-			mm.set_instance_color(i, Color.WHITE)
-			mm.set_instance_custom_data(i, Color(float(list[i][1]), 0, 0, 0))
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = 170.0 if light else 280.0
-		mmi.visibility_range_end_margin = 20.0
-		add_child(mmi)
-
-
-func _update_lamps() -> void:
-	if _mats.is_empty():
-		return
-	for ax in 2:
-		var st := light_for(ax)
-		(_mats["r%d" % ax] as StandardMaterial3D).albedo_color = Color(1, 0.08, 0.05) if st == "r" else Color(0.18, 0.03, 0.03)
-		(_mats["a%d" % ax] as StandardMaterial3D).albedo_color = Color(1, 0.6, 0.05) if st == "a" else Color(0.18, 0.12, 0.02)
-		(_mats["g%d" % ax] as StandardMaterial3D).albedo_color = Color(0.1, 1, 0.35) if st == "g" else Color(0.02, 0.15, 0.05)
-		var walk := walk_allowed(ax)
-		(_mats["h%d" % ax] as StandardMaterial3D).albedo_color = Color(0.15, 0.04, 0.02) if walk else Color(1, 0.35, 0.08)
-		(_mats["w%d" % ax] as StandardMaterial3D).albedo_color = Color(0.9, 0.95, 1.0) if walk else Color(0.06, 0.07, 0.08)
-	if _lens_mat:
-		var cols := PackedColorArray()
-		for k in _lens_keys:
-			cols.append((_mats[k] as StandardMaterial3D).albedo_color)
-		_lens_mat.set_shader_parameter("cols", cols)
-
-
 # ---------------------------------------------------------------- spawning
+var _near_e: Array = []
+var _near_p: Array = []
+var _near_at := Vector3(1e9, 0, 0)
+
+
+## the streets and pavements about the player, looked up again every 30 metres
+func _look_round(focus: Vector3) -> void:
+	if Vector2(focus.x - _near_at.x, focus.z - _near_at.z).length() < 30.0:
+		return
+	_near_at = focus
+	_near_e.clear()
+	_near_p.clear()
+	for i: int in net.edges_near(focus, 200.0 if light else 250.0):
+		var e := net.edges[i]
+		if e.yard or e.dead or e.length < 24.0 or e.next.is_empty():
+			continue
+		# (a wide street carries more cars than an alley)
+		for k in ceili(e.length / 60.0 * e.lanes.size() * maxf(e.rank, 1.0) * 0.7):
+			_near_e.append(i)
+	for i: int in net.paths_near(focus, 120.0):
+		for k in ceili(net.paths[i].length / 50.0 * (1.5 if net.paths[i].rank >= 3 else 1.0)):
+			_near_p.append(i)
+
+
 func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
-	for attempt in 30:
-		var ax := _rng.randi() % 2
-		# Sample the local road grid first rather than throwing most of
-		# the attempts across the entire 1 km city. This refills the
-		# visible neighbourhood reliably without increasing car_count.
-		var road_coord := focus.z if ax == 0 else focus.x
-		var along_coord := focus.x if ax == 0 else focus.z
-		var ln := clampi(roundi((road_coord - City.ORG) / City.PITCH) + _rng.randi_range(-3, 3), 0, City.NB)
-		var d := 1 if _rng.randf() < 0.5 else -1
-		var seg := clampi(floori((along_coord - City.ORG) / City.PITCH) + _rng.randi_range(-3, 3), 0, City.NB - 1)
-		var along := City.gl(seg) + City.RH + 7.0 + _rng.randf() * (City.PITCH - 2.0 * City.RH - 14.0)
-		var pos := TrafficCar.lane_pos(ax, ln, d, along)
+	_look_round(focus)
+	if _car_pool.is_empty() or _near_e.is_empty():
+		return null
+	for attempt in 24:
+		var i: int = _near_e[_rng.randi() % _near_e.size()]
+		var e := net.edges[i]
+		var s := _rng.randf_range(7.0, e.length - 14.0)
+		var pos := net.at3(i, s)
 		var dist := pos.distance_to(Vector3(focus.x, 0, focus.z))
 		var far := 200.0 if light else 260.0
 		if dist < 12.0 or dist > far or (not near_ok and (dist < 90.0 or (dist < 160.0 and (pos - focus).dot(look) > 0.0))):
 			continue
 		var clear := true
 		for o in cars:
-			if o.where.distance_to(pos) < 14.0:
+			if Vector2(o.where.x - pos.x, o.where.z - pos.z).length_squared() < 200.0:
 				clear = false
 				break
 		if not clear:
 			continue
-		if _car_pool.is_empty():
-			return null
 		var t: TrafficCar = _car_pool.pop_at(_rng.randi() % _car_pool.size())
 		t.visible = true
-		t.place(ax, ln, d, along)
+		t.place(i, s)
 		cars.append(t)
 		return t
 	return null
 
 
 func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
-	if _ped_pool.is_empty():
+	_look_round(focus)
+	if _ped_pool.is_empty() or _near_p.is_empty():
 		return
 	for attempt in 20:
-		var bx := clampi(int(floor((focus.x - City.ORG) / City.PITCH)) + _rng.randi_range(-2, 2), 0, City.NB - 1)
-		var bz := clampi(int(floor((focus.z - City.ORG) / City.PITCH)) + _rng.randi_range(-2, 2), 0, City.NB - 1)
-		var pp := _rng.randf() * 4.0 * Ped.side_len()
-		var pos := Ped.ring_pos(bx, bz, pp)
+		var k: int = _near_p[_rng.randi() % _near_p.size()]
+		var pp := _rng.randf() * net.paths[k].length
+		var flat := net.path_at(k, pp)
+		var pos := Vector3(flat.x, City.hy(flat.x, flat.y), flat.y)
 		var dist := pos.distance_to(focus)
 		if dist < 3.0 or dist > 120.0 or (not near_ok and (dist < 45.0 or (dist < 90.0 and (pos - focus).dot(look) > 0.0))):
 			continue
@@ -297,18 +196,18 @@ func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
 		if not clear:
 			continue
 		var pd: Ped = _ped_pool.pop_at(_rng.randi() % _ped_pool.size())
-		pd.place(bx, bz, pp, 1 if _rng.randf() < 0.5 else -1)
+		pd.place(k, pp, 1 if _rng.randf() < 0.5 else -1)
 		peds.append(pd)
 		# now and then two friends (two men or two women) stand talking on the pavement
 		if _rng.randf() < 0.14:
-			for k in _ped_pool.size():
-				var q: Ped = _ped_pool[k]
+			for j in _ped_pool.size():
+				var q: Ped = _ped_pool[j]
 				if q.female != pd.female:
 					continue
-				_ped_pool.remove_at(k)
-				q.place(bx, bz, pp + 1.05, -pd.dir)
+				_ped_pool.remove_at(j)
+				q.place(k, clampf(pp + 1.05, 0.0, net.paths[k].length), -pd.dir)
 				q._lane = pd._lane
-				q.position = Ped.ring_pos(bx, bz, q.p, q._lane)
+				q.position = q.spot(q.p)
 				q.reset_physics_interpolation()
 				peds.append(q)
 				var stay := _rng.randf_range(25.0, 50.0)
@@ -345,13 +244,8 @@ var us_peds := 0
 
 
 func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: Vector3, parked: Array) -> void:
-	var prev_x := light_for(0)
-	var prev_z := light_for(1)
-	var prev_walk_x := walk_allowed(0)
-	var prev_walk_z := walk_allowed(1)
 	time += dt
-	if light_for(0) != prev_x or light_for(1) != prev_z or walk_allowed(0) != prev_walk_x or walk_allowed(1) != prev_walk_z:
-		_update_lamps()
+	(get_parent().city as City).set_clock(time)
 	var first := cars.is_empty() and peds.is_empty()
 	# at most one new car and one new person a frame once play has started
 	while cars.size() < car_count and not _car_pool.is_empty():
@@ -418,7 +312,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 			var awake := t.where.distance_squared_to(focus) < 1600.0 or seen(planes, t.where + Vector3(0, 0.8, 0), t.length * 0.5 + 4.0)
 			if awake and t.asleep:
 				t.wake()
-				t._apply(Vector3(t.where.x, 0.0, t.where.z), t._fwd)
+				t._apply()
 				t.reset_physics_interpolation()
 			elif not awake and not t.asleep:
 				t.asleep = true
@@ -427,37 +321,22 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		# v117: it looks ahead every other step (every sixth when nobody can see it), every step when the road is not
 		# clear; in between it counts down the free road it saw
 		if t.free_road < 14.0 or (i + _turn) % (6 if t.asleep else 2) == 0:
-			var fwd := t.forward()
-			var fx := fwd.x
-			var fz := fwd.z
-			var gap := 1e9
-			var half := t.length * 0.5
-			for k in ob_p.size():
-				var o := ob_p[k]
-				var rx := o.x - pos.x
-				var rz := o.z - pos.z
-				var ahead := rx * fx + rz * fz
-				if ahead <= 0.0 or ahead > 40.0:
-					continue
-				var wide := t.half_width + ob_w[k] + (0.65 if t.turning else 0.15)
-				if absf(o.y - pos.y) > 3.5 or absf(rx * fz - rz * fx) > wide:
-					continue
-				var other = ob_o[k]
-				if other == t:
-					continue
-				gap = minf(gap, ahead - half - ob_r[k])
-			t.free_road = gap
+			t.free_road = _free_road(t, ob_p, ob_r, ob_w, ob_o)
 		else:
 			t.free_road -= t.speed * dt
 		t.gap = t.free_road
 	# All gaps and junction permissions are based on one position snapshot,
 	# not the order in which individual cars happen to update.
-	_control_junctions(ob_p, ob_r, ob_w, ob_o)
+	_control(ob_p, ob_r, ob_w, ob_o)
+	_obs = [ob_p, ob_r, ob_w, ob_o]
 	for i in range(cars.size() - 1, -1, -1):
 		var t := cars[i]
 		var pos := t.where
-		var alive := t.tick(dt, light_for(t.axis))
-		if not alive or pos.distance_to(focus) > far:
+		var q := t.turn()
+		t.siren = maxf(t.siren - dt, 0.0)
+		var alive := t.tick(dt, _light_of(t, q) if q else "g")
+		# (one that has stood for long where nobody looks starts somewhere else)
+		if not alive or pos.distance_to(focus) > far or (t.stuck > 30.0 and t.asleep):
 			cars.remove_at(i)
 			_park_car(t)
 	us_cars += Time.get_ticks_usec() - t_cars
@@ -484,7 +363,7 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		var in_view:=true
 		if pd.state in ["knocked","dead"] and not body_planes.is_empty():
 			in_view=seen(body_planes,pd.position+Vector3.UP*0.6,2.5)
-		var alive := pd.tick(dt, _can_ped_cross.bind(pd), near_cam,in_view)
+		var alive := pd.tick(dt, _can_ped_cross, near_cam,in_view)
 		# Report the collision once; a body already down must not trigger it each tick.
 		if player_car and pd.state not in ["knocked","dead"]:
 			var local := player_car.global_transform.affine_inverse() * pd.position
@@ -498,132 +377,244 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	us_peds += Time.get_ticks_usec() - t_peds
 
 
-## Local safety interlock: conflicting manoeuvres cannot share a
-## junction, but opposite straight lanes can go together. A crossing
-## pedestrian remains protected until they clear the zebra.
-var _junction_owners := {}
-var _ped_crossings := {}
+## metres of free road before a car, along the way it is going to take
+func _free_road(t: TrafficCar, ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_w: PackedFloat32Array, ob_o: Array) -> float:
+	var pos := t.where
+	var fwd := t.forward()
+	var fx := fwd.x
+	var fz := fwd.z
+	t.behind = null
+	var gap := 1e9
+	var half := t.length * 0.5
+	# is the way straight for as far as it has to look?
+	var reach := minf(40.0, 12.0 + t.speed * 2.4)
+	var end := t.way_at(t.d + reach)
+	var ex := end.x - pos.x
+	var ez := end.y - pos.z
+	var straight := absf(ex * fz - ez * fx) < 0.45
+	for k in ob_p.size():
+		var o := ob_p[k]
+		var rx := o.x - pos.x
+		var rz := o.z - pos.z
+		var ahead := rx * fx + rz * fz
+		if ahead <= 0.0 or ahead > 40.0 or absf(o.y - pos.y) > 3.5:
+			continue
+		var off := absf(rx * fz - rz * fx)
+		var wide := t.half_width + ob_w[k] + 0.15
+		if straight:
+			if off > wide:
+				continue
+		elif off > 24.0:
+			continue
+		if ob_o[k] == t:
+			continue
+		if t.speed < 0.3 and ob_o[k] is TrafficCar and is_same((ob_o[k] as TrafficCar).behind, t) and (ob_o[k] as TrafficCar).speed < 0.3 \
+				and t.get_instance_id() < (ob_o[k] as TrafficCar).get_instance_id():
+			continue                          # each waits for the other: this one goes first
+		if wide > 2.05:
+			# wide ones on a narrow street squeeze by each other and by the parked cars
+			wide = 2.05
+			if straight and off > wide:
+				continue
+		if not straight:
+			# a bend: how near does the way itself pass?
+			var p2 := Vector2(o.x, o.z)
+			var i := t._index(t.d + half * 0.6)
+			var best := 1e9
+			while i < t.cum.size() - 1 and t.cum[i] < t.d + reach + 4.0:
+				var a := t.pts[i]
+				var b := t.pts[i + 1]
+				var c := Geometry2D.get_closest_point_to_segment(p2, a, b)
+				var r := c.distance_to(p2)
+				# (a long body across the way is wider than it is)
+				if r < wide + 0.1:
+					best = t.cum[i] + a.distance_to(c) - t.d
+					break
+				i += 1
+			if best > 1e8:
+				continue
+			var g := best - half - minf(ob_r[k], ob_w[k] + 1.0)
+			if g < gap:
+				gap = g
+				t.behind = ob_o[k]
+			continue
+		var g2 := ahead - half - ob_r[k]
+		if g2 < gap:
+			gap = g2
+			t.behind = ob_o[k]
+	return gap
+
+
+## Who may go over each crossing: cars whose ways across it do not meet can go together, others one after the other. The
+## smaller street gives way, a left turn waits for those coming the other way, people on a zebra are let over.
+var _owners := {}          ## crossing -> cars that have it
+var _busy := {}            ## zebras with people on them, or about to step out
 var _ped_starts := {}
 
 
-func _control_junctions(ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_w: PackedFloat32Array, ob_o: Array) -> void:
-	_junction_owners.clear()
-	_ped_crossings.clear()
+func _control(ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_w: PackedFloat32Array, ob_o: Array) -> void:
+	_owners.clear()
+	_busy.clear()
 	_ped_starts.clear()
 	for t in cars:
-		t.junction_permit = false
-		if t.junction_claim != TrafficCar.NO_JUNCTION:
-			_add_owner(t.junction_claim, t)
-			t.junction_permit = true
+		t.permit = false
+		t.hold = 1e9
+		if t.claimed and t.turn():
+			_own(t.turn().cross, t)
+			t.permit = true
 	for pd in peds:
+		if pd.zebra < 0:
+			continue
 		if pd.state == "cross":
-			_ped_crossings[pd.crossing_key()] = true
-	# A waiting group gets priority at the beginning of its walk phase,
-	# provided no driver has already committed to the junction.
-	for pd in peds:
-		if pd.state == "wait" and walk_allowed(pd._cross_axis):
-			var key := pd.crossing_key()
-			if not _junction_owners.has(key) and _crosswalk_clear(pd, ob_p, ob_r, ob_o):
-				_ped_crossings[key] = true
-				_ped_starts[pd] = true
-	var candidates := {}
+			if not _busy.has(pd.zebra):
+				_busy[pd.zebra] = []
+			if _busy[pd.zebra] is Array:
+				(_busy[pd.zebra] as Array).append(pd)
+		elif pd.state == "wait" and net.walk_ok(pd.zebra, time) and _crosswalk_clear(pd, ob_p, ob_r, ob_o):
+			_busy[pd.zebra] = true
+			_ped_starts[pd] = true
+		elif pd.state == "wait" and net.zebras[pd.zebra].lit < 0 and pd.waited > 0.8:
+			_busy[pd.zebra] = true          # drivers see somebody waiting at the kerb and stop, if they still can
 	var grip := clampf(Car.grip_k, 0.7, 1.0)
+	var ask := {}
 	for t in cars:
-		if t.turning or t.junction_claim != TrafficCar.NO_JUNCTION:
+		for z: Array in t.zebras:
+			var dz: float = z[0] - t.d - t.length * 0.5 - 2.6
+			if dz > 34.0:
+				break
+			if dz > -1.0 and _on_zebra(t, z) and dz > t.speed * t.speed / (9.0 * grip) - 0.6:
+				t.hold = maxf(dz, 0.0)
+				break
+		var q := t.turn()
+		if q == null or not q.ctl or t.claimed:
 			continue
-		var j := t.next_junction()
-		if j < 0 or j > City.NB:
-			continue
-		var key := t.junction_key(j)
-		if _ped_crossings.has(key):
-			continue
-		var dist := t.stop_distance(j)
+		var dist := t.stop_distance()
 		# Look far enough ahead to keep cruising if the road is clear;
 		# a car waiting far away must not reserve the whole junction.
 		if dist > minf(36.0, maxf(10.0, t.speed * t.speed / (6.5 * grip) + 4.0)):
 			continue
-		if not t.may_enter(light_for(t.axis), dist, grip) or t.gap < maxf(0.0, dist) + TrafficCar.FOLLOW_SPACE:
+		if not t.may_enter(_light_of(t, q), dist, grip) or t.gap < maxf(0.0, dist) + TrafficCar.FOLLOW_SPACE or t.hold < dist:
 			continue
-		var route := t.plan_junction(j)
-		if route.is_empty():
-			continue
-		if not _exit_clear(t, key, route, ob_p, ob_r, ob_w, ob_o):
+		if not _exit_clear(t, q, ob_p, ob_r, ob_w, ob_o):
 			# A prolonged stationary queue can choose another legal exit
 			# before it has committed. Do not drive through a blocked car.
-			if t.junction_wait < 7.0:
-				continue
-			var alternate: Array = []
-			for option in t.junction_routes(j):
-				var next: Array = (option as Array).slice(0, 3)
-				if next != route and _exit_clear(t, key, next, ob_p, ob_r, ob_w, ob_o):
-					alternate = next
-					break
-			if alternate.is_empty():
-				continue
-			t._planned = alternate
-		# Nearest front car, with a small wait bonus so one stream does
-		# not starve the opposite approach in a crowded intersection.
-		var score := dist - minf(30.0, t.junction_wait) * 0.35
-		if not candidates.has(key):
-			candidates[key] = []
-		(candidates[key] as Array).append([score, t])
-	for key in candidates:
-		var list: Array = candidates[key]
+			if t.wait > 7.0:
+				t.wait = 3.0
+				t.rethink()
+			continue
+		if not ask.has(q.cross):
+			ask[q.cross] = []
+		(ask[q.cross] as Array).append([_rank(q) * 30.0 + dist - minf(30.0, t.wait) * 0.6 - (200.0 if t.wait > 20.0 else 0.0), t])
+	for key: int in ask:
+		var list: Array = ask[key]
 		list.sort_custom(func(a, b): return a[0] < b[0])
-		for item in list:
+		var next_up: Array = []                # those who have waited too long: nobody else may start across their way
+		for item: Array in list:
 			var t: TrafficCar = item[1]
-			if _compatible_junction(key, t):
-				t.junction_permit = true
-				_add_owner(key, t)
+			var q := t.turn()
+			var ok := true
+			for o: TrafficCar in _owners.get(key, []):
+				var oq := o.turn()
+				if oq and oq.from != q.from and _meet(q.line, oq.line, t.half_width + o.half_width + 0.5):
+					ok = false
+					break
+			for o: TrafficCar in next_up:
+				var oq := o.turn()
+				if ok and oq.from != q.from and _meet(q.line, oq.line, t.half_width + o.half_width + 0.5):
+					ok = false
+			if ok and _rank(q) > 0 and t.wait < 14.0:
+				ok = not _someone_comes(t, q)
+			if ok:
+				t.permit = true
+				_own(key, t)
+			elif t.wait > 20.0:
+				next_up.append(t)
 
 
-func _add_owner(key: Vector2i, t: TrafficCar) -> void:
-	if not _junction_owners.has(key):
-		_junction_owners[key] = []
-	(_junction_owners[key] as Array).append(t)
-
-
-func _compatible_junction(key: Vector2i, t: TrafficCar) -> bool:
-	var owners: Array = _junction_owners.get(key, [])
-	if owners.is_empty():
-		return true
-	if owners.size() > 1 or t._planned.is_empty() or t._planned[0] != t.axis or t._planned[2] != t.dir:
+## is anyone on a zebra in this car's way: right before it, or coming towards it from up to a lane away? (Whoever has
+## passed it, or is still far over on the other side of a wide street, does not hold it up)
+func _on_zebra(t: TrafficCar, z: Array) -> bool:
+	if not _busy.has(z[1]):
 		return false
-	var other: TrafficCar = owners[0]
-	# The claim records the incoming lane even after the leading car's
-	# body has begun to exit. Before it commits, use its planned route.
-	if other.junction_claim == key:
-		return other.claim_straight and other.claim_axis == t.axis and other.claim_dir == -t.dir
-	return not other._planned.is_empty() and other._planned[0] == other.axis and other._planned[2] == other.dir and other.axis == t.axis and other.dir == -t.dir
+	if not _busy[z[1]] is Array:
+		return true
+	var p := t.way_at(z[0])
+	var w := (t.way_at(z[0] + 1.0) - p).normalized()
+	var side := Vector2(-w.y, w.x)
+	for pd: Ped in _busy[z[1]]:
+		var off := (Vector2(pd.position.x, pd.position.z) - p).dot(side)
+		var to := pd._cross_points[pd._cross_points.size() - 1] - pd.position if not pd._cross_points.is_empty() else Vector3.ZERO
+		var going := Vector2(to.x, to.z).dot(side)
+		if absf(off) < t.half_width + 1.0 or (absf(off) < 6.5 and off * going < 0.0):
+			return true
+	return false
 
 
-## Never enter a box whose selected exit already has a queue spilling into
-## it. At least a complete vehicle plus following space must fit beyond
-## the zebra. Adjacent/oncoming lanes and parked cars at the kerb are not
-## considered blockers unless their bodies actually overlap this lane.
-func _exit_clear(t: TrafficCar, key: Vector2i, route: Array, ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_w: PackedFloat32Array, ob_o: Array) -> bool:
-	var ax: int = route[0]
-	var ln: int = route[1]
-	var d: int = route[2]
-	var centre := City.gl(key.x if ax == 0 else key.y)
-	var start := TrafficCar.lane_pos(ax, ln, d, centre)
-	var fwd := TrafficCar.fwd_of(ax, d)
-	var end := City.RH + TrafficCar.STOP_OFFSET + t.length + TrafficCar.FOLLOW_SPACE
+## who gives way to whom: 0 straight on or right along the bigger street, 1 left off it, 2 from the smaller street
+func _rank(q: TrafficCar.Turn) -> int:
+	return (2 if net.edges[q.from].phase == -2 else 0) + (1 if q.angle < -0.5 else 0)
+
+
+## a car with the right of way that would be there within four seconds
+func _someone_comes(t: TrafficCar, q: TrafficCar.Turn) -> bool:
+	for o in cars:
+		if o == t or o.claimed:
+			continue
+		var oq := o.turn()
+		if oq == null or oq.cross != q.cross or oq.from == q.from or _rank(oq) >= _rank(q):
+			continue
+		var far := oq.d0 - o.d
+		if far > 60.0 or (o.speed < 1.0 and far > 9.0) or far > o.speed * 4.0 + 4.0:
+			continue
+		if net.light_for(oq.from, time) != "r" and _meet(q.line, oq.line, t.half_width + o.half_width + 0.5):
+			return true
+	return false
+
+
+static func _meet(a: PackedVector2Array, b: PackedVector2Array, near: float) -> bool:
+	var n2 := near * near
+	for i in range(1, a.size()):
+		for j in range(1, b.size()):
+			if a[i].distance_squared_to(b[j]) < n2:
+				return true
+			if Geometry2D.segment_intersects_segment(a[i - 1], a[i], b[j - 1], b[j]) != null:
+				return true
+	return false
+
+
+func _own(key: int, t: TrafficCar) -> void:
+	if not _owners.has(key):
+		_owners[key] = []
+	(_owners[key] as Array).append(t)
+
+
+## Never enter a crossing whose selected exit already has a queue spilling into it: at least a complete vehicle plus
+## following space must fit beyond it.
+func _exit_clear(t: TrafficCar, q: TrafficCar.Turn, ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_w: PackedFloat32Array, ob_o: Array) -> bool:
+	for z: Array in t.zebras:
+		if z[0] > q.d0 and z[0] < q.d1 + 12.0 and _on_zebra(t, z):
+			return false
+	var a := net.at(q.to, q.s1, net.edges[q.to].lanes[q.lane])
+	var w := net.way(q.to, q.s1 + 2.0)
+	var end := t.length + TrafficCar.FOLLOW_SPACE + 1.5
 	for k in ob_p.size():
-		if ob_o[k] == t:
+		var rx := ob_p[k].x - a.x
+		var rz := ob_p[k].z - a.y
+		if rx * rx + rz * rz > 240.0 or ob_o[k] == t:
 			continue
-		var rel := ob_p[k] - start
-		var along := rel.dot(fwd)
-		if along + ob_r[k] < City.RH or along - ob_r[k] > end:
+		var along := rx * w.x + rz * w.y
+		if along + ob_r[k] < 0.0 or along - ob_r[k] > end:
 			continue
-		if absf(rel.x * fwd.z - rel.z * fwd.x) < t.half_width + ob_w[k] + 0.15:
+		if absf(rx * w.y - rz * w.x) < t.half_width + ob_w[k] + 0.15:
+			if ob_o[k] is TrafficCar and (ob_o[k] as TrafficCar).speed > 4.0 and along > 2.0:
+				continue                  # it is moving off
 			return false
 	return true
 
 
 ## Do not step out in front of a physical vehicle occupying (or driving
 ## toward) the actual zebra. The player may ignore the lights, so also
-## consider its velocity. NPC turn claims already handle moving traffic.
+## consider its velocity.
 func _crosswalk_clear(pd: Ped, ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_o: Array) -> bool:
 	if pd._cross_points.size() < 2:
 		return true
@@ -632,8 +623,9 @@ func _crosswalk_clear(pd: Ped, ob_p: PackedVector3Array, ob_r: PackedFloat32Arra
 	var path := b - a
 	path.y = 0.0
 	var line := path.normalized()
+	var lit: bool = net.zebras[pd.zebra].lit >= 0
 	for k in ob_p.size():
-		if ob_r[k] < 1.0 or absf(ob_p[k].y - City.rise(ob_p[k])) > 4.0:
+		if ob_r[k] < 1.0 or absf(ob_p[k].y - a.y) > 4.0:
 			continue
 		var rel := ob_p[k] - a
 		var along := rel.dot(line)
@@ -642,17 +634,21 @@ func _crosswalk_clear(pd: Ped, ob_p: PackedVector3Array, ob_r: PackedFloat32Arra
 		var lateral := rel.x * line.z - rel.z * line.x
 		if absf(lateral) < ob_r[k] + 1.7:
 			return false
+		var v := Vector3.ZERO
 		if ob_o[k] is Car:
-			var v: Vector3 = (ob_o[k] as Car).linear_velocity
-			var toward := v.x * line.z - v.z * line.x
-			if lateral * toward < 0.0 and absf(lateral + toward * 1.3) < ob_r[k] + 1.7:
-				return false
+			v = (ob_o[k] as Car).linear_velocity
+		elif ob_o[k] is TrafficCar and not lit:
+			v = (ob_o[k] as TrafficCar).forward() * (ob_o[k] as TrafficCar).speed
+		else:
+			continue
+		var toward := v.x * line.z - v.z * line.x
+		if lateral * toward < 0.0 and absf(lateral + toward * (1.3 if lit else 2.6)) < ob_r[k] + 1.7 + absf(toward) * (0.0 if lit else 1.3):
+			return false
 	return true
 
 
-func _can_ped_cross(axis: int, pd: Ped) -> bool:
-	var key := pd.crossing_key()
-	return walk_allowed(axis) and _ped_starts.has(pd) and not _junction_owners.has(key)
+func _can_ped_cross(pd: Ped) -> bool:
+	return pd.zebra < 0 or _ped_starts.has(pd)
 
 
 ## Same-direction pavement users slow gently behind the walker ahead.
@@ -661,24 +657,23 @@ func _can_ped_cross(axis: int, pd: Ped) -> bool:
 func _update_ped_spacing() -> void:
 	if _turn % 3 != 0:
 		return
-	var blocks := {}
+	var by := {}
 	for pd in peds:
 		pd.follow_pace = 1.0
 		if pd.state in ["cross", "knocked", "dead"]:
 			continue
-		var key := Vector2i(pd.bx, pd.bz)
-		if not blocks.has(key):
-			blocks[key] = []
-		(blocks[key] as Array).append(pd)
-	for group in blocks.values():
+		if not by.has(pd.path):
+			by[pd.path] = []
+		(by[pd.path] as Array).append(pd)
+	for group in by.values():
 		for pd: Ped in group:
 			if pd.state != "walk":
 				continue
 			for other: Ped in group:
 				if other == pd or absf(other._lane - pd._lane) > 0.7:
 					continue
-				var ahead := fposmod((other.p - pd.p) * pd.dir, 4.0 * Ped.side_len())
-				if ahead < 2.0:
+				var ahead := (other.p - pd.p) * pd.dir
+				if ahead > 0.0 and ahead < 2.0:
 					pd.follow_pace = minf(pd.follow_pace, clampf((ahead - 0.65) / 1.35, 0.0, 1.0))
 
 
@@ -708,3 +703,33 @@ func near_car(p: Vector3, max_d: float) -> TrafficCar:
 			bd = d
 			best = t
 	return best
+
+
+## what the crossing ahead shows a car; one with a siren right behind it goes all the same
+func _light_of(t: TrafficCar, q: TrafficCar.Turn) -> String:
+	return "g" if t.siren > 0.0 else net.light_for(q.from, time)
+
+
+## (for the checks) what a standing car is waiting for, in words
+func why(t: TrafficCar) -> String:
+	var q := t.turn()
+	var o := "%s street=%d stood=%.0f gap=%.1f hold=%.1f" % [t.where.snappedf(0.1), t.edge, t.stuck, minf(t.gap, 999.0), minf(t.hold, 999.0)]
+	if t.gap < 30.0:
+		o += " behind=%s" % (str((t.behind as Node3D).global_position.snappedf(0.1)) if t.behind is Node3D else "someone on foot")
+	if q:
+		o += " | crossing %d %d>%d ctl=%s light=%s rank=%d stop in %.1f permit=%s claimed=%s wait=%.0f exit_clear=%s" % [q.cross, q.from, q.to, q.ctl, net.light_for(q.from, time), _rank(q),
+			t.stop_distance(), t.permit, t.claimed, t.wait, _exit_clear(t, q, _obs[0], _obs[1], _obs[2], _obs[3])]
+		for c: TrafficCar in _owners.get(q.cross, []):
+			if c != t:
+				o += " owner %s %d>%d v=%.1f stood=%.0f" % [c.where.snappedf(0.1), c.turn().from if c.turn() else -1, c.turn().to if c.turn() else -1, c.speed, c.stuck]
+	if t.hold < 20.0:
+		for z: Array in t.zebras:
+			if _busy.has(z[1]):
+				for pd in peds:
+					if pd.zebra == z[1]:
+						o += " zebra %d: %s at %s waited %.0f" % [z[1], pd.state, pd.position.snappedf(0.1), pd.waited]
+				break
+	return o
+
+
+var _obs: Array = []

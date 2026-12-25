@@ -64,6 +64,15 @@ func clear()->void:
 	audited_births.clear()
 	rng.seed=77
 
+## One of everything in front of the eye, for a moment behind the loading cover: so their shaders are made there and not
+## in the picture of the first crash. clear() takes it all away again.
+func sample(p:Vector3)->void:
+	sparks(p,Vector3.UP,4,1.0)
+	flakes(p,Vector3.UP,4,1.0)
+	crumbs(p,Vector3.UP,4,Vector3.ONE*0.2,1.0)
+	for kind in Puff.values():puff(kind,p,Vector3.UP,1.0,60.0,0.1)
+	for kind in Mark.values():mark(kind,Vector3(p.x,low(p)+0.02,p.z),Vector3(1,0,0),Vector3(0,0,1),0.6)
+
 func show_time(t:float)->void:
 	for look in shades:look.set_shader_parameter("now",t)
 

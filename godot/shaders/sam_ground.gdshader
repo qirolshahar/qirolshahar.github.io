@@ -1,0 +1,93 @@
+shader_type spatial;
+render_mode unshaded, shadows_disabled;
+// Streets, pavements, lawns, kerbs and roofs of Samarkand: photographed surfaces under light worked out in Blender.
+#include "res://shaders/sam_air.gdshaderinc"
+#include "res://shaders/sam_cars.gdshaderinc"
+uniform sampler2DArray tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sun_map : filter_linear_mipmap, repeat_disable;
+uniform sampler2D amb_map : filter_linear_mipmap, repeat_disable;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform vec4 area = vec4(-1200.0, -980.0, 2540.0, 2180.0);
+uniform float size[26];
+uniform bool roof = false;
+uniform bool mirrored = false;                         // the rain's own pass draws the standing water
+varying vec3 wp;
+varying vec4 haze;
+varying float lay;
+varying vec3 nw;
+
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	lay = COLOR.r * 255.0;
+	nw = NORMAL;
+	haze = air(wp, CAMERA_POSITION_WORLD);
+}
+
+void fragment() {
+	int l = int(lay + 0.5);
+	vec4 t = texture(tex, vec3(UV / size[l], float(l)));
+	vec3 base = dec(t.rgb) * (roof ? COLOR.gba : vec3(1.0));
+	float v = texture(noise, wp.xz * 0.0083).r;
+	float v2 = texture(noise, wp.zx * 0.093).r;
+	if (l == 8 && !roof) {
+		// weeds and dry grass on the bare ground of yards and lots
+		float w = smoothstep(0.44, 0.62, v * 0.55 + v2 * 0.30 + texture(noise, wp.xz * 0.031 + 0.21).r * 0.30 - 0.02);
+		vec3 gr = dec(texture(tex, vec3(UV / size[7] * 1.13, 7.0)).rgb);
+		base = mix(base, mix(gr * vec3(0.95, 0.80, 0.85), base * vec3(0.95, 1.02, 0.80), 0.35), w * 0.85);
+	} else if (l == 7) {
+		base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(1.02, 1.05, 0.72), 0.30) * vec3(0.92, 0.94, 1.0);
+	}
+	base *= (0.80 + 0.40 * v) * (0.88 + 0.24 * v2);
+	vec2 m = (wp.xz - area.xy) / area.zw;
+	float sun = texture(sun_map, m).r;
+	vec2 a = texture(amb_map, m).rg;
+	a *= a * 2.0;
+	vec3 look = CAMERA_POSITION_WORLD - wp;
+	float d = length(look);
+	look /= d;
+	bool flat_ = nw.y > (roof ? 0.12 : 0.6);
+	vec3 cs = vec3(1.0, 1.0, 0.0);
+	float micro = 1.0;
+	if (!roof) {
+		// the edges of the leaves' shade are finer than the map
+		float edge = 4.0 * sun * (1.0 - sun) * clamp(1.6 - d / 45.0, 0.0, 1.0);
+		if (edge > 0.02) {
+			float f = texture(noise, wp.xz * 0.61 + 0.37).r;
+			sun = mix(sun, smoothstep(0.36, 0.64, sun + (f - 0.5) * 1.1), edge);
+		}
+		micro = mix(1.0, t.a * 2.0, clamp(1.3 - d / 60.0, 0.0, 1.0));
+		if (d < 140.0) cs = car_shade(wp);
+	}
+	if (!flat_) {
+		float nl = max(dot(nw, to_sun), 0.0) / to_sun.y;
+		sun *= nl;
+		a *= 0.72;
+		micro = 1.0;
+	}
+	sun *= cs.x;
+	a *= cs.y;
+	if (wet > 0.0 && flat_) base *= mix(1.0, 0.60, wet);
+	vec3 col = base * (sun_c * (sun * micro) + sky_c * a.r + lamp_c * a.g + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps));
+	if (flat_ && !roof) {
+		float gl = l < 4 ? 0.035 : (l == 13 || l == 14 || l == 15) ? 0.06 : l == 17 ? 0.55 : 0.0;
+		vec3 up = nw;
+		if (l == 17) {
+			vec2 r = texture(noise, wp.xz * 0.35 + TIME * vec2(0.021, 0.013)).rg - texture(noise, wp.zx * 0.41 - TIME * vec2(0.017, 0.011)).rg;
+			up = normalize(vec3(r.x * 0.22, 1.0, r.y * 0.22));
+		}
+		if (wet > 0.0 && l != 7 && l != 8) {
+			float pud = smoothstep(0.50, 0.66, v2 * 0.55 + v * 0.45 + wet * 0.16);
+			if (mirrored) pud = 0.0;
+			gl = max(gl, wet * mix(0.10, 0.75, pud));
+			up = normalize(mix(vec3((t.a - 0.5) * 0.10, 1.0, (0.5 - t.a) * 0.08), nw, pud));
+		}
+		if (gl > 0.0) {
+			float fr = gl * (0.10 + 0.90 * pow(1.0 - max(dot(look, up), 0.0), 4.0));
+			vec3 rd = reflect(-look, up);
+			col = mix(col, sky_of(rd) * min(a.r * 1.2, 1.0) + lamp_c * a.g * 0.10, min(fr, 0.9));
+			float h = max(dot(normalize(look + to_sun), up), 0.0);
+			col += sun_c * (sun * gl * pow(h, l == 17 ? 420.0 : 90.0) * (l == 17 ? 9.0 : 1.3));
+		}
+	}
+	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
+}

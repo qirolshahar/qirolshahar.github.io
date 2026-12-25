@@ -25,10 +25,8 @@ var _lamp_streaks: MultiMeshInstance3D   ## the lamps mirrored in the wet road
 var wet := 0.0
 var _tail_glints:MultiMeshInstance3D
 
-static func lamp_tint(p:Vector3) -> Color:
-	# Keep a consistent lamp family along the same block in both lighting passes.
-	var block:=floori((p.x+12)/90.0)+floori((p.z+12)/90.0)*3
-	return Color(0.56,0.84,1.0) if posmod(block,4) in [0,1] else Color(1.0,0.73,0.46)
+static func lamp_tint(_p: Vector3) -> Color:
+	return Color(1.0, 0.73, 0.46)
 
 var _built := false
 var lamp_count := 0           ## tests read these
@@ -88,7 +86,7 @@ func _build_lamps() -> void:
 	_built = true
 	var heads: PackedVector3Array = main.city.lamp_heads
 	var space := get_world_3d().direct_space_state
-	var shops: Array = main.city._gen.shop_fronts if main.city._gen else []
+	var shops: Array = main.city.shop_fronts
 	var n := heads.size()
 	var ns := shops.size()
 	var pools := MultiMesh.new()
@@ -120,10 +118,10 @@ func _build_lamps() -> void:
 				gy = y
 		# Within the city, slope the light patch with the street instead of
 		# leaving a horizontal rectangle half under the terrain.
-		var slope := City.ground_basis(h.x,h.z) if maxf(absf(h.x),absf(h.z)) < City.END + City.RH else Basis.IDENTITY
+		var slope := City.ground_basis(h.x,h.z) if City.inside(h.x, h.z) else Basis.IDENTITY
 		pools.set_instance_transform(i, Transform3D(slope * Basis.from_scale(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
 		var tint:=lamp_tint(h)
-		pools.set_instance_color(i, tint * 0.30)
+		pools.set_instance_color(i, tint * 0.0)          # (the lamps' light on the ground is worked out beforehand)
 		streaks.set_instance_transform(i, Transform3D(slope, Vector3(h.x, gy + 0.1, h.z)))
 		streaks.set_instance_color(i, tint * 0.97)
 		pools.set_instance_custom_data(i, Color(0, 0, 0, 0))
@@ -206,13 +204,6 @@ func step() -> void:
 			var d: float = (t as Node3D).global_position.distance_squared_to(focus)
 			if d < r2:
 				cand.append([d, t])
-	if main.ring_traffic:
-		for it in main.ring_traffic.items:
-			var c = it.get("car") if it is Dictionary else null
-			if c is Node3D and is_instance_valid(c) and (c as Node3D).is_visible_in_tree():
-				var d: float = (c as Node3D).global_position.distance_squared_to(focus)
-				if d < r2:
-					cand.append([d, c])
 	for u in main.police.units:
 		var c = u.car
 		if is_instance_valid(c):

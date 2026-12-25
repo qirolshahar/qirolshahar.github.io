@@ -8,7 +8,7 @@ func test(ok:bool,msg:String)->bool:
 	return ok
 func run()->void:
 	var gate:=Gate.new()
-	gate.position=Vector3(City.gl(7),City.hy(City.gl(7),City.ORG-City.RH-0.7),City.ORG-City.RH-0.7)
+	gate.position=Vector3(0,12.0,0)
 	root.add_child(gate)
 	gate.build_facility()
 	var campus:=gate.get_node_or_null("CrashTestCampus")

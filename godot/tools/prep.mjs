@@ -11,7 +11,8 @@ const best=rel=>fs.existsSync(path.join(R,'hd',rel))?path.join(R,'hd',rel):path.
 const jobs=[],f_=p=>path.basename(p);
 const add=(rel,dst)=>jobs.push([best(rel),path.join(OUT,dst||rel.replace(/^assets\//,''))]);
 const list=d=>fs.readdirSync(path.join(R,d)).filter(f=>!f.startsWith('.'));
-for(const f of list('assets/models/modern-city'))if(f.endsWith('.glb'))add('assets/models/modern-city/'+f,'buildings/'+f);
+// v125: the city is Samarkand, built in Blender (models/samarkand). What only the old city wore stays with the browser game.
+const OLD=/^(CoffeeCart_01|hand_truck|metal_trash_can|outdoor_table_chair_set_01|planter_box_02|plastic_crate_0[12]|plastic_monobloc_chair_01|trashbag|water_manhole_cover|wooden_crate_02|wooden_picnic_table)[._]/;
 for(const f of list('assets/vehicles/openx'))if(f.endsWith('.glb')){
   const native=path.join(G,'models','vehicles',f);
   jobs.push([fs.existsSync(native)?native:path.join(R,'assets/vehicles/openx',f),path.join(OUT,'vehicles',f)]);
@@ -22,10 +23,8 @@ fs.mkdirSync(path.join(OUT,'vehicles'),{recursive:true});
 const trackerParts=path.join(G,'models','vehicles','tracker_redline_parts');
 const trackerGzip=Buffer.concat(fs.readdirSync(trackerParts).filter(f=>/^part-\d{2}$/.test(f)).sort().map(f=>fs.readFileSync(path.join(trackerParts,f))));
 fs.writeFileSync(path.join(OUT,'vehicles','chevrolet_tracker_redline.glb'),gunzipSync(trackerGzip));
-// Desktop-only CC0 landscape and real architectural model pack, reconstructed losslessly before import.
-for (const [name,dest] of [['real_broadleaf','trees/real_broadleaf.glb'],['real_bermuda','trees/real_bermuda.glb'],
-  ['real_apartment_windows','buildings/real_apartment_windows.glb'],
-  ['real_apartment_facades','buildings/real_apartment_facades.glb'],...['grass_c','grass_n','grass_r','concrete_c','concrete_n','concrete_r','brick_c','brick_n','brick_r'].map(n=>[n,'tex/landscape_'+n+'.jpg'])]) {
+// Desktop-only CC0 concrete of the crash range, reconstructed losslessly before import.
+for (const [name,dest] of ['concrete_c','concrete_n','concrete_r'].map(n=>[n,'tex/landscape_'+n+'.jpg'])) {
   const dir=path.join(G,'models','landscape',name+'_parts');
   if(!fs.existsSync(dir))throw Error('Missing landscape pack: '+name);
   const packed=Buffer.concat(fs.readdirSync(dir).filter(f=>/^part-\d{2}$/.test(f)).sort().map(f=>fs.readFileSync(path.join(dir,f))));
@@ -37,14 +36,13 @@ for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+
 /* pedestrians: standard-resolution crowd for Compatibility, HD for Forward+ */
 for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
 for(const f of list('assets/weapons'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/weapons',f),path.join(OUT,'weapons',f)]);
-for(const f of list('assets/props'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/props',f),path.join(OUT,'props',f)]);
+for(const f of list('assets/props'))if(f.endsWith('.glb')&&!OLD.test(f))jobs.push([path.join(R,'assets/props',f),path.join(OUT,'props',f)]);
 // The prop GLBs reference external CC0 Poly Haven texture triplets by relative URI.
-for(const f of list('assets/props/textures'))if(f.endsWith('.jpg'))add('assets/props/textures/'+f);
+for(const f of list('assets/props/textures'))if(f.endsWith('.jpg')&&!OLD.test(f))add('assets/props/textures/'+f);
 for(const f of ['linden.glb','poplar.glb','linden_bark.jpg','poplar_bark.jpg','linden_leaf.webp','poplar_leaf.webp','grass_tuft.webp'])if(fs.existsSync(path.join(R,'assets/trees',f)))add('assets/trees/'+f,'trees/'+f);
 for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','ph_asphalt_c.jpg','ph_asphalt_n.jpg','ph_pave_c.jpg','ph_pave_n.jpg','grass_c.jpg','shops_c.jpg','shops_e.jpg','sky_env.jpg'])add('assets/tex/'+f,'tex/'+f);
-/* photographed building facades: colour, night-window emission and normal map per style */
-for(const s of ['uz0','f1','f2','uz1','gl0','of5','of6','gl1','rs0','lf0','rs1','gd0','tc0','bk0','lf1'])
-  for(const k of ['_c','_e','_n'])if(fs.existsSync(path.join(R,'assets/tex',s+k+'.jpg')))add('assets/tex/'+s+k+'.jpg','tex/'+s+k+'.jpg');
+/* photographed facades: the sheds of the crash range */
+for(const f of ['lf0_c','lf0_n','lf1_c','lf1_n','f2_c','f2_n','bk0_c','bk0_n'])add('assets/tex/'+f+'.jpg','tex/'+f+'.jpg');
 for(const f of list('assets/decals'))if(/\.(webp|png|jpg)$/.test(f))add('assets/decals/'+f,'decals/'+f);
 for(const f of list('assets/sfx/fx'))add('assets/sfx/fx/'+f,'sfx/'+f);
 add('assets/sfx/step_stone01.mp3','sfx/step_stone01.mp3');

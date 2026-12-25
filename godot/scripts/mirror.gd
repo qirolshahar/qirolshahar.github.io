@@ -114,7 +114,7 @@ func _process(dt: float) -> void:
 	# the road under the player: its height and its tilt on the hill
 	var at: Vector3 = main.hero.global_position if main.car == null else main.car.global_position
 	var g := Vector3(at.x, City.ROAD_Y + City.rise(Vector3(at.x, 0, at.z)), at.z)
-	var sl: Vector2 = City.slope_at(at.x, at.z) if maxf(absf(at.x), absf(at.z)) <= City.LAND_EDGE else Vector2.ZERO
+	var sl: Vector2 = City.slope_at(at.x, at.z) if City.inside(at.x, at.z) else Vector2.ZERO
 	var n := Vector3(-sl.x, 1.0, -sl.y).normalized()
 	plane_n = n
 	plane_d = n.dot(g)

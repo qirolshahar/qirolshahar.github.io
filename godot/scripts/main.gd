@@ -59,8 +59,6 @@ var _time := 0.0
 var _test_mode := false
 var traffic: Traffic
 var buses: Buses
-var ring_traffic: RingTraffic
-var mtn_traffic: RingTraffic
 var arsenal: Arsenal
 var fists: Fists                  ## bare-handed punches (real capture), when no gun is in hand
 var touch: CanvasLayer           ## v120: the phone's touch buttons (touch.gd), null on a PC
@@ -215,16 +213,6 @@ func _ready() -> void:
 	buses.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(buses)
 	buses.setup(traffic, city.bus_stops, _light())
-	if city.relief:
-		ring_traffic = RingTraffic.new()
-		ring_traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
-		add_child(ring_traffic)
-		ring_traffic.setup(city.relief, traffic._car_scenes, _light())
-		if city.relief.mtn.size() > 10:
-			mtn_traffic = RingTraffic.new()
-			mtn_traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
-			add_child(mtn_traffic)
-			mtn_traffic.setup_mountain(city.relief, traffic._car_scenes, _light())
 	await _startup_stage("O‘yin boshqaruvi tayyorlanmoqda", 0.83)
 	cam = Camera3D.new()
 	cam.fov = 62.0
@@ -291,21 +279,15 @@ func _ready() -> void:
 	interiors.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(interiors)
 	interiors.setup(self)
-	for sp in city.special_places:
-		if sp[0] == "bank":
-			interiors.add_bank(sp[1], sp[2], sp[3], sp[4], sp[5])
-		elif sp[0] in ["cafe", "restaurant"]:
-			interiors.add_eatery(sp[0], sp[1], sp[2], sp[3], sp[4], sp[5])
-		elif sp[0] == "clothes":
-			interiors.add_clothes(sp[1], sp[2], sp[3], sp[4], sp[5])
-		elif sp[0] == "home":
-			interiors.add_home(sp[1], sp[2], sp[3], sp[4], sp[5])
-		elif sp[0] == "podyezd":
-			interiors.add_podyezd(sp[1], sp[2], sp[3], sp[4], sp[5])
-		else:
-			interiors.add_shop(sp[1], sp[2], sp[3], sp[4], sp[5])
-	if not dealer.showroom.is_empty():
-		interiors.add_showroom(dealer.showroom[0], dealer.showroom[1], dealer.showroom[2], dealer.showroom[3])
+	interiors.add_bank(city.lot_xf("bank"))
+	interiors.add_shop(city.lot_xf("shop"))
+	interiors.add_eatery("cafe", city.lot_xf("cafe"))
+	interiors.add_eatery("restaurant", city.lot_xf("restaurant"))
+	interiors.add_clothes(city.lot_xf("clothes"))
+	interiors.add_home(city.lot_xf("home"))
+	interiors.add_podyezd(city.lot_xf("podyezd"))
+	if dealer.has_room:
+		interiors.add_showroom(dealer.showroom)
 	interiors.robbed.connect(func(kind, amount):
 		voices.robbed()
 		money += amount
@@ -348,6 +330,9 @@ func _ready() -> void:
 		time_mode = 2 if OS.get_environment("TIME") == "night" else 1
 		if OS.get_environment("TIME") == "auto":
 			time_mode = 0
+	shade = CityShade.new()
+	add_child(shade)
+	shade.setup(self)
 	daynight.mode = time_mode
 	daynight.setup(self)
 	weather = Weather.new()
@@ -398,6 +383,12 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--arresttest"):
 		_test_mode = true
 		_arrest_only("")
+	elif OS.get_cmdline_user_args().has("--jamtest"):
+		_test_mode = true
+		_jam_test()
+	elif OS.get_cmdline_user_args().has("--repairtest"):
+		_test_mode = true
+		_repair_only()
 	elif OS.get_cmdline_user_args().has("--banktest"):
 		_test_mode = true
 		_bank_only()
@@ -450,16 +441,6 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--actshots"):
 		_test_mode = true
 		_act_shots()
-	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--treeshots=")):
-		_test_mode = true
-		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--treeshots="):
-				_tree_shots(a.substr(12))
-	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--kitshots=")):
-		_test_mode = true
-		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--kitshots="):
-				_kit_shots(a.substr(11))
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--podtest")):
 		_test_mode = true
 		var pd := ""
@@ -478,9 +459,6 @@ func _ready() -> void:
 		_measure()
 	elif OS.get_cmdline_user_args().has("--selftest"):
 		_selftest()
-	elif OS.get_cmdline_user_args().has("--ringtest"):
-		_test_mode = true
-		_ringtest()
 	elif OS.get_cmdline_user_args().has("--hilltest"):
 		_test_mode = true
 		_hilltest()
@@ -519,6 +497,7 @@ func _load_progress() -> void:
 			var oc = cf.get_value("player", "owned_color", Color.BLACK)
 			owned_color = oc if oc is Color else Color.BLACK
 			_place_owned_car(interiors.home_owned)
+		_been_up = bool(cf.get_value("player", "been_up", false))
 		var lk := str(cf.get_value("player", "look", ""))
 		# v102: the starting outfit is now the red track jacket; a save still in the old free one gets the new one
 		if lk == "rb_m07" and int(cf.get_value("player", "look_v", 0)) < 102:
@@ -557,6 +536,7 @@ func _save_progress() -> void:
 	cf.load(PROGRESS)
 	cf.set_value("player", "money", money)
 	cf.set_value("player", "engine", engine_level)
+	cf.set_value("player", "been_up", _been_up)
 	if owned_model != "":
 		cf.set_value("player", "owned_model", owned_model)
 		cf.set_value("player", "owned_color", owned_color)
@@ -843,6 +823,11 @@ func _prewarm() -> void:
 	if is_instance_valid(_boot_cover):
 		_boot_cover.call("finish")
 		_boot_cover = null
+	if not _been_up and not _test_mode:
+		# after the greeting of the save has gone
+		get_tree().create_timer(7.0).timeout.connect(func():
+			if not _been_up and mountain == null and not is_instance_valid(_lab):
+				show_msg("Shahar chetida tog‘ yo‘li bor: Daxbet ko‘chasidan shimolga hayda, xaritadagi ▲ belgisi", 9.0))
 
 
 func _spin_warm() -> void:
@@ -1082,7 +1067,7 @@ func _apply_quality() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [50.0, 65.0, 110.0, 200.0, 280.0][quality]
 	sun.directional_shadow_blend_splits = quality >= 4
-	fog_base = [0.0009, 0.0008, 0.0007, 0.0006, 0.0006][quality]
+	fog_base = [0.00046, 0.00042, 0.00038, 0.00035, 0.00033][quality]
 	env.fog_density = fog_base * (weather.fog_k() if weather else 1.0)
 	env.sdfgi_cascades = 6 if quality >= 4 else 4
 	env.ssr_max_steps = 96 if quality >= 4 else 48
@@ -1119,13 +1104,11 @@ func _apply_quality() -> void:
 		city.set_landscape_quality(quality)
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 2048, 4096, 8192][quality], true)
 	if cam:
-		cam.far = [950.0, 1000.0, 1100.0, 1500.0, 2000.0][quality] if mountain == null else MountainRoad.FAR
+		cam.far = _view_far()
 	if Phone.on():
 		# phone: simpler far models sooner, a nearer far plane (the fog hides it) and a small shadow map
 		vp.mesh_lod_threshold = 2.4 if quality == 0 else 1.6
 		RenderingServer.directional_shadow_atlas_set_size(1024, true)
-		if cam and mountain == null:
-			cam.far = minf(cam.far, Phone.FAR)
 	_save_settings()
 	if menu:
 		_refresh_menu()
@@ -1760,8 +1743,11 @@ const LAB_OLDER := "res://lab/lab.gd"        # where the live solver has no libr
 const LiveSolver := preload("res://lab/live_solver.gd")
 const Gate := preload("res://scripts/crash_gate.gd")
 var crash_gate: Node3D
-var mountain: MountainRoad = null    ## the film's mountain road, while the player is up there
-var mtn_button: Button
+var shade: CityShade                  ## the cars' and people's shade on the city's ground
+var hills: MountainRoad               ## v125: the mountain by the city; Daxbet street climbs up to its road
+var mountain: MountainRoad = null    ## the same, but only while the player is up there
+var _lab_card: Button
+var _been_up := false                 ## the player has been on the mountain road once: no more word about it at the start
 var _lab_transition_busy := false
 
 # F7 cycles standard framing, a clean wide frame and a portrait lens.
@@ -1844,15 +1830,18 @@ func _sync_focus() -> void:
 	_sharpen.material=_focus_mat
 
 
+## the two ways out of the city (City._build_rim): Firdavsiy street leads west to the test ground, Daxbet street north, up
+## through the foothills to the mountain road
 func _install_crash_gate() -> void:
 	crash_gate = Gate.new()
 	crash_gate.name = "Avtopoligon"
-	# A dedicated north-side approach, one avenue east of the ring-road ramp.
-	var x := City.gl(7)
-	var z := City.ORG - City.RH - 0.7
-	crash_gate.position = Vector3(x, City.hy(x, z), z)
+	crash_gate.transform = city.gates.crash
 	add_child(crash_gate)
 	crash_gate.call("build_facility")
+	hills = MountainRoad.new()
+	hills.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(hills)
+	hills.setup(self)
 
 
 func _open_lab_gate() -> void:
@@ -1907,76 +1896,28 @@ func _open_lab_gate() -> void:
 		crash_gate.call("reset_tracking")
 		_show_menu(false))
 	add_child(session)
-	await tree.process_frame
-	cover.finish()
-	_lab_transition_busy = false
-
-
-## the film's mountain road: read from the disk behind the loading screen, then the player is up there
-func _go_mountain() -> void:
-	if _warming or _lab_transition_busy or mountain != null or arrested or _big_t > 0.0 or not (_entry.is_empty() and _exit.is_empty()):
-		return
-	_lab_transition_busy = true
-	menu.hide()
-	get_tree().paused = true
-	var cover := preload("res://scripts/loading_screen.gd").new()
-	cover.mountain_mode = true
-	add_child(cover)
-	cover.set_stage("Tog‘ yo‘li yuklanmoqda", 0.08)
-	var tree := get_tree()
-	await tree.process_frame
-	var files := MountainRoad.paths()
-	for f in files:
-		ResourceLoader.load_threaded_request(f)
-	var held: Array = []                    # kept until the scene has taken them, so nothing is read twice
-	for i in files.size():
-		while ResourceLoader.load_threaded_get_status(files[i]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			await tree.process_frame
-		held.append(ResourceLoader.load_threaded_get(files[i]))
-		cover.set_stage("Tog‘ yo‘li yuklanmoqda", 0.08 + 0.72 * (i + 1.0) / files.size())
-	if held.has(null):
-		cover.queue_free()
-		_lab_transition_busy = false
-		_show_menu(false)
-		show_msg("Tog‘ yo‘li ochilmadi. Qayta urinib ko‘ring.", 5.0)
-		push_error("Mountain road failed to load")
-		return
-	var m := MountainRoad.new()
-	m.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(m)
-	m.setup(self)
-	cover.set_stage("Quyosh botmoqda", 0.9)
-	await tree.process_frame
-	mountain = m
-	m.enter(car == null)
-	_prev_speed = 0.0
-	# the picture is made once in every direction behind the cover, so nothing stops the first bend
-	for k in 6:
-		cam.look_at_from_position(m.at(14.0) + Vector3.UP * 2.0, m.at(14.0) + Vector3.UP * 1.8 + Vector3.FORWARD.rotated(Vector3.UP, k * TAU / 6.0) * 10.0)
+	# two whole pictures behind the cover: the first one makes the shaders of all that is seen in it
+	for k in 3:
 		await tree.process_frame
-	cam.global_position = car.global_position - car.global_basis.z * 6.0 + Vector3.UP * 2.2
 	cover.finish()
 	_lab_transition_busy = false
-	_reset_picture_governor()
-	_gov_hold = 8.0
-	_show_menu(false)
-	show_msg("Tog‘ yo‘li. Space — qo‘l tormoz bilan driftni boshlang, gazni qo‘yib yubormang. Chegara %d km/soat" % int(MountainRoad.RADAR_KMH), 7.0)
 
 
-func _leave_mountain() -> void:
-	if mountain == null or _lab_transition_busy:
-		return
-	_cancel_entry()
-	_exit = {}
-	mountain.grade(_sharpen.material as ShaderMaterial,false)
-	mountain.leave()
-	mountain = null
-	_cam_k = 0.0
-	_gov_hold = 8.0
-	if car:
-		cam.global_position = car.global_position - car.global_basis.z * 6.0 + Vector3.UP * 2.2
-		_car_cam_yaw = car.global_rotation.y
-	_show_menu(false)
+## the player has driven (or walked) out of the city up the mountain road, or has come back down
+func on_hills(up: bool) -> void:
+	if cam:
+		cam.far = _view_far()
+	if up and not _been_up:
+		_been_up = true
+		_save_progress()
+		show_msg("Tog‘ yo‘li: driftni Space bilan boshlang, gazni qo‘yib yubormang. Yuqorida chegara %d km/soat" % int(MountainRoad.RADAR_KMH), 7.0)
+
+
+## how far the eye reaches: the mountain stands behind the city from everywhere in it
+func _view_far() -> float:
+	if mountain:
+		return MountainRoad.FAR
+	return minf(3700.0, Phone.FAR) if Phone.on() else 3700.0
 
 
 var drive_view:=0
@@ -2119,21 +2060,15 @@ func _physics_process(dt: float) -> void:
 		_prev_speed = 0.0
 	_phase = "physics: traffic"
 	var pt := Time.get_ticks_usec()
-	if mountain:
-		mountain.physics(dt)
-	elif cam and not _warming:
+	if hills and not _warming:
+		hills.physics(dt)
+	if cam and not _warming:
 		# the traffic keeps clear of police cars standing in the road as of any parked car
 		var stand: Array = cars if police.units.is_empty() else cars + police.street_cars()
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, stand)
 		pt = _pt("traffic", pt)
 		buses.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z)
 		pt = _pt("buses", pt)
-		if ring_traffic:
-			ring_traffic.step(dt, car.global_position if car else hero.global_position, car)
-		if mtn_traffic:
-			mtn_traffic.focus_body = hero
-			mtn_traffic.step(dt, car.global_position if car else hero.global_position, car)
-		pt = _pt("ring+mountain", pt)
 	_phase = "physics: police"
 	if not _warming:
 		police.step(dt)
@@ -2313,8 +2248,7 @@ func _process(dt: float) -> void:
 		hud_car_hp.modulate = Color(1, 1, 1) if hp > 60 else (Color(1.0, 0.8, 0.35) if hp > 30 else Color(1.0, 0.45, 0.4))
 		var ait := Time.get_ticks_usec()
 		arsenal.tick(dt, false)
-		if mountain == null:
-			interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
+		interiors.tick(dt, car.global_position, Vector3.ZERO, Vector3.ZERO)
 		_pt("arsenal+interiors", ait)
 		hud_ammo.text = ""
 		hud_cross.visible = false
@@ -2324,8 +2258,7 @@ func _process(dt: float) -> void:
 		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
 		var ait := Time.get_ticks_usec()
 		arsenal.tick(dt, not menu.visible and not arsenal.stowed)
-		if mountain == null:
-			interiors.tick(dt, hero.global_position, arsenal.aim_from, arsenal.aim_dir if arsenal.aiming and arsenal.kind != 0 else Vector3.ZERO)
+		interiors.tick(dt, hero.global_position, arsenal.aim_from, arsenal.aim_dir if arsenal.aiming and arsenal.kind != 0 else Vector3.ZERO)
 		_pt("arsenal+interiors", ait)
 		hero.aim_lock = arsenal.aiming
 		_aim_k = move_toward(_aim_k, 1.0 if arsenal.aiming else 0.0, dt * 5.0)
@@ -2424,14 +2357,12 @@ func _process(dt: float) -> void:
 			_contact.basis = Basis.looking_at(facing.slide(up).normalized(), up)
 			_contact.position = up * 0.027
 	var _t_daynight := Time.get_ticks_usec()
-	if mountain:
-		mountain.draw(dt)
-	else:
-		daynight.step(dt)
+	if hills:
+		hills.draw(dt)
+	daynight.step(dt)
 	_pt("daynight", _t_daynight)
 	var _t_weather := Time.get_ticks_usec()
-	if mountain == null:
-		weather.step(dt)
+	weather.step(dt)
 	_pt("weather", _t_weather)
 	if photo_lens==0 and _sharpen:
 		var grade:=_sharpen.material as ShaderMaterial
@@ -2439,10 +2370,6 @@ func _process(dt: float) -> void:
 		grade.set_shader_parameter("rain",weather.wet)
 		grade.set_shader_parameter("moving",smoothstep(12.0,46.0,car.linear_velocity.length()) if car else 0.0)
 		grade.set_shader_parameter("soft_lights",quality>=1)
-		if mountain:
-			grade.set_shader_parameter("dusk",0.0)
-			grade.set_shader_parameter("rain",0.0)
-			mountain.grade(grade,true)
 	var _t_sound := Time.get_ticks_usec()
 	sound.step(dt)
 	if car_probe:
@@ -2453,9 +2380,8 @@ func _process(dt: float) -> void:
 	radio.step(dt, car != null)
 	voices.step(dt)
 	hud_clock.text = daynight.clock_text() if time_mode == 0 else ""
-	if mountain == null:
-		missions.tick(dt)
-	var mt := missions.hud_text() if mountain == null else ""
+	missions.tick(dt)
+	var mt := missions.hud_text()
 	_p_mission.visible = mt != ""
 	if mt != "":
 		var nl := mt.find("\n")
@@ -2486,16 +2412,6 @@ func show_msg(t: String, secs := 5.0) -> void:
 
 ## tests: stand at a local point of an enterable building, looking into it (along its -Z)
 ## a close look at one of the bank's alarm beacons, on or off, from an offset (in the bank's own axes)
-
-## v61: stand on the ring road `back` points before billboard j and look up at it
-func _view_billboard(j: int, back: int, pitch: float) -> void:
-	var bb: Array = city.relief.billboards[j]
-	var rg: PackedVector3Array = city.relief.ring
-	var i0: int = (int(bb[1]) - back + rg.size()) % rg.size()
-	var p: Vector3 = rg[i0] + Vector3(0, 0.2, 0)
-	var to: Vector3 = (bb[0] as Vector3) - p
-	_view_at(p, atan2(-to.x, -to.z), pitch)
-
 
 ## v61: stand on the pavement by the bus stop nearest the start and look along the shopfronts behind it
 func _view_shopfront(side: float, out: float, ahead: float) -> void:
@@ -2611,10 +2527,6 @@ func _respawn(caption: String) -> void:
 			_stand_up()
 			hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 			hero.visible = true
-	if mountain:
-		mountain.grade(_sharpen.material as ShaderMaterial,false)
-		mountain.leave()
-		mountain = null
 	police.reset()
 	interiors.drop_bag()
 	missions.on_respawn()
@@ -2825,22 +2737,15 @@ func _hud() -> void:
 	var resume := Button.new()
 	resume.text = "Davom etish"
 	resume.pressed.connect(func(): _show_menu(false))
-	var actions := HBoxContainer.new()
-	box.add_child(actions)
-	resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(resume)
-	mtn_button = Button.new()
-	mtn_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mtn_button.pressed.connect(func():
-		if mountain:
-			_leave_mountain()
-		else:
-			_go_mountain())
-	actions.add_child(mtn_button)
-	var lab_tip := Label.new()
-	lab_tip.text = "AVTOPOLIGON · shimoliy chekka"
-	lab_tip.add_theme_color_override("font_color", Color("ffc25e"))
-	box.add_child(lab_tip)
+	box.add_child(resume)
+	# v125: the test ground, as a picture one cannot miss
+	var places := HBoxContainer.new()
+	places.add_theme_constant_override("separation", 10)
+	box.add_child(places)
+	_lab_card = _place_card(places, "res://ui/avtopoligon_loading.png")
+	_lab_card.pressed.connect(func():
+		_show_menu(false)
+		_open_lab_gate())
 	var ql := Label.new()
 	ql.name = "QL"
 	box.add_child(ql)
@@ -2967,7 +2872,9 @@ func _hud() -> void:
 		_save_settings())
 	box.add_child(fs)
 	var cr := Label.new()   # CC-BY 4.0 asks for this credit
-	cr.text = "Motor ovozlari: CryHam, Stunt Rally 3 (engine-sim), CC-BY 4.0"
+	cr.text = "Motor ovozlari: CryHam, Stunt Rally 3 (engine-sim), CC-BY 4.0\n" \
+		+ "Xarita: © OpenStreetMap mualliflari, ODbL\n" \
+		+ "Registon, Go'ri Amir, Bibixonim, Amir Temur haykali: Global Digital Heritage va GDH-Afrika, CC-BY-NC 4.0"
 	cr.add_theme_font_size_override("font_size", 12)
 	cr.modulate = Color(1, 1, 1, 0.6)
 	cr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2981,9 +2888,54 @@ func _hud() -> void:
 	_refresh_menu()
 
 
+## a picture with a name on it, to be pressed
+func _place_card(into: Control, picture: String) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(230, 118)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.clip_contents = true
+	into.add_child(b)
+	var face := TextureRect.new()
+	face.texture = load(picture)
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(face)
+	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 3)
+	var fade := Gradient.new()
+	fade.colors = PackedColorArray([Color(0.02, 0.03, 0.05, 0.0), Color(0.02, 0.03, 0.05, 0.86)])
+	var shade := GradientTexture2D.new()
+	shade.gradient = fade
+	shade.fill_from = Vector2(0, 0.25)
+	shade.fill_to = Vector2(0, 0.8)
+	var dark := TextureRect.new()
+	dark.texture = shade
+	dark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(dark)
+	dark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 3)
+	var words := VBoxContainer.new()
+	words.add_theme_constant_override("separation", -2)
+	words.alignment = BoxContainer.ALIGNMENT_END
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(words)
+	words.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
+	for row in [["title", 20, Color("ffd98a")], ["line", 13, Color(0.92, 0.94, 0.96)]]:
+		var l := Label.new()
+		l.add_theme_font_size_override("font_size", row[1])
+		l.add_theme_color_override("font_color", row[2])
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		words.add_child(l)
+		b.set_meta(row[0], l)
+	b.mouse_entered.connect(func(): face.modulate = Color(1.25, 1.25, 1.25))
+	b.mouse_exited.connect(func(): face.modulate = Color.WHITE)
+	return b
+
+
 func _refresh_menu() -> void:
-	if mtn_button:
-		mtn_button.text = "Shaharga qaytish" if mountain else "Tog‘ yo‘liga chiqish"
+	if _lab_card:
+		(_lab_card.get_meta("title") as Label).text = "AVTOPOLIGON"
+		(_lab_card.get_meta("line") as Label).text = "Krash test  ·  xaritada T"
 	var row := menu.find_child("Q", true, false)
 	if row:
 		for i in row.get_child_count():
@@ -3142,7 +3094,7 @@ func _selftest() -> void:
 				vs += t.speed
 				if t.stuck > 4.0:
 					st += 1
-			print("SELFTEST t=", k / 60, "s avg_speed=", snappedf(vs / maxf(traffic.cars.size(), 1), 0.1), " stuck>4s=", st, " lights ", traffic.light_for(0), traffic.light_for(1))
+			print("SELFTEST t=", k / 60, "s avg_speed=", snappedf(vs / maxf(traffic.cars.size(), 1), 0.1), " stuck>4s=", st, " lights=", _lights_seen())
 	var moved := 0
 	var dist := 0.0
 	for t in traffic.cars:
@@ -3156,7 +3108,7 @@ func _selftest() -> void:
 		if t.speed < 0.3:
 			stopped += 1
 	print("SELFTEST traffic cars=", traffic.cars.size(), " moved=", moved, "/", snap.size(), " avg_m=", snappedf(dist / maxf(snap.size(), 1), 0.1),
-		" stopped_now=", stopped, " lights x=", traffic.light_for(0), " z=", traffic.light_for(1),
+		" stopped_now=", stopped, " lights=", _lights_seen(),
 		" peds=", traffic.peds.size(), " ped_states=", states)
 	var tc: TrafficCar = traffic.cars[0] if traffic.cars.size() > 0 else null
 	if tc:
@@ -3218,6 +3170,7 @@ func _selftest() -> void:
 	for i in 240:
 		await tree.physics_frame
 	var c1 := car.global_position
+	print("SELFTEST drove from ", c0.snappedf(0.1), " to ", c1.snappedf(0.1), " touching=", car.get_colliding_bodies().map(func(b): return "%s/%s %s" % [b.get_parent().name, b.name, (b as Node3D).get_class()]))
 	print("SELFTEST drove ", snappedf(c0.distance_to(c1), 0.1), " m, along fwd=", snappedf((c1 - c0).dot(fwd), 0.1),
 		" speed=", int(car.speed_kmh()), " km/h, up=", snappedf(car.global_transform.basis.y.y, 0.01), " y=", snappedf(c1.y, 0.01))
 	Input.action_press("move_left")
@@ -3260,7 +3213,7 @@ func _selftest() -> void:
 		if target == null or pd.position.distance_to(hero.global_position) < target.position.distance_to(hero.global_position):
 			target = pd
 	if target:
-		hero.global_position = Ped.ring_pos(target.bx, target.bz, target.p - target.dir * 9.0) + Vector3(0, 0.1, 0)
+		hero.global_position = target.spot(target.p - target.dir * 9.0) + Vector3(0, 0.1, 0)
 		hero.reset_physics_interpolation()
 		arsenal.select(1)
 		arsenal.force_aim = true
@@ -3295,216 +3248,75 @@ func _hilltest() -> void:
 	var tree := get_tree()
 	for i in 30:
 		await tree.process_frame
-	# [start, heading]: up and over the hill on avenue 3, across town along a z street, down to the edge on avenue 9
-	var runs := [[Vector3(City.gl(3) + 3.0, 0.0, -100.0), Vector3(0, 0, -1)],
-		[Vector3(-500.0, 0.0, City.gl(10) + 3.0), Vector3(1, 0, 0)],
-		[Vector3(City.gl(9) + 3.0, 0.0, 120.0), Vector3(0, 0, 1)]]
+	# across the city along its own streets
+	var runs := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var net := City.roads
+	while runs.size() < 5:
+		var a := rng.randi() % net.edges.size()
+		var b := rng.randi() % net.edges.size()
+		if net.edges[a].main and net.edges[b].main and net.edges[a].length > 60.0 and net.at(a, 0.0).distance_to(net.at(b, 0.0)) > 500.0:
+			runs.append([net.at3(a, 20.0, net.edges[a].lanes[0]), net.at3(b, 20.0, net.edges[b].lanes[0])])
 	for r in runs:
 		var c := Car.create("dacia_duster_2010")
 		add_child(c)
 		c.tune = OS.get_environment("HILL_TUNE").to_int()
-		var p: Vector3 = City.lift(r[0]) + Vector3(0, 0.7, 0)
-		var d: Vector3 = r[1]
-		c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), p)
+		var ways := City.roads.route(r[0], r[1])
+		if ways.is_empty():
+			print("HILLTEST no way from ", r[0])
+			continue
+		var line := Array(City.roads.line(ways, 3.0)).map(func(p: Vector3) -> Vector3: return City.lift(p))
+		var d: Vector3 = (line[1] - line[0]).normalized()
+		c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), line[0] + Vector3(0, 0.7, 0))
 		c.reset_physics_interpolation()
 		var min_up := 1.0
 		var max_off := 0.0
 		var max_kmh := 0.0
 		var dist := 0.0
+		var back := 0
+		var backs := 0
+		var slow := 0
+		var off_at := Vector3.ZERO
 		var last := c.global_position
-		for i in 900:
+		var n := 1
+		for i in 90 * Engine.physics_ticks_per_second:
 			await tree.physics_frame
 			var g := c.global_position
-			if absf(g.x) > 535.0 or absf(g.z) > 535.0:
+			while n < line.size() - 1 and Vector2(line[n].x - g.x, line[n].z - g.z).length() < 3.5 + c.linear_velocity.length() * 0.35:
+				n += 1
+			if n >= line.size() - 1:
 				break
-			# keep it on its line
-			var side := (g - p) - d * (g - p).dot(d)
-			side.y = 0.0
-			var steer := clampf(side.dot(d.cross(Vector3.UP)) * 0.15, -0.4, 0.4)
-			c.drive(1.0 / 60.0, 1.0, steer, false)
+			var to: Vector3 = c.global_transform.basis.inverse() * ((line[n] as Vector3) - g)
+			var turn_ := atan2(to.x, to.z)
+			# slow down for the bend ahead, and back off for a second after nosing into something, as a driver would
+			var far: Vector3 = c.global_transform.basis.inverse() * ((line[mini(n + 5, line.size() - 1)] as Vector3) - g)
+			var bend := maxf(absf(turn_), absf(atan2(far.x, far.z)) * 0.8)
+			if slow > 90:
+				back = int(1.6 * Engine.physics_ticks_per_second)
+				backs += 1
+				slow = 0
+			back -= 1
+			if back > 0:
+				c.drive(1.0 / Engine.physics_ticks_per_second, -1.0, clampf(-turn_ * 1.6, -1.0, 1.0), false)
+			else:
+				c.drive(1.0 / Engine.physics_ticks_per_second, 1.0 if c.linear_velocity.length() < lerpf(15.0, 4.0, clampf(bend * 1.5, 0.0, 1.0)) else -0.3, clampf(turn_ * 1.6, -1.0, 1.0), false)
 			min_up = minf(min_up, c.global_transform.basis.y.y)
-			max_off = maxf(max_off, absf(g.y - City.rise(g)))
+			if absf(g.y - City.rise(g)) > max_off:
+				max_off = absf(g.y - City.rise(g))
+				off_at = g
 			max_kmh = maxf(max_kmh, c.linear_velocity.length() * 3.6)
 			dist += Vector2(g.x - last.x, g.z - last.z).length()
 			last = g
-			if i % 60 == 0 and OS.get_environment("HILL_DEBUG") != "":
-				print("  t=", i / 60, " at=", g.snapped(Vector3.ONE * 0.1), " kmh=", int(c.linear_velocity.length() * 3.6), " up=", snappedf(c.global_transform.basis.y.y, 0.01))
-		print("HILLTEST from=", r[0].snapped(Vector3.ONE), " dist=", int(dist), " max_kmh=", int(max_kmh), " min_up=", snappedf(min_up, 0.01),
+			slow = slow + 1 if c.linear_velocity.length() < 0.6 and i > 120 and back < -90 else 0
+			if backs > 6:
+				print("HILLTEST stuck at ", g.snappedf(0.1), " touching ", c.get_colliding_bodies().map(func(b): return "%s %s" % [b.name, (b as Node3D).global_position.snappedf(0.1)]), " next point ", line[n].snappedf(0.1), " furthest off the ground at ", off_at.snappedf(0.1))
+				break
+		print("HILLTEST from=", (r[0] as Vector3).snapped(Vector3.ONE), " dist=", int(dist), " of ", line.size() * 3, " max_kmh=", int(max_kmh), " min_up=", snappedf(min_up, 0.01), " backed off=", backs,
 			" max_height_off=", snappedf(max_off, 0.01), " end_y=", snappedf(c.global_position.y, 0.1), " ground=", snappedf(City.rise(c.global_position), 0.1))
 		c.queue_free()
 		await tree.process_frame
 	get_tree().quit()
-
-
-# drives a car up a ramp and once round the ring road, steering along it (godot -- --ringtest)
-func _ringtest() -> void:
-	var tree := get_tree()
-	for i in 30:
-		await tree.process_frame
-	var rel: Relief = city.relief
-	var c := Car.create("dacia_duster_2010")
-	add_child(c)
-	# up the east ramp at the end of avenue 6
-	c.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), City.lift(Vector3(525.0, 0.7, 3.0)))
-	c.reset_physics_interpolation()
-	var max_y := 0.0
-	for i in 1500:
-		await tree.physics_frame
-		if c.global_position.x > 640.0:
-			break
-		c.drive(1.0 / 60.0, 1.0, 0.0, false)
-		max_y = maxf(max_y, c.global_position.y)
-	print("RINGTEST ramp max_y=", snappedf(max_y, 0.1), " at=", c.global_position.snapped(Vector3.ONE * 0.1), " up=", snappedf(c.global_transform.basis.y.y, 0.01))
-	# once round the ring
-	var n := rel.ring.size()
-	var p0 := rel.ring[0]
-	c.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), p0 + Vector3(0, 0.7, 4.0))
-	c.linear_velocity = Vector3.ZERO
-	c.angular_velocity = Vector3.ZERO
-	c.reset_physics_interpolation()
-	var idx := 0
-	var travelled := 0
-	var min_up := 1.0
-	var max_dy := 0.0
-	var slow := 0
-	var max_kmh := 0.0
-	for f in 60 * 240:
-		await tree.physics_frame
-		var pos := c.global_position
-		# nearest ring sample, searched a little ahead of the last
-		var best := idx
-		var bd := 1e9
-		for k in 30:
-			var j := (idx + k) % n
-			var d := Vector2(rel.ring[j].x - pos.x, rel.ring[j].z - pos.z).length()
-			if d < bd:
-				bd = d
-				best = j
-		travelled += (best - idx + n) % n
-		idx = best
-		var tgt := rel.ring[(idx + 6) % n] + (rel.ring[(idx + 7) % n] - rel.ring[(idx + 5) % n]).cross(Vector3.UP).normalized() * 3.0
-		var loc := c.global_transform.affine_inverse() * tgt
-		var kmh := c.speed_kmh()
-		max_kmh = maxf(max_kmh, kmh)
-		var t0 := (rel.ring[(idx + 2) % n] - rel.ring[idx]).normalized()
-		var t1 := (rel.ring[(idx + 22) % n] - rel.ring[(idx + 20) % n]).normalized()
-		var vmax := 95.0 if t0.dot(t1) > 0.97 else 60.0
-		c.drive(1.0 / 60.0, 0.85 if kmh < vmax else (-0.6 if kmh > vmax + 10.0 else 0.0), clampf(loc.x / maxf(loc.z, 4.0) * 2.5, -1.0, 1.0), false)
-		min_up = minf(min_up, c.global_transform.basis.y.y)
-		max_dy = maxf(max_dy, absf(pos.y - rel.ring[idx].y))
-		if kmh < 8.0 and f > 120:
-			slow += 1
-		if f % 1800 == 0:
-			print("RL ", f, " pos=", pos.snapped(Vector3.ONE * 0.1), " idx=", idx, " kmh=", int(kmh), " ring_y=", snappedf(rel.ring[idx].y, 0.1), " up=", snappedf(c.global_transform.basis.y.y, 0.01))
-		if travelled >= n:
-			break
-	print("RINGTEST loop travelled=", travelled, "/", n, " min_up=", snappedf(min_up, 0.01), " max_dy=", snappedf(max_dy, 0.01),
-		" slow_frames=", slow, " max_kmh=", int(max_kmh), " off_line=", snappedf(Vector2(c.global_position.x - rel.ring[idx].x, c.global_position.z - rel.ring[idx].z).length(), 0.1))
-	# the mountain road: from the ring junction up to the lookout
-	var m := rel.mtn
-	if m.size() > 10:
-		var dir0 := (m[3] - m[0])
-		dir0.y = 0.0
-		c.global_transform = Transform3D(Basis.looking_at(-dir0.normalized(), Vector3.UP), m[0] + Vector3(0, 0.7, 0) - dir0.normalized() * 14.0 + dir0.normalized().cross(Vector3.UP) * 2.5)
-		c.linear_velocity = Vector3.ZERO
-		c.angular_velocity = Vector3.ZERO
-		c.reset_physics_interpolation()
-		var mi := 0
-		var mslow := 0
-		var mmin_up := 1.0
-		var mmax_dy := 0.0
-		for f in 60 * 150:
-			await tree.physics_frame
-			var pos := c.global_position
-			var best := mi
-			var bd := 1e9
-			for k in 25:
-				var j := mini(mi + k, m.size() - 1)
-				var d := Vector2(m[j].x - pos.x, m[j].z - pos.z).length()
-				if d < bd:
-					bd = d
-					best = j
-			mi = best
-			if mi >= m.size() - 3:
-				break
-			var a := m[mini(mi + 5, m.size() - 1)]
-			var tg := a + (m[mini(mi + 6, m.size() - 1)] - m[mini(mi + 4, m.size() - 1)]).cross(Vector3.UP).normalized() * 2.5
-			var loc := c.global_transform.affine_inverse() * tg
-			var kmh := c.speed_kmh()
-			var t0 := (m[mini(mi + 2, m.size() - 1)] - m[mi]).normalized()
-			var t1 := (m[mini(mi + 16, m.size() - 1)] - m[mini(mi + 14, m.size() - 1)]).normalized()
-			var vmax := 70.0 if t0.dot(t1) > 0.95 else 42.0
-			c.drive(1.0 / 60.0, 0.9 if kmh < vmax else (-0.6 if kmh > vmax + 8.0 else 0.0), clampf(loc.x / maxf(loc.z, 4.0) * 2.5, -1.0, 1.0), false)
-			mmin_up = minf(mmin_up, c.global_transform.basis.y.y)
-			mmax_dy = maxf(mmax_dy, absf(pos.y - m[mi].y))
-			if kmh < 5.0 and f > 180:
-				mslow += 1
-				if mslow % 600 == 1:
-					print("RT slow at mi=", mi, " pos=", pos.snapped(Vector3.ONE * 0.1), " road_y=", snappedf(m[mi].y, 0.1), " fwd=", (-c.global_transform.basis.z).snapped(Vector3.ONE * 0.01))
-		print("RINGTEST mountain reached=", mi, "/", m.size() - 1, " y=", snappedf(c.global_position.y, 0.1), " top=", snappedf(m[m.size() - 1].y, 0.1),
-			" min_up=", snappedf(mmin_up, 0.01), " max_dy=", snappedf(mmax_dy, 0.01), " slow_frames=", mslow)
-	# ring traffic: stand by the ring for a while, then check the cars keep to the road and to their gaps
-	c.queue_free()
-	if ring_traffic:
-		var spot := rel.ring[n / 2] + Vector3(0, 0.5, 0)
-		var min_gap := 1e9
-		var max_off := 0.0
-		var shown := 0
-		for f in 60 * 30:
-			hero.global_position = spot
-			await tree.physics_frame
-			if f % 30 != 0:
-				continue
-			shown = 0
-			var vis: Array = []
-			for it in ring_traffic.items:
-				var t: TrafficCar = it.car
-				if is_instance_valid(t) and t.visible:
-					shown += 1
-					vis.append(it)
-					var sm: Array = ring_traffic._sample(it.s)
-					max_off = maxf(max_off, absf(t.global_position.y - (sm[0] as Vector3).y))
-			for a in vis:
-				for b in vis:
-					if a != b and a.lane == b.lane and a.dir == b.dir:
-						min_gap = minf(min_gap, absf(wrapf(a.s - b.s, -ring_traffic.total / 2.0, ring_traffic.total / 2.0)))
-		print("RINGTEST traffic shown=", shown, "/", ring_traffic.items.size(), " min_same_lane_gap=", snappedf(min_gap, 0.1), " max_height_off=", snappedf(max_off, 0.01))
-	if mtn_traffic:
-		var mspot := rel.mtn[rel.mtn.size() / 2] + Vector3(0, 0.5, 0)
-		var mgap := 1e9
-		var moff := 0.0
-		var mshown := 0
-		var seen_max := 0
-		for f in 60 * 40:
-			hero.global_position = mspot
-			await tree.physics_frame
-			if f % 30 != 0:
-				continue
-			mshown = 0
-			var mv: Array = []
-			for it in mtn_traffic.items:
-				var t: TrafficCar = it.car
-				if is_instance_valid(t) and t.visible:
-					mshown += 1
-					mv.append(it)
-					var sm: Array = mtn_traffic._sample(it.s)
-					moff = maxf(moff, absf(t.global_position.y - (sm[0] as Vector3).y))
-			seen_max = maxi(seen_max, mshown)
-			for a2 in mv:
-				for b2 in mv:
-					if a2 != b2:
-						mgap = minf(mgap, absf(wrapf(a2.s - b2.s, -mtn_traffic.total / 2.0, mtn_traffic.total / 2.0)))
-		print("RINGTEST mtn_traffic seen_max=", seen_max, "/", mtn_traffic.items.size(), " total=", snappedf(mtn_traffic.total, 1.0), " min_gap=", snappedf(mgap, 0.1), " max_height_off=", snappedf(moff, 0.01))
-	tree.quit()
-
-
-## from the ravine's floor beside the mountain road's bridge, looking up at it
-func _view_ravine() -> void:
-	var rel: Relief = city.relief
-	var c: Vector2 = rel._rv_a + rel._rv_d * 90.0
-	var y := rel.height(c.x, c.y)
-	var to := Vector3(rel._rv_a.x - c.x, 0, rel._rv_a.y - c.y)
-	_view_at(Vector3(c.x, y + 0.2, c.y), atan2(-to.x, -to.z), -0.3)
 
 
 # screenshots for checking the look (godot -- --shots=<dir>)
@@ -3514,9 +3326,27 @@ func _shots(dir: String) -> void:
 		await tree.process_frame
 	var views := [["street", func(): cam_yaw = 2.6; cam_pitch = -0.1], ["tops", func(): pass], ["spot", func(): pass],
 		["corner", func():
-			hero.global_position = City.lift(Vector3(11.0, 0.18, 24.0))
+			hero.global_position = city.spawn_point
 			hero.reset_physics_interpolation()
 			cam_yaw = 0.0; cam_pitch = 0.12],
+		["haykal", func(): _look_from(Vector3(-46.0, 0, 306.0), Vector3(-94.0, 7.0, 281.0))],
+		["bulvar", func(): _look_from(city.spawn_point, city.spawn_point + Vector3(sin(city.spawn_yaw), 0.1, cos(city.spawn_yaw)) * 40.0)],
+		["registon", func(): _look_from(Vector3(836.0, 0, -205.0), Vector3(839.0, 12.0, -262.0))],
+		["gori_amir", func(): _look_from(Vector3(263.0, 0, 535.0), Vector3(263.0, 12.0, 485.0))],
+		["bibixonim", func(): _look_from(Vector3(1104.0, 0, -842.0), Vector3(1152.0, 14.0, -851.0))],
+		["svetofor", func():
+			var at := _street(city.spawn_point, 60.0)
+			_look_from(at.origin + at.basis.z * 30.0, at.origin + at.basis.z * 70.0 + Vector3(0, 3.0, 0))],
+		["tog_shahardan", func(): _hill_view(hills.climb, -1.0, -150.0, 1.9, 60.0)],
+		["tog_boshi", func(): _hill_view(hills.climb, 2.0, -1.0, 1.9, 60.0)],
+		["tog_qiyalik", func(): _hill_view(hills.climb, 330.0, 1.0, 1.9, 40.0)],
+		["tog_tutash", func(): _hill_view(hills.climb, 715.0, 1.0, 1.9, 40.0)],
+		["tog_halqa", func(): _hill_view(hills.loop, 60.0, 1.0, 1.9, 40.0)],
+		["tog_shahar", func(): _hill_view(hills.climb, 640.0, -1.0, 1.9, 60.0)],
+		["poligon", func(): _look_from(crash_gate.to_global(Vector3(2.0, 0, 30.0)), crash_gate.to_global(Vector3(0, 3.5, 0)))],
+		["avtosalon", func(): _view_lot("dealer", Vector3(6.0, 0.0, 26.0), 3.0)],
+		["dokon_tashqi", func(): _view_lot("shop", Vector3(5.0, 0.0, 22.0), 2.5)],
+		["zapravka", func(): _view_lot("gas", Vector3(8.0, 0.0, 24.0), 3.0)],
 		["stop", func():
 			var best: Transform3D = city.bus_stops[0]
 			for b in city.bus_stops:
@@ -3528,66 +3358,10 @@ func _shots(dir: String) -> void:
 			cam_yaw = atan2(-to.x, -to.z); cam_pitch = -0.05],
 		["vitrina", func(): _view_shopfront(5.5, 1.2, 9.0)],
 		["vitrina_yon", func(): _view_shopfront(2.0, 0.8, 12.0)],
-		["svetofor", func():
-			hero.global_position = City.lift(Vector3(12.0, 0.18, 16.0))
-			hero.reset_physics_interpolation()
-			cam_yaw = 0.15; cam_pitch = 0.22],
 		["sky", func():
-			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0))
+			hero.global_position = city.spawn_point
 			hero.reset_physics_interpolation()
 			cam_yaw = 1.0; cam_pitch = -0.7],
-		["landmark", func(): _view_landmark(1, 45.0)],
-		["mosque", func(): _view_landmark(0, 45.0)],
-		["boulevard", func():
-			hero.global_position = City.lift(Vector3(City.gl(3) + City.RH + 1.0, 0.18, City.gl(6) + 60.0))
-			hero.reset_physics_interpolation()
-			cam_yaw = 0.25; cam_pitch = -0.05],
-		["ring", func(): _view_at(Vector3(360.0, Relief.ring_y(Vector2(360.0, -650.0)) + 0.2, -646.0), -PI / 2.0, -0.04)],
-		["bridge", func(): _view_at(Vector3(572.0, 0.2, -470.0), atan2(-28.0, 150.0), 0.12)],
-		["ramp", func(): _view_at(Vector3(525.0, 0.2, 3.0), -PI / 2.0, 0.0)],
-		["billboard", func():
-			var bb: Array = city.relief.billboards[1]
-			var rg: PackedVector3Array = city.relief.ring
-			var i0: int = (int(bb[1]) - 12 + rg.size()) % rg.size()
-			var p: Vector3 = rg[i0] + Vector3(0, 0.2, 0)
-			var to: Vector3 = (bb[0] as Vector3) - p
-			_view_at(p, atan2(-to.x, -to.z), -0.12)],
-		["reklama", func(): _view_billboard(0, 6, 0.1)],
-		["reklama_motors", func(): _view_billboard(3, 5, 0.12)],
-		["reklama_osh", func(): _view_billboard(4, 9, 0.04)],
-		["tower", func():
-			var e: Vector3 = city.relief.mtn[city.relief.mtn.size() - 1]
-			var p := e + Vector3(10.0, 0.2, 14.0)
-			var to := e + Vector3(-58.0, 0.0, -34.0) - p
-			_view_at(p, atan2(-to.x, -to.z), -0.32)],
-		["flag", func():
-			var e: Vector3 = city.relief.mtn[city.relief.mtn.size() - 1]
-			var p := e + Vector3(9.0, 0.2, -12.0)
-			var to := e + Vector3(1.0, 10.0, -23.0) - p
-			_view_at(p, atan2(-to.x, -to.z), -0.2)],
-		["benches", func():
-			var e: Vector3 = city.relief.mtn[city.relief.mtn.size() - 1]
-			var p := e + Vector3(-9.0, 0.2, 6.0)
-			var to := e + Vector3(0.0, 0.0, 22.0) - p
-			_view_at(p, atan2(-to.x, -to.z), 0.15)],
-		["panorama", func(): _view_at(Vector3(612.0, Relief.ring_y(Vector2(615.0, 615.0)) + 0.2, 612.0), atan2(1.0, 1.25), 0.0)],
-		["sign", func(): _view_at(Vector3(4.0, Relief.ring_y(Vector2(0.0, -650.0)) + 0.2, -640.0), 0.0, 0.1)],
-		["avenue", func(): _view_at(Vector3(3.0, 0.2, -380.0), 0.0, 0.06)],
-		["jobs", func(): _view_at(Vector3(10.5, 0.2, 30.0), PI + 0.45, -0.06)],
-		["hill", func(): _view_at(Vector3(City.gl(3) + 5.0, 0.2, -120.0), 0.0, 0.03)],
-		["hillside", func(): _view_at(Vector3(City.gl(9) + 5.0, 0.2, City.gl(10) + 30.0), 0.0, -0.04)],
-		["osma", func(): _view_at(Vector3(554.0, city.relief.susp_deck_at(554.0, 0.0) + 0.3, 2.5), -PI / 2.0, 0.12)],
-		["qayiq", func(): _view_at(Vector3(572.0, city.relief.ground_at(572.0, -62.0) + 0.3, -62.0), atan2(-32.0, 38.0), -0.16)],
-		["avtosalon", func(): _view_at(City.lift(Vector3(47.0, City.SIDEWALK_H, -10.0)) + Vector3(0, 0.3, 0), atan2(21.0, 18.0), 0.1)],
-		["osma_yon", func(): _view_at(Vector3(566.0, city.relief.ground_at(566.0, 78.0) + 0.3, 78.0), atan2(-34.0, 78.0), 0.16)],
-		["cafe", func():
-			var best: Array = city.cafes[0]
-			for c in city.cafes:
-				if (c[0] as Vector3).length() < (best[0] as Vector3).length():
-					best = c
-			var p: Vector3 = best[0] + (best[1] as Vector3) * 7.5 + (best[2] as Vector3) * 2.6
-			var to: Vector3 = (best[0] as Vector3) + (best[1] as Vector3) * 1.3 - p
-			_view_at(p, atan2(-to.x, -to.z) + 0.35, -0.12)],
 		["wreck", func():
 			var wc: Car = cars[0]
 			for k in 3:
@@ -3595,11 +3369,6 @@ func _shots(dir: String) -> void:
 			var at := wc.global_transform * Vector3(-wc.half_width - 3.5, 0.0, wc.length * 1.1)
 			var to := wc.global_position - at
 			_view_at(Vector3(at.x, wc.global_position.y + 0.2, at.z), atan2(-to.x, -to.z), -0.08)],
-		["rampsign", func(): _view_at(Vector3(530.0, 0.2, 6.0), -PI / 2.0, 0.05)],
-		["mtnroad", func(): _view_at(city.relief.mtn[40] + Vector3(0, 0.2, 0), atan2(-(city.relief.mtn[48] - city.relief.mtn[40]).x, -(city.relief.mtn[48] - city.relief.mtn[40]).z), 0.02)],
-		["ravine", func(): _view_ravine()],
-		["lookout", func(): _view_at(city.relief.mtn[city.relief.mtn.size() - 1] + Vector3(0, 0.2, 21.0), PI, 0.2)],
-		["hills", func(): _view_at(Vector3(-646.0, Relief.ring_y(Vector2(-650.0, -380.0)) + 0.2, -380.0), PI / 2.0 + 0.4, -0.02)],
 		["bankfront", func(): _view_place("bank", Vector3(0, 0.2, 32.0), 0.05)],
 		["bank", func(): _view_place("bank", Vector3(0, 0.2, 9.5), 0.02)],
 		["bankvault", func(): _view_place("bank", Vector3(5.0, 0.2, -2.0), -0.08)],
@@ -3663,8 +3432,8 @@ func _shots(dir: String) -> void:
 		["uy_garaj_ich", func(): _view_home(Vector3(11.0, 0.2, 5.6), Vector3(0.45, 0, 1.0), 0.25)],
 		["heli", func():
 			test_cam = true
-			var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
-			p0.y = City.rise(p0) + 0.2
+			var road := _street()
+			var p0 := road.origin + Vector3(0, 0.2, 0)
 			hero.global_position = p0
 			hero.reset_physics_interpolation()
 			police.reset()
@@ -3683,16 +3452,16 @@ func _shots(dir: String) -> void:
 			cam.look_at(hp, Vector3.UP)],
 		["roadblock", func():
 			test_cam = true
-			var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
-			p0.y = City.rise(p0) + 0.2
+			var road := _street()
+			var p0 := road.origin + Vector3(0, 0.2, 0)
 			hero.global_position = p0
 			hero.reset_physics_interpolation()
 			police.reset()
 			police.cool_down = 0.0
 			police.crime(3)
-			police.try_roadblock(p0, Vector3(15, 0, 0))
-			var bp: Vector3 = police.blocks[0].pos if not police.blocks.is_empty() else p0 + Vector3(150, 0, 0)
-			cam.global_position = bp + Vector3(-13.0, 6.5, 3.0)
+			police.try_roadblock(p0, road.basis.z * 15.0)
+			var bp: Vector3 = police.blocks[0].pos if not police.blocks.is_empty() else p0 + road.basis.z * 150.0
+			cam.global_position = bp - road.basis.z * 13.0 + road.basis.x * 3.0 + Vector3(0, 6.5, 0)
 			cam.look_at(bp + Vector3(0, 0.6, 0), Vector3.UP)
 			print("SHOT roadblock at ", bp, " blocks=", police.blocks.size(), " cam=", cam.global_position)],
 		["tikan", func(): _view_spikes(26.0, 3.2, 0.0)],
@@ -3707,7 +3476,7 @@ func _shots(dir: String) -> void:
 		["kiyim_tashqi", func(): _view_place("clothes", Vector3(4.0, 0.2, 15.0), 0.06)],
 		["kafe_tashqi", func(): _view_place("cafe", Vector3(5.0, 0.2, 15.0), 0.06)],
 		["pistol", func():
-			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0))
+			hero.global_position = city.spawn_point
 			hero.reset_physics_interpolation()
 			cam_yaw = 2.6; cam_pitch = -0.05
 			arsenal.select(1); arsenal.force_aim = true],
@@ -3716,7 +3485,7 @@ func _shots(dir: String) -> void:
 			arsenal.select(2); arsenal.force_fire = true],
 		["aklevel", func():
 			test_cam = false
-			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0)) + Vector3(0, 0.2, 0)
+			hero.global_position = city.spawn_point + Vector3(0, 0.2, 0)
 			hero.reset_physics_interpolation()
 			arsenal.force_fire = false
 			arsenal.select(2); arsenal.force_aim = true
@@ -3797,7 +3566,7 @@ func _shots(dir: String) -> void:
 			test_cam = true
 			var c: Car = null
 			for pc in cars:
-				if pc != car and pc.freeze and (c == null or pc.global_position.distance_to(Vector3(11, 0, 30)) < c.global_position.distance_to(Vector3(11, 0, 30))):
+				if pc != car and pc.freeze and (c == null or pc.global_position.distance_to(city.spawn_point) < c.global_position.distance_to(city.spawn_point)):
 					c = pc
 			var side := c.global_transform.basis.x
 			cam.global_position = c.global_position + side * 4.2 + c.global_transform.basis.z * 0.6 + Vector3(0, 0.55, 0)
@@ -3806,7 +3575,7 @@ func _shots(dir: String) -> void:
 			test_cam = false
 			if car:
 				_leave_car(0.0)
-			hero.global_position = City.lift(Vector3(11.0, 0.18, 24.0))
+			hero.global_position = city.spawn_point
 			hero.reset_physics_interpolation()
 			cam_yaw = 0.0; cam_pitch = 0.0
 			Input.action_press("move_fwd")
@@ -3822,30 +3591,9 @@ func _shots(dir: String) -> void:
 			hero.reset_physics_interpolation()
 			_shot_car = c
 			_begin_entry()],
-		["slope", func():
-			test_cam = false
-			if car:
-				_leave_car(0.0)
-			var best := Vector3(11, 0, 30)
-			var bs := 0.0
-			for ix in range(-30, 31):
-				for iz in range(-30, 31):
-					var p := Vector3(11.0 + ix * 4.0, 0.0, 30.0 + iz * 4.0)
-					var sl := absf(City.rise(p + Vector3(0.4, 0, 0)) - City.rise(p - Vector3(0.4, 0, 0)))
-					if sl > bs and sl < 0.35:
-						bs = sl
-						best = p
-			print("SHOT slope at ", best, " drop over 0.8 m=", snappedf(bs, 0.01))
-			hero.global_position = City.lift(best) + Vector3(0, 0.3, 0)
-			hero.reset_physics_interpolation()
-			hero.yaw = 0.0
-			cam_yaw = PI
-			test_cam = true
-			cam.global_position = City.lift(best) + Vector3(0, 0.9, 3.0)
-			cam.look_at(City.lift(best) + Vector3(0, 0.6, 0), Vector3.UP)],
 		["jump", func():
 			test_cam = false
-			hero.global_position = City.lift(Vector3(11.0, 0.18, 24.0)) + Vector3(0, 0.3, 0)
+			hero.global_position = city.spawn_point + Vector3(0, 0.3, 0)
 			hero.reset_physics_interpolation()
 			cam_yaw = 0.0; cam_pitch = 0.0],
 		["ride", func():
@@ -3869,9 +3617,14 @@ func _shots(dir: String) -> void:
 			_cancel_entry()
 			if car:
 				_leave_car(0.0)
-			hero.global_position = City.lift(Vector3(11.0, 0.18, 30.0)) + Vector3(0, 0.2, 0)
+			hero.global_position = city.spawn_point + Vector3(0, 0.2, 0)
 			hero.reset_physics_interpolation()]]
 	var only := OS.get_environment("SHOTS_ONLY").split(",", false)
+	# VIEWS="name x z tx ty tz;…": from the ground at x, z towards a point ty above the ground at tx, tz
+	for spec in OS.get_environment("VIEWS").split(";", false):
+		var w := spec.split(" ", false)
+		views.append([w[0], func(): _look_from(Vector3(float(w[1]), 0, float(w[2])), Vector3(float(w[3]), float(w[4]), float(w[5])))])
+		only.append(w[0])
 	for v in views:
 		if not only.is_empty() and not only.has(v[0]):
 			continue
@@ -3925,15 +3678,15 @@ func _shots(dir: String) -> void:
 		if v[0] == "tops":
 			# tests: the city from straight above, block by block, to find anything standing where it should not
 			test_cam = true
-			for gx in [-450.0, -270.0, -90.0, 90.0, 270.0, 450.0]:
-				for gz in [-450.0, -270.0, -90.0, 90.0, 270.0, 450.0]:
+			for gx in range(-1100, 1340, 200):
+				for gz in range(-880, 1200, 200):
 					hero.global_position = City.lift(Vector3(gx, 0.2, gz)) + Vector3(0, 0.3, 0)
 					hero.reset_physics_interpolation()
-					for j in 40:
+					for j in 20:
 						await tree.process_frame
-						cam.global_position = Vector3(gx, 170.0, gz)
-						cam.look_at(Vector3(gx, 0, gz + 0.01), Vector3.UP)
-					get_viewport().get_texture().get_image().save_jpg(dir + "/top_%d_%d.jpg" % [int(gx), int(gz)], 0.85)
+						cam.global_position = Vector3(gx, 190.0 + City.hy(gx, gz), gz)
+						cam.look_at(Vector3(gx, City.hy(gx, gz), gz + 0.01), Vector3.UP)
+					get_viewport().get_texture().get_image().save_jpg(dir + "/top_%d_%d.jpg" % [gx, gz], 0.85)
 			test_cam = false
 			continue
 		if v[0] == "talk":
@@ -3967,7 +3720,7 @@ func _shots(dir: String) -> void:
 		if v[0] == "livery":
 			# the liveries and number plates: a row of dressed cars, from the side, the front and the back
 			test_cam = true
-			var base := City.lift(Vector3(City.gl(3) - 2.6, 0.0, City.gl(3) + 14.0)) + Vector3(0, 0.3, 0)
+			var base := _street().origin + Vector3(0, 0.3, 0)
 			hero.global_position = base + Vector3(-6, 0.5, 0)
 			hero.reset_physics_interpolation()
 			for j in 150:
@@ -4002,7 +3755,7 @@ func _shots(dir: String) -> void:
 			# under the roof
 			var n := 0
 			test_cam = true
-			var at := City.lift(Vector3(City.gl(3) - 2.6, 0.0, City.gl(3) + 14.0))
+			var at := _street().origin
 			var ids := OS.get_environment("SEATS").split(",", false)
 			for id in (ids if not ids.is_empty() else PackedStringArray(CAR_IDS)):
 				var pc := Car.create(id)
@@ -4146,14 +3899,56 @@ func _view_at(p: Vector3, yaw: float, pitch: float) -> void:
 	cam_yaw = yaw; cam_pitch = pitch
 
 
-## tests: stand at an offset from one of the landmarks and look at it
-func _view_landmark(i: int, dist: float) -> void:
-	var c: Vector3 = city.landmarks[i]
-	var f: Vector3 = city.landmark_fronts[i]
-	hero.global_position = c + f * dist + f.cross(Vector3.UP) * 9.0 + Vector3(0, 0.2, 0)
-	hero.reset_physics_interpolation()
-	var to := c + Vector3(0, 8, 0) - hero.global_position
-	cam_yaw = atan2(-to.x, -to.z); cam_pitch = 0.18
+## tests: a place in the kerb-side lane of a straight street near `p` with `long` metres free ahead; +Z is the way the cars go
+func _street(p := Vector3(-20, 0, 250), long := 130.0) -> Transform3D:
+	var net := City.roads
+	var best := -1
+	var bd := 1e9
+	for k in net.edges.size():
+		var e: RoadNet.Edge = net.edges[k]
+		if e.dead or e.yard or e.length < long + 14.0 or e.rank < 2:
+			continue
+		var w := net.way(k, 0.0)
+		var bend := 0.0
+		for i in 8:
+			bend = maxf(bend, absf(w.angle_to(net.way(k, e.length * i / 7.0))))
+		if bend > 0.10:
+			continue
+		var m := net.at(k, e.length * 0.5)
+		var d := m.distance_to(Vector2(p.x, p.z))
+		if d < bd:
+			bd = d
+			best = k
+	if best < 0:
+		push_error("no straight street of %d m" % long)
+		return Transform3D(Basis(), city.spawn_point)
+	var e: RoadNet.Edge = net.edges[best]
+	var at := City.lift(net.at3(best, 9.0, e.lanes[e.lanes.size() - 1]))
+	var f := net.way(best, 9.0)
+	return Transform3D(Basis(Vector3.UP, atan2(f.x, f.y)), at)
+
+
+func _look_from(from: Vector3, to: Vector3) -> void:
+	from.y = City.walk_y(from.x, from.z) + 0.2
+	var t := Vector3(to.x, City.hy(to.x, to.z) + to.y, to.z) - from
+	_view_at(from, atan2(-t.x, -t.z), -atan2(t.y - 1.7, Vector2(t.x, t.z).length()))
+
+
+## tests: one of the game's own buildings from outside
+func _view_lot(kind: String, off: Vector3, up: float) -> void:
+	var xf := city.lot_xf(kind)
+	var at := xf * off
+	_look_from(at, Vector3(xf.origin.x, up, xf.origin.z))
+
+
+## tests: how many lit crossings near the player show each colour to one of their streets
+func _lights_seen() -> Dictionary:
+	var got := {}
+	for k: int in City.roads.edges_near(hero.global_position, 200.0):
+		if City.roads.edges[k].phase >= 0:
+			var l := City.roads.light_for(k, traffic.time)
+			got[l] = int(got.get(l, 0)) + 1
+	return got
 var parked: Array[Car] = []      ## the cars parked along the kerbs at the start
 
 
@@ -4292,8 +4087,8 @@ func _move_test() -> void:
 func _chase_test() -> void:
 	var tree := get_tree()
 	var res := {}
-	var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
-	p0.y = City.rise(p0) + 0.3
+	var road := _street()
+	var p0 := road.origin + Vector3(0, 0.3, 0)
 	hero.global_position = p0
 	hero.reset_physics_interpolation()
 	for i in 20:
@@ -4350,15 +4145,15 @@ func _chase_test() -> void:
 ## a roadblock at four stars seen as the driver comes up to it: the spike strip across the road, the barriers, the cars
 func _view_spikes(back: float, up: float, off: float) -> void:
 	test_cam = true
-	var p0 := TrafficCar.lane_pos(0, 5, 1, City.gl(3) + 45.0)
-	p0.y = City.rise(p0) + 0.2
+	var road := _street()
+	var p0 := road.origin + Vector3(0, 0.2, 0)
 	hero.global_position = p0
 	hero.reset_physics_interpolation()
 	police.reset()
 	police.cool_down = 0.0
 	police.crime(4)
 	police._block_t = 999.0
-	police.try_roadblock(p0, Vector3(15, 0, 0))
+	police.try_roadblock(p0, road.basis.z * 15.0)
 	if police.blocks.is_empty() or not police.blocks[0].has("strip"):
 		print("SHOT tikan: no strip")
 		return
@@ -4382,8 +4177,7 @@ func _spike_pit_test() -> void:
 		car = null
 	police.reset()
 	police.cool_down = 0.0
-	var start := TrafficCar.lane_pos(0, 3, 1, City.ORG + 60.0)
-	hero.global_position = Vector3(start.x, City.rise(start) + 0.3, start.z)
+	hero.global_position = _street().origin + Vector3(0, 0.3, 0)
 	hero.reset_physics_interpolation()
 	for i in 15:
 		await tree.physics_frame
@@ -4439,8 +4233,9 @@ func _spike_pit_test() -> void:
 	police.crime(4)
 	police._spawn_t = 999.0
 	police._block_t = 999.0
-	var fx := Vector3(1, 0, 0)
-	var p0 := TrafficCar.lane_pos(0, 3, 1, City.ORG + 40.0)
+	var road := _street(Vector3.ZERO, 200.0)
+	var fx := road.basis.z
+	var p0 := road.origin
 	if car == null:
 		_seat_in(c)
 	var gy0 := police._ground_y(p0)
@@ -4470,6 +4265,12 @@ func _spike_pit_test() -> void:
 			Input.action_release("move_fwd")
 		await tree.physics_frame
 		t2 += 1.0 / Engine.physics_ticks_per_second
+		if OS.has_environment("PITLOG") and int(t2 * 144.0) % 72 == 0:
+			var pu: Dictionary = police.units[0] if not police.units.is_empty() else {}
+			if not pu.is_empty():
+				var pa := Chase.pit_aim(pu.car, c, Chase.pit_side(c))
+				print("PIT t=%.1f side=%.0f along=%.1f across=%.1f gap=%.1f v=%.1f cop=%.1f on=%s" % [t2, pa.side, pa.along, pa.across, pa.gap,
+					c.linear_velocity.length(), (pu.car as Car).linear_velocity.length(), City.roads.nearest_edge(c.global_position, 25.0, c.global_transform.basis.z)])
 	Input.action_release("move_fwd")
 	res.pit = police.pit_count
 	res.pit_t = snappedf(t2, 0.1)
@@ -4549,7 +4350,7 @@ func _bus_only(dir: String) -> void:
 		await tree.physics_frame
 		max_ms = maxf(max_ms, (Time.get_ticks_usec() - t0) / 1000.0)
 		t += 1.0 / Engine.physics_ticks_per_second
-		max_pull = maxf(max_pull, b._lat)
+		max_pull = maxf(max_pull, b.side)
 		if not dwell_seen:
 			var wn := 0
 			for r in buses.riders:
@@ -4558,7 +4359,7 @@ func _bus_only(dir: String) -> void:
 			res.waiting = maxi(int(res.waiting), wn)
 		if b.dwell > 0.0 and not dwell_seen:
 			dwell_seen = true
-			stopped_at = snappedf(b.s - float(st.s), 0.01)
+			stopped_at = snappedf(b.along() - float(st.s) + 2.0, 0.01) if b.edge == int(st.e) else 99.0
 			res.kerb_gap = snappedf(b.where.distance_to(Vector3(xf.origin.x, b.where.y, xf.origin.z)) , 0.01)
 		if dir != "" and dwell_seen and not shot and b._door_t > 0.98:
 			shot = true
@@ -4575,17 +4376,19 @@ func _bus_only(dir: String) -> void:
 				await tree.process_frame
 			get_viewport().get_texture().get_image().save_jpg(dir + "/avtobus_odamlar.jpg", 0.85)
 			test_cam = false
-		if dwell_seen and b.dwell <= 0.0 and b._lat < 0.05 and left_lane < 0.0:
+		if dwell_seen and b.dwell <= 0.0 and b.side < 0.05 and left_lane < 0.0:
 			left_lane = t
 	res.dwell = dwell_seen
 	res.stopped_at = stopped_at
 	res.max_pull = snappedf(max_pull, 0.01)
+	var se: RoadNet.Edge = city.net.edges[st.e]
+	res.room = snappedf(maxf(0.0, se.width * 0.5 - b.half_width - 0.35 - se.lanes[se.lanes.size() - 1]), 0.01)
 	res.opened = buses.opened_n
 	res.boarded = buses.boarded_n
 	res.back_in_lane = left_lane > 0.0
 	res.active = b.active
 	res.max_frame_ms = snappedf(max_ms, 0.1)
-	var ok: bool = res.waiting >= 1 and res.dwell and absf(stopped_at) < 1.5 and res.max_pull > 4.0 and res.opened >= 1 \
+	var ok: bool = res.waiting >= 1 and res.dwell and absf(stopped_at) < 1.5 and res.max_pull > minf(0.8, float(res.room) * 0.7) and res.opened >= 1 \
 		and res.boarded >= 1 and res.back_in_lane
 	print("BUSTEST ", res, " ok=", ok)
 	tree.quit()
@@ -4616,12 +4419,12 @@ func _arrest_test(in_car: bool, shots := "") -> void:
 	var tree := get_tree()
 	var snapped_k := {}
 	var res := {}
-	var p0 := TrafficCar.lane_pos(0, 6, 1, City.gl(4) + 40.0)
-	p0.y = City.rise(p0) + 0.3
+	var road := _street(Vector3(-20, 0, 250), 90.0)
+	var p0 := road.origin + Vector3(0, 0.3, 0)
 	police.reset()
 	if in_car:
 		var oc: Car = cars[0]
-		oc.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), p0 + Vector3(0, 0.3, 0))
+		oc.global_transform = Transform3D(road.basis, p0 + Vector3(0, 0.3, 0))
 		oc.linear_velocity = Vector3.ZERO
 		oc.angular_velocity = Vector3.ZERO
 		oc.freeze = false
@@ -4674,6 +4477,22 @@ func _arrest_test(in_car: bool, shots := "") -> void:
 					" cam=", cam.global_position.snappedf(0.1), " hero=", hero.global_position.snappedf(0.1), " cop_at=", (o0.node as Node3D).global_position.snappedf(0.1))
 				await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_jpg("%s/%s_%s.jpg" % [shots, "car" if in_car else "foot", key], 0.88)
+		if OS.has_environment("COPLOG") and fmod(t, 2.0) < dt:
+			for u in police.units:
+				var uc: Car = u.car
+				print("COP t=%.0f d=%.0f want=%.0f stuck=%.1f prog=%.0f v=%.1f rev=%.1f out=%s at=%s dir=%s way=%d on=%s" % [t, uc.global_position.distance_to(hero.global_position), u.get("want", 0.0), u.stuck, u.get("prog_t", 0.0), uc.linear_velocity.length(), u.reverse, u.out,
+					uc.global_position.snappedf(0.1), uc.global_transform.basis.z.snappedf(0.01), (u.get("way", PackedInt32Array()) as PackedInt32Array).size(), City.roads.nearest_edge(uc.global_position, 60.0, uc.global_transform.basis.z, true)])
+				if uc.linear_velocity.length() < 1.5 and not u.out:
+					var qs := PhysicsShapeQueryParameters3D.new()
+					var bx := BoxShape3D.new()
+					bx.size = Vector3(2.6, 1.2, 6.5)
+					qs.shape = bx
+					qs.transform = uc.global_transform.translated(Vector3(0, 0.75, 0))
+					qs.exclude = [uc.get_rid()]
+					for h in get_world_3d().direct_space_state.intersect_shape(qs, 8):
+						var hb := h.collider as Node3D
+						print("   near ", hb.get_class(), " ", hb.name, " ", (hb.get_script().resource_path if hb.get_script() else ""), " at ", uc.to_local(hb.global_position).snappedf(0.1),
+							" traffic=", [hb.speed, hb.stuck, hb.siren, hb.permit, hb.claimed, hb.gap, hb.hold] if hb is TrafficCar else [])
 		for u in police.units:
 			# a police car left standing while its officers are out must stay where they left it
 			if u.out and (u.car as Car).linear_velocity.length() < 0.5 and not parked_at.has(u.car):
@@ -4694,8 +4513,9 @@ func _arrest_test(in_car: bool, shots := "") -> void:
 			if ph == "pull" and car == null:
 				pulled = true
 			if ph == "held":
-				await tree.process_frame
-				lay_x = maxf(lay_x, absf(hero.model.global_transform.basis.y.normalized().dot(Vector3.UP)))
+				await tree.create_timer(0.0).timeout          # (goes off once every node has had its turn in the frame)
+				if police.arrest.get("phase", "") == "held":
+					lay_x = maxf(lay_x, absf(hero.model.global_transform.basis.y.normalized().dot(Vector3.UP)))
 				caption = hud_big.text
 		if hud_big.text.begins_with("QO'LGA"):
 			caption = hud_big.text
@@ -4720,48 +4540,6 @@ func _arrest_test(in_car: bool, shots := "") -> void:
 		and unit_moved < 1.5
 	print("ARRESTTEST ", res, " ok=", ok)
 
-## Development check (godot -- --kitshots=dir): pictures of the street things added in v65, crates outside shops
-## Development check (godot -- --treeshots=dir; TREES_OLD=1 for the trees as before v71): the same four daytime
-## views of the city's trees (the boulevard, a street corner, a park, and over the roofs), each with the triangles
-## and draws the camera asked for
-func _tree_shots(dir: String) -> void:
-	var tree := get_tree()
-	for i in 60:
-		await tree.physics_frame
-	daynight.mode = 1
-	daynight.apply(true)
-	var park := Vector3.ZERO
-	for b in city.blocks:
-		if b.type == "park":
-			park = Vector3(b.x0 + 35.0, 0.18, b.z0 + 35.0)
-			break
-	var spots := [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12],
-		["park", City.lift(park + Vector3(-42.0, 0.0, -42.0)), atan2(42.0, 42.0), -0.04]]
-	var vp := get_viewport()
-	for s in spots:
-		hero.global_position = s[1] + Vector3(0, 0.3, 0)
-		hero.reset_physics_interpolation()
-		cam_yaw = s[2]
-		cam_pitch = s[3]
-		for i in 90:
-			await tree.process_frame
-		vp.get_texture().get_image().save_jpg(dir + "/" + s[0] + ".jpg", 0.85)
-		print("TREESHOT %s tris=%d draws=%d" % [s[0], vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
-			vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)])
-	# over the roofs, looking across the park toward the city
-	test_cam = true
-	cam.global_position = City.lift(park + Vector3(-150.0, 0.0, -150.0)) + Vector3(0, 45.0, 0)
-	cam.look_at(City.lift(park) + Vector3(0, 0.0, 0), Vector3.UP)
-	for i in 60:
-		await tree.process_frame
-	vp.get_texture().get_image().save_jpg(dir + "/tepadan.jpg", 0.85)
-	print("TREESHOT tepadan tris=%d draws=%d" % [vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
-		vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)])
-	test_cam = false
-	print("TREESHOTS done")
-	tree.quit()
-
-
 ## Development check (godot -- --wetshots=dir; WET_OLD=1 for the wet roads as before v73): the avenue and the
 ## crossing in the rain, by day and by night
 func _wet_shots(dir: String) -> void:
@@ -4780,7 +4558,7 @@ func _wet_shots(dir: String) -> void:
 	if storm:
 		weather._set_state("storm")
 	weather._snap()
-	var spots := [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12]]
+	var spots := [["bulvar", city.spawn_point, 2.6, -0.05], ["chorraha", city.spawn_point, 0.0, 0.12]]
 	if storm:
 		# on the road itself next to the crossing, so the player stands in the water and shows in it
 		var rp := Vector3(11.0, 0.0, 24.0)
@@ -4789,11 +4567,11 @@ func _wet_shots(dir: String) -> void:
 			rp.x -= 0.5
 			k += 1
 		rp.x -= 2.0
-		spots = [["yol", City.lift(Vector3(rp.x, City.ROAD_Y, rp.z + 6.0)), 0.0, -0.12], ["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, 0.02],
-			["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12]]
+		spots = [["yol", City.lift(Vector3(rp.x, City.ROAD_Y, rp.z + 6.0)), 0.0, -0.12], ["bulvar", city.spawn_point, 2.6, 0.02],
+			["chorraha", city.spawn_point, 0.0, 0.12]]
 	if dry:
-		spots = [["bulvar", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, 0.3], ["chorraha", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.35],
-			["minora", City.lift(Vector3(11.0, 0.18, 30.0)), 0.9, 0.3]]
+		spots = [["bulvar", city.spawn_point, 2.6, 0.3], ["chorraha", city.spawn_point, 0.0, 0.35],
+			["minora", city.spawn_point, 0.9, 0.3]]
 	var vp := get_viewport()
 	for t in [["kun", 1], ["tun", 2]]:
 		if OS.get_environment("WETSHOT_T") != "" and OS.get_environment("WETSHOT_T") != t[0]:
@@ -4870,12 +4648,12 @@ func _wet_shots(dir: String) -> void:
 		for i in 6:await tree.process_frame
 		await RenderingServer.frame_post_draw
 		vp.get_texture().get_image().save_jpg(lenses + "/avenue.jpg",0.97)
-		if city.bakery_stops.is_empty():
-			push_error("Missing shelter with bread poster")
+		if city.bus_stops.is_empty():
+			push_error("Missing bus shelter")
 			tree.quit(1)
 			return
-		var stop:Transform3D = city.bakery_stops[0]
-		for item in city.bakery_stops:
+		var stop:Transform3D = city.bus_stops[0]
+		for item in city.bus_stops:
 			if item.origin.length_squared() < stop.origin.length_squared():
 				stop = item
 		weather.set_mode(1)
@@ -4889,12 +4667,12 @@ func _wet_shots(dir: String) -> void:
 		for i in 6:await tree.process_frame
 		await RenderingServer.frame_post_draw
 		vp.get_texture().get_image().save_jpg(lenses + "/shelter.jpg",0.97)
-		# West elevation at the starting junction, for inspecting the
-		# actual furniture behind the new side windows and exterior trim.
-		hero.global_position=City.lift(Vector3(16.6,0.32,25.6))
+		# The kerb and the fronts of the first street, close by.
+		var way := _street()
+		hero.global_position=way*Vector3(2.6,0.5,3.0)
 		hero.reset_physics_interpolation()
-		cam.global_position=City.lift(Vector3(11.35,1.83,28.6))
-		cam.look_at(City.lift(Vector3(19.94,2.34,21.05)))
+		cam.global_position=way*Vector3(-2.4,1.83,7.0)
+		cam.look_at(way*Vector3(9.0,2.34,-2.0))
 		cam.reset_physics_interpolation()
 		for i in 4:await tree.process_frame
 		await RenderingServer.frame_post_draw
@@ -4920,13 +4698,13 @@ func _wet_shots(dir: String) -> void:
 			return
 		add_child(coupe)
 		cars.append(coupe)
-		coupe.global_position=City.lift(Vector3(5.9,0.12,40))
-		coupe.rotation.y=PI
+		coupe.global_position=way.origin+Vector3(0,0.12,0)
+		coupe.rotation.y=way.basis.get_euler().y
 		coupe.reset_physics_interpolation()
 		_seat_in(coupe)
 		_cam_k=1.0
 		cam_pitch=0.0
-		cam.global_position=coupe.global_position+Vector3(0,2.27,5.8)
+		cam.global_position=coupe.global_position+Vector3(0,2.27,0)-coupe.global_basis.z*5.8
 		cam.reset_physics_interpolation()
 		_rainy_night()
 		for i in 23:await tree.process_frame
@@ -4950,45 +4728,6 @@ func _wet_shots(dir: String) -> void:
 	tree.quit()
 
 
-func _kit_shots(dir: String) -> void:
-	var tree := get_tree()
-	for i in 60:
-		await tree.physics_frame
-	print("KITSHOTS deliveries=", city.deliveries.size())
-	var n := 0
-	var spots: Array = city.deliveries
-	if OS.get_environment("KIT") == "v68":
-		# v68's street things: the first two of each kind
-		var seen := {}
-		spots = []
-		for sp in city.street_spots:
-			seen[sp[2]] = int(seen.get(sp[2], 0)) + 1
-			if seen[sp[2]] <= 2:
-				spots.append(sp)
-		print("KITSHOTS v68 ", seen)
-		daynight.mode = 1
-		daynight.apply(true)
-	for dv in spots:
-		var p: Vector3 = dv[0]
-		var along: Vector3 = dv[1]
-		var side := along.cross(Vector3.UP)
-		hero.global_position = p + along * 3.5 + side * 0.4 + Vector3(0, 0.3, 0)
-		if dv.size() > 3:
-			# v68 things: seen from the kerb side, a little along
-			hero.global_position = City.lift(p + (dv[3] as Vector3) * 3.0 + along * 4.2) + Vector3(0, 0.3, 0)
-		hero.reset_physics_interpolation()
-		var to := p - hero.global_position
-		cam_yaw = atan2(-to.x, -to.z) + (0.6 if dv.size() > 3 else 0.35)
-		cam_pitch = -0.24 if dv.size() > 3 else -0.18
-		for i in 50:
-			await tree.process_frame
-		get_viewport().get_texture().get_image().save_jpg(dir + "/%s_%d.jpg" % [dv[2] if dv.size() > 2 else "yashiklar", n], 0.85)
-		n += 1
-		if n >= (8 if spots != city.deliveries else 3):
-			break
-	tree.quit()
-
-
 ## Development tool (godot -- --bakepano=dir): six 90-degree views of the city from a street crossing, from which
 ## tools/make_city_pano.py builds the panorama the sky shows in reflections (car paint, glass)
 func _bake_pano(dir: String) -> void:
@@ -5004,7 +4743,7 @@ func _bake_pano(dir: String) -> void:
 	c.fov = 90.0
 	c.far = 1500.0
 	vp.add_child(c)
-	var at := Vector3(City.gl(5), 1.6, City.gl(5) + 18.0)
+	var at := _street().origin + Vector3(0, 1.6, 0)
 	var q := PhysicsRayQueryParameters3D.create(Vector3(at.x, 400, at.z), Vector3(at.x, -200, at.z))
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit:
@@ -5647,6 +5386,51 @@ func _place_car(p: Vector3) -> void:
 		await get_tree().physics_frame
 
 
+## Development check (godot -- --jamtest): does the traffic keep moving? The player stands at the busy crossings
+## (JAM="x,z;x,z") for a while each; prints how many cars there are, how many stand, and for how long at most
+func _jam_test() -> void:
+	var tree := get_tree()
+	for i in 90:
+		await tree.physics_frame
+	var at := OS.get_environment("JAM") if OS.has_environment("JAM") else "-370,-120;-290,-670;840,-390;11,250"
+	var ok := true
+	for a in at.split(";"):
+		var xz: Array = Array(a.split_floats(","))
+		# (on the pavement: nobody drives on while someone stands in the road)
+		for k in 400:
+			var o := Vector2.from_angle(k * 2.4) * sqrt(k) * 1.6
+			if City.kind_at(xz[0] + o.x, xz[1] + o.y) == 2 and City.kind_at(xz[0] + o.x + 1.0, xz[1] + o.y) == 2 and City.kind_at(xz[0] + o.x, xz[1] + o.y + 1.0) == 2 \
+					and City.kind_at(xz[0] + o.x - 1.0, xz[1] + o.y) == 2 and City.kind_at(xz[0] + o.x, xz[1] + o.y - 1.0) == 2:
+				xz = [xz[0] + o.x, xz[1] + o.y]
+				break
+		hero.global_position = Vector3(xz[0], City.walk_y(xz[0], xz[1]) + 0.3, xz[1])
+		hero.reset_physics_interpolation()
+		var worst := 0.0
+		var long := {}
+		var moved := 0.0
+		var n := 0
+		for i in 144 * 75:
+			await tree.physics_frame
+			if i % 144 == 0:
+				for t: TrafficCar in traffic.cars:
+					worst = maxf(worst, t.stuck)
+					moved += t.speed
+					n += 1
+					if t.stuck > 50.0:
+						long[t.get_instance_id()] = traffic.why(t)
+		print("JAMTEST at ", a, " me=", hero.global_position.snappedf(0.1), " cars=", traffic.cars.size(), " mean_speed=", snappedf(moved / maxf(n, 1), 0.1), " longest_stand=", snappedf(worst, 0.1), " over_50s=", long.size(), "\n     ", "\n     ".join(long.values().slice(0, 9)))
+		ok = ok and long.size() < 3
+	print("JAMTEST ok=", ok)
+	tree.quit()
+
+
+func _repair_only() -> void:
+	for i in 60:
+		await get_tree().physics_frame
+	await _repair_test()
+	get_tree().quit()
+
+
 func _repair_test() -> void:
 	var tree := get_tree()
 	if car == null:
@@ -5671,6 +5455,8 @@ func _repair_test() -> void:
 	car.reset_physics_interpolation()
 	for i in 90:
 		await tree.physics_frame
+	print("REPAIRTEST marker=", missions._repairs[0].snappedf(0.1), " car=", car.global_position.snappedf(0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " stars=", police.stars,
+		" money=", money, " wait=", snappedf(missions._fix_t, 0.1))
 	print("REPAIRTEST damage=", snappedf(dmg, 0.01), " smoke=", smoke, " after=", snappedf(car.damage, 0.01), " paid=", m0 - money,
 		" hud=", hud_car_hp.text)
 	# engine upgrades at the same marker, once the workshop is free again: three presses of E with money to spare
@@ -5691,7 +5477,7 @@ func _repair_test() -> void:
 	for t in [0, 3]:
 		var c := Car.create("dacia_duster_2010")
 		add_child(c)
-		c.global_transform = Transform3D(Basis.looking_at(Vector3(0, 0, 1), Vector3.UP), City.lift(Vector3(City.gl(6) + 3.0, 0.0, 60.0)) + Vector3(0, 0.7, 0))
+		c.global_transform = _street().translated(Vector3(0, 0.7, 0))
 		c.reset_physics_interpolation()
 		c.tune = t
 		for i in 30:
@@ -5928,7 +5714,7 @@ func _measure() -> void:
 				if ht == hide_tris:
 					(hn as Node3D).visible = false
 					print("HIDDEN ", hm.resource_name, " ", hm.get_aabb().size)
-	var spots := [["corner", City.lift(Vector3(11.0, 0.18, 24.0)), 0.0, 0.12], ["avenue", City.lift(Vector3(11.0, 0.18, 30.0)), 2.6, -0.05]]
+	var spots := [["corner", city.spawn_point, 0.0, 0.12], ["avenue", city.spawn_point, 2.6, -0.05]]
 	if OS.get_environment("MEASURE_DRAWS") != "":
 		await _measure_draws()
 		return
@@ -6623,8 +6409,10 @@ func _damage_only(dir: String) -> void:
 	for i in 60:
 		await tree.physics_frame
 	var res := {}
-	var d := Vector3(0, 0, -1)
-	var start: Vector3 = City.lift(Vector3(City.gl(6) + 3.0, 0.0, 40.0)) + Vector3(0, 0.7, 0)
+	var road := _street(Vector3.ZERO, 200.0)
+	var d := -road.basis.z
+	var start := road * Vector3(0, 0, 120.0) + Vector3(0, 0.7, 0)
+	start.y = City.hy(start.x, start.z) + 0.7
 	traffic.set_process(false)
 	for t in traffic.cars.duplicate():
 		if (t as Node3D).global_position.distance_to(start) < 80.0:
@@ -6810,7 +6598,7 @@ func _damage_only(dir: String) -> void:
 	# hard stop from about 80 km/h on the level: distance, how straight, and no sudden jolt
 	var b := Car.create("dacia_duster_2010")
 	add_child(b)
-	var s2: Vector3 = City.lift(Vector3(City.gl(6) + 3.0, 0.0, 200.0)) + Vector3(0, 0.7, 0)
+	var s2: Vector3 = road.origin + Vector3(0, 0.7, 0)
 	b.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), s2)
 	b.reset_physics_interpolation()
 	for i in 30:
@@ -7411,7 +7199,7 @@ func _measure_draws() -> void:
 			groups[key] = []
 		groups[key].append(n)
 	var vp := get_viewport()
-	var spot := City.lift(Vector3(11.0, 0.18, 24.0))
+	var spot := city.spawn_point
 	hero.global_position = spot
 	hero.reset_physics_interpolation()
 	cam_yaw = 0.0
@@ -7496,133 +7284,65 @@ func _tracker_test() -> void:
 	tree.quit(0 if passed and car == null and _exit.is_empty() else 2)
 
 
-## the mountain road by itself: pictures from fixed places (MTN="s,off,up:s,off,up;...") into dir, then a drive round it
+## tests: a place on one of the two mountain roads, seen along the road (dir 1 on, -1 back), from `up` metres above it
+func _hill_view(w: MountainRoad.Way, s: float, dir: float, up: float, on: float) -> void:
+	var from := w.at(maxf(s, 0.0), MountainRoad.LANE * signf(dir))
+	if s < 0.0:                                 # from the city's side: |dir| metres down Daxbet street
+		from = w.at(0.0) - w.along(1.0) * absf(dir)
+		from.y = City.walk_y(from.x, from.z)
+	var to := w.at(maxf(s, 0.0) + on * signf(dir)) if s >= 0.0 else w.at(60.0)
+	if s > 0.0 and s < 5.0:
+		to = from - w.along(s) * on
+	var t := to - from
+	_view_at(from + Vector3.UP * 0.2, atan2(-t.x, -t.z), -atan2(t.y, Vector2(t.x, t.z).length()))
+
+
+## the mountain road: pictures from fixed places (MTN="way,s,off,up:way,s,off,up;…", way 0 the road up, 1 the loop) into
+## dir, or (dir "test") a drive up from the city, round the loop and back
 func _mountain_test(dir: String) -> void:
 	while _warming:
 		await get_tree().process_frame
 	if dir == "test":
 		await _mountain_drive()
 		return
-	await _go_mountain()
-	await get_tree().create_timer(0.5).timeout
-	var t0 := Time.get_ticks_msec()
-	var spec := OS.get_environment("MTN")
-	if spec == "live":
-		await _mountain_live(dir)
-	elif spec != "":
-		DirAccess.make_dir_recursive_absolute(dir)
-		test_cam = true
-		hud_layer.visible = OS.get_environment("HUD") == "1"
-		var i := 0
-		for shot in spec.split(";"):
-			var ab := shot.split(":")
-			var a := ab[0].split_floats(",")
-			var b := ab[1].split_floats(",")
-			if a.size() > 3:                            # the car stands there too
-				mountain.put(car, a[3], a[4], a.size() > 5)
-			await get_tree().create_timer(0.6).timeout
-			cam.global_position = mountain.at(a[0], a[1]) + Vector3.UP * a[2]
-			cam.look_at(mountain.at(b[0], b[1]) + Vector3.UP * b[2])
-			cam.fov = float(OS.get_environment("FOV")) if OS.get_environment("FOV") != "" else 50.0
-			mountain._see(a[0])
-			for k in 6:
-				await get_tree().process_frame
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_jpg("%s/m%d.jpg" % [dir, i], 0.93)
-			print("MOUNTAIN shot ", i, " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
-				" tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
-			i += 1
-		test_cam = false
-	print("MOUNTAIN done ms=", Time.get_ticks_msec() - t0)
+	DirAccess.make_dir_recursive_absolute(dir)
+	test_cam = true
+	hud_layer.visible = OS.get_environment("HUD") == "1"
+	var i := 0
+	for shot in OS.get_environment("MTN").split(";"):
+		var ab := shot.split(":")
+		var a := ab[0].split_floats(",")
+		var b := ab[1].split_floats(",")
+		var w := [hills.climb, hills.loop]
+		hero.global_position = (w[int(a[0])] as MountainRoad.Way).at(a[1], 3.0) + Vector3.UP * 0.2
+		await get_tree().create_timer(0.6).timeout
+		cam.fov = float(OS.get_environment("FOV")) if OS.get_environment("FOV") != "" else 50.0
+		cam.global_position = (w[int(a[0])] as MountainRoad.Way).at(a[1], a[2]) + Vector3.UP * a[3]
+		cam.look_at((w[int(b[0])] as MountainRoad.Way).at(b[1], b[2]) + Vector3.UP * b[3])
+		for k in 6:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/m%d.jpg" % [dir, i], 0.93)
+		print("MOUNTAIN shot ", i, " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			" tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+		i += 1
 	get_tree().quit()
 
 
-## MTN=live: the game as the player sees it (its own camera and screen marks): a slide with its dust, then five stars.
-## Only the frames that are kept get drawn, so this runs on a machine without a graphics card too.
-func _mountain_live(dir: String) -> void:
-	DirAccess.make_dir_recursive_absolute(dir)
-	var m := mountain
-	var tree := get_tree()
-	var hz := float(Engine.physics_ticks_per_second)
-	var snap := func(tag: String) -> void:
-		RenderingServer.render_loop_enabled = true
-		for k in 2:
-			await tree.process_frame
-		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [dir, tag], 0.93)
-		print("MOUNTAIN live ", tag, " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
-			" tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " kmh=", int(car.speed_kmh()) if car else 0, " stars=", police.stars, " s=", snappedf(m.near(car.global_position, m._hint).x, 0.1) if car else 0.0, " cam=", m.near(cam.global_position, m._hint), " h=", snappedf(cam.global_position.y - m.at(m.near(cam.global_position, m._hint).x).y, 0.1),
-			" slide=", snappedf(m.slide_time, 0.1), " puffs=", m._dust[1].filter(func(q: Dictionary) -> bool: return q.t < q.life).size())
-		RenderingServer.render_loop_enabled = false
-	RenderingServer.render_loop_enabled = false
-	for start in ([] if OS.get_environment("ONLY") == "slide" else [20.0, 330.0]):
-		m.put(car, start, MountainRoad.LANE)
-		var t := 0.0
-		while t < 6.0:
-			_mtn_pilot(22.0)
-			await tree.physics_frame
-			t += 1.0 / hz
-		await snap.call("drive%d" % int(start))
-	var bend0 := 0.0
-	var most := 0.0
-	for k in range(90, m.bend.size()):                      # the sharpest bend that has the sun on it
-		var worth := absf(m.bend[k]) * m.sunlit(float(k), 0.0) * m.sunlit(k + 12.0, 0.0)
-		if worth > most:
-			most = worth
-			bend0 = float(k)
-	print("MOUNTAIN live bend ", bend0)
-	m.put(car, bend0 - 75.0, MountainRoad.LANE)
-	car.linear_velocity = m.along(bend0 - 75.0) * 18.0
-	sound._prev_vel = car.linear_velocity
-	var way := signf(m.bend[int(bend0) % m.bend.size()])
-	var t := 0.0
-	var held := 0.0
-	var kept := 0
-	while t < 6.0 and kept < 3:
-		var w := m.near(car.global_position, m._hint)
-		var d := m.gap(bend0, w.x)
-		if d < -13.0:
-			_mtn_pilot(19.0)
-		elif d < -4.0:
-			_mtn_keys(0.6, way, true)
-		else:
-			var v := car.linear_velocity
-			_mtn_keys(0.9, clampf(v.normalized().cross(m.along(w.x + 7.0)).y * 3.0 + w.y * 0.16, -1.0, 1.0), false)
-			held += 1.0 / hz
-			if held > 0.35 + kept * 0.7:
-				await snap.call("slide%d" % kept)
-				kept += 1
-		await tree.physics_frame
-		t += 1.0 / hz
-	police.cool_down = 0.0
-	m.put(car, 1010.0, MountainRoad.LANE)
-	t = 0.0 if OS.get_environment("ONLY") != "slide" else 99.0
-	kept = 0
-	while t < 26.0 and kept < 4 and car:
-		police.stars = 5
-		police.health = 100.0
-		car.damage = 0.0
-		_mtn_pilot(17.0)
-		await tree.physics_frame
-		t += 1.0 / hz
-		var up: Node3D = police.heli
-		if up and up.visible and cam.is_position_in_frustum(up.global_position) and t > 5.0 + kept * 4.0:
-			await snap.call("five%d" % kept)
-			kept += 1
-	RenderingServer.render_loop_enabled = true
-
-
-## a driver for the test: holds the lane, brakes for the bends (keys pressed as a player would)
-func _mtn_pilot(top: float, off := MountainRoad.LANE) -> void:
-	var w := mountain.near(car.global_position, mountain._hint)
+## a driver for the test: holds the lane towards a place, brakes for the bends (keys pressed as a player would)
+func _mtn_pilot(top: float, goal: MountainRoad.Spot = null, off := MountainRoad.LANE) -> void:
+	var me := hills.place(car.global_position, hills.here)
 	var speed := car.linear_velocity.length()
-	var l: Vector3 = car.global_transform.affine_inverse() * mountain.at(w.x + 5.0 + speed * 0.32, off)
-	var ang := atan2(l.x, l.z)
+	var step := func(d: float) -> Array: return hills.toward(me, goal, d) if goal else [me.way, me.s + d, 1.0]
+	var a: Array = step.call(5.0 + speed * 0.32)
+	var l: Vector3 = car.global_transform.affine_inverse() * (a[0] as MountainRoad.Way).at(a[1], off * float(a[2]))
 	var want := top
 	for k in 8:
-		var b := absf(mountain.bend[int(fposmod(w.x + k * 7.0, mountain.length)) % mountain.bend.size()])
-		want = minf(want, sqrt(6.0 / maxf(b, 0.001) + 2.0 * 5.0 * k * 7.0) * 0.9)
-	_mtn_keys(clampf((want - speed) * 0.5, -1.0, 1.0), clampf(ang * 2.0, -1.0, 1.0), false)
+		var q: Array = step.call(k * 7.0)
+		want = minf(want, sqrt(6.0 / maxf(absf((q[0] as MountainRoad.Way).turn(q[1])), 0.001) + 2.0 * 5.0 * k * 7.0) * 0.9)
+	if goal and goal.way != me.way:             # the turn at the junction
+		want = minf(want, sqrt(25.0 + 2.0 * 4.0 * maxf(absf(me.way.gap(me.s, hills.join if me.way == hills.loop else me.way.length)) - 10.0, 0.0)))
+	_mtn_keys(clampf((want - speed) * 0.5, -1.0, 1.0), clampf(atan2(l.x, l.z) * 2.0, -1.0, 1.0), false)
 
 
 func _mtn_keys(th: float, st: float, hb: bool) -> void:
@@ -7641,85 +7361,109 @@ func _mtn_alone() -> void:
 	police.units.clear()
 
 
-## --mountain=test: up there on foot, a lap, a slide, the posts, the drop, the speed camera, the police, the Apache only
-## at five stars, back to the city; then once more in the player's own car
+## --mountain=test: in the player's own car from Daxbet street up to the loop without a stop or a loading screen, a lap, a
+## slide, the posts, the drop, the speed camera, the police, the Apache only at five stars, and back down into the city
 func _mountain_drive() -> void:
 	var tree := get_tree()
 	var hz := float(Engine.physics_ticks_per_second)
 	var res := {}
-	var home := hero.global_position
-	await _go_mountain()
-	if mountain == null:
-		print("MOUNTAINTEST could not get there ok=false")
-		tree.quit(1)
-		return
-	var m := mountain
-	res.lent = car != null and car == m.loaner and not city.visible
+	var m := hills
+	var own: Car = cars[0]
+	_seat_in(own)
+	var f := m.climb.along(1.0)
+	var start := m.climb.at(0.0) - f * 70.0 + m.climb.right_at(0) * MountainRoad.LANE
+	start.y = City.walk_y(start.x, start.z) + 0.4
+	own.freeze = false
+	own.global_transform = Transform3D(Basis.looking_at(-Vector3(f.x, 0, f.z), Vector3.UP), start)
+	own.linear_velocity = Vector3.ZERO
+	own.reset_physics_interpolation()
+	sound._prev_vel = Vector3.ZERO
 	for i in 60:
 		await tree.physics_frame
-	res.stands = snappedf(car.global_position.y - m.at(14.0).y, 0.01)
-	# a lap
-	var quick := OS.get_environment("MTNLOG") == "1"
-	var s0 := m.near(car.global_position).x
-	var gone := 0.0
+	var stars0 := police.stars
+	# out of the city and up: straight on along the street, then by the road
+	var t := 0.0
 	var worst := 0.0
 	var low := 9.0
-	var t := 0.0
+	var slowest := 99.0
+	var goal := MountainRoad.Spot.new(m.loop, Vector3(m.join + 60.0, 0, 0))
+	var seen_up := -1.0
+	while t < 110.0:
+		if car.global_position.z > City.Z0 - 2.0:
+			var l: Vector3 = car.global_transform.affine_inverse() * (m.climb.at(4.0, MountainRoad.LANE) + f * 6.0)
+			_mtn_keys(clampf((12.0 - car.linear_velocity.length()) * 0.5, -1.0, 1.0), clampf(atan2(l.x, l.z) * 2.0, -1.0, 1.0), false)
+		else:
+			if seen_up < 0.0:
+				seen_up = t
+			_mtn_pilot(16.0, goal)
+			var w := m.place(car.global_position)
+			if t > seen_up + 1.0:
+				slowest = minf(slowest, car.linear_velocity.length())
+			if w.way == m.climb and w.s < m.climb.length - 12.0:
+				worst = maxf(worst, absf(w.off))
+			low = minf(low, car.global_position.y - w.at().y)
+			if w.way == m.loop and absf(m.loop.gap(w.s, goal.s)) < 8.0:
+				break
+		await tree.physics_frame
+		t += 1.0 / hz
+	res.up = [snappedf(t, 0.1), snappedf(worst, 0.1), snappedf(low, 0.01), snappedf(slowest, 0.1), snappedf(own.damage, 0.01), mountain != null, m._post_down.size()]
+	var ok_up: bool = t < 100.0 and worst < 4.5 and low > -0.4 and own.damage < 0.02 and mountain != null and m._post_down.is_empty()
+	print("MOUNTAINTEST up ", res.up, " ok=", ok_up)
+	# a lap
+	var s0 := m.here.s
+	var gone := 0.0
+	worst = 0.0
+	low = 9.0
+	t = 0.0
 	var fast := 0.0
-	while gone < m.length - 20.0 and t < 150.0 and not quick:
+	while gone < m.loop.length - 20.0 and t < 150.0:
 		_mtn_pilot(24.0)
 		await tree.physics_frame
 		t += 1.0 / hz
-		var w := m.near(car.global_position, m._hint)
-		gone += m.gap(s0, w.x)
-		s0 = w.x
-		worst = maxf(worst, absf(w.y - MountainRoad.LANE))
-		low = minf(low, car.global_position.y - m.at(w.x).y)
+		var w := m.place(car.global_position, m.here)
+		if w.way == m.loop:
+			gone += m.loop.gap(s0, w.s)
+			s0 = w.s
+			worst = maxf(worst, absf(w.off - MountainRoad.LANE))
+		low = minf(low, car.global_position.y - w.at().y)
 		fast = maxf(fast, car.speed_kmh())
 	res.lap = [int(gone), int(t), snappedf(worst, 0.1), snappedf(low, 0.01), int(fast), police.stars, m._post_down.size()]
-	var ok_lap: bool = gone > m.length - 25.0 and worst < 3.0 and low > -0.5 and police.stars == 0
+	var ok_lap: bool = gone > m.loop.length - 25.0 and worst < 3.0 and low > -0.5 and police.stars == stars0
+	print("MOUNTAINTEST lap ", res.lap, " ok=", ok_lap)
 	# a slide begun with the handbrake and held on the throttle, in the film's bend
 	m.best_slide = 0.0
 	var best_s := 0.0
 	var sharp := 0.0
-	for i in m.bend.size():
-		if absf(m.bend[i]) > sharp:
-			sharp = absf(m.bend[i])
+	for i in m.loop.bend.size():
+		if absf(m.loop.bend[i]) > sharp:
+			sharp = absf(m.loop.bend[i])
 			best_s = float(i)
-	if quick and OS.get_environment("MTNAT") != "":
-		best_s = float(OS.get_environment("MTNAT"))
-	var way := signf(m.bend[int(best_s)])
-	m.put(car, best_s - 40.0, MountainRoad.LANE)
-	car.linear_velocity = m.along(best_s - 40.0) * 19.0
+	var way := signf(m.loop.turn(best_s))
+	m.put(car, m.loop, best_s - 40.0, MountainRoad.LANE)
+	car.linear_velocity = m.loop.along(best_s - 40.0) * 19.0
 	sound._prev_vel = car.linear_velocity
 	t = 0.0
 	var angle := 0.0
 	while t < 7.0:
-		var w := m.near(car.global_position, m._hint)
-		var d := m.gap(best_s, w.x)
-		var f := car.global_basis.z
+		var w := m.place(car.global_position, m.here)
+		var d := m.loop.gap(best_s, w.s)
 		var v := car.linear_velocity
-		var slip := atan2(v.dot(car.global_basis.x), maxf(v.dot(f), 0.5))      # + : the tail hangs out to the right
+		var slip := atan2(v.dot(car.global_basis.x), maxf(v.dot(car.global_basis.z), 0.5))      # + : the tail hangs out to the right
 		angle = maxf(angle, absf(slip) if v.length() > 7.0 else 0.0)
 		if d < -24.0:
 			_mtn_pilot(19.0)
 		elif d < -14.0:
 			_mtn_keys(0.6, way, true)
 		else:
-			var turn := v.normalized().cross(m.along(w.x + 7.0)).y                # where the road goes, seen from where the car goes
-			_mtn_keys(0.9, clampf(turn * 3.0 + w.y * 0.16, -1.0, 1.0), false)
+			var turn := v.normalized().cross(m.loop.along(w.s + 7.0)).y                # where the road goes, seen from where the car goes
+			_mtn_keys(0.9, clampf(turn * 3.0 + w.off * 0.16, -1.0, 1.0), false)
 		await tree.physics_frame
 		t += 1.0 / hz
-		if OS.get_environment("MTNLOG") == "1" and int(t * hz) % 12 == 0:
-			print("SLIDE t=", snappedf(t, 0.01), " d=", snappedf(d, 0.1), " off=", snappedf(w.y, 0.1), " kmh=", int(car.speed_kmh()), " slip=", snappedf(rad_to_deg(slip), 0.1), " rate=", snappedf(car._course_rate, 0.01), " bend=", snappedf(m.bend[int(w.x)], 0.001), " hold=", snappedf(car._hold, 0.01), " hb=", car.handbraking, " loose=", snappedf(car._loose, 0.01), " roll=", snappedf(rad_to_deg(car.rotation.z), 0.1), " spin=", snappedf(car.angular_velocity.y, 0.01), " y=", snappedf(car.global_position.y - m.at(w.x, w.y).y, 0.01), " touch=", car._wheels.map(func(q: VehicleWheel3D) -> int: return int(q.is_in_contact())))
-	if quick:
-		tree.quit()
-		return
 	_mtn_keys(0, 0, false)
 	res.slide = [snappedf(m.best_slide, 0.1), snappedf(rad_to_deg(angle), 1.0), m._dust[1].size()]
 	# over the edge, through the posts, and back on the road
-	m.put(car, 420.0, 0.0)
-	var out := m.right_at(420)
+	m.put(car, m.loop, 420.0, 0.0)
+	var out := m.loop.right_at(420)
 	car.global_transform.basis = Basis.looking_at(-out, Vector3.UP)
 	car.linear_velocity = out * 17.0
 	var before := m._post_down.size()
@@ -7728,14 +7472,14 @@ func _mountain_drive() -> void:
 	while t < 9.0:
 		await tree.physics_frame
 		t += 1.0 / hz
-		deep = minf(deep, car.global_position.y - m.at(m._hint).y)
+		deep = minf(deep, car.global_position.y - m.here.at().y)
 	res.wear = snappedf(car.damage, 0.01)
-	res.fell = [m._post_down.size() - before, snappedf(deep, 0.1), snappedf(car.global_position.y - m.at(m.near(car.global_position).x).y, 0.01)]
+	res.fell = [m._post_down.size() - before, snappedf(deep, 0.1), snappedf(car.global_position.y - m.place(car.global_position).at().y, 0.01)]
 	# the speed camera, and the police cars it brings
 	police.reset()
 	police.cool_down = 0.0
-	m.put(car, MountainRoad.RADARS[0] - 30.0, MountainRoad.LANE)
-	car.linear_velocity = m.along(MountainRoad.RADARS[0] - 30.0) * 30.0
+	m.put(car, m.loop, MountainRoad.RADARS[0] - 30.0, MountainRoad.LANE)
+	car.linear_velocity = m.loop.along(MountainRoad.RADARS[0] - 30.0) * 30.0
 	sound._prev_vel = car.linear_velocity
 	t = 0.0
 	while t < 2.0:
@@ -7759,7 +7503,7 @@ func _mountain_drive() -> void:
 			if is_instance_valid(c):
 				near_ = minf(near_, c.global_position.distance_to(car.global_position))
 	for u in police.units:
-		if is_instance_valid(u.car) and u.car.global_position.y < m.at(m.near(u.car.global_position).x).y - 5.0:
+		if is_instance_valid(u.car) and u.car.global_position.y < m.place(u.car.global_position).at().y - 5.0:
 			lost += 1
 	res.police = [police.units.size(), snappedf(near_, 0.1), lost, snappedf(t, 0.1)]
 	print("MOUNTAINTEST so far ", res)
@@ -7777,7 +7521,7 @@ func _mountain_drive() -> void:
 	police.stars = 5
 	await tree.physics_frame
 	await tree.physics_frame
-	var from: float = police.heli.global_position.y - m.at(m._hint).y if police.heli else 0.0
+	var from: float = police.heli.global_position.y - m.here.at().y if police.heli else 0.0
 	var close := 999.0
 	var up := -99.0
 	t = 0.0
@@ -7790,32 +7534,34 @@ func _mountain_drive() -> void:
 		t += 1.0 / hz
 		var hp: Vector3 = police.heli.global_position
 		close = minf(close, Vector2(hp.x - car.global_position.x, hp.z - car.global_position.z).length())
-		up = hp.y - m.at(m._hint).y
+		up = hp.y - m.here.at().y
 	res.apache = [police.heli_on, snappedf(from, 0.1), snappedf(close, 0.1), snappedf(up, 0.1)]
+	police.reset()
+	police.cool_down = 0.0
+	# and home again by the same road
+	m.put(car, m.loop, m.join + 50.0, -MountainRoad.LANE, true)
+	goal = MountainRoad.Spot.new(m.climb, Vector3(0, 0, 0))
+	t = 0.0
+	worst = 0.0
+	while t < 110.0 and car.global_position.z < City.Z0 + 25.0:
+		var w := m.place(car.global_position)
+		if w.way == m.climb and w.s < 9.0:
+			var l: Vector3 = car.global_transform.affine_inverse() * (m.climb.at(0.0, -MountainRoad.LANE) - f * 45.0)
+			_mtn_keys(0.3, clampf(atan2(l.x, l.z) * 2.0, -1.0, 1.0), false)
+		else:
+			_mtn_pilot(15.0, goal)
+			if w.way == m.climb and w.s < m.climb.length - 12.0:
+				worst = maxf(worst, absf(w.off))
+		await tree.physics_frame
+		t += 1.0 / hz
+	_mtn_keys(0, 0, true)
+	for i in 60:
+		await tree.physics_frame
 	_mtn_keys(0, 0, false)
-	# home again
-	_leave_mountain()
-	for i in 5:
-		await tree.physics_frame
-	res.home = [car == null, city.visible, snappedf(hero.global_position.distance_to(home), 0.1), police.stars, cam.environment == null]
-	# and once more in the player's own car
-	var own: Car = null
-	for c in cars:
-		if own == null or c.global_position.distance_to(hero.global_position) < own.global_position.distance_to(hero.global_position):
-			own = c
-	_seat_in(own)
-	var place := own.global_position
-	await _go_mountain()
-	for i in 30:
-		await tree.physics_frame
-	var there := car == own and mountain != null and mountain.loaner == null and own.global_position.x > MountainRoad.EDGE
-	_leave_mountain()
-	for i in 30:
-		await tree.physics_frame
-	res.own = [there, car == own, snappedf(own.global_position.distance_to(place), 0.1)]
-	var ok: bool = res.lent and absf(res.stands) < 0.25 and ok_lap and res.slide[0] >= 1.5 and res.fell[0] >= 1 and res.fell[1] < -6.0 \
+	res.down = [snappedf(t, 0.1), snappedf(worst, 0.1), mountain == null, snappedf(car.global_position.y - City.walk_y(car.global_position.x, car.global_position.z), 0.01), car.drift_k]
+	var ok: bool = ok_up and ok_lap and res.slide[0] >= 1.5 and res.fell[0] >= 1 and res.fell[1] < -6.0 \
 		and absf(res.fell[2]) < 0.4 and res.radar == 1 and res.police[0] >= 1 and res.police[1] < 30.0 and not res.sky_at_4 \
 		and res.apache[0] and res.apache[1] < -10.0 and res.apache[2] < 45.0 and res.apache[3] > 3.0 and res.apache[3] < 30.0 \
-		and res.home[0] and res.home[1] and res.home[2] < 1.0 and res.home[3] == 0 and res.home[4] and there and res.own[1] and res.own[2] < 1.5
+		and t < 105.0 and res.down[1] < 4.5 and res.down[2] and absf(res.down[3]) < 0.4 and res.down[4] == 0.0
 	print("MOUNTAINTEST ", res, " ok=", ok)
 	tree.quit(0 if ok else 1)

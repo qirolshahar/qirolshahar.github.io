@@ -33,6 +33,8 @@ class GameFixture extends Node3D:
 	var missions: Missions
 	var cam: Camera3D
 	var crash_gate: Node3D
+	var mountain = null
+	var hills: MountainRoad = null
 	var _test_mode := false
 	var money := 0
 	var _time := 0.0
@@ -105,10 +107,17 @@ func _run() -> void:
 		DirAccess.make_dir_recursive_absolute(photo_dir)
 	game = GameFixture.new()
 	root.add_child(game)
+	# the real streets, so that routes, bus stops and kerbs are those of the game
+	var streets: Dictionary = load("res://models/samarkand/net.res").more
+	City._load_land(streets)
+	City.roads = RoadNet.new()
+	City.roads.setup(streets)
 	game.city = City.new()
 	game.add_child(game.city)
 	game.city.spawn_point = Vector3(-28, 0, 0)
-	game.city.bus_stops = [Transform3D(Basis.IDENTITY, Vector3(72, 0, 30))]
+	game.city.bus_stops = []
+	for q: Array in streets.stops:
+		game.city.bus_stops.append(Transform3D(Basis.IDENTITY, Vector3(q[0], 0, q[2])))
 	game.city.repair_spots = [Vector3(80, 0, 80)]
 	game.hero = HeroStub.new()
 	game.add_child(game.hero)

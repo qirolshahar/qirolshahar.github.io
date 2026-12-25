@@ -81,6 +81,11 @@ func step(dt: float) -> void:
 		var it = main.interiors
 		var hp: Vector3 = main.hero.global_position if main.hero else Vector3.ZERO
 		_indoor = it != null and (it.inside_any(hp) or (not it._home.is_empty() and it.inside(it._home, hp)))
+	# houses and trees keep the sun off whoever stands in their shade
+	var p: Vector3 = main.car.global_position if main.car else main.hero.global_position if main.hero else Vector3.ZERO
+	_sun_k = move_toward(_sun_k, 1.0 if _indoor else City.sunlit(p.x, p.z), dt * 3.0)
+	main.sun.light_energy = _sun_e * lerpf(0.10, 1.0, _sun_k)
+	main.shade.step()
 	_eye = move_toward(_eye, 1.0 if _indoor else 0.0, dt * 1.6)
 	main.env.tonemap_exposure = _expo * lerpf(1.0, 0.84, _eye)
 	# the cars' glows ride with the cars every frame (the real lights above move only four times a second)
@@ -90,6 +95,34 @@ func step(dt: float) -> void:
 	if h:
 		var on_foot: bool = main.car == null
 		CarGloss.set_viewer(h.global_position if on_foot else Vector3(0, -1000, 0), not _indoor)
+
+
+var _sun_e := 2.35
+var _sun_k := 1.0
+var _clear := 0.0   ## 1 up on the mountain
+
+
+## the city's worked-out light takes the hour's colours: the sun's and the moon's, the sky's, the lamps' and the air's
+func _city_light(gold: float, wx: Node) -> void:
+	var cloud: float = wx.cloud if wx else 0.0
+	var fog: float = wx.fog if wx else 0.0
+	var storm: float = wx.storm_q if wx else 0.0
+	var sc: Color = main.sun.light_color.srgb_to_linear() * (_sun_e * City.TO_SUN.y)
+	var sky := Color(0.31, 0.37, 0.47).lerp(Color(0.30, 0.27, 0.31), gold)
+	sky = sky.lerp(Color(0.40, 0.43, 0.47), clampf(cloud + fog * 0.7, 0.0, 1.0)) * lerpf(1.0, 0.62, storm)
+	sky = sky.lerp(Color(0.021, 0.027, 0.043), night)
+	var air := Color(0.36, 0.44, 0.56).lerp(Color(0.60, 0.39, 0.26), gold)
+	air = air.lerp(Color(0.38, 0.41, 0.45), clampf(cloud * 0.9 + fog, 0.0, 1.0)) * lerpf(1.0, 0.7, storm)
+	air = air.lerp(Color(0.012, 0.018, 0.032), night)
+	var glow_ := Color(0.32, 0.23, 0.13).lerp(Color(0.62, 0.30, 0.12), gold) * ((1.0 - cloud) * (1.0 - fog) * (1.0 - night))
+	if wx and wx.flash() > 0.0:
+		sky = sky + Color(0.5, 0.55, 0.7) * lerpf(0.3, 1.0, night)
+	# up on the mountain the air is clearer: one looks far over the plain
+	_clear = move_toward(_clear, 1.0 if main.mountain else 0.0, 0.06)
+	var reach: float = 1.0 / (main.fog_base * (wx.fog_k() if wx else 1.0)) * lerpf(1.0, 2.2, _clear * _clear * (3.0 - 2.0 * _clear))
+	main.city.set_light(sc, sky, Color(1.0, 0.72, 0.42) * night, air, glow_, night, reach)
+	main.env.fog_light_color = air.linear_to_srgb()
+	main.env.fog_density = 1.0 / reach
 
 
 ## sun height in degrees: up at 6:00, highest at 12:30, down at 19:00; below the horizon at night
@@ -114,15 +147,13 @@ func apply(force: bool) -> void:
 	_bounce.light_energy = lerpf(0.42, 1.32, night)
 	var sun: DirectionalLight3D = main.sun
 	var env: Environment = main.env
+	sun.look_at_from_position(Vector3.ZERO, -City.TO_SUN, Vector3.UP)
 	if e > -3.0:
-		# the sun: east in the morning, west in the evening
-		var az := lerpf(-110.0, 110.0, clampf((h - 6.0) / 13.0, 0.0, 1.0)) - 35.0
-		sun.rotation = Vector3(deg_to_rad(-maxf(e, 1.5)), deg_to_rad(az), 0)
+		# the sun stands where the city's light was worked out for it; only its strength and colour change
 		sun.light_energy = 2.35 * smoothstep(-3.0, 10.0, e)
-		sun.light_color = Color(1.0, 0.955, 0.88).lerp(Color(1.0, 0.62, 0.34), gold)
+		sun.light_color = Color(1.0, 0.94, 0.85).lerp(Color(1.0, 0.62, 0.34), gold)
 	else:
-		# the moon: a cool, faint light high in the south-east
-		sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(150.0), 0)
+		# the moon: a cool, faint light from the same side
 		sun.light_energy = 0.22 * (1.0 - smoothstep(-10.0, -3.0, e))
 		sun.light_color = Color(0.55, 0.66, 1.0)
 	var wx = main.weather if "weather" in main else null
@@ -150,11 +181,9 @@ func apply(force: bool) -> void:
 	env.glow_intensity = lerpf(0.0, 0.9, night)
 	env.glow_hdr_threshold = lerpf(1.2, 0.85, night)
 	env.glow_bloom = lerpf(0.0, 0.08, night)
-	var fog_day := Color(0.64, 0.72, 0.785).lerp(Color(0.92, 0.66, 0.48), gold)
-	fog_day = fog_day.lerp(Color(0.54, 0.61, 0.69), clampf((wx.cloud + wx.fog) * 0.8, 0.0, 1.0) if wx else 0.0)
-	env.fog_light_color = fog_day.lerp(Color(0.12, 0.174, 0.245), night)
+	_sun_e = sun.light_energy
+	_city_light(gold, wx)
 	if wx:
-		env.fog_density = main.fog_base * wx.fog_k()
 		env.ambient_light_energy *= lerpf(1.0, 0.72, wx.storm_q)
 		if wx.flash() > 0.0:
 			# a strike lights a dark street white; by day it only lifts the shade a little

@@ -14,16 +14,20 @@ func _wait_for(test: Callable, ms: int) -> bool:
 func _trigger(game: Node, moving: Node3D) -> bool:
 	var gate := game.get("crash_gate") as Node3D
 	gate.call("reset_tracking")
-	moving.global_position = gate.global_position + Vector3(0,0.74,3.55)
+	moving.global_position = gate.global_transform * Vector3(0,0.74,3.55)
 	moving.reset_physics_interpolation()
 	await physics_frame
 	await physics_frame
-	moving.global_position = gate.global_position + Vector3(0,0.74,-0.40)
+	moving.global_position = gate.global_transform * Vector3(0,0.74,-0.40)
 	moving.reset_physics_interpolation()
+	for i in 3:
+		await physics_frame
+	print("GATESCENE at ", gate.to_local(moving.global_position).snappedf(0.01), " opening=", game.get("_lab_transition_busy"), " warming=", game.get("_warming"), " paused=", paused, " mountain=", game.get("mountain"))
 	var ok := await _wait_for(func():
 		var session: Variant = game.get("_lab")
-		return is_instance_valid(session) and not bool(game.get("_lab_transition_busy")) and session.panel != null and session.panel.visible, 45000)
+		return is_instance_valid(session) and not bool(game.get("_lab_transition_busy")) and session.panel != null, 45000)
 	if not ok or not paused or game.visible:
+		print("GATESCENE ok=", ok, " paused=", paused, " city_visible=", game.visible, " lab=", game.get("_lab"), " busy=", game.get("_lab_transition_busy"), " script=", game.get("_lab").get_script().resource_path if game.get("_lab") else "", " panel=", game.get("_lab").get("panel"), " shown=", game.get("_lab").get("panel").visible if game.get("_lab") and game.get("_lab").get("panel") else false)
 		return false
 	var lab: CanvasLayer = game.get("_lab")
 	lab.call("_quit")

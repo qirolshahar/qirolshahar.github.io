@@ -38,6 +38,8 @@ var steer:=0.0
 var hand:=0.0
 var boost:=0.0
 var lag:=1.0                       # how much of the time asked for the solver manages
+var pace:=1.0                      # what is asked of it: no more than it manages, so that every picture moves on by the same step
+var moved:=0.0                     # s between the picture on the screen and the one before it: the eye moves by the same
 var _task:=-1
 var _ask:=PackedFloat32Array()
 var _out:=PackedFloat32Array()
@@ -76,6 +78,8 @@ func restart()->void:
 	slow=0.0
 	rest=9.0
 	lag=1.0
+	pace=1.0
+	moved=0.0
 	hits=0
 	known=[0,0]
 	news.clear()
@@ -133,12 +137,13 @@ func held(dt:=0.0)->bool:
 func frame(t:float,dreamy:bool)->Dictionary:
 	_wait()
 	var got:={}
+	moved=0.0
 	if _out.size()>HEAD:got=_take(t)
 	real+=t
 	slow=maxf(0.0,slow-t)
 	rest+=t
 	var k:=0.14 if dreamy else (0.30 if slow>0.0 else 1.0)
-	_begin(minf(t,0.05)*k,clampf(t*0.80,0.008,0.024))
+	_begin(minf(t,0.05)*k*pace,clampf(t*0.80,0.008,0.024))
 	if _ask.size()>0:_task=WorkerThreadPool.add_task(_work,true,"crash")
 	elif yard.held:got=_keep([],0.0)
 	return got
@@ -162,7 +167,12 @@ func _take(t:float)->Dictionary:
 	_out=PackedFloat32Array()
 	var done:=state[0]
 	time+=done
-	if _ask.size()>0 and _ask[0]>0.0:lag=lerpf(lag,done/_ask[0],0.2)
+	moved=done
+	if _ask.size()>0 and _ask[0]>0.0:
+		var share:=done/_ask[0]
+		lag=lerpf(lag,share*pace,0.2)
+		# a chip that cannot keep up is asked for less, not for a step that comes out different every time
+		pace=clampf(pace*lerpf(1.0,share,0.5),0.08,1.0) if share<0.97 else minf(1.0,pace+0.006)
 	for k in _nets.size():
 		if _nets[k]!=null:
 			stamp+=1

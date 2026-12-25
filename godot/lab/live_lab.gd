@@ -158,7 +158,7 @@ func launch_from_cards()->void:
 	launching_cards=false
 
 func _run()->void:
-	if exporting:return
+	if exporting or warming:return
 	_store()
 	if is_instance_valid(card_menu):card_menu.hide()
 	var fresh:=state==State.SETUP
@@ -166,13 +166,92 @@ func _run()->void:
 		cover.show()
 		await RenderingServer.frame_post_draw
 	compare_same=true
+	if not shot_mode:await _fetch()
 	super._run()
+	await warm()
 	cover.hide()
 	if is_instance_valid(lift_control):
 		lift_control.position=Vector2(maxf(12,root.size.x-290),84)
 		lift_control.reset_height()
 	camera=0
 	banner.text="W / S  Gaz, tormoz     A / D  Rul     Space  Drift     Shift  Nitro     Q  Sekin     Sichqoncha  Kamera"
+
+## v125: going into a test froze the picture: the graphics driver makes the shader of every material the first time it is
+## seen, and the cover was already gone by then. Now the car is read from the disk in the background, and every material,
+## the things that show up later and one of each spark, puff and mark are looked at once while the cover is still there.
+var warming:=false
+static var seen:={}                # tests and cars whose shaders this run of the game has made already
+
+func _tell(k:float)->void:wait_text.text="Sinov maydoni tayyorlanmoqda…   %d%%"%roundi(100.0*clampf(k,0.0,1.0))
+
+func _fetch()->void:
+	if not cover.visible:return
+	_tell(0.0)
+	warming=true
+	var path:="res://assets/vehicles/"+str(D.CARS[car][1])+".glb"
+	if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_request(path,"PackedScene")==OK:
+		var part:=[]
+		while ResourceLoader.load_threaded_get_status(path,part)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			_tell(0.25*float(part[0]) if part.size()>0 else 0.0)
+			await get_tree().process_frame
+		_fetched=ResourceLoader.load_threaded_get(path)      # held, so that the car finds it ready
+	_tell(0.3)
+	if DisplayServer.get_name()!="headless":await get_tree().process_frame
+	warming=false
+var _fetched:Resource
+
+func warm()->void:
+	if warming or shot_mode or DisplayServer.get_name()=="headless" or not is_instance_valid(place):return
+	var new_place:=not seen.has("test%d"%selected)
+	var new_car:=false
+	for c in place.cars:new_car=new_car or not seen.has("car%d"%c.model_id)
+	if not new_place and not new_car:return
+	warming=true
+	seen["test%d"%selected]=true
+	for c in place.cars:seen["car%d"%c.model_id]=true
+	audio.stop()
+	var cam:Camera3D=place.cam
+	var was:=cam.global_transform
+	var fov:=cam.fov
+	view.scaling_3d_scale=0.25           # the shaders are the same however few points are drawn
+	var at:Vector3=place.cars[0].position+place.cars[0].pivot.position+Vector3(0,0.7,0)
+	var goal:float=place.goal
+	var end:float=place.finish
+	var looks:=[]
+	for k in 4:looks.append([at+Vector3(cos(k*TAU/4+0.6)*6.0,1.4,sin(k*TAU/4+0.6)*6.0),at])
+	if new_place:
+		for k in 2:looks.append([at+Vector3(0,2.2,0),at+Vector3(10.0-20.0*k,1.6,0)])
+		for x in [goal-16.0,goal+16.0]:for k in 2:looks.append([Vector3(x,at.y+2.4,0),Vector3(x+10.0-20.0*k,at.y+1.8,0)])
+		looks.append([Vector3(minf(end-30.0,goal+90.0),at.y+3.0,0),Vector3(end,at.y+1.0,0)])
+		looks.append([Vector3(goal-20.0,at.y+60.0,0),Vector3(goal,at.y,0)])
+	var asleep:=[]
+	for n in place.find_children("*","Node3D",true,false):
+		if not (n as Node3D).visible:asleep.append(n)
+	var done:=0
+	for round_ in 2:
+		if round_==1:
+			for n in asleep:if is_instance_valid(n):(n as Node3D).show()
+		for row in looks:
+			session.fx.clear()
+			session.fx.sample(row[0]+(row[1]-row[0]).normalized()*3.0)
+			cam.fov=80.0
+			cam.look_at_from_position(row[0],row[1],Vector3.UP)
+			await get_tree().process_frame
+			if not is_instance_valid(place):
+				warming=false
+				return
+			done+=1
+			_tell(0.35+0.65*done/(2.0*looks.size()))
+	for n in asleep:if is_instance_valid(n):(n as Node3D).hide()
+	session.fx.clear()
+	cam.fov=fov
+	cam.global_transform=was
+	_draw_size()
+	await get_tree().process_frame
+	beat=0.0
+	pace_t=0.0
+	pace_n=0
+	warming=false
 
 func adjust_hoist_height(value:int)->void:
 	if selected!=4 or fall==0 or state!=State.LIVE or not is_instance_valid(place) or not place.held:return
@@ -254,20 +333,37 @@ func _ease(dt:float)->void:
 	rough=to
 	_draw_size()
 
+## v125: the time to move on by. Pictures do not come evenly on a notebook; a step that follows every one of them makes
+## the drive jerk, so the step is the pace of the last pictures, and what the clock is ahead or behind is made up little
+## by little. A single long stop (another program, the disk) is not made up at all: the drive goes on where it was.
+var beat:=0.0
+var owed:=0.0
+func _even(dt:float)->float:
+	if beat<=0.0 or dt>1.0:
+		beat=minf(dt,0.05)
+		owed=0.0
+		return beat
+	if dt>maxf(beat*3.0,0.09):return beat
+	beat=lerpf(beat,dt,0.06)
+	var step:=beat+clampf(owed*0.08,-0.10*beat,0.10*beat)
+	owed=clampf(owed+dt-step,-0.10,0.10)
+	return step
+
 func pressed(a:int,b:int=KEY_NONE)->bool:
 	return Input.is_physical_key_pressed(a) or (b!=KEY_NONE and Input.is_physical_key_pressed(b))
 
 func _process(dt:float)->void:
-	if shot_mode or exporting or not is_instance_valid(place):return
+	if shot_mode or exporting or warming or not is_instance_valid(place):return
 	if is_instance_valid(lift_control):
 		lift_control.position=Vector2(maxf(12,root.size.x-lift_control.size.x-12),84)
 		lift_control.sync()
 	_ease(dt)
-	var t:=minf(dt,0.1)
+	var t:=minf(_even(dt),0.1)
 	if state==State.SETUP:
 		eye.turntable(place.cars[0],t)
 		return
 	if state==State.REPLAY:
+		var was:float=session.frames[cursor].t
 		if not paused:
 			replay_at+=t*(0.2 if dreamy else 1.0)
 			while cursor<session.frames.size()-1 and session.frames[cursor].real_t<replay_at:cursor+=1
@@ -275,7 +371,7 @@ func _process(dt:float)->void:
 				_live_again()
 				return
 		_draw_frame(session.frames[cursor])
-		eye.follow(place.cars[0],0.0 if paused else t,true)
+		eye.follow(place.cars[0],0.0 if paused else t,true,clampf(session.frames[cursor].t-was,0.0,0.2))
 		return
 	session.gas=float(pressed(KEY_W,KEY_UP)) if not (is_instance_valid(lift_control) and lift_control.visible and lift_control.target.get_line_edit().has_focus()) else 0.0
 	session.brake=float(pressed(KEY_S,KEY_DOWN))
@@ -286,7 +382,7 @@ func _process(dt:float)->void:
 	if not got.is_empty():_draw_frame(got)
 	var hit:bool=session.rest<t*1.5
 	if hit:eye.jolt=minf(1.0,eye.jolt+0.35+float(session.worst.get("v",0.0))*0.02)
-	eye.follow(place.cars[0],t*clampf(session.lag,0.1,1.0)*(0.14 if dreamy else (0.30 if session.slow>0.0 else 1.0)),session.hits>0)
+	eye.follow(place.cars[0],t*clampf(session.lag,0.1,1.0)*(0.14 if dreamy else (0.30 if session.slow>0.0 else 1.0)),session.hits>0,session.moved)
 	if is_instance_valid(lift_control):lift_control.frame_camera()
 	calm_for=calm_for+t if session.calm() and session.hits>0 else 0.0
 	if calm_for>0.5:report.text=session.verdict()+"\nKamerani aylantirib ko‘ring   ·   T  Takror   ·   R  Qaytadan"
@@ -383,6 +479,9 @@ func _replay()->void:
 
 func _input(e:InputEvent)->void:
 	if shot_mode or not is_instance_valid(place):return
+	if warming:
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(card_menu) and card_menu.visible:
 		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 			card_menu.go_back()

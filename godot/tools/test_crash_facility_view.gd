@@ -52,9 +52,7 @@ func run()->void:
 	city.build()
 	var gate:=Gate.new()
 	gate.name="Avtopoligon"
-	var x:=City.gl(7)
-	var z:=City.ORG-City.RH-0.7
-	gate.position=Vector3(x,City.hy(x,z),z)
+	gate.transform=city.gates.crash
 	root3.add_child(gate)
 	if gate.has_method("build_facility"):gate.call("build_facility")
 	var camera:=Camera3D.new()
@@ -70,8 +68,8 @@ func run()->void:
 		["inside",Vector3(16,4,-8),Vector3(-8,5,-25),65.0]
 	]
 	for view in views:
-		camera.global_position=gate.position+view[1]
-		camera.look_at(gate.position+view[2],Vector3.UP)
+		camera.global_position=gate.transform*view[1]
+		camera.look_at(gate.transform*view[2],Vector3.UP)
 		camera.fov=view[3]
 		camera.reset_physics_interpolation()
 		for i in 5:

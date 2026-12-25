@@ -156,19 +156,20 @@ static func pit_aim(cop: Car, tgt: Car, side: float) -> Dictionary:
 	return {"aim": aim, "side": side, "along": along, "across": across, "fwd": fwd, "left": left, "gap": gap}
 
 
-## the side to come up on: away from the middle of the road (avenues have a planted median there), towards the kerb
+## the side to come up on: the kerb side while a car still fits there, otherwise the one with more room (the oncoming half
+## counts when no planted strip divides the street)
 static func pit_side(tgt: Car) -> float:
 	var p := tgt.global_position
 	var fwd := tgt.global_transform.basis.z
-	var left := Vector3(fwd.z, 0, -fwd.x).normalized()
-	var on_x := absf(fwd.x) > absf(fwd.z)
-	var cross := p.z if on_x else p.x
-	var ln := clampi(int(round((cross - City.ORG) / City.PITCH)), 0, City.NB)
-	var off := cross - City.gl(ln)                         # + = towards +z (or +x) of the centre line
-	var out := Vector3(0, 0, signf(off)) if on_x else Vector3(signf(off), 0, 0)
-	if absf(off) < 0.5:
+	var on := City.roads.nearest_edge(p, 25.0, fwd) if City.roads and p.z > City.Z0 else []
+	if on.is_empty():
 		return 1.0
-	return 1.0 if left.dot(out) > 0.0 else -1.0
+	var e: RoadNet.Edge = City.roads.edges[on[0]]
+	var r := float(on[2])                          # metres right of the street's middle, seen along the way the car goes
+	var strip := maxf(e.lanes[0] - 1.9, 0.0) if not e.one else -e.width * 0.5
+	var right := e.width * 0.5 - r
+	var left := r - strip if strip > 0.6 else r + e.width * 0.5
+	return -1.0 if right > 3.3 or right > left else 1.0
 
 
 ## the nudge: the cruiser's front corner pushes the target's rear corner sideways; the target spins

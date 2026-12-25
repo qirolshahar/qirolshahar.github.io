@@ -288,39 +288,67 @@ func _spawn_unit() -> void:
 		main.mountain.police_spawn(self)
 		return
 	var p := _player_pos()
-	for attempt in 20:
-		var ax := _rng.randi() % 2
-		var ln := clampi(int(round(((p.z if ax == 0 else p.x) - City.ORG) / City.PITCH)) + _rng.randi_range(-1, 1), 0, City.NB)
-		var d := 1 if _rng.randf() < 0.5 else -1
-		var along := (p.x if ax == 0 else p.z) - d * _rng.randf_range(80.0, 130.0)
-		if along < City.ORG + 20.0 or along > City.ORG + City.NB * City.PITCH - 20.0:
-			continue
-		var pos := TrafficCar.lane_pos(ax, ln, d, along)
-		# keep clear of intersections and out of the camera's view
-		var u := fposmod(along - City.ORG, City.PITCH)
-		if u < City.RH + 6.0 or u > City.PITCH - City.RH - 6.0:
-			continue
-		var cam: Camera3D = main.cam
-		var to := pos - cam.global_position
-		if to.length() < 140.0 and to.normalized().dot(-cam.global_transform.basis.z) > 0.3:
-			continue
-		if _car_pool.is_empty():
-			return
-		var pu: Dictionary = _car_pool.pop_back()
-		var c: Car = pu.car
-		var fwd := TrafficCar.fwd_of(ax, d)
-		c.global_transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), City.lift(pos) + Vector3(0, 0.4, 0))
-		c.process_mode = Node.PROCESS_MODE_PAUSABLE
-		c.visible = true
-		c.freeze = false
-		c.sleeping = false
-		c.linear_velocity = fwd * 14.0
-		c.angular_velocity = Vector3.ZERO
-		c.reset_physics_interpolation()
-		var sp: AudioStreamPlayer3D = pu.siren
-		sp.play(_rng.randf() * 2.0)
-		units.append({"car": c, "stuck": 0.0, "reverse": 0.0, "bar": pu.bar, "siren": sp, "out": false})
+	if _car_pool.is_empty():
 		return
+	# of a few places on the streets around, out of sight, the one with the shortest way to the player
+	var net := City.roads
+	var near := net.edges_near(p, 130.0)
+	var best := 1e9
+	var spot: Array = []
+	var tried := 0
+	for attempt in 60:
+		if near.is_empty() or tried >= 5:
+			break
+		var i: int = near[_rng.randi() % near.size()]
+		var e := net.edges[i]
+		if e.yard or e.length < 26.0 or e.width < 5.0:
+			continue
+		var s := _rng.randf_range(10.0, e.length - 10.0)
+		var at := net.at3(i, s, _lane_of(e))
+		var way := net.way(i, s)
+		var fwd := Vector3(way.x, 0, way.y)
+		var far := Vector2(at.x - p.x, at.z - p.z).length()
+		# on its way to the player, neither on top of them nor blocks away
+		if far < 75.0 or far > 150.0 or fwd.dot(p - at) < 0.0:
+			continue
+		var pos := City.lift(at)
+		if _in_view(pos):
+			continue
+		var free := true
+		for t: TrafficCar in main.traffic.cars:
+			if t.where.distance_squared_to(pos) < 100.0:
+				free = false
+				break
+		if not free:
+			continue
+		tried += 1
+		var long := 0.0
+		var ways := net.route(at, p, fwd, false)
+		if ways.is_empty():
+			continue
+		for k in ways.size():
+			var w := ways[k]
+			long += net.edges[w].length * (1.0 if net.edges[w].width > 5.0 else 1.6) + 8.0
+			if k > 0 and net.bend(ways[k - 1], w) > 2.1:
+				long += 90.0                  # a turn back on itself: no car gets round there in one go
+		if long - s < best:
+			best = long - s
+			spot = [pos, fwd]
+	if spot.is_empty():
+		return
+	spawn_unit_at(spot[0] + Vector3(0, 0.4, 0), spot[1], 14.0)
+
+
+## a place the player could see a car appear at, or vanish from
+func _in_view(pos: Vector3) -> bool:
+	var cam: Camera3D = main.cam
+	var to := pos - cam.global_position
+	if to.length() > 140.0 or to.normalized().dot(-cam.global_transform.basis.z) < 0.3:
+		return false
+	# (nor behind houses)
+	var ray := PhysicsRayQueryParameters3D.create(cam.global_position, pos + Vector3(0, 1.3, 0), 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit.is_empty() or (hit.position as Vector3).distance_to(pos) < 4.0
 
 
 ## a chasing car put at a given place and speed (the chase test)
@@ -397,8 +425,14 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 		pv.y = 0.0
 		target += pv * clampf(dist / 30.0, 0.0, 1.5)
 	var wp := target
-	if dist > 28.0:
-		wp = _waypoint(pos, target, c.global_transform.basis.z)
+	u.want = 40.0
+	if dist > (28.0 if pc else 16.0):
+		u.v = c.linear_velocity.length()
+		u.look_t = float(u.get("look_t", 0.0)) - dt
+		if u.look_t <= 0.0 and City.inside(pos.x, pos.z):
+			u.look_t = 0.3
+			_pick_lane(u, c)
+		wp = _waypoint(pos, target, c.global_transform.basis.z, u)
 	u.pit_t = maxf(float(u.get("pit_t", 0.0)) - dt, 0.0)
 	if main.mountain:
 		if main.mountain.police_drive(self, u, dt):
@@ -407,6 +441,9 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 	if stars >= 3 and pc and dist < 26.0 and u.reverse <= 0.0 and pc.linear_velocity.length() > 12.0:
 		if _pit(u, c, pc, dt):
 			return
+	# (run up onto another car it must not be flung into the air)
+	if c.linear_velocity.y > 5.0:
+		c.linear_velocity.y = 5.0
 	var local := c.global_transform.affine_inverse() * wp
 	var ang := atan2(local.x, local.z)
 	var steer := clampf(ang * 1.8, -1.0, 1.0)
@@ -414,6 +451,8 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 	var th := 1.0
 	if absf(ang) > 0.6 and speed > 11.0:
 		th = -0.6
+	else:
+		th = clampf((float(u.want) - speed) * 0.6, -1.0, 1.0)
 	# pull up short of a player on foot (or of a stopped car at one or two stars: they walk the rest); ram otherwise
 	var calm_stop: bool = main.car == null or (stars <= 2 and (main.car as Car).linear_velocity.length() < 8.0)
 	var close := 9.0 if calm_stop else 0.0
@@ -430,9 +469,12 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 		return
 	if th > 0.3 and speed < 1.0:
 		u.stuck += dt
-		if u.stuck > 1.6:
+		if u.stuck > 1.0:
 			u.stuck = 0.0
-			u.reverse = 1.4
+			# caught again within a few seconds: further back this time
+			var again: bool = Time.get_ticks_msec() < int(u.get("caught", 0)) + 9000
+			u.caught = Time.get_ticks_msec()
+			u.reverse = 2.4 if again else 1.3
 	else:
 		u.stuck = maxf(u.stuck - dt, 0.0)
 	c.drive(dt, th, steer, false)
@@ -467,34 +509,198 @@ func _pit(u: Dictionary, c: Car, pc: Car, dt: float) -> bool:
 	return true
 
 
-## the next point on the road grid that leads towards the target
-func _waypoint(pos: Vector3, target: Vector3, fwd: Vector3) -> Vector3:
-	var ix := clampi(int(round((pos.x - City.ORG) / City.PITCH)), 0, City.NB)
-	var iz := clampi(int(round((pos.z - City.ORG) / City.PITCH)), 0, City.NB)
-	var cx := City.gl(ix)
-	var cz := City.gl(iz)
-	var on_x := absf(pos.z - cz) < City.RH + 1.0      # on a road that runs along x
-	var on_z := absf(pos.x - cx) < City.RH + 1.0
-	var dx := target.x - pos.x
-	var dz := target.z - pos.z
-	if on_x and on_z:
-		# in a crossing: leave along the axis with more ground to cover
-		if absf(dx) > absf(dz):
-			return Vector3(cx + signf(dx) * City.PITCH, 0, cz if absf(target.z - cz) > City.RH else target.z)
-		return Vector3(cx if absf(target.x - cx) > City.RH else target.x, 0, cz + signf(dz) * City.PITCH)
-	if on_x:
-		if absf(target.z - cz) < City.RH:
+## the next point to steer for on the streets that lead to the target. memo keeps the way found from one step to the next
+## (a new one is looked for about once a second, or when the car has left it)
+static func _waypoint(pos: Vector3, target: Vector3, fwd: Vector3, memo: Dictionary) -> Vector3:
+	var net := City.roads
+	if net == null or not City.inside(pos.x, pos.z):
+		return target
+	var now := Time.get_ticks_msec()
+	var way: PackedInt32Array = memo.get("way", PackedInt32Array())
+	var ln: int = memo.get("ln", -9)
+	# as long as it is on its way it keeps to it, whichever other street may run closer by
+	var past := -1.0
+	var here := _on_way(net, way, pos, ln, memo)
+	if here.is_empty():
+		here = net.nearest_edge(pos, 60.0, fwd, true)
+		if here.is_empty():
 			return target
-		var a := floorf((pos.x - City.ORG) / City.PITCH) * City.PITCH + City.ORG
-		var end := a if absf(a - target.x) < absf(a + City.PITCH - target.x) else a + City.PITCH
-		return Vector3(end, 0, cz)
-	if on_z:
-		if absf(target.x - cx) < City.RH:
-			return target
-		var a2 := floorf((pos.z - City.ORG) / City.PITCH) * City.PITCH + City.ORG
-		var end2 := a2 if absf(a2 - target.z) < absf(a2 + City.PITCH - target.z) else a2 + City.PITCH
-		return Vector3(cx, 0, end2)
-	return target
+		here.append(-1)
+	elif here.size() > 4:
+		past = here[4]
+	var k: int = here[3]
+	if past < 0.0 and (now > int(memo.get("soon" if k < 0 else "next", 0))):
+		way = net.route(pos, target, fwd, false, here)
+		memo.way = way
+		memo.k = 0
+		memo.next = now + 900 + (int(pos.x * 13.0) & 255)
+		memo.soon = now + 300
+		k = way.find(int(here[0]))
+		if k < 0 and not way.is_empty() and net.edges[way[0]].rev == int(here[0]):
+			k = 0
+	if way.is_empty():
+		return target
+	if k < 0:
+		# beside its way: back onto the street it is by
+		var b := net.nearest_edge(pos, 60.0, fwd, true)
+		return net.at3(int(b[0]), minf(float(b[1]) + 12.0, net.edges[b[0]].length))
+	var i := way[k]
+	var e := net.edges[i]
+	var s: float = e.length + past if past >= 0.0 else here[1] if int(here[0]) == i else e.length - float(here[1])
+	var last := net.nearest_edge(target, 90.0, Vector3.ZERO, true)
+	var goal_s := INF
+	if not last.is_empty() and (int(last[0]) == way[way.size() - 1] or e.rev == int(last[0]) or net.edges[last[0]].rev == way[way.size() - 1]):
+		goal_s = last[1] if int(last[0]) == way[way.size() - 1] else net.edges[last[0]].length - float(last[1])
+	# what is left of the way, along the streets
+	var left := -s
+	for q in range(k, way.size()):
+		left += net.edges[way[q]].length
+	if goal_s != INF:
+		left -= net.edges[way[way.size() - 1]].length - goal_s
+	memo.left = maxf(left, 0.0)
+	# how far ahead to look: further the faster it goes; short when it has left the street, to come back onto it
+	var speed: float = memo.get("v", 0.0)
+	var off := past < 0.0 and absf(here[2]) > e.width * 0.5 + 2.0
+	var reach := 6.5 if off else 6.0 + speed * 0.42
+	# the bends ahead set how fast it may still go: every one within braking distance
+	var want := 30.0
+	var from := Vector2(pos.x, pos.z)
+	var last_way := Vector2.ZERO
+	for q in range(1, 11):
+		var on := _ahead(net, way, k, s, q * 6.0, ln, goal_s)
+		if from.distance_to(on) < 1.5:
+			break
+		var to := (on - from).normalized()
+		var turn := absf(last_way.angle_to(to)) if q > 1 else absf(Vector2(fwd.x, fwd.z).angle_to(to)) * 0.7
+		if turn > 0.03:
+			want = minf(want, sqrt(7.5 * 6.0 / turn + 2.0 * 6.5 * (q - 1) * 6.0))
+		last_way = to
+		from = on
+	memo.want = maxf(want, 5.0) if not off else 6.0
+	if k == way.size() - 1 and goal_s < s + reach:
+		return target
+	var a := _ahead(net, way, k, s, reach, ln, goal_s)
+	return Vector3(a.x, 0, a.y)
+
+
+## the place d metres on along the way from the k-th street's metre s, in the lane; straight across the crossings
+static func _ahead(net: RoadNet, way: PackedInt32Array, k: int, s: float, d: float, ln: int, goal_s := INF) -> Vector2:
+	var e := net.edges[way[k]]
+	while true:
+		var end := minf(e.length, goal_s) if k == way.size() - 1 else e.length
+		if s + d <= end or k == way.size() - 1:
+			return net.at(way[k], minf(s + d, end), _lane_of(e, ln))
+		d -= e.length - s
+		k += 1
+		e = net.edges[way[k]]
+		var j: Array = _join(net, way[k - 1], way[k], ln)
+		var gap: float = j[1][j[1].size() - 1]
+		if d < gap:
+			return RoadNet._along(j[0], j[1], d)
+		d -= gap
+		s = 0.0
+	return Vector2.ZERO
+
+
+## the curve across a crossing from the end of street a into street b: [points, metres along]. It leaves along the one and
+## arrives along the other, round the corner's kerb; a turn back on itself swings out wide
+static var _joins := {}
+
+
+static func _join(net: RoadNet, a: int, b: int, ln: int) -> Array:
+	var key := Vector3i(a, b, ln)
+	if _joins.has(key):
+		return _joins[key]
+	var ea := net.edges[a]
+	var p0 := net.at(a, ea.length, _lane_of(ea, ln))
+	var p1 := net.at(b, 0.0, _lane_of(net.edges[b], ln))
+	var far := p0.distance_to(p1)
+	var k := far * 0.42 if net.bend(a, b) < 2.1 else maxf(far * 0.42, 11.0)
+	var c0 := p0 + net.way(a, ea.length) * k
+	var c1 := p1 - net.way(b, 0.0) * k
+	var pts := PackedVector2Array([p0])
+	var cum := PackedFloat32Array([0.0])
+	for i in range(1, 9):
+		var p := p0.bezier_interpolate(c0, c1, p1, i / 8.0)
+		cum.append(cum[i - 1] + maxf(p.distance_to(pts[i - 1]), 0.001))
+		pts.append(p)
+	_joins[key] = [pts, cum]
+	return _joins[key]
+
+
+## the lane a car in a hurry keeps to: ln is the one it picked (-1: the oncoming side), otherwise the one by the middle
+static func _lane_of(e: RoadNet.Edge, ln := -9) -> float:
+	if ln == -1 and not e.one:
+		return -e.lanes[0]
+	if ln < 0:
+		return e.lanes[e.lanes.size() / 2] if e.one else e.lanes[0]
+	return e.lanes[mini(ln, e.lanes.size() - 1)]
+
+
+## a police car on its way looks for the lane with nothing standing in it; whoever is right ahead hears the siren and
+## moves on, whatever the light shows
+func _pick_lane(u: Dictionary, c: Car) -> void:
+	var net := City.roads
+	var pos := c.global_position
+	var here := net.nearest_edge(pos, 25.0, c.global_transform.basis.z, true)
+	if here.is_empty():
+		u.ln = -9
+		return
+	var e: RoadNet.Edge = net.edges[here[0]]
+	var w := net.way(here[0], here[1])
+	var at := Vector2(pos.x, pos.z)
+	var lat: float = here[2]
+	var stand: Array = []                      # [metres ahead, metres right of the middle, the way it goes, car]
+	for t: TrafficCar in main.traffic.cars:
+		var q := Vector2(t.where.x, t.where.z) - at
+		var ahead := q.dot(w)
+		if ahead > 1.0 and ahead < 60.0:
+			stand.append([ahead, lat + q.dot(Vector2(-w.y, w.x)), Vector2(t.forward().x, t.forward().z).dot(w), t])
+	for o: Car in main.cars:
+		if o == main.car or o == c:
+			continue
+		var q := Vector2(o.global_position.x, o.global_position.z) - at
+		var ahead := q.dot(w)
+		if ahead > 1.0 and ahead < 40.0:
+			stand.append([ahead, lat + q.dot(Vector2(-w.y, w.x)), 0.0, null])
+	var best := -9
+	var most := -1e9
+	for ln in range(-1 if not e.one and e.lanes[0] < 2.6 else 0, e.lanes.size()):
+		var off := _lane_of(e, ln)
+		var clear := 36.0 if ln >= 0 else 60.0
+		for k: Array in stand:
+			if absf(k[1] - off) < 2.0:
+				clear = minf(clear, k[0])
+		var score := (clear if ln >= 0 else (22.0 if clear >= 60.0 else 0.0)) - absf(off - lat) * 1.2 - (0.0 if ln == int(u.get("ln", -9)) else 2.0)
+		if score > most:
+			most = score
+			best = ln
+	u.ln = best
+	for k: Array in stand:
+		if k[3] and k[0] < 22.0 and absf(k[1] - lat) < 2.4 and k[2] > 0.5:
+			(k[3] as TrafficCar).siren = 1.2
+
+
+## where a car is on the way it follows: [street, metres along, metres right of its middle, which one of the way], in the
+## middle of a crossing also how far across it is; nothing when it has left its way
+static func _on_way(net: RoadNet, way: PackedInt32Array, pos: Vector3, ln: int, memo: Dictionary) -> Array:
+	var p := Vector2(pos.x, pos.z)
+	var from: int = memo.get("k", 0)
+	for k in range(from, mini(from + 3, way.size())):
+		var e := net.edges[way[k]]
+		var c := RoadNet._closest(e.pts, e.cum, p)
+		var ends := c.x > e.length - 0.3 and k < way.size() - 1
+		if not ends and c.y < e.width * 0.5 + 3.5 and (c.x > 0.3 or k == 0):
+			memo.k = k
+			var w := net.way(way[k], c.x)
+			return [way[k], c.x, (p - net.at(way[k], c.x)).dot(Vector2(-w.y, w.x)), k]
+		if k < way.size() - 1:
+			var j: Array = _join(net, way[k], way[k + 1], ln)
+			var on := RoadNet._closest(j[0], j[1], p)
+			if on.y < 6.0 and on.x < j[1][j[1].size() - 1] - 0.3:
+				memo.k = k
+				return [way[k], e.length, 0.0, k, on.x]
+	return []
 
 
 # ---------------------------------------------------------------- officers
@@ -519,7 +725,7 @@ func _officer_out(u: Dictionary) -> void:
 				from_l = Vector3(-(c.half_width + 0.45), 0, 0.2)
 				cover_l = Vector3(-(c.half_width + 0.55), 0, -c.length * 0.32)
 		var at := c.global_transform * from_l
-		at.y = City.rise(at) + (City.ROAD_Y if not _on_pavement(at) else City.SIDEWALK_H)
+		at.y = City.walk_y(at.x, at.z)
 		var o := _spawn_cop(at, false)
 		if o.is_empty():
 			return
@@ -551,14 +757,6 @@ func _spawn_cop(at: Vector3, posted: bool) -> Dictionary:
 	return o
 
 
-static func _on_pavement(p: Vector3) -> bool:
-	if p.x > MountainRoad.EDGE:
-		return false
-	var u := fposmod(p.x - City.ORG, City.PITCH)
-	var v := fposmod(p.z - City.ORG, City.PITCH)
-	return u > City.RH and u < City.PITCH - City.RH and v > City.RH and v < City.PITCH - City.RH
-
-
 func _tick_officer(o: Dictionary, dt: float) -> void:
 	var n: Node3D = o.node
 	var sk: Skeleton3D = o.skel
@@ -582,7 +780,7 @@ func _tick_officer(o: Dictionary, dt: float) -> void:
 	if moving:
 		var v := to.normalized() * (4.4 if dist > 6.0 else 2.0)
 		n.global_position += v * dt
-		n.global_position.y = City.rise(n.global_position) + (City.SIDEWALK_H if _on_pavement(n.global_position) else City.ROAD_Y)
+		n.global_position.y = City.walk_y(n.global_position.x, n.global_position.z)
 		if o.get("posted", false):
 			o.posted = false
 	if dist > 0.2:
@@ -810,7 +1008,7 @@ func _walk_to(n: Node3D, goal: Vector3, spd: float, stop_at: float, dt: float) -
 		return 0.0
 	var step := minf(spd * dt, dl - stop_at)
 	n.global_position += d / dl * step
-	n.global_position.y = City.rise(n.global_position) + (City.SIDEWALK_H if _on_pavement(n.global_position) else City.ROAD_Y)
+	n.global_position.y = City.walk_y(n.global_position.x, n.global_position.z)
 	return step / maxf(dt, 0.0001)
 
 
@@ -1355,6 +1553,8 @@ func _point_bone(sk: Skeleton3D, bone: int, child: int, dir_w: Vector3) -> void:
 
 
 func hurt(amount: float) -> void:
+	if OS.has_environment("HURTLOG"):
+		print("HURT ", snappedf(amount, 0.1), " health=", snappedf(health, 0.1), " by ", get_stack().slice(1, 4).map(func(k): return "%s:%d" % [k.function, k.line]))
 	health -= amount
 	_hurt_t = 0.35
 	_regen_t = 6.0
@@ -1440,8 +1640,10 @@ func step(dt: float) -> void:
 			else:
 				u.slow = 0.0
 			# getting no nearer (going round a block, backing off a wall again and again)
-			if d < float(u.get("best", 1e9)) - 5.0:
-				u.best = d
+			# (measured along the streets while it follows them: the way there may well lead round a bend or a block)
+			var left: float = maxf(d, float(u.get("left", d))) if d > 30.0 else d
+			if left < float(u.get("best", 1e9)) - 5.0:
+				u.best = left
 				u.prog_t = 0.0
 			elif not u.out:
 				u.prog_t = float(u.get("prog_t", 0.0)) + dt
@@ -1466,7 +1668,9 @@ func step(dt: float) -> void:
 		if stars == 0 and siren.playing:
 			siren.stop()
 		# a car held up far off (a dead end, a jam) is sent away, and another comes from somewhere else
-		if (stars == 0 and d > 120.0) or d > 380.0 or (stars > 0 and not u.out and float(u.get("prog_t", 0.0)) > 10.0 and d > 110.0):
+		if (stars == 0 and d > 120.0) or d > 380.0 or (stars > 0 and not u.out and float(u.get("prog_t", 0.0)) > 10.0 and d > 110.0) \
+				or (stars > 0 and not u.out and float(u.get("prog_t", 0.0)) > 4.5 and d > 45.0 and not _in_view(c.global_position)):
+			_spawn_t = minf(_spawn_t, 0.4)
 			_park_car(u)
 			units.remove_at(i)
 	for i in range(officers.size() - 1, -1, -1):
@@ -1487,7 +1691,7 @@ func step(dt: float) -> void:
 			_found = true
 		else:
 			# still on their way and not there yet: the search lasts longer than once they have lost the player
-			_unseen += dt * (1.0 if _found else 0.4)
+			_unseen += dt * (1.0 if _found else 0.22 if not units.is_empty() else 0.4)
 			if _unseen > 8.0 + stars * 4.0:
 				stars -= 1
 				_unseen = 0.0
@@ -1522,28 +1726,44 @@ func try_roadblock(p: Vector3, v: Vector3) -> bool:
 	v.y = 0.0
 	if v.length() < 6.0 or _car_pool.size() < 2:
 		return false
-	var ax := 0 if absf(v.x) > absf(v.z) else 1
-	var d := 1.0 if (v.x if ax == 0 else v.z) > 0.0 else -1.0
-	var cross := p.z if ax == 0 else p.x
-	var ln := clampi(int(round((cross - City.ORG) / City.PITCH)), 0, City.NB)
-	if absf(cross - City.gl(ln)) > City.RH - 1.0:
+	var net := City.roads
+	var on := net.nearest_edge(p, 12.0, v)
+	if on.is_empty():
 		return false
-	var along0 := p.x if ax == 0 else p.z
-	var target := along0 + d * 175.0
-	var mid := City.ORG + (floorf((target - City.ORG) / City.PITCH) + 0.5) * City.PITCH
-	if mid < City.ORG + 30.0 or mid > City.END - 30.0 or (mid - along0) * d < 110.0:
+	# straight on along the street, a crossing or two if need be, to a piece of road with room for a block
+	var i := int(on[0])
+	var e := net.edges[i]
+	var left: float = e.length - float(on[1])
+	var gone := 0.0
+	var at_s := -1.0
+	for hop in 7:
+		var from: float = maxf(135.0 - gone, float(on[1]) + 135.0 if hop == 0 else 22.0)
+		if from < e.length - 24.0:
+			at_s = from
+			break
+		gone += left if hop == 0 else e.length
+		var best: Array = []
+		for n: Array in e.next:
+			if absf(n[1]) < 0.9 and (best.is_empty() or absf(n[1]) < absf(best[1])):
+				best = n
+		if best.is_empty() or gone > 330.0:
+			return false
+		i = best[0]
+		e = net.edges[i]
+	if at_s < 0.0 or e.yard:
 		return false
-	var cl := City.gl(ln)
-	var center := Vector3(mid, 0.0, cl) if ax == 0 else Vector3(cl, 0.0, mid)
+	var center := net.at3(i, at_s)
 	var gy := _ground_y(center)
 	if is_nan(gy):
 		return false
-	var fwd := TrafficCar.fwd_of(ax, int(d))
+	var way := net.way(i, at_s)
+	var fwd := Vector3(way.x, 0, way.y)
 	var side := Vector3(-fwd.z, 0, fwd.x)
-	var bk := {"units": [], "cops": [], "pos": Vector3(center.x, gy, center.z)}
+	var bk := {"units": [], "cops": [], "pos": Vector3(center.x, gy, center.z), "half": e.width * 0.5}
+	var apart := clampf(e.width * 0.23, 2.7, 4.2)
 	for k in 2:
 		var s := -1.0 if k == 0 else 1.0
-		var at := center + side * s * 2.9
+		var at := center + side * s * apart
 		var y := _ground_y(at)
 		if is_nan(y):
 			y = gy
@@ -1586,7 +1806,7 @@ func _dress_block(bk: Dictionary, center: Vector3, gy: float, fwd: Vector3, side
 	var b := Basis(side, Vector3.UP, side.cross(Vector3.UP))
 	bk.props = []
 	for s: float in [-1.0, 1.0]:
-		var at := center + side * s * 7.0
+		var at := center + side * s * clampf(float(bk.half) + 0.3, 5.6, 8.5)
 		var y := _ground_y(at)
 		if is_nan(y):
 			y = gy
