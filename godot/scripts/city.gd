@@ -5,12 +5,15 @@ extends Node3D
 ## to show it: near fronts and trees are real shapes, far ones pictures.
 
 const DIR := "res://models/samarkand/"
+const SOUTH := "res://models/samarkand2/"      ## the quarter south of SEAM: its own shapes and its own worked-out light
 const SIDEWALK_H := 0.12
 const ROAD_Y := 0.0
 const X0 := -1200.0
 const Z0 := -980.0
 const X1 := 1340.0
-const Z1 := 1200.0
+const Z1 := 1800.0
+const SEAM := 1120.0
+const SEAM_WAS := 1200.0       ## the old sheet's pictures of light reach a little further than it does
 const TO_SUN := Vector3(0.6862, 0.6293, 0.3649)
 const FRONT_CELL := 80.0
 const TREE_CELL := 60.0
@@ -56,6 +59,7 @@ var shop_fronts: Array = []              ## Transform3D of lit shop windows (+Z 
 var gates := {}                          ## "mountain", "crash": where the ways out begin, their -Z leads out
 var relief = null                        ## (the old city's hills)
 var mats := {}                           ## every material that shows worked-out light
+var south := {}                          ## the same for the southern sheet
 var _all: Array[ShaderMaterial] = []
 var _night := 0.0
 var _grounds: Array[ShaderMaterial] = []
@@ -201,12 +205,12 @@ func lot_xf(kind: String) -> Transform3D:
 
 
 # ---------------------------------------------------------------- building
-static func _res(n: String) -> SamData:
-	return load(DIR + n + ".res") as SamData
+static func _res(n: String, dir := DIR) -> SamData:
+	return load(dir + n + ".res") as SamData
 
 
-static func _tex(n: String) -> Texture:
-	return load(DIR + n + ".webp") as Texture
+static func _tex(n: String, dir := DIR) -> Texture:
+	return load(dir + n + ".webp") as Texture
 
 
 func _mat(shader: String, args := {}) -> ShaderMaterial:
@@ -228,16 +232,19 @@ func build() -> void:
 	_tick("land")
 	_make_materials()
 	_tick("materials")
-	_build_city()
+	_build_city(DIR, mats)
+	_build_city(SOUTH, south)
 	_tick("city")
-	_build_solid()
+	_build_solid(DIR)
+	_build_solid(SOUTH)
 	_tick("solid")
 	_build_trees(nd)
 	_tick("trees")
 	_build_props(nd)
 	_tick("props")
 	_build_monuments(nd)
-	_build_signs()
+	_build_signs(DIR)
+	_build_signs(SOUTH)
 	_tick("monuments")
 	_places(nd)
 	_tick("places")
@@ -256,28 +263,44 @@ func _tick(what: String) -> void:
 
 
 func _make_materials() -> void:
-	var sun := _tex("l_sun")
-	var amb := _tex("l_amb")
+	mats = _sheet(DIR, Vector4(X0, Z0, X1 - X0, SEAM_WAS - Z0))
+	south = _sheet(SOUTH, Vector4(X0, SEAM, X1 - X0, Z1 - SEAM))
+	_grounds = [mats.ground, mats.paint, south.ground, south.paint]
+	mats.jet = _mat("jet", {"noise": _tex("noise")})
+	# cars at the kerb and the shade under everything that moves lie on both sheets
+	var both := {"sun_map": _tex("l_sun"), "amb_map": _tex("l_amb"), "sun_south": _tex("l_sun", SOUTH), "amb_south": _tex("l_amb", SOUTH),
+		"area": Vector4(X0, Z0, X1 - X0, SEAM_WAS - Z0), "area_south": Vector4(X0, SEAM, X1 - X0, Z1 - SEAM)}
+	mats.shade = _mat("shade", both)
+	mats.shade.render_priority = 1
+	mats.kerb = _mat("kerb", both)
+	if FileAccess.file_exists(DIR + "sun.dat"):
+		_sun = FileAccess.get_file_as_bytes(DIR + "sun.dat").decompress(int((X1 - X0) * (Z1 - Z0) / 4.0), FileAccess.COMPRESSION_DEFLATE)
+
+
+## the materials of one sheet; area: which piece of the map its pictures of light cover
+func _sheet(dir: String, area: Vector4) -> Dictionary:
+	var sun := _tex("l_sun", dir)
+	var amb := _tex("l_amb", dir)
 	var noise := _tex("noise")
 	var size := PackedFloat32Array(JSON.parse_string(FileAccess.get_file_as_string(DIR + "ground.json")))
 	size.resize(26)
-	var g := {"tex": _tex("ground"), "sun_map": sun, "amb_map": amb, "noise": noise, "size": size}
-	mats.ground = _mat("ground", g)
-	mats.paint = _mat("paint", {"sun_map": sun, "amb_map": amb, "noise": noise})
-	mats.paint.render_priority = -1
-	_grounds = [mats.ground, mats.paint]
+	var o := {}
+	var g := {"tex": _tex("ground"), "sun_map": sun, "amb_map": amb, "noise": noise, "size": size, "area": area}
+	o.ground = _mat("ground", g)
+	o.paint = _mat("paint", {"sun_map": sun, "amb_map": amb, "noise": noise, "area": area})
+	o.paint.render_priority = -1
 	g.roof = true
-	g.sun_map = _tex("l_rsun")
-	g.amb_map = _tex("l_ramb")
-	mats.roof = _mat("ground", g)
-	mats.wall = _mat("wall", {"front": _tex("front"), "wall_light": _tex("l_wall"), "wall_lamp": _tex("l_wallamp")})
-	mats.prop = _mat("prop", {"sun_map": sun, "amb_map": amb, "signs": _tex("signs")})
-	mats.jet = _mat("jet", {"noise": noise})
-	mats.shade = _mat("shade", {"sun_map": sun, "amb_map": amb})
-	mats.shade.render_priority = 1
-	mats.kerb = _mat("kerb", {"sun_map": sun, "amb_map": amb})
-	if FileAccess.file_exists(DIR + "sun.dat"):
-		_sun = FileAccess.get_file_as_bytes(DIR + "sun.dat").decompress(1270 * 1090, FileAccess.COMPRESSION_DEFLATE)
+	g.sun_map = _tex("l_rsun", dir)
+	g.amb_map = _tex("l_ramb", dir)
+	o.roof = _mat("ground", g)
+	o.wall = _mat("wall", {"front": _tex("front"), "wall_light": _tex("l_wall", dir), "wall_lamp": _tex("l_wallamp", dir)})
+	o.prop = _mat("prop", {"sun_map": sun, "amb_map": amb, "signs": _tex("signs"), "area": area})
+	return o
+
+
+## the materials for what stands at z
+func _sheet_at(z: float) -> Dictionary:
+	return south if z > SEAM else mats
 
 
 func _mesh(parent: Node3D, m: Mesh, at: Vector3, mat: Material) -> MeshInstance3D:
@@ -318,14 +341,14 @@ func _cell(d: Dictionary, x: float, z: float, size: float) -> Dictionary:
 	return d[k]
 
 
-func _build_city() -> void:
-	var r := _res("city")
+func _build_city(dir: String, on: Dictionary) -> void:
+	var r := _res("city", dir)
 	var root := Node3D.new()
-	root.name = "Streets"
+	root.name = "Streets" if dir == DIR else "StreetsSouth"
 	add_child(root)
 	for i in r.meshes.size():
 		var k := r.kinds[i]
-		var mi := _mesh(root, r.meshes[i], r.origins[i], mats.wall if k in ["wall", "street"] else mats[k])
+		var mi := _mesh(root, r.meshes[i], r.origins[i], on.wall if k in ["wall", "street"] else on[k])
 		if k == "street":
 			_cell(_front_cells, r.origins[i].x, r.origins[i].z, FRONT_CELL).far.append(mi)
 			mi.visible = false
@@ -334,11 +357,11 @@ func _build_city() -> void:
 	var fronts: Array = []
 	var ids := ImageTexture.create_from_image(r.ids)
 	for i in r.fronts.size():
-		var m := _mat("front", {"front": _tex("front"), "frontn": _tex("frontn"), "mask": _tex("mask"), "wall_light": _tex("l_wall"),
-			"wall_lamp": _tex("l_wallamp"), "ids": ids, "tile": i, "shop": 0.0 if r.fronts[i].begins_with("shop") else 0.62 if r.fronts[i] == "bb9"
+		var m := _mat("front", {"front": _tex("front"), "frontn": _tex("frontn"), "mask": _tex("mask"), "wall_light": _tex("l_wall", dir),
+			"wall_lamp": _tex("l_wallamp", dir), "ids": ids, "tile": i, "shop": 0.0 if r.fronts[i].begins_with("shop") else 0.62 if r.fronts[i] == "bb9"
 			else -1.0 if r.fronts[i] in ["glz_a", "caf_a", "mal_a", "neo_g", "arc_a"] else 2.0})
 		fronts.append(m)
-	mats.fronts = fronts
+	on.fronts = fronts
 	for i in r.unit_front.size():
 		var f := r.unit_front[i]
 		var o := r.unit_origin[i]
@@ -352,11 +375,11 @@ func _build_city() -> void:
 			(c.near if lod == 0 else c.mid).append(mi)
 
 
-func _build_solid() -> void:
-	var r := _res("solid")
+func _build_solid(dir: String) -> void:
+	var r := _res("solid", dir)
 	for i in r.faces.size():
 		var b := StaticBody3D.new()
-		b.name = "%s%d" % [r.kinds[i], i]
+		b.name = "%s%s%d" % ["" if dir == DIR else "s", r.kinds[i], i]
 		b.position = r.origins[i]
 		var sh := ConcavePolygonShape3D.new()
 		sh.backface_collision = r.kinds[i] == "walls"
@@ -375,15 +398,19 @@ func _build_trees(nd: Dictionary) -> void:
 	add_child(root)
 	var leaf := {}
 	var wood := {}
+	var wood_s := {}
 	var twigs := _tex("twigs")
 	var bark := _tex("bark")
 	for k: String in TWIGS:
 		leaf[k] = _mat("leaf", {"twigs": twigs, "kind": TWIGS[k]})
 		if BARK.has(k):
 			var c: Color = BARK[k]
-			wood[k] = _mat("wood", {"bark": bark, "sun_map": _tex("l_sun"), "amb_map": _tex("l_amb"), "tint": Vector3(c.r, c.g, c.b), "lime": 0.0 if k in ["pine", "jun"] else 1.35})
+			for side: Array in [[wood, DIR, mats], [wood_s, SOUTH, south]]:
+				side[0][k] = _mat("wood", {"bark": bark, "sun_map": _tex("l_sun", side[1]), "amb_map": _tex("l_amb", side[1]), "area": side[2].prop.get_shader_parameter("area"),
+					"tint": Vector3(c.r, c.g, c.b), "lime": 0.0 if k in ["pine", "jun"] else 1.35})
 	mats.leaf = leaf
 	mats.wood = wood
+	south.wood = wood_s
 	mats.far = _mat("far", {"views": _tex("far"), "rows": float(nd.far_n), "cell": TREE_CELL})
 	var near := {}
 	var far := {}
@@ -445,7 +472,7 @@ func _build_trees(nd: Dictionary) -> void:
 			var m: Mesh = r.shapes.get("%s_%s" % [TREES[key.z], w])
 			if m == null:
 				continue
-			var mi := _many(root, m, buf, buf.size() / 20, o, leaf[kind] if w == "leaf" else wood[kind])
+			var mi := _many(root, m, buf, buf.size() / 20, o, leaf[kind] if w == "leaf" else (wood_s if o.z > SEAM else wood)[kind])
 			mi.visible = false
 			c.near.append(mi)
 	_card = ArrayMesh.new()
@@ -545,7 +572,7 @@ func _build_props(nd: Dictionary) -> void:
 				var m: Mesh = r.shapes.get("%s_%d" % [n, lod])
 				if m == null:
 					continue
-				var mi := _many(root, m, by[k], by[k].size() / 20, o, mats.prop)
+				var mi := _many(root, m, by[k], by[k].size() / 20, o, _sheet_at(o.z).prop)
 				mi.visible = false
 				if n.begins_with("fl"):
 					c.near.append(mi)
@@ -584,15 +611,18 @@ func _build_props(nd: Dictionary) -> void:
 
 
 ## name boards over the doors of shops, hotels, schools ...
-func _build_signs() -> void:
-	var r := _res("signs")
+func _build_signs(dir: String) -> void:
+	if not ResourceLoader.exists(dir + "signs.res"):
+		return
+	var r := _res("signs", dir)
 	var root := Node3D.new()
-	root.name = "Signs"
+	root.name = "Signs" if dir == DIR else "SignsSouth"
 	add_child(root)
-	var m := _mat("board", {"board": _tex("boards"), "wall_light": _tex("l_wall"), "wall_lamp": _tex("l_wallamp")})
+	var m := _mat("board", {"board": _tex("boards", dir), "wall_light": _tex("l_wall", dir), "wall_lamp": _tex("l_wallamp", dir)})
 	for i in r.meshes.size():
 		_mesh(root, r.meshes[i], r.origins[i], m).visibility_range_end = 330.0
-	_build_screens(root, r)
+	if r.more.has("at"):
+		_build_screens(root, r)
 
 
 ## The big advertising screens at the crossroads. Each one shows its own picture, reklama/ekran_01.jpg and so on;
@@ -1151,8 +1181,9 @@ func set_puddles(water: Material) -> void:
 	if mats.ground.next_pass != water:
 		if water:
 			(water as ShaderMaterial).set_shader_parameter("city", true)
-		mats.ground.next_pass = water
-		mats.ground.set_shader_parameter("mirrored", water != null)
+		for on: Dictionary in [mats, south]:
+			on.ground.next_pass = water
+			on.ground.set_shader_parameter("mirrored", water != null)
 
 
 ## 0 in the shade of houses and trees .. 1 in the open sun
@@ -1180,6 +1211,7 @@ static func sunlit(x: float, z: float) -> float:
 
 func set_clock(t: float) -> void:
 	mats.prop.set_shader_parameter("clock", fposmod(t, 36000.0))
+	south.prop.set_shader_parameter("clock", fposmod(t, 36000.0))
 
 
 func set_wet(w: float) -> void:

@@ -8,6 +8,16 @@ render_mode unshaded, shadows_disabled, fog_disabled, cull_back;
 uniform sampler2D sun_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D amb_map : filter_linear_mipmap, repeat_disable;
 uniform vec4 area = vec4(-1200.0, -980.0, 2540.0, 2180.0);
+// the southern quarter has pictures of its own
+uniform sampler2D sun_south : filter_linear_mipmap, repeat_disable;
+uniform sampler2D amb_south : filter_linear_mipmap, repeat_disable;
+uniform vec4 area_south = vec4(-1200.0, 1120.0, 2540.0, 680.0);
+vec3 light_at(vec2 s, vec2 p) {                          // the sun at s, the sky and the lamps at p
+	vec2 dx = dFdx(p), dy = dFdy(p);
+	if (p.y > area_south.y)
+		return vec3(textureGrad(sun_south, (s - area_south.xy) / area_south.zw, dx / area_south.zw, dy / area_south.zw).r, textureGrad(amb_south, (p - area_south.xy) / area_south.zw, dx / area_south.zw, dy / area_south.zw).rg);
+	return vec3(textureGrad(sun_map, (s - area.xy) / area.zw, dx / area.zw, dy / area.zw).r, textureGrad(amb_map, (p - area.xy) / area.zw, dx / area.zw, dy / area.zw).rg);
+}
 varying vec3 wp;
 varying vec3 nw;
 varying vec4 haze;
@@ -31,8 +41,9 @@ void fragment() {
 	vec3 v = normalize(wp - CAMERA_POSITION_WORLD);
 	n = dot(n, v) > 0.0 ? -n : n;
 	float h = max(wp.y - low, 0.0);
-	float sun = texture(sun_map, (wp.xz - to_sun.xz / to_sun.y * h - area.xy) / area.zw).r;
-	vec2 a = texture(amb_map, (wp.xz - area.xy) / area.zw).rg;
+	vec3 lit = light_at(wp.xz - to_sun.xz / to_sun.y * h, wp.xz);
+	float sun = lit.r;
+	vec2 a = lit.gb;
 	a *= a * 2.0;
 	float open = mix(0.30, 1.0, smoothstep(0.05, 0.75, h));          // little light gets under and between the wheels
 	vec3 street = (sun_c * sun + sky_c * a.r) * vec3(0.20, 0.19, 0.18);

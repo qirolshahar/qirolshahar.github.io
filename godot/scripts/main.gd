@@ -3783,7 +3783,7 @@ func _shots(dir: String) -> void:
 			# tests: the city from straight above, block by block, to find anything standing where it should not
 			test_cam = true
 			for gx in range(-1100, 1340, 200):
-				for gz in range(-880, 1200, 200):
+				for gz in range(-880, 1800, 200):
 					hero.global_position = City.lift(Vector3(gx, 0.2, gz)) + Vector3(0, 0.3, 0)
 					hero.reset_physics_interpolation()
 					for j in 20:

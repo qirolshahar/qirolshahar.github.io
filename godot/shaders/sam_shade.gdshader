@@ -6,6 +6,16 @@ render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, fog_disable
 uniform sampler2D sun_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D amb_map : filter_linear_mipmap, repeat_disable;
 uniform vec4 area = vec4(-1200.0, -980.0, 2540.0, 2180.0);
+// the southern quarter has pictures of its own
+uniform sampler2D sun_south : filter_linear_mipmap, repeat_disable;
+uniform sampler2D amb_south : filter_linear_mipmap, repeat_disable;
+uniform vec4 area_south = vec4(-1200.0, 1120.0, 2540.0, 680.0);
+vec3 light_at(vec2 s, vec2 p) {                          // the sun at s, the sky and the lamps at p
+	vec2 dx = dFdx(p), dy = dFdy(p);
+	if (p.y > area_south.y)
+		return vec3(textureGrad(sun_south, (s - area_south.xy) / area_south.zw, dx / area_south.zw, dy / area_south.zw).r, textureGrad(amb_south, (p - area_south.xy) / area_south.zw, dx / area_south.zw, dy / area_south.zw).rg);
+	return vec3(textureGrad(sun_map, (s - area.xy) / area.zw, dx / area.zw, dy / area.zw).r, textureGrad(amb_map, (p - area.xy) / area.zw, dx / area.zw, dy / area.zw).rg);
+}
 varying vec3 wp;
 varying vec2 q;
 varying flat vec4 box;       // half width, half length, height; 0 a car, 1 a person
@@ -59,9 +69,9 @@ void fragment() {
 		shut = max(max(legs, body), head) * step(0.0, h + 0.05);
 		dim = 1.0 - 0.55 * exp(-dot(q, q) * 9.0);
 	}
-	vec2 m = (wp.xz - area.xy) / area.zw;
-	float sun = texture(sun_map, m).r;
-	vec2 a = texture(amb_map, m).rg;
+	vec3 lit = light_at(wp.xz, wp.xz);
+	float sun = lit.r;
+	vec2 a = lit.gb;
 	a *= a * 2.0;
 	const vec3 eye = vec3(0.30, 0.59, 0.11);
 	// indoors and under the floors of the old monuments the map of the open ground is black: only the soft shade underneath is left there

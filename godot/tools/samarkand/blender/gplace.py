@@ -8,8 +8,13 @@ def hgt(x,z):
     u=(np.asarray(x,float)-GX)/ST; v=(np.asarray(z,float)-GZ)/ST; i=np.clip(u.astype(int),0,H.shape[1]-2); j=np.clip(v.astype(int),0,H.shape[0]-2); a=u-i; b=v-j; h00,h10,h01,h11=H[j,i],H[j,i+1],H[j+1,i],H[j+1,i+1]
     return np.where(a+b<1,h00+(h10-h00)*a+(h01-h00)*b,h11+(h01-h11)*(1-a)+(h10-h11)*(1-b))
 W_,H_=int(X1-X0),int(Z1-Z0); top={}
+# (the shapes number the houses their own way: a house belongs to the outline its middle lies in)
+import shapely; mid={}
 for k,w in D['wid'].items():
-    for a,b in np.unique(w,axis=0): top[int(b)]=max(top.get(int(b),-99),float(D['walls'][int(a)][5]))
+    for a,b in np.unique(w,axis=0):
+        if a>=0: q=D['walls'][int(a)]; m=mid.setdefault(int(b),[0,0,0,-99.]); m[0]+=(q[0]+q[2])/2; m[1]+=(q[1]+q[3])/2; m[2]+=1; m[3]=max(m[3],float(q[5]))
+PG=[shapely.Polygon(b['p'][0]).buffer(0) for b in L['buildings']]; TR=shapely.STRtree(PG); M=np.array(list(mid.values())); I_=TR.query(shapely.points(M[:,0]/M[:,2],M[:,1]/M[:,2]),predicate='dwithin',distance=.5)
+for a,b in I_.T: top[int(b)]=max(top.get(int(b),-99),float(M[a,3]))
 im=Image.new('F',(W_,H_),-999.); d=ImageDraw.Draw(im)
 for i,b in enumerate(L['buildings']):
     if i in top: d.polygon([(q[0]-X0-.5,q[1]-Z0-.5) for q in b['p'][0]],fill=top[i])

@@ -8,6 +8,7 @@ G=[k for k in F if k not in('paint','yellow','patch','patch2','hole','track','wa
 sc=rs.EmbreeScene(); T=np.concatenate([np.asarray(F[k][0],np.float32)[np.asarray(F[k][2])] for k in G]); TriangleMesh(sc,T)
 tot=0
 for k in('kerb','stone','walk','ped','granite','green'):
+    if k not in F: continue
     v=np.array(F[k][0],float); f=np.asarray(F[k][2]); a=v[f]; n=np.cross(a[:,1]-a[:,0],a[:,2]-a[:,0]); l=np.linalg.norm(n,axis=1); n/=np.maximum(l,1e-9)[:,None]; up=(np.abs(n[:,1])<.3)&(l>1e-5)
     # lowest and highest corner of each upright edge
     q=np.round(v[:,[0,2]]*100).astype(np.int64); key=q[:,0]*10000019+q[:,1]; u,inv=np.unique(key,return_inverse=True); used=np.zeros(len(v),bool); used[f[up].ravel()]=True

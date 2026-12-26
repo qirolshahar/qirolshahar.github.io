@@ -35,5 +35,20 @@ OpenStreetMap extract (© OpenStreetMap contributors, ODbL 1.0) and the heights 
 
 `gscan.py` and the other scripts for scans are now needed for the statue of Amir Temur only.
 
+## The southern quarter (v136): a second sheet, z 1120 to 1800
+
+The boulevard goes on past its western turning circle: Namozgoh street under its planes, the square with the three round halls, the streets
+south of it. It is a sheet of its own (`models/samarkand2`) with its own light, so the first sheet's light need not be worked out again.
+Scripts in `south/` replace those of the same name above; everything else is shared.
+
+1. `join.py` (OpenStreetMap extracts put together), then `chain.sh`: `layout.py`, `map_bld.py`, `map_land.py`, `looks.py`, `site2.py` (planes, promenade,
+   square, halls, mosque), `city.py`; afterwards `zebfix.py`, `skirt.py`, `signs.py` (`BOARDH=2048`: half a sheet of boards is enough).
+2. `cuta.py` cuts the first sheet at the seam (z = 1120); `gamedata.py`, `netfix.py`, `gpark.py` run once over both plans: one net of streets.
+3. `bake.sh` (ground, roofs, walls, lamps), `light.py`, then `seam.py OLD NEW 1120`: near the seam the new light goes over into the old.
+4. `export.py`, `gplace.py`, `gpine.py`, `rails.py`, `props.py` for the new sheet, `merge2.py` joins trees, lamps and street furniture of both.
+   `calm.py NET.json x,z`: a side street too narrow for a crossroads with lights is taken out of the traffic (at -317,1508).
+5. `mapimg.py NETDIR map.webp OLDMAP`: the picture for the small map.
+6. `build.gd -- SOUTH/game models/samarkand2/ city,signs` and `build.gd -- JOINED models/samarkand/ city,props,net,signs`.
+
 Paths inside the scripts are those of the machine they were written on. Textures come from Poly Haven, the scans from
 Sketchfab (see `assets/ASSET-CREDITS.md`).

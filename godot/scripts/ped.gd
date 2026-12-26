@@ -217,6 +217,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 					_pause_in = randf_range(20.0, 70.0)
 					if randf() < 0.3:
 						dir = -dir
+						_seek_link()        # (the turning ahead of it is another one now)
 			else:
 				# facing well away from the way on (turned back after a stop): turn on the spot first, stepping
 				var ahead := spot(p + dir * 0.3) - position
@@ -466,6 +467,7 @@ func flee(pos: Vector3) -> void:
 		var ahead := spot(p + dir * 2.0) - position
 		if ahead.dot(position - pos) < 0.0:
 			dir = -dir
+			_seek_link()
 	state = "flee"
 	_flee_t = randf_range(7.0, 11.0)
 
