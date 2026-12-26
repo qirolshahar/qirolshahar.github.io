@@ -79,6 +79,8 @@ static func load_data() -> bool:
 		_real_loops(sk, xf, up_s, metres)
 	else:
 		_style_walk(sk, xf, up_s, metres)
+	_hdm_jumps(sk, xf, up_s, metres)
+	_hdm_walk(sk, xf, up_s, metres)
 	inst.free()
 	# the run's average pose, for the sprint
 	var rc: Dictionary = clips["Run"]
@@ -92,7 +94,7 @@ static func load_data() -> bool:
 			acc += Vector4(q.x, q.y, q.z, q.w)
 		acc = acc.normalized()
 		run_mean.append(Quaternion(acc.x, acc.y, acc.z, acc.w))
-	for name in ["Walk", "WalkB", "Run"]:
+	for name in ["Walk", "WalkB", "WalkC", "Run"]:
 		if clips.has(name):
 			clips[name]["mean"] = mean_pose(clips[name])
 	ready = clips.has("Idle") and clips.has("Walk")
@@ -189,6 +191,93 @@ static func _style_walk(sk: Skeleton3D, xf: Transform3D, up_s: Vector3, metres: 
 	if c.speed < 0.5:
 		return
 	clips["WalkB"] = c
+
+
+## v231: the standing jump captured from a real person (HDM05, CC BY-SA 3.0, mo/hdm_moves.res): the knees bend and
+## push off, the legs gather in the air, and the landing is taken in the knees. The fingers keep the old clips' curl.
+## HDM_JUMP=0 keeps the old clips.
+static var hdm_jump := false
+const HDM_LIB := "res://mo/hdm_moves.res"
+
+static func _hdm_jumps(sk: Skeleton3D, xf: Transform3D, up_s: Vector3, metres: float) -> void:
+	if OS.get_environment("HDM_JUMP") == "0" or not ResourceLoader.exists(HDM_LIB):
+		return
+	var lib := load(HDM_LIB) as AnimationLibrary
+	if lib == null:
+		return
+	for name in ["Jump start", "Jump (in air)", "Jump land"]:
+		if not lib.has_animation(name) or not clips.has(name):
+			return
+	for name in ["Jump start", "Jump (in air)", "Jump land"]:
+		var a := lib.get_animation(name)
+		var moved := {}
+		for t in a.get_track_count():
+			if a.track_get_type(t) == Animation.TYPE_ROTATION_3D:
+				moved[String(a.track_get_path(t).get_concatenated_subnames())] = true
+		var old: Dictionary = clips[name]
+		var c := _bake(a, sk, xf, up_s, metres)
+		var r: PackedFloat32Array = c.rot
+		for f in int(c.n):
+			var of := mini(int(float(f) / float(c.n) * float(old.n)), int(old.n) - 1)
+			for b in nb:
+				if moved.has(bones[b]):
+					continue
+				var q := rot(old, of, b)
+				var o := (f * nb + b) * 4
+				r[o] = q.x
+				r[o + 1] = q.y
+				r[o + 2] = q.z
+				r[o + 3] = q.w
+		c.rot = r
+		clips[name] = c
+	hdm_jump = true
+
+
+## v231: a third person's walk for the player (HDM05, one steady stride closed into a loop), mixed into the second
+## walk so the hero's gait drifts between three real people's walks. HDM_WALK=0 leaves it out.
+static func _hdm_walk(sk: Skeleton3D, xf: Transform3D, up_s: Vector3, metres: float) -> void:
+	if OS.get_environment("HDM_WALK") == "0" or not clips.has("WalkB") or not ResourceLoader.exists(HDM_LIB):
+		return
+	var lib := load(HDM_LIB) as AnimationLibrary
+	if lib == null or not lib.has_animation("WalkC"):
+		return
+	var a := lib.get_animation("WalkC")
+	var moved := {}
+	for t in a.get_track_count():
+		if a.track_get_type(t) == Animation.TYPE_ROTATION_3D:
+			moved[String(a.track_get_path(t).get_concatenated_subnames())] = true
+	var old: Dictionary = clips["Walk"]
+	var c := _bake(a, sk, xf, up_s, metres)
+	var r: PackedFloat32Array = c.rot
+	for f in int(c.n):
+		var of := int(float(f) / float(c.n) * float(old.n)) % int(old.n)
+		for b in nb:
+			if moved.has(bones[b]):
+				continue
+			var q := rot(old, of, b)
+			var o := (f * nb + b) * 4
+			r[o] = q.x
+			r[o + 1] = q.y
+			r[o + 2] = q.z
+			r[o + 3] = q.w
+	c.rot = r
+	# the same mean place for the hips as the first walk, so the blend neither drifts nor bobs
+	var hp: PackedVector3Array = c.hp
+	var mean := Vector3.ZERO
+	for v in hp:
+		mean += v
+	mean /= float(hp.size())
+	var omean := Vector3.ZERO
+	for v in (old.hp as PackedVector3Array):
+		omean += v
+	omean /= float(old.n)
+	for f in hp.size():
+		hp[f] += omean - mean
+	c.hp = hp
+	_measure(c, sk, xf, metres)
+	if c.speed < 0.5:
+		return
+	clips["WalkC"] = c
 
 
 ## a critically damped spring (no overshoot): the weight eases in and out instead of starting at full rate
@@ -448,6 +537,8 @@ class Player:
 	## v132 (the player only): a second walk to drift towards, and weights that ease in and out
 	var walk_b: Dictionary = {}
 	var w_style := 0.0
+	var walk_c: Dictionary = {}     ## v231: the third walk, mixed into the second
+	var w_c := 0.0
 	var style_t := 0.0
 	var smooth := false
 	var _v_move := 0.0
@@ -469,6 +560,7 @@ class Player:
 		walk = Loco.clips.get(walk_name, Loco.clips["Walk"])
 		if full:
 			walk_b = Loco.clips.get("WalkB", {})
+			walk_c = Loco.clips.get("WalkC", {})
 			smooth = true
 			if OS.get_environment("LOOSE") != "0":
 				for b in Loco.nb:
@@ -544,8 +636,18 @@ class Player:
 			if OS.get_environment("QSTYLE") != "":
 				st = float(OS.get_environment("QSTYLE"))
 			w_style = lerpf(w_style, clampf(st, 0.0, 1.0), 1.0 - exp(-0.8 * dt))
-			vw = lerpf(vw, float(walk_b.speed), w_style)
-			wlen = lerpf(wlen, float(walk_b.len), w_style)
+			var vb := float(walk_b.speed)
+			var lb := float(walk_b.len)
+			if not walk_c.is_empty():
+				# within the second walk: which of two people, on its own slower drift
+				var sc := 0.5 + 0.35 * sin(style_t * 0.071 + 1.3) + 0.15 * sin(style_t * 0.029 + 0.4)
+				if OS.get_environment("QSTYLE_C") != "":
+					sc = float(OS.get_environment("QSTYLE_C"))
+				w_c = lerpf(w_c, clampf(sc, 0.0, 1.0), 1.0 - exp(-0.8 * dt))
+				vb = lerpf(vb, float(walk_c.speed), w_c)
+				lb = lerpf(lb, float(walk_c.len), w_c)
+			vw = lerpf(vw, vb, w_style)
+			wlen = lerpf(wlen, lb, w_style)
 		var mv := clampf(speed / 0.5, 0.0, 1.0)
 		var rk := clampf((speed - vw * 1.15) / (vr * 0.85 - vw * 1.15), 0.0, 1.0)
 		rk = rk * rk * (3.0 - 2.0 * rk)
@@ -621,6 +723,8 @@ class Player:
 		var ph_w := fposmod(phase + float(walk.ph0), 1.0)
 		var wb := w_style if not walk_b.is_empty() else 0.0
 		var ph_b := fposmod(phase + float(walk_b.get("ph0", 0.0)), 1.0)
+		var wc := w_c if wb > 0.01 and not walk_c.is_empty() else 0.0
+		var ph_c := fposmod(phase + float(walk_c.get("ph0", 0.0)), 1.0)
 		var ph_r := fposmod(phase + float(run.ph0), 1.0)
 		var spr: Dictionary = Loco.clips.get("Sprint", {})
 		var ph_s := fposmod(phase + float(spr.get("ph0", 0.0)), 1.0)
@@ -654,7 +758,10 @@ class Player:
 				var g := lg[b] if not lg.is_empty() else 1.0
 				var m := Loco.amp(walk, b, Loco.loop_q(walk, ph_w, b), g)
 				if wb > 0.01:
-					m = m.slerp(Loco.amp(walk_b, b, Loco.loop_q(walk_b, ph_b, b), g), wb)
+					var mb := Loco.amp(walk_b, b, Loco.loop_q(walk_b, ph_b, b), g)
+					if wc > 0.01:
+						mb = mb.slerp(Loco.amp(walk_c, b, Loco.loop_q(walk_c, ph_c, b), g), wc)
+					m = m.slerp(mb, wb)
 				if sides:
 					m = _side_q(m, b)
 				if w_run > 0.005:
@@ -683,7 +790,10 @@ class Player:
 					hr = hr.lerp(Loco.loop_hp(spr, ph_s), sprint)
 				var hw := Loco.loop_hp(walk, ph_w)
 				if wb > 0.01:
-					hw = hw.lerp(Loco.loop_hp(walk_b, ph_b), wb)
+					var hb := Loco.loop_hp(walk_b, ph_b)
+					if wc > 0.01:
+						hb = hb.lerp(Loco.loop_hp(walk_c, ph_c), wc)
+					hw = hw.lerp(hb, wb)
 				var hm := hw.lerp(hr, w_run)
 				h = h.lerp(hm, w_move)
 			if air_w > 0.01:

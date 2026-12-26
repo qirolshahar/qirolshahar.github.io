@@ -180,6 +180,16 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 - Changes: retargeted, resampled to 30 fps, mirrored, loops and clips cut, search features added.
 
+## Real sitting, jumping and a third walk (Godot v231)
+- godot/mo/hdm_moves.res: sitting down on a chair and getting up, a standing jump (knees bend, push off, legs
+  gathered in the air, the landing taken in the knees) and one steady walking stride, from the Motion Capture
+  Database HDM05: M. Müller, T. Röder, M. Clausen, B. Eberhardt, B. Krüger, A. Weber, "Documentation Mocap Database
+  HDM05", Technical Report CG-2007-2, Universität Bonn, 2007 (https://resources.mpi-inf.mpg.de/HDM05/). Licensed
+  under Creative Commons Attribution-ShareAlike 3.0 (https://creativecommons.org/licenses/by-sa/3.0/).
+- Changes: retargeted onto the game's Rocketbox skeleton (godot/tools/hdm/), resampled from 120 to 30 fps, clips
+  cut from the takes, the jump's crouch played a little quicker, the stride closed into a loop. The file
+  godot/mo/hdm_moves.res is shared under the same licence (CC BY-SA 3.0).
+
 ## Qirol Test: node-beam crumple cage (v98)
 - `godot/lab/cage.gd` and the cage branch of `godot/lab/body.gdshader` are written for this game. The approach
   (a coarse cage of physical nodes joined by plastic, breakable XPBD beams that moves the car mesh, plus a shader

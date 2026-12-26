@@ -286,7 +286,8 @@ func _physics_process(dt: float) -> void:
 				if loco:
 					loco.start_jump(true)
 			else:
-				_jump_wait = 0.16
+				# v231: the captured jump bends the knees a moment longer before the push, as a person does
+				_jump_wait = 0.24 if Loco.hdm_jump else 0.16
 				loco.start_jump(false)
 	else:
 		_air_t += dt

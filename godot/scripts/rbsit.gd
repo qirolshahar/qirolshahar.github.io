@@ -19,6 +19,10 @@ const IDLE_FADE := 0.45       ## from the end of the sit-down into the sitting l
 
 static var _lib: AnimationLibrary = null
 static var _tried := false
+## v231: sitting down and getting up captured from a real person in HDM05 (mo/hdm_moves.res, CC BY-SA 3.0, made by
+## tools/hdm_moves.gd); the seated rest stays Rocketbox's. HDM_SIT=0 keeps the Rocketbox clips.
+const HDM_LIB := "res://mo/hdm_moves.res"
+static var _hdm: AnimationLibrary = null
 
 
 static func ready() -> bool:
@@ -31,11 +35,17 @@ static func ready() -> bool:
 			var lib := load(LIB) as AnimationLibrary
 			if lib and lib.has_animation(DOWN) and lib.has_animation(IDLE) and lib.has_animation(UP):
 				_lib = lib
+				if OS.get_environment("HDM_SIT") != "0" and ResourceLoader.exists(HDM_LIB):
+					_hdm = load(HDM_LIB) as AnimationLibrary
 	return _lib != null
 
 
 static func anim(n: String) -> Animation:
-	return _lib.get_animation(n) if ready() else null
+	if not ready():
+		return null
+	if _hdm and _hdm.has_animation(n):
+		return _hdm.get_animation(n)
+	return _lib.get_animation(n)
 
 
 ## how long getting up takes

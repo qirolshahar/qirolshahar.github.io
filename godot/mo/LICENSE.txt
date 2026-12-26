@@ -22,3 +22,11 @@ Microsoft, MIT licence (full text in assets/people/LICENSES/Rocketbox-MIT.txt). 
 FBX with godot/tools/rb_moves.gd, each bone's turn from the Male_Adult_07 bind pose copied onto the game's renamed
 Rocketbox skeleton, resampled to 30 fps, walking and running cycles played on the spot, the idle loops closed
 with a short cross-fade.
+
+hdm_moves.res (v231: sitting down and getting up, a standing jump, one walking stride): the Motion Capture
+Database HDM05 - M. Müller, T. Röder, M. Clausen, B. Eberhardt, B. Krüger, A. Weber, "Documentation Mocap Database
+HDM05", Technical Report CG-2007-2, Universität Bonn, 2007, https://resources.mpi-inf.mpg.de/HDM05/ - Creative
+Commons Attribution-ShareAlike 3.0, https://creativecommons.org/licenses/by-sa/3.0/. Takes used (actor bd):
+sitDownChair 002, standUpSitChair 002, jumpDown 001, walk4StepsRstart 003. Changes for this game: retargeted onto
+the Rocketbox skeleton with godot/tools/hdm/, resampled to 30 fps, cut into clips, the jump's crouch sped up a
+little, the stride closed into a loop. hdm_moves.res is shared under the same licence, CC BY-SA 3.0.
