@@ -51,6 +51,8 @@ var _blood: Array = []
 var _blood_i := 0
 var _rng := RandomNumberGenerator.new()
 var recoil := 0.0                      ## camera kick, read by main
+var _kick := 0.0                       ## v232: the hands' kick from the last shot (1 at the shot, back to 0 in ~0.15 s)
+var _kick_side := 0.0                  ## and which way it twists the muzzle this time
 var aim_dir := Vector3.FORWARD         ## where the crosshair looks, set by main from the orbit camera
 var aim_from := Vector3.ZERO           ## and from where
 var force_aim := false                 ## tests: aim / fire without the mouse
@@ -374,6 +376,7 @@ func tick(dt: float, enabled: bool) -> void:
 	_cool -= dt
 	_hold -= dt
 	_tick_effects(dt)
+	_kick = move_toward(_kick, 0.0, dt * (9.0 if kind == 2 else 6.5))
 	if _reload > 0.0:
 		_reload -= dt
 		if _reload <= 0.0:
@@ -489,6 +492,8 @@ func _shoot() -> void:
 			h.visible = true
 	_tracer(mz.origin, end)
 	recoil = minf(recoil + (0.035 if kind == 2 else 0.05), 0.12)
+	_kick = 1.0
+	_kick_side = _rng.randf_range(-1.0, 1.0)
 	main._play("rifle" if kind == 2 else "pistol", mz.origin)
 	shot_fired.emit(hero.global_position)
 
@@ -552,7 +557,9 @@ func _process(_dt: float) -> void:
 	var g: Node3D = _guns[kind]
 	if g == null:
 		return
-	# lowered: the gun hangs in the hand as the capture swings it; raised: aim with both hands
+	# lowered: the gun hangs in the hand as the capture swings it, the fingers round the grip and the index
+	# straight along the frame, off the trigger; raised: aim with both hands
+	_curl("Right", 1.0, 1.0 - _blend, false)
 	if _blend <= 0.01:
 		return
 	var sk_inv := _skel.global_transform.affine_inverse()
@@ -591,6 +598,18 @@ func _process(_dt: float) -> void:
 		dir = (focus - pocket).normalized()
 		gun_basis = Basis.looking_at(-dir, Vector3.UP)
 		grip = pocket - gun_basis * (RIFLE_BUTT - GRIP[2])
+	# the shot's kick: the gun jumps back along the barrel and the muzzle flips up (a pistol much more than the
+	# rifle in the shoulder), with a little sideways twist; the arms take it and come back
+	if _kick > 0.0:
+		var k := _kick * _kick * (3.0 - 2.0 * _kick)
+		var back: float = (0.035 if kind == 1 else 0.022) * k
+		var flip: float = (0.20 if kind == 1 else 0.06) * k
+		grip -= dir * back
+		gun_basis = Basis(gun_basis.x, -flip) * Basis(Vector3.UP, 0.04 * _kick_side * k) * gun_basis
+		if kind == 2 and _b.Spine2 >= 0:
+			# the rifle pushes the shoulder back: the chest gives a little
+			var g3 := _skel.get_bone_global_pose(_b.Spine2).basis.orthonormalized()
+			_set_global_rot(_b.Spine2, Basis((sk_inv.basis * R).normalized(), -0.05 * k) * g3, w)
 	# what the hand must be for the gun to sit like that
 	var gun_world := Transform3D(gun_basis, grip)
 	var hand_world := gun_world * Transform3D(_palm.basis.orthonormalized(), Vector3.ZERO).affine_inverse()
@@ -598,16 +617,26 @@ func _process(_dt: float) -> void:
 	hand_world.origin = grip - palm_off
 	_two_bone(_b.RightArm, _b.RightForeArm, _b.RightHand, hand_world.origin, sh_r - Vector3.UP * 0.6 + R * 0.4 - F * 0.1, w)
 	_set_global_rot(_b.RightHand, (sk_inv.basis * hand_world.basis).orthonormalized(), w)
-	_curl("Right", 1.0, w)
-	_curl("Left", 1.0, w)
+	_curl("Right", 1.0, w, true)
+	_curl("Left", -1.0, w, false)       # mirrored: the same turn would bend the left fingers backwards
 	if kind == 1:
-		# support hand cupped under the grip
-		var sup := gun_world * (SUPPORT[1] as Vector3)
-		_two_bone(_b.LeftArm, _b.LeftForeArm, _b.LeftHand, sup - gun_basis.z * 0.07, sh_l - Vector3.UP * 0.6 - R * 0.45 - F * 0.1, w)
+		# support hand: the left palm on the left of the grip, its fingers wrapped over the right hand's fingers in
+		# front of the grip (pointing across, to the right), the thumb forward along the frame
+		var gl := -gun_basis.x                      # the gun's right side
+		var along_p := (gl * 0.85 - gun_basis.y * 0.35 + gun_basis.z * 0.1).normalized()
+		var top_p := gun_basis.y - along_p * gun_basis.y.dot(along_p)
+		top_p = top_p.normalized()
+		var lfp := _lpalm.basis.orthonormalized()
+		var want_p := Basis(top_p.cross(along_p).normalized(), top_p, along_p)
+		var lhb := (want_p * lfp.inverse()).orthonormalized()
+		var lpo := lhb * (_lpalm.origin * _skel.global_transform.basis.get_scale().x)
+		var sup := grip + gun_basis.x * 0.03 + gun_basis.z * 0.012 - gun_basis.y * 0.035
+		_two_bone(_b.LeftArm, _b.LeftForeArm, _b.LeftHand, sup - lpo, sh_l - Vector3.UP * 0.6 - R * 0.45 - F * 0.1, w)
+		_set_global_rot(_b.LeftHand, (sk_inv.basis * lhb).orthonormalized(), w)
 		return
 	# rifle: the left hand under the handguard, fingers wrapped up round its right side, the elbow down
-	var palm_t := gun_world * (RIFLE_SUPPORT - GRIP[2])
-	var along_t := (gun_basis.x * 0.75 + gun_basis.y * 0.55 + gun_basis.z * 0.15).normalized()
+	var palm_t := gun_world * (RIFLE_SUPPORT - GRIP[2]) + gun_basis.y * 0.018
+	var along_t := (-gun_basis.x * 0.85 + gun_basis.y * 0.15 + gun_basis.z * 0.1).normalized()
 	var top_t := gun_basis.z - along_t * gun_basis.z.dot(along_t)
 	top_t = top_t.normalized()
 	var lf := _lpalm.basis.orthonormalized()
@@ -646,22 +675,39 @@ func _shoulders_back(keep: Array) -> void:
 		_set_global_rot(e[0], e[1], 1.0)
 
 
-## close the fingers round the grip: each joint turns about the knuckle line (index to little finger)
-func _curl(side: String, sgn: float, w: float) -> void:
+## close the fingers round the grip: each joint turns about the knuckle line (index to little finger). The right
+## index either lies straight along the frame (off the trigger) or rests on the trigger, squeezing it at a shot.
+func _curl(side: String, sgn: float, w: float, trigger := false) -> void:
+	if w <= 0.001:
+		return
 	var hand := _skel.find_bone(side + "Hand")
 	var idx := _skel.find_bone(side + "HandIndex1")
 	var pk := _skel.find_bone(side + "HandPinky1")
 	if hand < 0 or idx < 0 or pk < 0:
 		return
+	var top := (_skel.get_bone_global_pose(idx).origin - _skel.get_bone_global_pose(pk).origin).normalized()
 	for f in ["Index", "Middle", "Ring", "Pinky"]:
 		for j in 3:
 			var b := _skel.find_bone(side + "Hand" + f + str(j + 1))
 			if b < 0:
 				continue
-			var top := (_skel.get_bone_global_pose(idx).origin - _skel.get_bone_global_pose(pk).origin).normalized()
-			var ang: float = [1.05, 1.35, 0.8][j] * sgn
+			var ang: float = [1.05, 1.35, 0.8][j]
+			if side == "Right" and f == "Index":
+				if trigger:
+					ang = [0.55, 1.05 + 0.25 * _kick, 0.45][j]
+				else:
+					ang = [0.15, 0.1, 0.05][j]
 			var gb := _skel.get_bone_global_pose(b).basis.orthonormalized()
-			_set_global_rot(b, Basis(top, ang) * gb, w)
+			_set_global_rot(b, Basis(top, ang * sgn) * gb, w)
+	# the thumb wraps round the other side of the grip
+	var th := _skel.find_bone(side + "HandThumb2")
+	var th1 := _skel.find_bone(side + "HandThumb1")
+	if th >= 0 and th1 >= 0:
+		var along := (_skel.get_bone_global_pose(th).origin - _skel.get_bone_global_pose(th1).origin).normalized()
+		var ax := along.cross(top).normalized()
+		for e in [[th1, 0.2], [th, 0.3]]:
+			var gb2 := _skel.get_bone_global_pose(e[0]).basis.orthonormalized()
+			_set_global_rot(e[0], Basis(ax, -float(e[1]) * sgn) * gb2, w)
 
 
 func _set_global_rot(bone: int, gb: Basis, w: float) -> void:

@@ -280,6 +280,43 @@ static func _hdm_walk(sk: Skeleton3D, xf: Transform3D, up_s: Vector3, metres: fl
 	clips["WalkC"] = c
 
 
+## v232: the hero's hands (the Rocketbox hand fitted onto his wrists, v12) are not the clips' source hands, so the
+## clips' finger turns are not laid on them: the fingers keep their own rest, which is modelled relaxed and a little
+## bent, and the fists and the gun grip close them. Keyed by this skeleton's bone index; empty for the
+## Rocketbox people, whose hands are the source's. FINGER_FIX=0 lays the clips' turns on as before.
+const FINGERS := ["Thumb", "Index", "Middle", "Ring", "Pinky"]
+static var src_rest: Dictionary = {}
+
+static func finger_map(s: Skeleton3D) -> Dictionary:
+	var out := {}
+	if s == null or OS.get_environment("FINGER_FIX") == "0":
+		return out
+	if src_rest.is_empty():
+		var sc := load(SRC) as PackedScene
+		if sc == null:
+			return out
+		var inst := sc.instantiate()
+		var sk := Hero._find_skel(inst)
+		if sk:
+			for i in sk.get_bone_count():
+				src_rest[sk.get_bone_name(i)] = sk.get_bone_rest(i).basis.get_rotation_quaternion()
+		inst.free()
+	var differs := false
+	for bi in s.get_bone_count():
+		var n := s.get_bone_name(bi)
+		var fing := false
+		for f in FINGERS:
+			if n.contains("Hand" + f):
+				fing = true
+		if not fing or not src_rest.has(n):
+			continue
+		var rh := s.get_bone_rest(bi).basis.get_rotation_quaternion()
+		if rh.angle_to(src_rest[n]) > 0.05:
+			differs = true
+		out[bi] = rh
+	return out if differs else {}
+
+
 ## a critically damped spring (no overshoot): the weight eases in and out instead of starting at full rate
 static func ease_to(x: float, v: float, target: float, halflife: float, dt: float) -> Vector2:
 	var y := 1.3863 / maxf(halflife, 0.001)
@@ -545,6 +582,7 @@ class Player:
 	var _v_run := 0.0
 	var _v_spr := 0.0
 	var lg := PackedFloat32Array()   ## v136: how much looser each bone swings (the player only)
+	var fmap := {}                   ## v232: finger poses carried over onto the hero's own hands
 
 	func _init(s: Skeleton3D, full: bool, walk_name := "Walk") -> void:
 		skel = s
@@ -559,6 +597,7 @@ class Player:
 		hips = idx[Loco.hips_b] if Loco.hips_b >= 0 else -1
 		walk = Loco.clips.get(walk_name, Loco.clips["Walk"])
 		if full:
+			fmap = Loco.finger_map(s)
 			walk_b = Loco.clips.get("WalkB", {})
 			walk_c = Loco.clips.get("WalkC", {})
 			smooth = true
@@ -778,6 +817,8 @@ class Player:
 			if land_w > 0.01:
 				q = q.slerp(Loco.once_q(lc, land_t, b), land_w)
 			var bi := idx[b]
+			if fmap.has(bi):
+				q = fmap[bi]
 			if weight >= 0.999:
 				skel.set_bone_pose_rotation(bi, q)
 			else:

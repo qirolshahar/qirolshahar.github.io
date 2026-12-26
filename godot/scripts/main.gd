@@ -3609,6 +3609,22 @@ func _shots(dir: String) -> void:
 			var r := f.cross(Vector3.UP)
 			cam.global_position = hero.global_position + Vector3(0, 1.6, 0) + f * 0.5 + r * 1.7
 			cam.look_at(hero.global_position + Vector3(0, 1.35, 0) + f * 0.3, Vector3.UP)],
+		["akhandr", func(): _hand_cam("Right", 0.45, 0.15, 0.05)],
+		["akhandl", func(): _hand_cam("Left", -0.45, 0.2, 0.08)],
+		["pistolfront", func():
+			arsenal.select(1)
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			cam.global_position = hero.global_position + Vector3(0, 1.55, 0) + f * 1.7 + r * 0.9
+			cam.look_at(hero.global_position + Vector3(0, 1.35, 0) + f * 0.3, Vector3.UP)],
+		["pistolhand", func(): _hand_cam("Right", 0.4, 0.25, 0.06)],
+		["pistolhandl", func(): _hand_cam("Left", -0.4, 0.25, 0.06)],
+		["pistolshoot", func():
+			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+			var r := f.cross(Vector3.UP)
+			test_cam = true
+			cam.global_position = hero.global_position + Vector3(0, 1.5, 0) + f * 0.6 + r * 1.3
+			cam.look_at(hero.global_position + Vector3(0, 1.4, 0) + f * 0.5, Vector3.UP)],
 		["pistolside", func():
 			arsenal.select(1)
 			var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
@@ -3715,6 +3731,16 @@ func _shots(dir: String) -> void:
 				get_viewport().get_texture().get_image().save_jpg(dir + "/run%d.jpg" % f, 0.85)
 			Input.action_release("move_fwd")
 			Input.action_release("sprint")
+			continue
+		if v[0] in ["pistolshoot", "akshoot"]:
+			# a shot's kick, frame by frame
+			for i in 30:
+				await tree.process_frame
+			arsenal.force_fire = true
+			for f in 10:
+				await tree.process_frame
+				get_viewport().get_texture().get_image().save_jpg(dir + "/%s%d.jpg" % [v[0], f], 0.85)
+			arsenal.force_fire = false
 			continue
 		if v[0] == "jump":
 			for i in 40:
@@ -4027,6 +4053,17 @@ var kerb: KerbCars               ## the cars along all the kerbs of the city
 
 
 ## tests: a camera level with the hero's middle, off to their side, following them
+
+## shots: a close look at one hand from beside it (side +: the hero's right), a little ahead and above
+func _hand_cam(side: String, off: float, ahead: float, up: float) -> void:
+	test_cam = true
+	var sk: Skeleton3D = hero.skel
+	var hp := sk.global_transform * sk.get_bone_global_pose(sk.find_bone(side + "Hand")).origin
+	var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
+	var r := f.cross(Vector3.UP)
+	cam.global_position = hp + r * off + f * ahead + Vector3.UP * up
+	cam.look_at(hp + f * 0.06, Vector3.UP)
+
 func _side_cam(dist: float) -> void:
 	var f := Vector3(sin(hero.yaw), 0, cos(hero.yaw))
 	var r := f.cross(Vector3.UP)

@@ -9,6 +9,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - Changes for the game: converted from FBX to GLB, textures resized to 1024 px WebP, the facial blendshapes trimmed to 22 (visemes and ARKit-style expressions), bones renamed to the game rig, and the Ara 3D Gen motion clips listed below retargeted onto the Rocketbox skeleton.
 - Microsoft does not endorse this game.
 - The hero (`assets/people/qahramon.glb`, v130): the Rocketbox Male_Adult_16 mesh and skeleton (MIT), reshaped by us in Blender to the owner's own photographs of the character, with textures painted from those photographs, chest and belly spring bones and a chain and watch made by us.
+- The hero's hands (v232): the hand of the Rocketbox m013 (`rb_m07`) person (MIT), its mesh, skin weights and texture fitted onto the hero's wrists and knuckles by us in Blender, the texture recoloured to the hero's skin.
 
 ## Motion clips — Ara 3D Gen
 

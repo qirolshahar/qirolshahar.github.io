@@ -84,6 +84,7 @@ var prev := ""                ## the clip being faded out of, and where it stood
 var prev_t := 0.0
 var fade := 0.0
 var _fade_len := 0.3
+var _fmap := {}               ## v232: the clips' finger poses carried over onto the hero's own hands
 
 
 func _init(s: Skeleton3D) -> void:
@@ -102,6 +103,8 @@ func _init(s: Skeleton3D) -> void:
 			list.append([tr, bi, a.track_get_type(tr) == Animation.TYPE_POSITION_3D])
 		_bones[n] = list
 		_refs[n] = _ref(n)
+	if Loco.load_data():
+		_fmap = Loco.finger_map(s)
 
 
 ## metres in the world per skeleton unit
@@ -203,7 +206,8 @@ func _sample(n: String, at: float, rots: Dictionary) -> Vector3:
 				# travel measured from the seated hips (sideways and forwards), height as captured
 				hp = Vector3(p.x - ref.x, p.y - ref.y, p.z)
 		else:
-			rots[e[1]] = a.rotation_track_interpolate(e[0], at)
+			var q := a.rotation_track_interpolate(e[0], at)
+			rots[e[1]] = _fmap[e[1]] if _fmap.has(e[1]) else q
 	return hp
 
 

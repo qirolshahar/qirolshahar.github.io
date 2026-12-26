@@ -270,7 +270,8 @@ func _fist(k: float) -> void:
 					continue
 				var top := (sk.get_bone_global_pose(idx).origin - sk.get_bone_global_pose(pk).origin).normalized()
 				var gb := sk.get_bone_global_pose(b).basis.orthonormalized()
-				var want := Basis(top, [1.25, 1.5, 1.0][j]) * gb
+				# v232: mirrored on the left hand, where the same turn bent the fingers back instead of into the palm
+				var want := Basis(top, [1.25, 1.5, 1.0][j] * (-1.0 if side == "Left" else 1.0)) * gb
 				var parent := sk.get_bone_parent(b)
 				var pg := sk.get_bone_global_pose(parent).basis.orthonormalized() if parent >= 0 else Basis()
 				var local := Quaternion((pg.inverse() * want).orthonormalized())

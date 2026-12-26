@@ -19,6 +19,10 @@ func setup(sk: Skeleton3D) -> bool:
 		var th := sk.find_bone(side + "HandThumb1")
 		if i1 < 0 or p1 < 0 or th < 0:
 			continue
+		# v232: the hero's new hands (the Rocketbox hand fitted on, v12) already rest relaxed and a little bent:
+		# curling them again would close them halfway to a fist
+		if Loco.load_data() and not Loco.finger_map(sk).is_empty():
+			continue
 		# fingers bend about the knuckle line; the sign is the one that brings a fingertip towards the thumb's root
 		var s := (sk.get_bone_global_rest(i1).origin - sk.get_bone_global_rest(p1).origin).normalized()
 		var thumb := sk.get_bone_global_rest(th).origin
