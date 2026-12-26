@@ -10,7 +10,7 @@ uniform sampler2D wall_light : filter_linear_mipmap, repeat_disable;
 uniform sampler2D wall_lamp : filter_linear_mipmap, repeat_disable;
 uniform sampler2D ids : filter_nearest, repeat_disable;
 uniform int tile = 0;
-uniform float shop = 2.0;                              // up to this height of the picture (0 the top) the panes are not a shop's; 2: none are
+uniform float shop = 2.0;                              // up to this height of the picture (0 the top) the panes are not a shop's; 2: none are, -1: all, without a sign of its own
 varying vec3 wp;
 varying vec4 haze;
 varying vec2 lu;
@@ -37,7 +37,7 @@ void fragment() {
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, lu).r;
 	li.gb *= li.gb * 2.0;
 	li.g = 0.20 + 0.80 * li.g;                       // and what the sunlit street throws into the shade
-	vec3 base = dec(t.rgb) * COLOR.rgb;
+	vec3 base = dec(t.rgb) * mix(COLOR.rgb, vec3(1.0), smoothstep(0.02, 0.30, t.a));
 	float ao = 1.0 - 0.36 * COLOR.a;                // the sides of windows and pilasters see less of the sky
 	vec3 n = nv;
 	if (dot(nv, nf) > 0.9) {

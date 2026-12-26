@@ -269,13 +269,20 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - The city of Samarkand (v125, `godot/models/samarkand/`, built by `godot/tools/samarkand/`): laid out, textured and lit by us in Blender.
   - Streets, buildings, crossings, trees along the streets: © OpenStreetMap contributors (https://www.openstreetmap.org/copyright), Open Database Licence (ODbL) 1.0.
   - Heights of the ground: Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/; Tilezen, Mapzen; made from SRTM and other open height data).
-  - Scans of the monuments, all by Global Digital Heritage and GDH-Afrika (https://sketchfab.com/GlobalDigitalHeritage), licensed under CC-BY-NC-4.0
-    (http://creativecommons.org/licenses/by-nc/4.0/): **credit is required and no commercial use is allowed. They must be replaced, or permission obtained, before the game is sold.**
-    - "Registan Complex, Samarkand, Uzbekistan- Drone", https://sketchfab.com/3d-models/registan-complex-samarkand-uzbekistan-drone-6a828d5314994cc28e8e14e4b0ede08e
-    - "Gūr-i Amīr, Samarkand, Uzbekistan", https://sketchfab.com/3d-models/gur-i-amir-samarkand-uzbekistan-fd795227e0bc4f61bc1e4e453d29a74b
-    - "Bibi-Khanym Mosque, Samarkand, Uzbekistan", https://sketchfab.com/3d-models/bibi-khanym-mosque-samarkand-uzbekistan-c830abac7e854e22b51b13b807f0c912
-    - "Samarkand Timor Throne Statue", https://sketchfab.com/3d-models/samarkand-timor-throne-statue-7bed064cd1a946d5aaac1a5cb5adceaa
-    - Changed for the game: simplified, textures repacked, trees and people caught by the photographs taken out, the ground made good, light worked out anew.
+  - Heights of the ground (v129): GEDTM30 by OpenLandMap / OpenGeoHub, CC-BY 4.0 (https://zenodo.org/records/15689805), and Copernicus DEM GLO-30
+    (© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved).
+    Rises and falls are drawn 1.5 times stronger than measured.
+  - Which building stands where and what it is (v129): © OpenStreetMap contributors (ODbL 1.0) and Overture Maps Foundation (https://overturemaps.org; its building
+    outlines contain Microsoft's, ODbL 1.0; its places CDLA-Permissive 2.0). The names on shops, hotels and restaurants are invented by us.
+  - Registan, Gur-e Amir, Bibi-Khanym, Ruhobod and Oqsaroy (v129, `mon.res`, `mon.webp`): built and tiled anew by us in Blender (`montile.py`, `monkit.py`,
+    `monbuild.py`). No mesh and no picture of a scan is in them; where they stand and how large they are was checked against the scans used until v128 and against photographs.
+  - Statue of Amir Temur: "Samarkand Timor Throne Statue" by Global Digital Heritage and GDH-Afrika (https://sketchfab.com/GlobalDigitalHeritage),
+    https://sketchfab.com/3d-models/samarkand-timor-throne-statue-7bed064cd1a946d5aaac1a5cb5adceaa, licensed under CC-BY-NC-4.0
+    (http://creativecommons.org/licenses/by-nc/4.0/): **credit is required and no commercial use is allowed. It must be replaced, or permission obtained, before the
+    game is sold or shows paid advertisements.** Changed for the game: simplified, textures repacked, light worked out anew.
+  - Lettering on the monuments: Amiri and Reem Kufi, Inter (SIL Open Font Licence 1.1), Carlito (OFL 1.1), Caladea (Apache 2.0).
+  - Boards over the doors, logos and the advertisements on the big screens (v129, `assets/samarkand-signs/`, `boards.webp`, `godot/reklama/`, `godot/ui/sign_*.webp`):
+    pictures supplied by the owner of this project, for firms that do not exist.
   - Leaves on the city's trees (v128, `twigs.webp`): put together by us from ambientCG LeafSet001, 004, 005, 009, 010, 014, 019 and 023 (https://ambientcg.com), CC0.
   - Surfaces (ground, walls, bark): Poly Haven (https://polyhaven.com), CC0 1.0: asbestos_sheet_02, asphalt_02, asphalt_04, bark_platanus, beige_wall_002, bitumen, blue_painted_planks, blue_plaster_weathered, box_profile_metal_sheet, brick_wall_003, brick_wall_09, brick_wall_11, brown_planks_03, clay_plaster, concrete_pavement, concrete_pavers_03, corrugated_iron, dry_decay_leaves, floor_pavement, granite_tile_03, granite_tile_04, grass_ground, gravel_concrete_03, green_rough_planks, grey_plaster_02, grey_plaster_03, herringbone_pavement_02, japanese_sycamore, leafy_grass, marble_01, park_dirt, wood_planks, white_stucco, plastered_wall_03, painted_metal_shutter, dark_paneled_wood.
   - House fronts, road signs, lamps, benches, fences and trees were made by us in Blender.

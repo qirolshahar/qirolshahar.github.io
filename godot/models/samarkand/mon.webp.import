@@ -1,0 +1,27 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://bt4a1ybovox8k"
+path.bptc="res://.godot/imported/mon.webp-97493cb64c0c5c7927fd2be7fa4b9e7d.bptc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://models/samarkand/mon.webp"
+dest_files=["res://.godot/imported/mon.webp-97493cb64c0c5c7927fd2be7fa4b9e7d.bptc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=6
+slices/vertical=4

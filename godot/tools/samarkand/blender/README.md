@@ -15,7 +15,23 @@ OpenStreetMap extract (© OpenStreetMap contributors, ODbL 1.0) and the heights 
    `layout2.json full.pkl full_r.pkl`), `export.py` (`WORK full_r.pkl WORK/light WORK/game/bin`), `gopen.py` (`layout2.json WORK/game`, once
    after every export), `gtex.py` (the pictures `front`, `frontn`, `mask`).
 6. `gpark.py` (`layout2.json full.pkl net.json net.json`): where cars stand along the kerbs and in the car parks.
-7. `godot --headless --path godot -s tools/samarkand/build.gd -- WORK/game models/samarkand/ city,scan,net,tree,props`
+7. `godot --headless --path godot -s tools/samarkand/build.gd -- WORK/game models/samarkand/ city,signs,props,scan,net,tree,mon`
+
+## What v129 added (in this order)
+
+1. Ground: `map_gedtm.py` (cut of GEDTM30 and Copernicus DEM), `map_land.py` (bare ground, 1.5 times the measured relief), `map_demcmp.py` (compares).
+2. Buildings: `map_ov.py`, `map_poi.py` (Overture Maps), `map_bld.py` (outlines, heights, who is in them), `site.py` (forecourts, lawns), `looks.py`
+   (which kind of house, from the map and from looking at photographs), `fit.py`, `facades.py`, `refront.py`.
+3. Monuments built anew: `montile.py` (tilework), `monkit.py` (portals, domes, minarets, vaults), `monbuild.py` (the five buildings), `monmesh.py`,
+   `monlight.py`, `mongame.py`; `monview.py` pictures them.
+4. Boards and screens: `ads.py` (which crossroads), `signs.py WORK full.pkl WORK/light MODELS assets/samarkand-signs/peshlavha assets/samarkand-signs/logo`
+   (which name goes where), `banners.py` (the owner's banners -> `reklama/ekran_NN.jpg`), `adclear.py` (no tree in front of a screen).
+   `adpics.py` drew the first set of advertisements, no longer used.
+5. `zebfix.py` (crossings painted twice), then `export.py`, `gplace.py`, `gpine.py`, `rails.py` and `build.gd`.
+6. Light: `bake.py` (needs 5 GB of memory, 2 hours), `wallsun.py`, `lamps.py`, then `light.py WORK/light MODELS ground,roof,wall,new`.
+7. `../meet.gd`: bends the mountain road's land to the new height of the city's northern edge.
+
+`gscan.py` and the other scripts for scans are now needed for the statue of Amir Temur only.
 
 Paths inside the scripts are those of the machine they were written on. Textures come from Poly Haven, the scans from
 Sketchfab (see `assets/ASSET-CREDITS.md`).

@@ -164,7 +164,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd godot/build
-          zip -q QirolShahar-Godot-Windows.zip QirolShahar.exe
+          # the folder "reklama" beside the game takes pictures for the advertising screens (OQI.txt says how)
+          mkdir -p reklama && cp ../reklama/OQI.txt reklama/
+          zip -qr QirolShahar-Godot-Windows.zip QirolShahar.exe reklama
           ls -la
           if ! gh release view godot-latest >/dev/null 2>&1; then
             gh release create godot-latest --title "Qirol Shahar - Godot (Windows)" --notes "Yangi Godot 4 kompyuter versiyasi." --prerelease

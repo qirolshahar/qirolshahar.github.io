@@ -3,7 +3,7 @@ import sys,json,math,numpy as np,shapely
 from shapely.geometry import Polygon,Point,box
 from shapely.ops import unary_union
 from scipy import ndimage as nd
-W=sys.argv[1]; L=json.load(open(W+'/out/layout.json')); G=L['land']; H=np.array(G['h']); X0,Z0,ST=G['x0'],G['z0'],G['step']
+W=sys.argv[1]; L=json.load(open(W+'/out/'+(sys.argv[3] if len(sys.argv)>3 else 'layout.json'))); G=L['land']; H=np.array(G['h']); X0,Z0,ST=G['x0'],G['z0'],G['step']
 def rings(d): return [Polygon(r[0],r[1:]).buffer(0) for r in d]
 C=unary_union(rings(L['carriage'])); res={}
 def hs(H,x,z):

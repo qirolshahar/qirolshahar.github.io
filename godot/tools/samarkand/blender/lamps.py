@@ -5,7 +5,7 @@ import embreex.rtcore_scene as rs;from embreex.mesh_construction import Triangle
 sys.path.insert(0,'/tmp/claude-0/s/512271166213/scratchpad/bl/game2');import rk_raster as RR
 W='/tmp/claude-0/s/512271166213/scratchpad/sam';OUT=sys.argv[1];T0=time.time();D=pickle.load(open(W+'/out/full.pkl','rb'));X0,Z0,X1,Z1=-1200,-980,1340,1200;NP=int(os.environ.get('NP','3'))
 def say(*a):print(round(time.time()-T0,1),*a,flush=True)
-n_=json.load(open(W+'/game/bin/net.json'));L=n_['land'];b_=open(W+'/game/bin/net.bin','rb').read();LH=np.load(W+'/tmpl/land.npy') if os.path.exists(W+'/tmpl/land.npy') else None
+n_=json.load(open(W+'/game/bin/net.json'));L=n_['land'];b_=open(W+'/game/bin/net.bin','rb').read();L=json.load(open(W+'/out/layout2.json'))['land'];LH=np.array(L['h'],float);L.update(nx=LH.shape[1],nz=LH.shape[0])
 def hy(x,z):
     u=np.clip((x-L['x0'])/L['step'],0,L['nx']-1.001);v=np.clip((z-L['z0'])/L['step'],0,L['nz']-1.001);i=u.astype(int);j=v.astype(int);u=u-i;v=v-j;a=LH[j,i];b=LH[j,i+1];c=LH[j+1,i];d=LH[j+1,i+1];return np.where(u+v<1,a+(b-a)*u+(c-a)*v,d+(c-d)*(1-u)+(b-d)*(1-v))
 KD={0:['plane0','plane1','plane2'],1:['elm0','elm1'],2:['mul0','mul1'],3:['pop0'],4:['jun0'],5:['arch0','arch1','arch2'],6:['pine0','pine1'],7:['mul0','mul1']}
@@ -15,6 +15,7 @@ def part(p):
 # the lamps as things that shine: place, strength, how wide (cosine), blend
 KIND={'park':(0,4.3,60,None),'road':(2.25,9.35,1500,152),'small':(1.12,7.2,520,152),'multi':(0,9.6,420,None)}
 LP=np.array([(x+math.cos(yw)*KIND[k][0],y+KIND[k][1],z+math.sin(yw)*KIND[k][0]) for x,y,z,yw,k in D['lamps']],np.float32);LI=np.array([KIND[k][2]/(4*math.pi**2) for *_,k in D['lamps']],np.float32);LS=np.array([KIND[k][3] is not None for *_,k in D['lamps']]);LR=np.where(LS,np.where(LI>20,34.,24.),np.where(LI>5,26.,13.))
+NEW=('regA','regB','goramir','bibixonim','eski')
 def solid():
     V=[];F=[];n=0
     def add(v,f):
@@ -22,7 +23,8 @@ def solid():
     for g in('wall','roof'):
         for q in D[g].values():add(q[0],q[2])
     for p in SC:
-        if p['mon']!='temur' or True:v,_,_,f=part(p);add(v,f)
+        if p['mon']=='temur':v,_,_,f=part(p);add(v,f)
+    for n_w in NEW:q=np.load(f'{W}/out/new_{n_w}.npz');add(q['V'],q['T'])
     say('solid',n);lf=np.load(W+'/tmpl/leaf.npz');rng=np.random.default_rng(3)
     from scipy.spatial import cKDTree
     kt=cKDTree(LP[:,[0,2]]);tr=[(i,t) for i,t in enumerate(D['trees'])];xy=np.array([(t[0],t[2]) for _,t in tr]);dn,_=kt.query(xy);near=dn<20;Q=[];SZ=[]

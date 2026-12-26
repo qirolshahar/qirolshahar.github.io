@@ -1,0 +1,32 @@
+REKLAMA EKRANLARI
+=================
+Shahardagi katta chorrahalarda 17 ta ekran bor. Har birining rasmi shu papkadagi alohida fayl:
+
+  ekran_01.jpg, ekran_02.jpg ... ekran_17.jpg
+
+Reklamani almashtirish (oʻyinni qayta yasash shart emas):
+  1. Oʻyin fayli (QirolShahar.exe) turgan joyda "reklama" nomli papka oching.
+  2. Rasmingizni oʻsha papkaga ekran raqami bilan qoʻying, masalan: ekran_05.jpg
+  3. Oʻyinni qayta oching. Papkada rasmi yoʻq ekranlar oʻzining eski rasmini koʻrsataveradi.
+
+Rasm oʻlchami: 1600 x 900 (eni 16, boʻyi 9 nisbatda). Turi: jpg, png yoki webp.
+Hozirgi reklamalarning hammasi oʻylab topilgan, haqiqiy kompaniyalarniki emas.
+
+Ekranlar joyi (chorraha):
+   1  Mirzo Ulugʻbek koʻchasi – Shohruh koʻchasi
+   2  Boʻstonsaroy koʻchasi
+   3  Boʻstonsaroy koʻchasi – Amir Temur koʻchasi
+   4  Boʻstonsaroy koʻchasi
+   5  Mirzo Ulugʻbek koʻchasi – Abdurahmon Jomiy koʻchasi
+   6  Mirzo Ulugʻbek koʻchasi
+   7  Abdurahmon Jomiy koʻchasi – Oʻzbekiston koʻchasi
+   8  Shohruh koʻchasi – Universitet bulvari
+   9  Daxbet koʻchasi – Zargaron koʻchasi
+  10  Imom al-Buxoriy koʻchasi – Daxbet koʻchasi
+  11  Daxbet koʻchasi – Registon koʻchasi
+  12  Panjakent koʻchasi – Registon koʻchasi
+  13  Universitet bulvari – Orzu Maxmudov koʻchasi
+  14  Imom al-Buxoriy koʻchasi – Chorraxa koʻchasi
+  15  Urgench koʻchasi – Kulolon koʻchasi
+  16  Abdurahmon Jomiy koʻchasi – Universitet bulvari
+  17  Abdurahmon Jomiy koʻchasi – Amir Temur koʻchasi

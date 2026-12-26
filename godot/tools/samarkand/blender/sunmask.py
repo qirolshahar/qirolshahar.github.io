@@ -2,7 +2,7 @@
 # usage: python sunmask.py FAC out.npz
 import sys,json,numpy as np,math,os
 import bpy
-FAC,OUT=sys.argv[1:3]; ONLY=sys.argv[3].split(',') if len(sys.argv)>3 else None; EL=math.radians(39); N=16; SZ={'mah_a':(8,3.6),'mah_b':(8,3.6),'mah_c':(8,3.6),'mah_d':(8,3.6),'mah_e':(8,3.6),'mah_f':(8,3.6),'mah_up':(6,3.1),'rus_a':(9,4.6),'rus_b':(9,4.6),'pub_a':(9,3.8),'pub_b':(9,9.0),'dom_a':(13.2,8.4),'dom_b':(13.2,8.4),'sac_a':(8,5),'mod_a':(9,3.8),'mod_b':(9,3.6),'mod_up':(9,3.2),'mod_dom':(13.2,8.4),**{f'shop{k}':(4.5,3.9) for k in range(10)},'kv_a':(9,3.8),'kv_up':(9,3.3),'bb9':(9,9.0),'yb_a':(8,3.6),'yb_up':(8,3.1),'kb_a':(8,3.6),'kb_up':(8,3.1),'so_a':(8,3.6),'rc_a':(9,4.6),'rc_b':(9,4.6),'gl9':(9,9.0)}
+FAC,OUT=sys.argv[1:3]; ONLY=sys.argv[3].split(',') if len(sys.argv)>3 else None; EL=math.radians(39); N=16; _z=np.load(os.path.dirname(os.path.abspath(OUT))+'/fronts.npz'); SZ={k[:-5]:tuple(float(v) for v in _z[k]) for k in _z.files if k.endswith('_size')}
 def load(p):
     im=bpy.data.images.load(p); im.colorspace_settings.name='Non-Color'; w,h=im.size; q=np.empty(w*h*4,np.float32); im.pixels.foreach_get(q); return q.reshape(h,w,4)[...,0]      # row 0 = the foot of the wall
 res={}

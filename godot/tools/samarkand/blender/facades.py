@@ -299,14 +299,14 @@ def mod_up(W,H):      # the floor above: tall windows with a sheet of glass befo
     hs=[pane(.6,2.4,.12,2.55,2,seed=1),pane(3.35,5.65,.75,2.55,3,seed=2),pane(6.6,8.4,.12,2.55,2,seed=6)]; wall(W,H,hs,'trav',.38)
     for a,b in((.6,2.4),(6.6,8.4)): box(a-.05,b+.05,.05,.12,0,.16,'anth'); box(a,b,.12,1.05,.06,.075,'glass'); box(a-.03,b+.03,1.05,1.09,.04,.10,'steel'); slats(b+.12,b+.66,.02,2.65)
     box(3.25,5.75,.65,.75,0,.13,'conc'); box(-.5,W+.5,H-.30,H-.24,0,.05,'conc'); box(-.5,W+.5,H-.10,H+.1,0,.14,'anth')
-def mod_dom(W,H):      # the flats done up: smooth cream and terracotta, every loggia glazed the same way
-    fl=3; fh=H/fl; bay=W/4; hs=[]; balc=(1,2)
+def mod_dom(W,H,fl=3,wm='cream'):      # the flats done up: smooth cream and terracotta, every loggia glazed the same way
+    fh=H/fl; bay=W/4; hs=[]; balc=(1,2)
     for k in range(fl):
         for i in range(4):
             x=(i+.5)*bay; z=k*fh
             if i in balc: hs.append([(x-1.5,z+.12),(x+1.5,z+.12),(x+1.5,z+fh-.16),(x-1.5,z+fh-.16)])
             else: hs.append(pane(x-.85,x+.85,z+.82,z+2.36,2,seed=k*7+i)); box(x-.92,x+.92,z+.74,z+.82,0,.10,'conc')
-    wall(W,H,hs,'cream')
+    wall(W,H,hs,wm)
     for i in(0,3):
         x=(i+.5)*bay
         for k in range(fl+1): a=max(-.5,(k-1)*fh+2.40); b=min(H+.5,k*fh+.74); box(x-.92,x+.92,a,b,0,.03,'terra')
@@ -558,6 +558,222 @@ def shop2(i,t,kind,sg,lt,wallm,f,aw):
 SHOP2=[('NON','bread','umber','warm','stucco','brownf','cloth'),('DORIXONA','pharm','signg','frame','stucco','frame','flat'),('SARTAROSHXONA','hair','dark','frame','trav','dframe','shut'),('OZIQ-OVQAT','food','signr','frame','trav','frame','cloth'),('GULLAR','flower','frame','signg','stucco','dframe','cloth'),('TELEFONLAR','phone','signb','frame','trav','dframe','flat'),('CHOYXONA','tea','umber','warm','ybrick','brownf','cloth'),('MATO VA ATLAS','cloth','signy','dark','stucco','frame','shut'),('ESDALIKLAR','gift','tile','frame','trav','brownf','flat'),('AVIAKASSA','air','signb','frame','ybrick','brownf','shut')]
 FR.update({f'shop{k}':(shop2(k,*q),4.5,3.9) for k,q in enumerate(SHOP2)})
 FR.update({'kv_a':(kv_a,9,3.8),'kv_up':(kv_up,9,3.3),'bb9':(bb9,9,9.0),'yb_a':(yb_a,8,3.6),'yb_up':(yb_up,8,3.1),'kb_a':(kb_a,8,3.6),'kb_up':(kb_up,8,3.1),'so_a':(so_a,8,3.6),'rc_a':(rc_a,9,4.6),'rc_b':(rc_b,9,4.6),'gl9':(gl9,9,9.0)})
+# ================= v129: fronts seen street by street (white where the house gives the colour)
+_r0=reset
+def reset():
+    _r0(); MT.update({'wst':mat('wst','marble_01',2.4,(1.98,2.08,2.16),bump=.35,sat=.16),'wsd':mat('wsd','marble_01',1.6,(2.08,2.18,2.26),bump=.2,sat=.12),'wbr':mat('wbr','brick_wall_11',3.2,(3.05,3.25,3.42),sat=.28),'wbd':mat('wbd','brick_wall_11',2.6,(3.5,3.72,3.9),sat=.20,bump=.6),
+     'wpl':mat('wpl','white_stucco',2.7,(1.12,1.13,1.13),sat=.25,bump=.7),'dwood':mat('dwood','brown_planks_03',1.0,(.62,.46,.36)),'cloth':mat('cloth',col=(.42,.40,.37),rough=.95),'blk':mat('blk',col=(.028,.028,.030),rough=.35),'sky2':mat('sky2',col=(.055,.17,.33),rough=.05)}); MT['sky2']['glass']=1
+def opening(x0,x1,z0,z1,kind='half'): return arch(x0,x1,z0,z1,kind,16)
+def glaze(o,x0,x1,z0,z1,f,g='glass',deep=.18,nx=2,zs=(),w=.075):
+    """a frame that follows the opening, bars across, a sheet of glass behind"""
+    i=grow([(q[0],q[1]) for q in o],-w); i=[(q[0],q[1]+w*.7) for q in i]; plate(o,[i],-deep,.08,f); box(x0-.02,x1+.02,z0-.02,z1+.02,-deep-.10,-deep-.09,g)
+    for k in range(1,nx): q=x0+(x1-x0)*k/nx; box(q-.035,q+.035,z0,z1-.12,-deep-.04,-deep+.05,f)
+    for z in zs: box(x0+.03,x1-.03,z-.035,z+.035,-deep-.04,-deep+.05,f)
+def blocks(W,z0,z1,h,skip,m='conc',y=.003):
+    k=0; z=z0
+    while z<z1:
+        for a,b in skip: box(a,b,z-.007,z+.007,-.014,y,m)
+        z+=h; k+=1
+def balus(x0,x1,z,h=.85,d=.62,m='wsd'):
+    """a stone balcony: slab, turned posts, rail"""
+    box(x0,x1,z-.16,z,0,d,m,.01); box(x0+.06,x1-.06,z-.30,z-.16,0,d*.6,m); box(x0,x1,z+h-.12,z+h,d-.20,d,m,.01); n=max(2,int((x1-x0)/.19))
+    for i in range(n+1): q=x0+.08+(x1-x0-.16)*i/n; box(q-.045,q+.045,z,z+h-.12,d-.15,d-.05,m,.02)
+    for q in(x0,x1): box(q-.09 if q==x1 else q,q if q==x1 else q+.09,z,z+h,.0,d,m)
+def ironbal(x0,x1,z,h=.95,d=.55,m='blk'):
+    box(x0,x1,z-.12,z,0,d,'wsd',.01); box(x0,x1,z+h-.04,z+h,d-.06,d-.01,m); box(x0,x1,z+.08,z+.11,d-.05,d-.02,m); n=int((x1-x0)/.12)
+    for i in range(n+1): q=x0+.02+(x1-x0-.04)*i/n; box(q-.009,q+.009,z,z+h,d-.045,d-.025,m)
+    for q in(x0+.01,x1-.01): box(q-.012,q+.012,z,z+h,.02,d,m)
+def shopglass(a,b,z0,z1,f,kind,seed,door_=True,hi=.30):
+    """a shop behind an opening without its own wall: goods, panes, frame, door"""
+    inside(kind,a,b,.1,z1-.1,seed); dw=1.05; dx=(a+b-dw)/2 if door_ else None; seg=((a,dx),(dx+dw,b)) if door_ else ((a,b),)
+    for u,v in seg:
+        if v-u<.12: continue
+        box(u,v,z0,z0+hi,-.20,-.05,'gplinth'); box(u,v,z0+hi,z1,-.125,-.12,'pane'); n=max(1,round((v-u)/1.3))
+        for k in range(n+1): q=u+(v-u)*k/n; box(q-.035,q+.035,z0+hi,z1,-.16,-.06,f)
+        for q in(z0+hi,z1-.62,z1-.03): box(u,v,q-.035,q+.035,-.16,-.06,f)
+    if door_:
+        box(dx,dx+dw,.08,z1,-.125,-.12,'pane')
+        for q in(dx+.03,dx+dw/2,dx+dw-.03): box(q-.04,q+.04,.06,z1-.6 if q==dx+dw/2 else z1,-.15,-.04,f)
+        for q in(.12,z1-.62,z1-.03): box(dx,dx+dw,q-.045,q+.045,-.15,-.04,f)
+        box(dx+dw/2+.10,dx+dw/2+.13,.9,1.45,-.06,.0,'steel')
+def arc_a(W,H):      # brick trading rows of Amir Temur and Jomiy streets: great arched windows between piers, a saw-toothed cornice
+    hs=[]; xs=(1.5,4.5,7.5); r=1.08
+    for i,x in enumerate(xs): hs.append(opening(x-r,x+r,.0 if i==1 else .55,3.42))
+    wall(W,H,hs,'wbr',.40)
+    for i,(x,o) in enumerate(zip(xs,hs)):
+        z0=0 if i==1 else .55; glaze(o,x-r,x+r,z0,3.42,'brownf' if i!=1 else 'dwood','pane',.20,2 if i!=1 else 3,(2.34,)); inside(('office','tea','office')[i],x-r-.1,x+r+.1,.1,3.2,31+i)
+        plate(grow(o,.20),[o],0,.075,'wbd'); box(x-.17,x+.17,3.36,3.78,0,.15,'wbd'); 
+        if i!=1: box(x-r-.16,x+r+.16,.44,.56,0,.17,'wsd'); box(x-r,x+r,.10,.40,0,.05,'wbd')
+        for s in(-1,1): box(x+s*(r+.10)-.17,x+s*(r+.10)+.17,2.22,2.34,0,.12,'wbd')
+    box(4.5-r,4.5+r,.0,.16,-.3,.02,'conc'); steps(4.5-r-.15,4.5+r+.15,2,.09,.32,'gplinth')
+    for x in(0,3,6,9):
+        box(x-.24,x+.24,.55,H-.62,0,.11,'wbr',.006); box(x-.30,x+.30,.0,.55,0,.16,'gplinth'); box(x-.31,x+.31,H-.82,H-.62,0,.17,'wbd',.006)
+    base(W,.44,'gplinth',.05,[(3.2,5.8)]); n=int(W/.26)
+    for i in range(-1,n+1): box(i*.26+.05,i*.26+.17,H-.50,H-.34,0,.14,'wbd')
+    box(-.5,W+.5,H-.62,H-.50,0,.10,'wbd'); box(-.5,W+.5,H-.34,H-.20,0,.20,'wbd'); box(-.5,W+.5,H-.20,H+.1,0,.28,'wbd')
+    for x in(0.0,): lampw(3.0,2.6); lampw(6.0,2.6)
+def arc_u(W,H):      # the floor above: pairs of narrow arched windows, brick crowns
+    hs=[]; xs=(.98,2.02,3.98,5.02,6.98,8.02)
+    for x in xs: hs.append(opening(x-.40,x+.40,.86,3.0))
+    wall(W,H,hs,'wbr',.36)
+    for i,(x,o) in enumerate(zip(xs,hs)):
+        glaze(o,x-.40,x+.40,.86,3.0,'brownf','glass',.20,1,(2.30,)); plate(grow(o,.13),[o],0,.07,'wbd'); 
+        if i%4!=2: box(x-.38,x-.16,.9,2.9,-.285,-.28,'curtain')
+    for x in(1.5,4.5,7.5): box(x-1.12,x+1.12,.74,.86,0,.16,'wsd'); box(x-1.0,x+1.0,.24,.60,0,.05,'wbd'); box(x-.09,x+.09,.86,2.5,0,.10,'wbd',.02); box(x-.13,x+.13,2.42,2.54,0,.14,'wbd')
+    for x in(0,3,6,9): box(x-.24,x+.24,-.1,H-.62,0,.11,'wbr',.006); box(x-.31,x+.31,H-.80,H-.62,0,.17,'wbd',.006)
+    n=int(W/.26)
+    for i in range(-1,n+1): box(i*.26+.05,i*.26+.17,H-.50,H-.34,0,.14,'wbd')
+    box(-.5,W+.5,-.1,.10,0,.14,'wbd'); box(-.5,W+.5,H-.62,H-.50,0,.10,'wbd'); box(-.5,W+.5,H-.34,H-.20,0,.20,'wbd'); box(-.5,W+.5,H-.20,H+.1,0,.28,'wbd'); ac(3.0,1.0)
+def neo_g(W,H):      # new stone trading houses: shops across the ground floor, dark frames, flat piers and a smooth band where names go
+    hs=[[(a,0),(a+2.36,0),(a+2.36,3.02),(a,3.02)] for a in(.32,3.32,6.32)]; wall(W,H,hs,'wst',.40)
+    for i,a in enumerate((.32,3.32,6.32)): shopglass(a,a+2.36,0,3.0,'blk',('cloth','gift','phone')[i],51+i,i!=1); box(a-.06,a+2.42,3.0,3.10,0,.12,'wsd')
+    for x in(0,3,6,9): box(x-.27,x+.27,.62,3.06,0,.12,'wsd',.01); box(x-.33,x+.33,0,.62,0,.17,'gplinth',.01); box(x-.33,x+.33,3.0,3.14,0,.18,'wsd',.01); blocks(W,.98,3.0,.42,[(x-.27,x+.27)],y=.123)
+    box(-.5,W+.5,3.14,3.84,0,.08,'wst'); box(-.5,W+.5,3.84,3.96,0,.16,'wsd'); box(-.5,W+.5,3.96,H+.1,0,.26,'wsd'); steps(.9,2.1,1,.10,.4,'gplinth'); steps(6.9,8.1,1,.10,.4,'gplinth')
+def neo_m(W,H):      # stone middle floor: tall windows with stone frames, the middle one with a balcony
+    xs=(1.5,4.5,7.5); hs=[win(x-.72,x+.72,.55 if i!=1 else .12,2.72,2,'brownf',tr=.74,seed=61+i) for i,x in enumerate(xs)]; wall(W,H,hs,'wst',.36)
+    blocks(W,.45,H-.4,.45,[(-.5,.62),(2.38,3.62),(5.38,6.62),(8.38,W+.5)])
+    for i,x in enumerate(xs):
+        rim(x-.72,x+.72,.55 if i!=1 else .12,2.72,.15,.08,'wsd',i!=1); box(x-1.0,x+1.0,2.88,3.0,0,.20,'wsd',.01); box(x-.13,x+.13,2.66,2.92,0,.15,'wsd')
+        for s in(-1,1): box(x+s*.86-.08,x+s*.86+.08,2.62,2.88,0,.16,'wsd',.01)
+        if i!=1: box(x-.72,x+.72,.10,.42,0,.05,'wsd')
+    balus(3.42,5.58,.10); 
+    for x in(0,3,6,9): box(x-.24,x+.24,-.1,H-.30,0,.12,'wsd',.01)
+    box(-.5,W+.5,H-.30,H-.18,0,.10,'wsd'); box(-.5,W+.5,H-.18,H+.1,0,.20,'wsd')
+def neo_t(W,H):      # stone upper floor: broad arched windows of blue glass, columns, a heavy cornice on brackets
+    xs=(1.5,4.5,7.5); r=.94; hs=[opening(x-r,x+r,.48,3.02) for x in xs]; wall(W,H,hs,'wst',.38); blocks(W,.45,3.2,.45,[(-.5,.40),(2.6,3.40),(5.6,6.40),(8.6,W+.5)])
+    for x,o in zip(xs,hs):
+        glaze(o,x-r,x+r,.48,3.02,'brownf','sky2',.20,3,(2.08,)); plate(grow(o,.17),[o],0,.09,'wsd'); box(x-.14,x+.14,2.96,3.30,0,.17,'wsd',.01); box(x-r-.2,x+r+.2,.36,.48,0,.16,'wsd'); box(x-r,x+r,.05,.30,0,.05,'wsd')
+        for s in(-1,1): box(x+s*(r+.10)-.15,x+s*(r+.10)+.15,2.04,2.16,0,.14,'wsd')
+    for x in(0,3,6,9):
+        for d in(-.13,.13): box(x+d-.09,x+d+.09,-.1,H-.98,0,.15,'wsd',.03)
+        box(x-.30,x+.30,H-1.06,H-.88,0,.20,'wsd',.01)
+    box(-.5,W+.5,H-.88,H-.74,0,.12,'wsd'); n=int(W/.45)
+    for i in range(-1,n+1): box(i*.45+.14,i*.45+.31,H-.60,H-.34,0,.34,'wsd',.02)
+    box(-.5,W+.5,H-.74,H-.60,0,.16,'wsd'); box(-.5,W+.5,H-.34,H-.20,0,.42,'wsd'); box(-.5,W+.5,H-.20,H+.1,0,.50,'wsd')
+def glz_a(W,H):      # a row of small glazed shops under one thin canopy
+    wall(W,H,[[(.14,0),(W-.14,0),(W-.14,2.86),(.14,2.86)]],'wpl',.3)
+    for i in range(3): a=.14+i*2.94; shopglass(a+.02,a+2.86,0,2.84,'blk' if i!=1 else 'silver',('pharm','cloth','food')[i],71+i,True,.12)
+    for q in(.07,2.98,5.93,W-.07): box(q-.11,q+.11,0,2.86,0,.05,'wpl')
+    box(-.5,W+.5,2.86,3.62,0,.14,'wpl'); box(-.5,W+.5,2.84,2.90,0,1.05,'dmetal'); box(-.5,W+.5,3.62,3.68,0,.17,'silver'); box(-.5,W+.5,3.68,H+.1,0,.10,'wpl'); steps(.2,W-.2,1,.10,.55,'conc')
+    for q in(1.5,4.5,7.5): box(q-.3,q+.3,2.80,2.84,.5,.7,'warm')
+def caf_a(W,H):      # an eating house: dark timber and glass, a deep cloth awning, a railed terrace
+    wall(W,H,[[(.25,0),(W-.25,0),(W-.25,2.80),(.25,2.80)]],'wpl',.3); shopglass(.27,4.35,0,2.78,'dwood','tea',81,False,.55); shopglass(4.55,W-.27,0,2.78,'dwood','tea',82,True,.55); box(4.35,4.55,0,2.8,-.1,.03,'dwood')
+    awn(-.0,W,2.92,.40,1.55,'cloth','cloth',12); box(-.5,W+.5,2.90,3.58,0,.12,'wpl'); box(-.5,W+.5,3.58,3.66,0,.18,'dwood'); box(-.5,W+.5,3.66,H+.1,0,.08,'wpl')
+    for a,b in((.0,5.2),(7.3,W)):
+        box(a,b,.86,.92,1.42,1.50,'dwood'); box(a,b,.14,.18,1.44,1.48,'blk'); n=int((b-a)/.14)
+        for i in range(n+1): q=a+(b-a)*i/n; box(q-.010,q+.010,.0,.88,1.45,1.47,'blk')
+        for q in(a+.04,b-.04): box(q-.04,q+.04,0,1.0,1.41,1.51,'dwood')
+    for q in(1.4,3.4): box(q-.42,q+.42,.70,.74,.55,1.15,'dwood'); box(q-.03,q+.03,0,.7,.82,.88,'blk'); box(q-.62,q-.54,0,.85,.65,1.05,'dwood'); box(q+.54,q+.62,0,.85,.65,1.05,'dwood')
+def khr_u(W,H):      # painted flats of the main streets, two floors: white frames, little balconies, a band between
+    fh=H/2; xs=(1.2,3.45,5.55,7.8); hs=[]
+    for k in(0,1):
+        for i,x in enumerate(xs): 
+            z=k*fh; hs.append(win(x-.58,x+.58,z+(.82 if i not in(1,) else .12),z+2.42,2,'frame',tr=.74,seed=91+k*5+i))
+    wall(W,H,hs,'wpl',.34)
+    for k in(0,1):
+        z=k*fh
+        for i,x in enumerate(xs): rim(x-.58,x+.58,z+(.82 if i!=1 else .12),z+2.42,.15,.06,'stuccow',i!=1); box(x-.80,x+.80,z+2.57,z+2.66,0,.12,'stuccow')
+        ironbal(2.65,4.25,z+.10,.95,.75); ac(6.68,z+1.0) if k==0 else ac(2.25,z+1.55); box(-.5,W+.5,z+fh-.14,z+fh-.02,0,.09,'stuccow')
+    for x in(0,9): box(x-.22,x+.22,-.1,H+.1,0,.05,'stuccow')
+def sov_u(W,H):      # institutes and offices: thin white ribs from floor to floor, dark strips of glass between them
+    n=5; b=W/n; hs=[]
+    for i in range(n): a=i*b+.36; hs.append([(a,.22),(a+b-.72,.22),(a+b-.72,H-.42),(a,H-.42)])
+    wall(W,H,hs,'wst',.42); fh=H/2
+    for i in range(n):
+        a,c=i*b+.36,(i+1)*b-.36; box(a,c,.2,H-.4,-.36,-.35,'glass')
+        for k in(0,1): z=k*fh; box(a,c,z+(.22 if k==0 else -.10),z+.86,-.34,-.24,'wsd'); box(a,c,z+2.42,z+2.50,-.34,-.22,'frame'); [box(q-.035,q+.035,z+.86,z+fh-.4,-.34,-.22,'frame') for q in(a+.02,(a+c)/2,c-.02)]; box(a,c,z+.86,z+.93,-.34,-.20,'frame')
+        box(a,c,2.5,fh-.1,-.34,-.24,'wsd')
+        if i%3!=1: box(a+.05,a+.42,.95,2.4,-.345,-.34,'curtain')
+    for i in range(n+1): x=i*b; box(x-.13,x+.13,-.1,H-.40,0,.34,'wsd',.015)
+    box(-.5,W+.5,H-.40,H-.10,0,.40,'wsd'); box(-.5,W+.5,H-.10,H+.1,0,.30,'wst'); box(-.5,W+.5,-.1,.16,0,.12,'wsd')
+def column(x,y,z0,z1,r,m='wsd'):
+    import bmesh; me=bpy.data.meshes.new('k'); bm=bmesh.new(); bmesh.ops.create_cone(bm,cap_ends=False,segments=14 if os.environ.get('FDEF') else 32,radius1=r,radius2=r*.86,depth=z1-z0); bm.to_mesh(me); [setattr(p,'use_smooth',True) for p in me.polygons]; o=bpy.data.objects.new('k',me); o.location=(x,-y,(z0+z1)/2); me.materials.append(MT[m]); bpy.context.scene.collection.objects.link(o)
+    box(x-r*1.35,x+r*1.35,z0-.16,z0+.10,y-r*1.35,y+r*1.35,m,.02); box(x-r*1.12,x+r*1.12,z0+.10,z0+.22,y-r*1.12,y+r*1.12,m,.04); box(x-r*1.05,x+r*1.05,z1-.20,z1-.06,y-r*1.05,y+r*1.05,m,.03); box(x-r*1.4,x+r*1.4,z1-.06,z1+.12,y-r*1.4,y+r*1.4,m,.01)
+def col_a(W,H):      # a government house: a row of columns two floors high under a deep entablature
+    hs=[]; xs=(1.5,4.5,7.5)
+    for i,x in enumerate(xs): hs+= [win(x-.75,x+.75,1.15 if i!=1 else .30,3.75,2,'brownf',tr=.76,seed=101+i),win(x-.75,x+.75,4.75,6.95,2,'brownf',tr=.74,seed=111+i)]
+    wall(W,H,hs,'wst',.40); blocks(W,.5,7.2,.5,[(-.5,.65),(2.35,3.65),(5.35,6.65),(8.35,W+.5)])
+    for i,x in enumerate(xs): rim(x-.75,x+.75,1.15 if i!=1 else .30,3.75,.14,.08,'wsd',i!=1); rim(x-.75,x+.75,4.75,6.95,.14,.08,'wsd'); box(x-.98,x+.98,3.89,4.02,0,.18,'wsd'); box(x-.75,x+.75,4.22,4.55,0,.05,'wsd')
+    for x in(0,3,6,9): column(x,1.45,.46,7.25,.34); box(x-.30,x+.30,.3,7.3,0,.12,'wsd',.01)
+    box(-.5,W+.5,-.5,.15,0,2.15,'gplinth'); box(-.5,W+.5,.15,.30,0,1.9,'conc'); box(-.5,W+.5,7.37,7.85,0,1.90,'wsd'); box(-.5,W+.5,7.85,8.35,0,1.84,'wst'); n=int(W/.3)
+    for i in range(-1,n+1): box(i*.3+.06,i*.3+.20,8.35,8.52,0,2.02,'wsd')
+    box(-.5,W+.5,8.52,8.68,0,2.16,'wsd'); box(-.5,W+.5,8.68,H+.1,0,2.26,'wsd')
+def bnk_a(W,H):      # a bank of pale stone: arched windows of blue glass three floors high, a dark granite foot, a great cornice
+    xs=(1.5,4.5,7.5); r=1.02; hs=[opening(x-r,x+r,1.5,8.05) for x in xs]; wall(W,H,hs,'wst',.5); blocks(W,1.5,8.2,.55,[(-.5,.35),(2.65,3.35),(5.65,6.35),(8.65,W+.5)])
+    for x,o in zip(xs,hs):
+        glaze(o,x-r,x+r,1.5,8.05,'anth','sky2',.26,3,(2.55,3.6,4.65,5.7,6.75)); box(x-r,x+r,4.42,4.88,-.30,-.18,'anth'); plate(grow(o,.20),[o],0,.12,'wsd'); box(x-.17,x+.17,8.0,8.48,0,.24,'wsd',.01); box(x-r-.25,x+r+.25,1.34,1.5,0,.24,'wsd')
+    for x in(0,3,6,9):
+        box(x-.26,x+.26,1.1,8.5,0,.20,'wsd',.02); box(x-.33,x+.33,8.36,8.62,0,.28,'wsd',.01); box(x-.33,x+.33,1.1,1.36,0,.27,'wsd',.01)
+    box(-.5,W+.5,-.5,1.0,0,.22,'gplinth'); box(-.5,W+.5,1.0,1.1,0,.28,'gplinth',.01); box(-.5,W+.5,8.62,8.80,0,.20,'wsd'); box(-.5,W+.5,8.80,9.10,0,.12,'wst'); n=int(W/.5)
+    for i in range(-1,n+1): box(i*.5+.15,i*.5+.35,9.10,9.38,0,.48,'wsd',.02)
+    box(-.5,W+.5,9.38,9.56,0,.60,'wsd'); box(-.5,W+.5,9.56,H+.1,0,.70,'wsd')
+def rib_u(W,H):      # a tower of offices: tall strips of blue glass between broad stone ribs
+    n=4; b=W/n; hs=[]
+    for i in range(n): a=i*b+.52; hs.append([(a,-.4),(a+b-1.04,-.4),(a+b-1.04,H+.4),(a,H+.4)])
+    wall(W,H,hs,'wst',.40); fh=H/2
+    for i in range(n):
+        a,c=i*b+.52,(i+1)*b-.52; box(a,c,-.4,H+.4,-.30,-.29,'sky2')
+        for q in(a+.02,(a+c)/2,c-.02): box(q-.03,q+.03,-.1,H+.1,-.29,-.20,'silver')
+        for k in(0,1):
+            z=k*fh; box(a,c,z-.02 if k else -.1,z+.70,-.29,-.24,'sky2'); [box(a,c,z+v-.03,z+v+.03,-.29,-.19,'silver') for v in(.72,2.7)]
+    for i in range(n+1): x=i*b; box(x-.30,x+.30,-.1,H+.1,0,.16,'wsd',.01)
+    blocks(W,.6,H,.6,[(x*b-.30,x*b+.30) for x in range(n+1)],y=.165)
+def bay_u(W,H):      # yellow brick with tall bays of blue glass, two floors
+    hs=[[(a,.4),(a+1.9,.4),(a+1.9,H-1.2),(a,H-1.2)] for a in(.95,6.15)]+[win(x-.42,x+.42,z,z+1.6,1,'brownf',tr=.7,seed=int(x*3+z)) for x in(3.95,5.05) for z in(.9,4.1)]; wall(W,H,hs,'wbr',.4)
+    for a in(.95,6.15):
+        c=a+1.9; box(a,c,.4,H-1.2,-.24,-.23,'sky2'); [box(q-.04,q+.04,.4,H-1.2,-.23,-.10,'blue') for q in(a+.03,a+.66,a+1.27,c-.03)]; [box(a,c,z-.04,z+.04,-.23,-.10,'blue') for z in(.44,1.5,2.6,3.7,4.8,H-1.24)]
+        rim(a,c,.4,H-1.2,.20,.10,'wbd'); box((a+c)/2-.2,(a+c)/2+.2,H-1.1,H-.75,0,.2,'wbd'); box(a-.35,c+.35,H-.92,H-.78,0,.2,'wbd')
+    for x in(3.95,5.05):
+        for z in(.9,4.1): rim(x-.42,x+.42,z,z+1.6,.11,.06,'wbd')
+    for x in(0,3.2,5.8,9): box(x-.22,x+.22,-.1,H-.6,0,.13,'wbr',.006); box(x-.29,x+.29,H-.76,H-.6,0,.19,'wbd')
+    for k in range(-1,int(W/.26)+1): box(k*.26+.05,k*.26+.17,H-.48,H-.32,0,.15,'wbd')
+    box(-.5,W+.5,H-.6,H-.48,0,.1,'wbd'); box(-.5,W+.5,H-.32,H+.1,0,.30,'wbd'); box(-.5,W+.5,-.1,.18,0,.15,'wbd')
+def mal_a(W,H):      # a trading centre: glass doors below, great smooth stone panels above with a frame for posters
+    hs=[[(.3,0),(8.7,0),(8.7,3.4),(.3,3.4)],[(.9,5.0),(3.5,5.0),(3.5,7.7),(.9,7.7)],[(4.4,5.0),(8.1,5.0),(8.1,7.7),(4.4,7.7)]]; wall(W,H,hs,'wst',.4)
+    for i in range(3): a=.3+i*2.8; shopglass(a+.02,a+2.78,0,3.38,'silver',('cloth','gift','phone')[i],121+i,i==1,.10)
+    box(.9,3.5,5.0,7.7,-.20,-.19,'glass'); [box(.9+q*.65-.03,.9+q*.65+.03,5,7.7,-.19,-.08,'anth') for q in range(5)]; [box(.9,3.5,z-.03,z+.03,-.19,-.08,'anth') for z in(5.03,6.3,7.67)]
+    box(4.4,8.1,5.0,7.7,-.16,-.10,'wsd'); rim(4.4,8.1,5.0,7.7,.12,.14,'anth',False); box(4.28,8.22,4.88,5.0,0,.14,'anth'); rim(.9,3.5,5.0,7.7,.12,.08,'wsd')
+    for z in(4.6,6.35,8.1): box(-.5,W+.5,z-.012,z+.012,-.03,.003,'dark')
+    for x in(0,3.95,9): box(x-.012,x+.012,3.6,H,-.03,.003,'dark')
+    box(-.5,W+.5,3.40,4.30,0,.22,'anth'); box(-.5,W+.5,3.36,3.44,0,1.5,'alu'); box(-.5,W+.5,8.5,H+.1,0,.25,'wsd'); [box(q-.35,q+.35,3.30,3.36,.6,.9,'warm') for q in(1.7,4.5,7.3)]; steps(.4,8.6,1,.12,.6,'gplinth')
+def htl_u(W,H):      # a house for guests: smooth walls, dark frames and stone sills
+    xs=(1.5,4.5,7.5); hs=[win(x-.70,x+.70,.78,2.48,2,'dwood',tr=.72,seed=131+i) for i,x in enumerate(xs)]; wall(W,H,hs,'wpl',.34)
+    for i,x in enumerate(xs): rim(x-.70,x+.70,.78,2.48,.13,.06,'dwood'); box(x-.96,x+.96,.62,.74,0,.14,'dwood'); box(x-.96,x+.96,2.62,2.72,0,.14,'dwood'); ac(x+1.5,1.5) if i==0 else None
+    box(-.5,W+.5,H-.22,H-.06,0,.10,'dwood'); box(-.5,W+.5,H-.06,H+.1,0,.16,'dwood')
+def fen_a(W,H):      # a garden wall along the street: brick piers, plastered fields, a coping
+    wall(W,H,[],'wpl',.3)
+    for x in(0,3,6,9): box(x-.24,x+.24,-.1,H-.02,0,.12,'wbr',.006); box(x-.30,x+.30,H-.14,H+.1,0,.18,'wsd',.01)
+    for x in(1.5,4.5,7.5): rim(x-1.05,x+1.05,.72,H-.50,.08,.04,'wbd',False); box(x-1.05,x+1.05,.64,.72,0,.04,'wbd')
+    base(W,.42,'conc',.06); box(-.5,W+.5,H-.22,H-.10,0,.10,'wbd'); box(-.5,W+.5,H-.10,H+.1,0,.14,'wsd')
+def twr_u(W,H):      # a tall new block of flats, three floors: pale stone, broad windows, rounded loggias
+    fl=3; fh=H/fl; hs=[]
+    for k in range(fl):
+        z=k*fh; hs+=[win(1.0,2.7,z+.75,z+2.5,3,'brownf',tr=None,seed=141+k),win(10.5,12.2,z+.75,z+2.5,3,'brownf',tr=None,seed=151+k),win(6.0,7.2,z+.75,z+2.5,2,'brownf',tr=None,seed=161+k)]+[[(a,z+.12),(a+1.9,z+.12),(a+1.9,z+fh-.14),(a,z+fh-.14)] for a in(3.5,7.8)]
+    wall(W,H,hs,'wst',.4)
+    for k in range(fl):
+        z=k*fh
+        for a in(3.5,7.8):
+            c=a+1.9; box(a,c,z+.1,z+fh-.1,-.5,-.45,'wsd'); box(a-.08,c+.08,z-.06,z+.12,0,.80,'wsd',.01); box(a-.05,c+.05,z+.12,z+.98,.68,.76,'wsd'); box(a-.02,c+.02,z+.98,z+fh-.08,.70,.71,'glass'); [box(q-.025,q+.025,z+.98,z+fh-.08,.68,.76,'brownf') for q in(a,a+.63,a+1.27,c)]; box(a,c,z+fh-.14,z+fh-.08,.66,.78,'brownf'); [box(q-.02,q+.02,z+.98,z+fh-.08,0,.76,'brownf') for q in(a-.02,c+.02)]
+        for a,c in((1.0,2.7),(6.0,7.2),(10.5,12.2)): rim(a,c,z+.75,z+2.5,.10,.05,'wsd')
+        blocks(W,z+.3,z+fh,.5,[(-.5,.88),(2.82,3.4),(5.5,5.88),(7.32,7.7),(9.8,10.38),(12.32,W+.5)]); box(-.5,W+.5,z+fh-.10,z+fh+.02,0,.08,'wsd')
+    ac(9.95 if False else 5.72,.2) if False else None
+FR.update({'arc_a':(arc_a,9,4.4),'arc_u':(arc_u,9,3.9),'neo_g':(neo_g,9,4.2),'neo_m':(neo_m,9,3.6),'neo_t':(neo_t,9,4.3),'glz_a':(glz_a,9,3.9),'caf_a':(caf_a,9,3.9),'khr_u':(khr_u,9,6.2),'sov_u':(sov_u,9,7.2),'col_a':(col_a,9,9.0),'bnk_a':(bnk_a,9,10.0),'rib_u':(rib_u,9,7.2),'bay_u':(bay_u,9,7.2),'mal_a':(mal_a,9,9.0),'htl_u':(htl_u,9,3.3),'fen_a':(fen_a,9,2.8),'twr_u':(twr_u,13.2,9.0),'wst_plain':(plain('wst'),6,6),'wbr_plain':(plain('wbr'),6,6),'wpl_plain':(plain('wpl'),6,6)})
+def dom_2(W,H): mod_dom(W,H,2)
+def dom_k(W,H): mod_dom(W,H,2,'wbr')
+def mad_a(W,H):      # the pale street walls of caravanserais and mosques: lancet niches, lattice windows, a brick foot
+    hs=[]
+    for x in(1.5,4.5,7.5): hs.append(arch(x-.98,x+.98,.72,3.72,'lancet'))
+    wall(W,H,hs,'wpl',.30)
+    for i,(x,o) in enumerate(zip((1.5,4.5,7.5),hs)):
+        w=arch(x-.52,x+.52,1.05,2.75,'flat'); plate(o,[w],-.16,.06,'wpl'); plate(grow(o,.13),[o],0,.05,'wsd'); box(x-.56,x+.56,1.0,2.8,-.34,-.33,'glass'); rim(x-.52,x+.52,1.05,2.75,.07,-.08,'wsd',False) if False else None
+        for k in range(-3,4): me_=box(x+k*.16-.018,x+k*.16+.018,1.05,2.75,-.26,-.22,'dwood')
+        for k in range(1,11): box(x-.52,x+.52,1.05+k*.16-.018,1.05+k*.16+.018,-.25,-.21,'dwood')
+        box(x-1.12,x+1.12,.60,.72,0,.07,'wsd')
+    for x in(0,3,6,9): box(x-.17,x+.17,.55,H-.55,0,.07,'wsd')
+    base(W,.55,'wbr',.07); box(-.5,W+.5,H-.55,H-.45,0,.10,'wsd'); n=int(W/.3)
+    for i in range(-1,n+1): box(i*.3+.05,i*.3+.19,H-.43,H-.24,0,.09,'wbd')
+    box(-.5,W+.5,H-.22,H+.1,0,.16,'wsd')
+FR.update({'dom_2':(dom_2,13.2,5.6),'dom_k':(dom_k,13.2,5.6),'mad_a':(mad_a,9,4.8)})
 def par_a(W,H):      # a curved gable over the middle of the front, posts with balls: the skyline of the new trading houses
     c=W/2; o=[(0,0),(W,0),(W,.62),(c+2.3,.62)]+[(c+2.3-.35*(1-math.cos(t)),.62+.35*math.sin(t)) for t in(.4,.8,1.2,1.57)]+[(c+1.95*math.cos(t),.97+.42*math.sin(t)) for t in [math.pi*i/14 for i in range(1,14)]]; o+=[(2*c-x,z) for x,z in reversed(o[3:8])]+[(0,.62)]
     q=[]; [q.append(p) for p in o if not q or math.dist(p,q[-1])>.005]; plate(q,[],-.02,.22,'limed'); box(c-1.1,c+1.1,.30,.92,.20,.24,'trav'); box(-.0,c-2.35,.56,.66,-.05,.28,'limed'); box(c+2.35,W,.56,.66,-.05,.28,'limed')

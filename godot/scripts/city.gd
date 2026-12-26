@@ -234,6 +234,7 @@ func build() -> void:
 	_build_props(nd)
 	_tick("props")
 	_build_monuments(nd)
+	_build_signs()
 	_tick("monuments")
 	_places(nd)
 	_tick("places")
@@ -331,7 +332,8 @@ func _build_city() -> void:
 	var ids := ImageTexture.create_from_image(r.ids)
 	for i in r.fronts.size():
 		var m := _mat("front", {"front": _tex("front"), "frontn": _tex("frontn"), "mask": _tex("mask"), "wall_light": _tex("l_wall"),
-			"wall_lamp": _tex("l_wallamp"), "ids": ids, "tile": i, "shop": 0.0 if r.fronts[i].begins_with("shop") else 0.62 if r.fronts[i] == "bb9" else 2.0})
+			"wall_lamp": _tex("l_wallamp"), "ids": ids, "tile": i, "shop": 0.0 if r.fronts[i].begins_with("shop") else 0.62 if r.fronts[i] == "bb9"
+			else -1.0 if r.fronts[i] in ["glz_a", "caf_a", "mal_a", "neo_g", "arc_a"] else 2.0})
 		fronts.append(m)
 	mats.fronts = fronts
 	for i in r.unit_front.size():
@@ -558,46 +560,84 @@ func _build_props(nd: Dictionary) -> void:
 		mi.visibility_range_end = 150.0
 
 
-func _build_monuments(nd: Dictionary) -> void:
-	var r := _res("scan")
+## name boards over the doors of shops, hotels, schools ...
+func _build_signs() -> void:
+	var r := _res("signs")
+	var root := Node3D.new()
+	root.name = "Signs"
+	add_child(root)
+	var m := _mat("board", {"board": _tex("boards"), "wall_light": _tex("l_wall"), "wall_lamp": _tex("l_wallamp")})
+	for i in r.meshes.size():
+		_mesh(root, r.meshes[i], r.origins[i], m).visibility_range_end = 330.0
+	_build_screens(root, r)
+
+
+## The big advertising screens at the crossroads. Each one shows its own picture, reklama/ekran_01.jpg and so on;
+## a picture of the same name in a folder "reklama" beside the game is shown instead of it.
+func _build_screens(root: Node3D, r: SamData) -> void:
+	var f: PackedFloat32Array = r.more.face                  # how far out, middle height, width, height
+	var q := QuadMesh.new()
+	q.size = Vector2(f[2], f[3])
+	var post := BoxShape3D.new()
+	post.size = Vector3(0.95, f[1] * 2.0, 4.8)
+	var bodies := StaticBody3D.new()
+	for i in r.more.at.size():
+		var a: Array = r.more.at[i]
+		var turn := Basis(Vector3.UP, -float(a[3]))
+		var o := Vector3(a[0], a[1], a[2])
+		_many(root, r.shapes.screen, PackedFloat32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, a[1], -1, 0, 0]), 1, o, mats.prop).basis = turn
+		var pic := _advert(i + 1)
+		if pic == null:
+			continue
+		var mi := _mesh(root, q, o + turn * Vector3(f[0], f[1], 0), _mat("screen", {"picture": pic}))
+		mi.basis = turn * Basis(Vector3.UP, PI / 2)
+		mi.name = "Screen%02d" % (i + 1)
+		var cs := CollisionShape3D.new()
+		cs.shape = post
+		cs.transform = Transform3D(turn, o + turn * Vector3(-0.46, f[1], 0))
+		bodies.add_child(cs)
+	root.add_child(bodies)
+
+
+static func _advert(n: int) -> Texture2D:
+	var by_hand := OS.get_executable_path().get_base_dir() + "/reklama/ekran_%02d" % n
+	for e: String in [".jpg", ".png", ".webp"]:
+		if FileAccess.file_exists(by_hand + e):
+			var im := Image.load_from_file(by_hand + e)
+			if im != null and not im.is_empty():
+				if im.get_width() > 1600 or im.get_height() > 900:
+					im.resize(1600, 900, Image.INTERPOLATE_LANCZOS)
+				im.generate_mipmaps()
+				return ImageTexture.create_from_image(im)
+	var p := "res://reklama/ekran_%02d.jpg" % n
+	return load(p) as Texture2D if ResourceLoader.exists(p) else null
+
+
+func _build_monuments(_nd: Dictionary) -> void:
 	var root := Node3D.new()
 	root.name = "Monuments"
 	add_child(root)
-	var skins := {2048: _tex("scan2048"), 1024: _tex("scan1024")}
-	var lit := {2048: _tex("l_scan2048"), 1024: _tex("l_scan1024")}
-	mats.scans = []
+	# the statue of Amir Temur is a scan, Registan, Gur-e Amir, Bibi-Khanym, Ruhobod and Oqsaroy are built from drawings
+	var r := _res("scan")
 	for i in r.meshes.size():
-		var k := r.kinds[i].split(" ")
-		var m := _mat("scan", {"skin": skins[int(k[1])], "lit": lit[int(k[1])], "layer": float(k[2]), "tex": _tex("ground"), "noise": _tex("noise"),
-			"sun_map": _tex("l_sun"), "amb_map": _tex("l_amb")})
-		mats.scans.append(m)
-		if k[0] == "registan":
-			_grounds.append(m)               # cars throw their shade on the square
-		_mesh(root, r.meshes[i], r.origins[i], m)
-		var b := StaticBody3D.new()
-		b.position = r.origins[i]
-		var cs := CollisionShape3D.new()
-		cs.shape = r.meshes[i].create_trimesh_shape()
-		b.add_child(cs)
-		root.add_child(b)
-	# under them a floor without gaps: nobody falls through where the photographs saw no ground
-	for f: Dictionary in _floors:
-		var hm := HeightMapShape3D.new()
-		var w := int(f.w)
-		var d := int(f.d)
-		var h := PackedFloat32Array(f.low)
-		for i in h.size():
-			if h[i] < -900.0:
-				h[i] = NAN
-		hm.map_width = w
-		hm.map_depth = d
-		hm.map_data = h
-		var fb := StaticBody3D.new()
-		fb.position = Vector3(f.x0 + w * 0.5, 0, f.z0 + d * 0.5)
-		var fs := CollisionShape3D.new()
-		fs.shape = hm
-		fb.add_child(fs)
-		root.add_child(fb)
+		_monument(root, r.meshes[i], r.origins[i], _mat("scan", {"skin": _tex("scan2048"), "lit": _tex("l_scan2048")}))
+	r = _res("mon")
+	var skin := {}
+	for i in r.meshes.size():
+		var k := int(r.kinds[i].split(" ")[1])
+		if not skin.has(k):
+			skin[k] = _mat("mon", {"tile": _tex("mon"), "lit": _tex("l_mon"), "sheet": float(k)})
+		_monument(root, r.meshes[i], r.origins[i], skin[k])
+
+
+func _monument(root: Node3D, m: Mesh, at: Vector3, mat: Material) -> void:
+	_mesh(root, m, at, mat)
+	var b := StaticBody3D.new()
+	b.position = at
+	var cs := CollisionShape3D.new()
+	cs.shape = m.create_trimesh_shape()
+	b.add_child(cs)
+	root.add_child(b)
 
 
 ## the game's own places: where they stand, where cars park, where the player begins
@@ -623,7 +663,7 @@ func _places(nd: Dictionary) -> void:
 		var z := Vector3(to.x, 0, to.y)
 		bus_stops.append(Transform3D(Basis(Vector3.UP.cross(z), Vector3.UP, z), Vector3(q[0], q[1], q[2])))
 	landmarks = [["Amir Temur haykali", Vector3(-94, 0, 281)], ["Registon", Vector3(839, 0, -253)], ["Go‘ri Amir", Vector3(263, 0, 485)],
-		["Bibixonim", Vector3(1152, 0, -851)]]
+		["Bibixonim", Vector3(1152, 0, -851)], ["Ruhobod", Vector3(188, 0, 239)], ["Oqsaroy", Vector3(342, 0, 559)]]
 	# the player begins by the statue, on the pavement of the square, looking at it
 	spawn_point = Vector3(-116.0, 0, 252.0)
 	var best := 1e9

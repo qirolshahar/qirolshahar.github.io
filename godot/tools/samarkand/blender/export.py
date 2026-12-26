@@ -48,11 +48,18 @@ for x,y,z,r in D['dome']:      # turquoise domes on a drum
     for k in range(len(prof)-1):
         for i in range(28): q=k*29+i; f+=[(q,q+29,q+30),(q,q+30,q+1)]
     f=np.array(f)+base; V=np.concatenate([V,P]); N=np.concatenate([N,nn]); U=np.concatenate([U,np.stack([P[:,0],P[:,2]],1)/2]); C=np.concatenate([C,cc]); F=np.concatenate([F,f])
+for c_ in D.get('cap',[]):      # domes, drums and spires of the churches and other landmarks
+    n_=c_['n']; A_=[c_['rot']+2*math.pi*i/n_ for i in range(n_+1)]; pr=c_['prof']; vs=[];ns=[];f=[]
+    for k in range(len(pr)-1):
+        (r0,h0),(r1,h1)=pr[k],pr[k+1]
+        for i in range(n_):
+            q=[(c_['x']+r*math.cos(A_[i+e]),c_['y']+h,c_['z']+r*math.sin(A_[i+e])) for (r,h),e in(((r0,h0),0),((r0,h0),1),((r1,h1),1),((r1,h1),0))]; sl=math.hypot(r1-r0,h1-h0) or 1; g=lambda t:((h1-h0)/sl*math.cos(t),(r0-r1)/sl,(h1-h0)/sl*math.sin(t)); m_=(A_[i]+A_[i+1])/2; b_=len(vs); vs+=q; ns+=[g(A_[i]),g(A_[i+1]),g(A_[i+1]),g(A_[i])] if n_>10 else [g(m_)]*4; f+=[(b_,b_+1,b_+2),(b_,b_+2,b_+3)]
+    P=np.array(vs); cc=np.ones((len(P),4)); cc[:,0]=LI['cope']/255.; cc[:,1:4]=c_['col']; f=np.array(f)+len(V); ar=np.linalg.norm(np.cross(P[f[:,1]-len(V)]-P[f[:,0]-len(V)],P[f[:,2]-len(V)]-P[f[:,0]-len(V)]),axis=1)>1e-5; V=np.concatenate([V,P]); N=np.concatenate([N,np.array(ns)]); U=np.concatenate([U,np.stack([P[:,0]+P[:,2],P[:,1]],1)/2]); C=np.concatenate([C,cc]); F=np.concatenate([F,f[ar]])
 q=np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]); w=(q*N[F[:,0]]).sum(1)<0; F[w]=F[w][:,::-1]
 for cx,cz,q in group(V,F,BIG): (p,n,u,c),i=compact([V,N,U,C],F[q]); mesh('roof',cx,cz,p,n,u,c,i)
 # ---- the walls: pictures far away, real shapes near
 A=np.load(LT+'/walls_uv.npz'); P_,AW,AH=A['P'],int(A['AW']),int(A['AH']); WA=D['walls']
-FR=['mah_a','mah_b','mah_c','mah_d','mah_e','mah_f','mah_up','rus_a','rus_b','pub_a','pub_b','dom_a','dom_b','sac_a']+[f'shop{k}' for k in range(9)]+['mah_plain','rus_plain','pub_plain','mod_a','mod_b','mod_up','mod_dom','kv_a','kv_up','bb9','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','shop9','par_a','par_b']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
+FR=['shop0','shop1','shop2','shop3','shop4','shop5','shop7','shop8','bb9','glz_a','caf_a','mal_a','neo_g','arc_a','bnk_a','col_a','mah_a','mah_b','mah_c','mah_e','mah_plain','rus_plain','pub_plain','wst_plain','wbr_plain','wpl_plain','pub_a','pub_b','sac_a','mod_dom','kv_a','kv_up','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','par_a','par_b','sov_u','htl_u','arc_u','neo_m','neo_t','khr_u','twr_u','rib_u','bay_u','dom_2','dom_k','mad_a','fen_a']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
 def light_uv(p,w):
     a=WA[w]; d=a[:,2:4]-a[:,0:2]; l2=np.maximum((d**2).sum(1),1e-9); t=((p[:,[0,2]]-a[:,0:2])*d).sum(1)/l2; h=(p[:,1]-a[:,4])/np.maximum(a[:,5]-a[:,4],1e-6); q=P_[w]; return np.stack([(q[:,0]+.5+np.clip(t,0,1)*(q[:,2]-1))/AW,(q[:,1]+q[:,3]-.5-np.clip(h,0,1)*(q[:,3]-1))/AH],1)
 V=[];N=[];U=[];C=[];F=[];U2=[];SW=[];m=0

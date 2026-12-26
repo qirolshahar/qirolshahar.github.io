@@ -12,7 +12,7 @@ def hgt(x,z):
     return np.where(a+b<1,h00+(h10-h00)*a+(h01-h00)*b,h11+(h01-h11)*(1-a)+(h10-h11)*(1-b))      # two flat triangles a cell
 def hg(x,z): return float(hgt(np.array([x]),np.array([z]))[0])
 x0,z0,x1,z1=CUT; REG=box(*CUT); FIT=json.load(open(sys.argv[4])) if len(sys.argv)>4 else {}; FIT=FIT or {}; TMC=(-94.0,281.0); TMF=(.60,-.80); TMR=21.6; TIS=Point(TMC).buffer(TMR,quad_segs=24)      # the island of the statue
-sk=[Polygon(f['cut']).buffer(0) if k!='temur' else TIS for k,f in FIT.items()]; GONE={i for f in FIT.values() for i in f['gone']}; SK=unary_union(sk) if sk else Polygon()
+sk=[Polygon(f['cut']).buffer(0) if k!='temur' else TIS for k,f in FIT.items()]; GONE={i for f in FIT.values() for i in f['gone']}; sk+=[Polygon(b[0],b[1:]).buffer(0) if isinstance(b[0][0],list) else Polygon(b).buffer(0) for f in FIT.values() for b in f.get('block',[])]; SK=unary_union(sk) if sk else Polygon()
 skg=[Polygon(f['cut']).buffer(0) for k,f in FIT.items() if k!='temur']; SKG=unary_union(skg) if skg else Polygon()      # the statue stands on the city's own ground
 LOTS=json.load(open(sys.argv[1].replace('layout2','lots'))); LP=[Polygon(l['p']) for l in LOTS]; GONE|={i for l in LOTS for i in l['gone']}; sk+=[q.buffer(1.2,join_style=2) for q in LP]; SK=unary_union([SK]+LP); SKG=unary_union([SKG]+LP)
 cells=[]
@@ -384,6 +384,8 @@ STY={ # style: walls below, walls above, blank wall, storey heights, roof kinds,
  'modern':(['mod_a','mod_a','mod_b'],['mod_up'],'pub_plain',(3.7,3.2),['flat','flat','flat','zinc'],['ffffff','fbf4e6','f4ead8','f7f3ec','efe4d0']),
  'shed':(['mah_plain'],['mah_plain'],'mah_plain',(4.5,3.5),['zinc','slate'],['e6e0d4'])}
 TILE={**{f'shop{k}':(4.5,3.9) for k in range(9)},'mah_a':(8,3.6),'mah_b':(8,3.6),'mah_c':(8,3.6),'mah_d':(8,3.6),'mah_e':(8,3.6),'mah_f':(8,3.6),'mah_up':(6,3.1),'mah_plain':(6,6),'rus_a':(9,4.6),'rus_b':(9,4.6),'rus_plain':(6,6),'pub_a':(9,3.8),'pub_b':(9,9.0),'pub_plain':(6,6),'shop':(4.5,3.9),'dom_a':(13.2,8.4),'dom_b':(13.2,8.4),'sac_a':(8,5),'mod_a':(9,3.8),'mod_b':(9,3.6),'mod_up':(9,3.2),'mod_dom':(13.2,8.4)}
+TILE.update({'shop9':(4.5,3.9),'kv_a':(9,3.8),'kv_up':(9,3.3),'bb9':(9,9.0),'yb_a':(8,3.6),'yb_up':(8,3.1),'kb_a':(8,3.6),'kb_up':(8,3.1),'so_a':(8,3.6),'rc_a':(9,4.6),'rc_b':(9,4.6),'gl9':(9,9.0),'par_a':(9,1.5),'par_b':(9,1.4),'arc_a':(9,4.4),'arc_u':(9,3.9),'neo_g':(9,4.2),'neo_m':(9,3.6),'neo_t':(9,4.3),'glz_a':(9,3.9),'caf_a':(9,3.9),'khr_u':(9,6.2),'sov_u':(9,7.2),'col_a':(9,9.0),'bnk_a':(9,10.0),'rib_u':(9,7.2),'bay_u':(9,7.2),'mal_a':(9,9.0),'htl_u':(9,3.3),'fen_a':(9,2.8),'twr_u':(13.2,9.0),'dom_2':(13.2,5.6),'dom_k':(13.2,5.6),'mad_a':(9,4.8),'wst_plain':(6,6),'wbr_plain':(6,6),'wpl_plain':(6,6)})
+TMED=json.load(open(sys.argv[1].rsplit('/',1)[0]+'/tmed.json')) if '/' in sys.argv[1] else json.load(open('tmed.json'))
 REL={'mah_a':[(1.2,3.0,2.62,2.72,.55,'FTBLR'),(5.0,6.4,1.24,1.34,.10,'FTB')],'mah_b':[(4.53,5.37,2.0,2.58,.36,'FTBLR'),(5.6,7.2,1.18,1.3,.12,'FTB')],'mah_c':[(4.45,7.55,2.62,2.74,.38,'FTBLR'),(2.35,3.85,1.28,1.39,.10,'FTB')],'mah_d':[(5.65,7.15,1.18,1.30,.11,'FTB')],'mah_e':[(3.4,7.2,2.93,3.0,.48,'FTBLR')],'mah_f':[(2.2,3.8,2.42,2.50,.42,'FTBLR'),(5.7,6.7,1.66,1.75,.07,'FTB')],
  'mah_up':[(2.58,3.42,.5,1.08,.36,'FTBLR')],'rus_a':[(x-.25 if x else 0,x+.25,.5,3.98,.10,'FLR') for x in(0,3,6)]+[(x-.85,x+.85,1.0,1.14,.15,'FTB') for x in(1.5,4.5,7.5)],'rus_b':[(x-.25 if x else 0,x+.25,.5,3.98,.10,'FLR') for x in(0,3,6)]+[(x-.85,x+.85,1.0,1.14,.15,'FTB') for x in(1.5,7.5)],
  'pub_a':[(x-.21 if x else 0,x+.21,.1,3.72,.13,'FLR') for x in(0,3,6)],
@@ -421,13 +423,91 @@ def units(t,e,a,y,h,n,tint,l,names=None):
     dx,dz=(a[0]-e[0])/l,(a[1]-e[1])/l
     for k in range(n): UNITS.append((names[k%len(names)] if names else t,e[0]+(a[0]-e[0])*k/n,y,e[1]+(a[1]-e[1])*k/n,dx,dz,l/n/TILE[t][0],h/TILE[t][1],CUR[0],k/n,(k+1)/n,*tint))
 def quad(t,a,b,ya,yb,u0,u1,v0,v1,c): SQ[t].append(SF[0]); WL[t].append(((a[0],ya,a[1]),(b[0],ya,b[1]),(b[0],yb,b[1]),(a[0],yb,a[1]),(u0,v0),(u1,v0),(u1,v1),(u0,v1),c))
+# ---- a house as it stands in the street: its own storeys, colour, and a shop just where the map has one
+def tf(t,h):
+    """the factor that brings a front's own wall to the wanted colour"""
+    c=np.array(hexc(h))*.95/np.array(TMED[t]); return tuple(float(v) for v in c/max(1,c.max()))
+def lay(l,w,tl,pois):
+    """what stands side by side along a wall: (from, to, front)"""
+    n=max(1,round(l/w)); pick_=lambda i,n:tl[i%len(tl)] if 'col_a' not in tl else ('col_a' if n<=3 or n/3-.6<i<2*n/3-.4 else 'pub_b')
+    if not pois: return [(l*i/n,l*(i+1)/n,pick_(i,n)) for i in range(n)]
+    nc=max(1,round(l/4.5)); cw=l/nc; cell=[None]*nc
+    for s_,t in sorted(pois):
+        for k in sorted(range(nc),key=lambda k:abs((k+.5)*cw-s_)):
+            if cell[k] is None: cell[k]=t; break
+    run=[]; i=0
+    while i<nc:
+        j=i
+        if cell[i] is None:
+            while j<nc and cell[j] is None: j+=1
+            run.append([None,j-i]); i=j
+        else: run.append([cell[i],1]); i+=1
+    def seq(ins):
+        o=[]
+        for t,k in run:
+            if t: o.append((t,TILE[t][0]))
+            elif k>1: m_=max(1,round(k*4.5/w)); o+=[(pick_(q,m_),w) for q in range(m_)]
+            elif ins: o.append((pick_(0,1),w))
+        return o
+    best=min((q for q in(seq(0),seq(1)) if q),key=lambda q:abs(math.log(l/sum(b for _,b in q)))); m=l/sum(b for _,b in best); s_=0; o=[]; h_=0
+    for t,b in best:
+        if t==tl[0] and len(tl)>1: t=tl[h_%len(tl)]; h_+=1
+        o.append((s_,s_+b*m,t)); s_+=b*m
+    return o
+def housewalls(b,lk,p,y0,base,R_):
+    st=lk['stack']; sc=R_.uniform(.97,1.04); top=base+sum(q[1] for q in st)*sc; T0=lk['tint']; pl=lk['plain']; ptint=tf(pl,T0[0]); E=[]
+    for ring in [p.exterior]+list(p.interiors):
+        q=np.array(ring.coords)
+        for a,e in zip(q[:-1],q[1:]):
+            l=float(np.hypot(*(e-a)))
+            if l<.05: continue
+            nx,nz=(e[1]-a[1])/l,-(e[0]-a[0])/l; fl_=p.contains(Point((a[0]+e[0])/2+nx*.06,(a[1]+e[1])/2+nz*.06)); E.append((e,a,l,nx,nz,0 if fl_ or l<2 else street(e,a,nx,nz)))
+    at=collections.defaultdict(list); fr=[i for i,q in enumerate(E) if q[5] and q[2]>3.4]
+    for x,z,t,_ in lk.get('poi',[]):
+        if fr:
+            k=min(fr,key=lambda i:LineString([E[i][0],E[i][1]]).distance(Point(x,z))-min(E[i][2],12)*.1); e,a,l=E[k][:3]; s_=((x-e[0])*(a[0]-e[0])+(z-e[1])*(a[1]-e[1]))/l; at[k].append((min(max(s_,0),l),t))
+    for k,(e,a,l,nx,nz,s_) in enumerate(E):
+        onwall(e,a,y0,top); SF[0]=0; quad(pl,e,a,y0,base,0,l/6,(y0-base)/6,0,tuple(v*.78 for v in ptint)); y=base; P=lambda q:(e[0]+(a[0]-e[0])*q/l,e[1]+(a[1]-e[1])*q/l); dx,dz=(a[0]-e[0])/l,(a[1]-e[1])/l
+        for j,(t,h,fac,*one) in enumerate(st if s_ else lk['back']):
+            h=h*sc; tl=[t] if isinstance(t,str) else t; w=TILE[tl[0]][0]; hx=lambda m:fac or T0[min(len(T0)-1,int(m/l*len(T0)))]
+            if tl[0].endswith('plain') or l<w*(.56 if s_ else .7) and not(j==0 and at.get(k) and l>3.4): quad(tl[0] if tl[0].endswith('plain') else pl,e,a,y,y+h,0,l/6,0,h/6,tf(tl[0] if tl[0].endswith('plain') else pl,hx(l/2))); y+=h; continue
+            pcs=lay(l,w,tl,at.get(k) if j==0 else None) if s_ else [(0,l,tl[0])]; q=0
+            while q<len(pcs):
+                c=hx((pcs[q][0]+pcs[q][1])/2); t_=pcs[q][2]; r=q
+                while r+1<len(pcs) and pcs[r+1][2]==t_ and hx((pcs[r+1][0]+pcs[r+1][1])/2)==c: r+=1
+                n=r-q+1 if s_ else max(1,round(l/w)); nv=1 if one else max(1,round(h/TILE[t_][1])); c=tf(t_,c); SF[0]=s_; s0,s1=pcs[q][0],pcs[r][1]
+                for v in range(nv):
+                    ya,yb=y+h*v/nv,y+h*(v+1)/nv; quad(t_,P(s0),P(s1),ya,yb,0,n,0,1,c)
+                    if s_:
+                        for i in range(q,r+1): u0,u1=pcs[i][0],pcs[i][1]; o_=P(u0); UNITS.append((t_,o_[0],ya,o_[1],dx,dz,(u1-u0)/TILE[t_][0],(yb-ya)/TILE[t_][1],CUR[0],u0/l,u1/l,*c))
+                SF[0]=0; q=r+1
+            y+=h
+    return top,[q for q in E if q[5]]
+def parts(b,p):
+    """a long house on a slope steps down with the street"""
+    c=np.array(p.exterior.coords); g=hgt(c[:,0],c[:,1]); r=float(g.max()-g.min()); m=p.minimum_rotated_rectangle
+    if r<1.5 or p.area<150 or b['look'].get('src')=='landmark': return [(b,p)]
+    q=np.array(m.exterior.coords); e0,e1=q[1]-q[0],q[2]-q[1]; l0,l1=np.hypot(*e0),np.hypot(*e1); u,l=(e0/l0,l0) if l0>=l1 else (e1/l1,l1); n=min(int(l//9),int(math.ceil(r/1.15)),9)
+    if n<2 or l<22: return [(b,p)]
+    v=np.array([-u[1],u[0]]); s=c@u; s0=s.min(); L_=s.max()-s0; mid=float((c@v).mean()); o=[]
+    for k in range(n):
+        a_,b_=s0+L_*k/n-(1 if k==0 else 0),s0+L_*(k+1)/n+(1 if k==n-1 else 0); bx=Polygon([tuple(u*x+v*(mid+y)) for x,y in((a_,-200),(b_,-200),(b_,200),(a_,200))])
+        for g_ in polys(p.intersection(bx)):
+            if g_.area>12: d=dict(b); d['look']=dict(b['look'],poi=[]); o.append([d,g_])
+    for x in b['look'].get('poi',[]): min(o,key=lambda q:q[1].distance(Point(x[0],x[1])))[0]['look']['poi'].append(x)
+    for d,g_ in o: d['id']=b['id']*10+o.index([d,g_]) if False else b['id']
+    return [(d,g_) for d,g_ in o]
 MAINR=unary_union([LineString(r['p']).buffer(r['w']/2) for r in L['roads'] if r['kind'] in('primary','secondary','tertiary','unclassified')]); shapely.prepare(MAINR); OLDT=[(839,-253,190),(263,485,130),(1152,-851,200),(960,-520,140)]; nmod=0
-RF=collections.defaultdict(Mesh); DOME=[]; nb=0; PIPES=[]
+RF=collections.defaultdict(Mesh); DOME=[]; nb=0; PIPES=[]; HOUSES=[]; CAPS=[]
 for b in L['buildings']:
     p=Polygon(b['p'][0],b['p'][1:]).buffer(0)
     if p.geom_type!='Polygon' or not REG.contains(p.centroid) or b['id'] in GONE: continue
+    for b,p in (parts(b,p) if b.get('look') else [(b,p)]): HOUSES.append((b,p))
+for b,p in HOUSES:
+    par=None; pt_=None; lk=b.get('look')
     p=shapely.geometry.polygon.orient(p,1.0); u_=random.Random(b['id']*7+1).random(); dr_=p.distance(MAINR); old_=min(math.hypot(p.centroid.x-a_,p.centroid.y-b_)-c_ for a_,b_,c_ in OLDT)
-    if b['st']=='mahalla' and b['lv']<3 and dr_<16 and old_>0 and p.area>55 and u_<.62: b=dict(b,st='modern',lv=max(b['lv'],2) if u_<.30 and p.area>90 else b['lv']); nmod+=1
+    if lk: pass
+    elif b['st']=='mahalla' and b['lv']<3 and dr_<16 and old_>0 and p.area>55 and u_<.62: b=dict(b,st='modern',lv=max(b['lv'],2) if u_<.30 and p.area>90 else b['lv']); nmod+=1
     elif b['st']=='shed' and dr_<16 and p.area>60 and old_>0: b=dict(b,st='modern',lv=1); nmod+=1
     elif b['st']=='flats' and p.distance(MAINR)<70 and u_<.70: b=dict(b,st='flats2'); nmod+=1
     nb+=1; CUR[1]=nb-1; NOW[0]=nb-1; R_=random.Random(b['id']); low,up,plain,(h1,h2),roofs,tints=STY[b['st']]; lv=b['lv']; hs=[h1]+[h2]*(lv-1); tint=hexc(R_.choice(tints)); lo=R_.choice(low); hi=R_.choice(up) if up else lo; near_t=math.hypot(p.centroid.x-TMC[0],p.centroid.y-TMC[1])<230 or b.get('force')=='pub_b'
@@ -438,34 +518,39 @@ for b in L['buildings']:
     top=base+sum(hs)*(1 if lo in('dom_a','dom_b','mod_dom') else R_.uniform(.96,1.05)); y=base; roof=R_.choice(roofs)
     mrr=p.minimum_rotated_rectangle; fill=p.area/max(mrr.area,1)
     if roof not in('flat','dome') and (fill<.86 or len(p.interiors) or min(np.hypot(*np.diff(np.array(mrr.exterior.coords),axis=0).T))>26): roof='flat' if b['st'] in('public','shop','hotel','modern') else 'low_'+roof
-    for ring in [p.exterior]+list(p.interiors):
-        q=np.array(ring.coords)
-        for a,e in zip(q[:-1],q[1:]):
-            l=float(np.hypot(*(e-a)))
-            if l<.05: continue
-            if roof!='low': pass
-            # below the floor: the plinth down into the ground
-            onwall(e,a,y0,top); SF[0]=0; nx,nz=(e[1]-a[1])/l,-(e[0]-a[0])/l; fl_=p.contains(Point((a[0]+e[0])/2+nx*.06,(a[1]+e[1])/2+nz*.06)); st_=0 if fl_ else street(e,a,nx,nz); quad(plain,e,a,y0,base,0,l/6,(y0-base)/6,0,tuple(v*.78 for v in tint)); y=base
-            if lo in('dom_a','dom_b','mod_dom'):
-                w,h=TILE[lo]; n=max(1,round(l/w)) if l>w*.55 else l/w; nv=(top-base)/h; SF[0]=st_ if l>w*.55 else 0; quad(lo,e,a,base,top,0,n,0,nv,tint); [units(lo,e,a,base+h*q,h*min(1,nv-q),n,tint,l) for q in range(int(math.ceil(nv-.05))) if SF[0]]; SF[0]=0; continue
-            for k,h in enumerate(hs):
-                h=h*(top-base)/sum(hs); t=lo if k==0 else hi; w=TILE[t][0]
-                if l<w*.62: quad(plain,e,a,y,y+h,0,l/6,0,h/6,tint)
-                else:
-                    n=max(1,round(l/w)); o=R_.randrange(8); st_=0 if t.endswith('plain') else st_; SF[0]=st_
-                    if t=='shop':
-                        g_=b['id']%3*3; nm=[f'shop{g_+(o+q)%3}' for q in range(n)]
-                        for q in range(n): quad(nm[q],(e[0]+(a[0]-e[0])*q/n,e[1]+(a[1]-e[1])*q/n),(e[0]+(a[0]-e[0])*(q+1)/n,e[1]+(a[1]-e[1])*(q+1)/n),y,y+h,0,1,0,1,tint)
-                    else: nm=None; quad(t,e,a,y,y+h,0,n,0,1,tint)
-                    if st_: units(t,e,a,y,h,n,tint,l,nm)
-                    SF[0]=0
-                    if k==0 and t in PIPE and l>5: PIPES.append((e[0]+nx*.10,y+PIPE[t]/3.6*h,e[1]+nz*.10,a[0]+nx*.10,y+PIPE[t]/3.6*h,a[1]+nz*.10))
-                y+=h
+    if lk:
+        if g.max()-g.min()<=1.2: base=float(g.mean())+.35*float(g.max()-g.min())
+        top,FRO=housewalls(b,lk,p,y0,base,R_); roof=lk['roof']; plain=lk['plain']; CAPS.extend(dict(q,y=top+q['dy']) for q in lk.get('caps',[])); tint=tf(plain,lk['tint'][0]); par=lk['par']; pt_=lk['pt']
+        if roof not in('flat','dome','none') and not roof.startswith('low_') and (fill<.86 or len(p.interiors) or min(np.hypot(*np.diff(np.array(mrr.exterior.coords),axis=0).T))>26): roof='low_'+roof
+    else:
+        for ring in [p.exterior]+list(p.interiors):
+            q=np.array(ring.coords)
+            for a,e in zip(q[:-1],q[1:]):
+                l=float(np.hypot(*(e-a)))
+                if l<.05: continue
+                if roof!='low': pass
+                # below the floor: the plinth down into the ground
+                onwall(e,a,y0,top); SF[0]=0; nx,nz=(e[1]-a[1])/l,-(e[0]-a[0])/l; fl_=p.contains(Point((a[0]+e[0])/2+nx*.06,(a[1]+e[1])/2+nz*.06)); st_=0 if fl_ else street(e,a,nx,nz); quad(plain,e,a,y0,base,0,l/6,(y0-base)/6,0,tuple(v*.78 for v in tint)); y=base
+                if lo in('dom_a','dom_b','mod_dom'):
+                    w,h=TILE[lo]; n=max(1,round(l/w)) if l>w*.55 else l/w; nv=(top-base)/h; SF[0]=st_ if l>w*.55 else 0; quad(lo,e,a,base,top,0,n,0,nv,tint); [units(lo,e,a,base+h*q,h*min(1,nv-q),n,tint,l) for q in range(int(math.ceil(nv-.05))) if SF[0]]; SF[0]=0; continue
+                for k,h in enumerate(hs):
+                    h=h*(top-base)/sum(hs); t=lo if k==0 else hi; w=TILE[t][0]
+                    if l<w*.62: quad(plain,e,a,y,y+h,0,l/6,0,h/6,tint)
+                    else:
+                        n=max(1,round(l/w)); o=R_.randrange(8); st_=0 if t.endswith('plain') else st_; SF[0]=st_
+                        if t=='shop':
+                            g_=b['id']%3*3; nm=[f'shop{g_+(o+q)%3}' for q in range(n)]
+                            for q in range(n): quad(nm[q],(e[0]+(a[0]-e[0])*q/n,e[1]+(a[1]-e[1])*q/n),(e[0]+(a[0]-e[0])*(q+1)/n,e[1]+(a[1]-e[1])*(q+1)/n),y,y+h,0,1,0,1,tint)
+                        else: nm=None; quad(t,e,a,y,y+h,0,n,0,1,tint)
+                        if st_: units(t,e,a,y,h,n,tint,l,nm)
+                        SF[0]=0
+                        if k==0 and t in PIPE and l>5: PIPES.append((e[0]+nx*.10,y+PIPE[t]/3.6*h,e[1]+nz*.10,a[0]+nx*.10,y+PIPE[t]/3.6*h,a[1]+nz*.10))
+                    y+=h
     # roof
     rc={'zinc':(.80,.82,.84),'slate':(.62,.62,.61),'red':(.55,.16,.12),'flat':(.62,.60,.57)}
     kind=roof.replace('low_',''); 
     if roof=='flat':
-        par=.7 if b['st'] in('public','hotel','flats','flats2','shop','modern') else .25
+        par=(.7 if b['st'] in('public','hotel','flats','flats2','shop','modern') else .25) if par is None else max(par,.05)
         ip=p.buffer(-.25,join_style=2); 
         for ring in [p.exterior]+list(p.interiors):
             q=np.array(ring.coords)
@@ -473,6 +558,9 @@ for b in L['buildings']:
                 l=float(np.hypot(*(e-a)))
                 if l<.05: continue
                 onwall(e,a,top,top+par); quad(plain,e,a,top,top+par,0,l/6,0,par/6,tint)
+                if pt_ and l>6 and any(abs(q_[0][0]-e[0])+abs(q_[0][1]-e[1])+abs(q_[1][0]-a[0])+abs(q_[1][1]-a[1])<.02 for q_ in FRO):
+                    n=max(1,round(l/9)); c_=tf(pt_,lk['tint'][0])
+                    for j in range(n): UNITS.append((pt_,float(e[0]+(a[0]-e[0])*j/n),float(top),float(e[1]+(a[1]-e[1])*j/n),float((a[0]-e[0])/l),float((a[1]-e[1])/l),float(l/n/9),1.0,CUR[0],j/n,(j+1)/n,*c_))
         for r in polys(ip): 
             v,f=tri(r); f=f[:,::-1]; RF['flat'].add(np.stack([v[:,0],np.full(len(v),top+.05),v[:,1]],1),v/3,f)
             for ring in [r.exterior]+list(r.interiors):
@@ -520,7 +608,7 @@ for b in L['buildings']:
         for a,e in zip(q,np.roll(q,-1,0)): CUR[0]=-1; quad('eave',a,e,yb-.16,yb+.02,0,float(np.hypot(*(e-a))),0,1,(.9,.9,.88))
 print('units',len(UNITS),collections.Counter(u[0] for u in UNITS)); print('houses',nb,'walls',sum(len(v) for v in WL.values()),'domes',len(DOME))
 res={'flat':{k:(np.concatenate(m.v),np.concatenate(m.uv),np.concatenate(m.f)) for k,m in M.items() if m.n},'roof':{k:(np.concatenate(m.v),np.concatenate(m.uv),np.concatenate(m.f)) for k,m in RF.items() if m.n},'roofb':{k:np.concatenate(m.b) for k,m in RF.items() if m.n},'walls':np.array(WALLS,np.float32),'wid':{k:np.array([a[9] for a in q],np.int32) for k,q in WL.items()},'wall':{},'dome':DOME,'tile':TILE}
-res['wst']={k:np.array(q,np.int8) for k,q in SQ.items()}; res['units']=UNITS; res['rel']={}; res['rwid']={}
+res['wst']={k:np.array(q,np.int8) for k,q in SQ.items()}; res['units']=UNITS; res['cap']=CAPS; res['rel']={}; res['rwid']={}
 for dst,src in((res['wall'],WL),(res['rel'],RELQ)):
     for k,q in src.items():
         n=len(q); v=np.array([p for a in q for p in a[:4]],np.float32); u=np.array([p for a in q for p in a[4:8]],np.float32); c=np.array([a[8] for a in q],np.float32); i=np.arange(n)[:,None]*4; dst[k]=(v,u,np.concatenate([i+[0,1,2],i+[0,2,3]]).astype(np.int32),np.repeat(c,4,0))

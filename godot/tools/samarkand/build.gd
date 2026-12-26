@@ -49,7 +49,8 @@ func _mesh(r: Dictionary) -> ArrayMesh:
 	a[Mesh.ARRAY_TEX_UV] = _v2(r.uv)
 	if r.has("uv2"):
 		a[Mesh.ARRAY_TEX_UV2] = _v2(r.uv2)
-	a[Mesh.ARRAY_COLOR] = _col(r.col, r.kind == "shape")
+	if r.has("col"):
+		a[Mesh.ARRAY_COLOR] = _col(r.col, r.kind == "shape")
 	var idx := _bytes(r.i).to_int32_array()
 	# Godot's front faces run clockwise
 	for i in range(0, idx.size(), 3):
@@ -58,7 +59,7 @@ func _mesh(r: Dictionary) -> ArrayMesh:
 		idx[i + 2] = t
 	a[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if r.kind != "shape" else 0)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, 0 if r.kind in ["shape", "mon"] else Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
 	return m
 
 
@@ -76,6 +77,10 @@ func _init() -> void:
 		_props(src)
 	if "scan" in what:
 		_scans(src)
+	if "signs" in what:
+		_signs(src)
+	if "mon" in what:
+		_mons(src)
 	if "net" in what:
 		_net(src)
 	quit()
@@ -189,6 +194,33 @@ func _scans(src: String) -> void:
 		out.origins.append(Vector3(r.o[0], r.o[1], r.o[2]))
 		out.kinds.append("%s %d %d" % [r.mon, int(r.res), int(r.layer)])
 	print("SCANS ", ResourceSaver.save(out, _out + "scan.res", ResourceSaver.FLAG_COMPRESS), " ", out.meshes.size())
+
+
+## name boards over the doors, and the big advertising screens
+func _signs(src: String) -> void:
+	var out := SamData.new()
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src + "/bin/boards.json"))
+	_f = FileAccess.open(src + "/bin/boards.bin", FileAccess.READ)
+	for r: Dictionary in d.parts:
+		out.meshes.append(_mesh(r))
+		out.origins.append(Vector3(r.o[0], r.o[1], r.o[2]))
+	d = JSON.parse_string(FileAccess.get_file_as_string(src + "/bin/ads.json"))
+	_f = FileAccess.open(src + "/bin/ads.bin", FileAccess.READ)
+	out.shapes["screen"] = _mesh(d.shape)
+	out.more = {"face": PackedFloat32Array(d.face), "at": d.at}
+	print("SIGNS ", ResourceSaver.save(out, _out + "signs.res", ResourceSaver.FLAG_COMPRESS), " ", out.meshes.size(), " ", d.at.size())
+
+
+## the monuments built anew: tiles by number, a sheet of light for each of them
+func _mons(src: String) -> void:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src + "/bin/mon.json"))
+	_f = FileAccess.open(src + "/bin/mon.bin", FileAccess.READ)
+	var out := SamData.new()
+	for r: Dictionary in d.parts:
+		out.meshes.append(_mesh(r))
+		out.origins.append(Vector3(r.o[0], r.o[1], r.o[2]))
+		out.kinds.append("%s %d" % [r.mon, int(r.sheet)])
+	print("MONUMENTS ", ResourceSaver.save(out, _out + "mon.res", ResourceSaver.FLAG_COMPRESS), " ", out.meshes.size())
 
 
 ## streets, crossings, pavements, heights

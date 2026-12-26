@@ -46,8 +46,10 @@ if 'wood' not in WHAT:
     for i,(x,y,z,k,s) in enumerate(D['trees']):
         if WIN and not(WIN[0]-60<x<WIN[2]+60 and WIN[1]-60<z<WIN[3]+60): continue
         n=KD[k][i%len(KD[k])]; o=bpy.data.objects.new('t',None); o.instance_type='COLLECTION'; o.instance_collection=T[n]; o.location=(x,-z,y-.05); o.rotation_euler=(0,0,(i*7%4)*1.5707963 if D['tyaw'][i] is None else D['tyaw'][i]); q=s*(1 if k!=0 else .82)*(.20 if k==7 else 1); o.scale=(q,q,q*(.92+.16*((i*37)%11)/11)*(.92 if k==7 else 1)); o.location.z-=.62 if k==7 else 0; sc.collection.objects.link(o)
-mons={}
-for n in FT:
+mons={}; sys.path.insert(0,W+'/py'); import monmesh as MM
+nmat=mat('new',(.47,.42,.34),False)
+for n in MM.NEW: other.append(MM.add(W,n,nmat,sc,norm=False)[0])      # the rebuilt monuments: they throw shade and light, their own light is worked out in bake_new
+for n in('temur',):
     with bpy.data.libraries.load(f'{W}/out/mon_{n}.blend') as (s_,d_): d_.collections=[c for c in s_.collections if c.endswith('_lo')]
     mm=mat('m_'+n,(.42,.36,.28)); mons[n]=[]
     import shapely
@@ -127,7 +129,7 @@ def bake_walls():
     im=bpy.data.images.new('WL',AW,AH,alpha=True,float_buffer=True); im.colorspace_settings.name='Non-Color'; nt=ob.data.materials[0].node_tree; tn=nt.nodes.new('ShaderNodeTexImage'); tn.image=im; nt.nodes.active=tn
     bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active=ob; sc.render.bake.margin=0; sc.render.bake.use_clear=True; c.use_denoising=False; c.use_adaptive_sampling=False; print('WB',n,AW,AH,'facing',float((s>0).mean()),flush=True)
     for p,spp in(('sun',12),('sky',40),('lamp',24)):
-        if p=='lamp' and not lamps: continue
+        if p=='lamp' and not lamps or p=='sun': continue
         light(p); link(p); c.samples=spp; bpy.ops.object.bake(type='DIFFUSE',pass_filter={'DIRECT','INDIRECT'} if p!='sun' else {'DIRECT'}); z=np.empty(AW*AH*4,np.float32); im.pixels.foreach_get(z); np.save(f'{OUT}/wall_{p}.npy',z.reshape(AH,AW,4)[::-1,:,1].astype(np.float16)); print('WALL',p,round(time.time()-t0),flush=True)
     bpy.data.objects.remove(ob); c.use_denoising=True; c.use_adaptive_sampling=True
 def bake_scans():
@@ -142,6 +144,15 @@ def bake_scans():
                 light(p_); link(p_); c.samples=spp; bpy.ops.object.bake(type='DIFFUSE',pass_filter={'DIRECT','INDIRECT'} if p_!='sun' else {'DIRECT'}); z=np.empty(R_*R_*4,np.float32); im.pixels.foreach_get(z); out[...,ch]=z.reshape(R_,R_,4)[::-1,:,1]
             np.save(f'{OUT}/scan_{n}_{j_}.npy',out); meta[f'{n}_{j_}']=[o0.name,float(o0.location[2])]; bpy.data.objects.remove(ob); bpy.data.images.remove(im); print('SCAN',n,j_,m_,round(time.time()-t0),flush=True)
     json.dump(meta,open(f'{OUT}/scans.json','w')); c.use_denoising=True; c.use_adaptive_sampling=True
+def bake_new():
+    """what the sky and all that stands in the sun throw on the rebuilt monuments"""
+    c.use_denoising=False; c.use_adaptive_sampling=False; R_=2048
+    for n in (WNEW or MM.NEW):
+        wm=mat('NW'+n,(1,1,1),False); ob,D_=MM.add(W,n,wm,sc,light=True,norm=True); me=ob.data; m_=len(me.vertices); co0=np.empty(m_*3,np.float32); me.vertices.foreach_get('co',co0); N_=np.stack([D_['N'][:,0],-D_['N'][:,2],D_['N'][:,1]],1).astype(np.float32); me.vertices.foreach_set('co',co0+N_.ravel()*.03); me.update(); hid(ob); notsun(ob)
+        im=bpy.data.images.new('NL',R_,R_,alpha=True,float_buffer=True); im.colorspace_settings.name='Non-Color'; nt=wm.node_tree; tn=nt.nodes.new('ShaderNodeTexImage'); tn.image=im; nt.nodes.active=tn; bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active=ob; sc.render.bake.margin=0; sc.render.bake.use_clear=True
+        light('sky'); link('sky'); c.samples=int(os.environ.get('NSPP','40')); bpy.ops.object.bake(type='DIFFUSE',pass_filter={'DIRECT','INDIRECT'}); z=np.empty(R_*R_*4,np.float32); im.pixels.foreach_get(z); np.save(f'{OUT}/new_{n}_sky.npy',z.reshape(R_,R_,4)[::-1,:,1].astype(np.float16)); bpy.data.objects.remove(ob); bpy.data.images.remove(im); print('NEW',n,m_,round(time.time()-t0),flush=True)
+    c.use_denoising=True; c.use_adaptive_sampling=True
+WNEW=[q for q in os.environ.get('NEWS','').split(',') if q]
 os.makedirs(OUT,exist_ok=True); print('READY',round(time.time()-t0),flush=True)
 GS=float(os.environ.get('GSTEP','.4'))
 if 'probe' in WHAT:
@@ -158,6 +169,7 @@ if 'sky' in WHAT: top('g_sky','sky',GS*2,24,False)
 if 'roof' in WHAT:
     top('r_sun','sun',.8,12,True); top('r_sky','sky',1.6,24,True)
 if 'wall' in WHAT: bake_walls()
+if 'new' in WHAT: bake_new()
 if 'scan' in WHAT: bake_scans()
 if 'lamp' in WHAT: top('g_lamp','lamp',GS*2,32,False)
 print('BAKEDONE',round(time.time()-t0),flush=True)

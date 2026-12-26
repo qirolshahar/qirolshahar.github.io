@@ -19,7 +19,7 @@ if WHAT=='ground':
         im,size,gain,sat,ns=q; c=lin(np.asarray(Image.open(f'{PH}/{im}_c.jpg').convert('RGB').resize((R,R),Image.LANCZOS)).astype(float)/255); y=c.mean(2,keepdims=True); c=(y+(c-y)*sat)*np.array(gain); n=np.asarray(Image.open(f'{PH}/{im}_n.jpg').convert('RGB').resize((R,R),Image.LANCZOS)).astype(float)/255*2-1; n[...,:2]*=ns; n/=np.linalg.norm(n,axis=2,keepdims=True); s=np.clip((n@SUN)/SUN[2],0,2)/2
         a=np.zeros((R,R,4),np.uint8); a[...,:3]=(srgb(c)*255).round(); a[...,3]=(s*255).round(); L.append(a); meta[k]=[size,*[float(v) for v in c.mean((0,1))]]; print(k,np.round(c.mean((0,1)),3),round(float(s.std()),3))
     grid(L,6,'RGBA').save(OUT+'/ground.png'); json.dump(meta,open(OUT+'/ground.json','w'))
-FR=['mah_a','mah_b','mah_c','mah_d','mah_e','mah_f','mah_up','rus_a','rus_b','pub_a','pub_b','dom_a','dom_b','sac_a']+[f'shop{k}' for k in range(9)]+['mah_plain','rus_plain','pub_plain','mod_a','mod_b','mod_up','mod_dom','kv_a','kv_up','bb9','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','shop9','par_a','par_b']
+FR=['shop0','shop1','shop2','shop3','shop4','shop5','shop7','shop8','bb9','glz_a','caf_a','mal_a','neo_g','arc_a','bnk_a','col_a','mah_a','mah_b','mah_c','mah_e','mah_plain','rus_plain','pub_plain','wst_plain','wbr_plain','wpl_plain','pub_a','pub_b','sac_a','mod_dom','kv_a','kv_up','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','par_a','par_b','sov_u','htl_u','arc_u','neo_m','neo_t','khr_u','twr_u','rib_u','bay_u','dom_2','dom_k','mad_a','fen_a']
 if WHAT in('front','frontn'):
     L=[]
     for k in FR:
@@ -28,7 +28,7 @@ if WHAT in('front','frontn'):
         else:
             n=np.asarray(Image.open(f'{FAC}/{k}_n.png').convert('RGB').resize((R//2,R//2),Image.LANCZOS)); h=np.asarray(Image.open(f'{FAC}/{k}_h.png').convert('RGB').convert('L').resize((R//2,R//2),Image.LANCZOS)); a=np.dstack([n[...,0],n[...,1],h,np.full_like(h,255)])
         L.append(a)
-    grid(L,6,'RGBA').save(OUT+f'/{WHAT}.png')
+    grid(L,8,'RGBA').save(OUT+f'/{WHAT}.png')
 if WHAT=='mask':
     z=np.load(W+'/out/sunmask.npz'); L=[]
     for k in FR:

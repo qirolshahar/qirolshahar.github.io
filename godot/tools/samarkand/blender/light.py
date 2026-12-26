@@ -8,6 +8,13 @@ enc=lambda v:np.clip(np.sqrt(np.clip(v,0,None)/2),0,1); b8=lambda v:(np.clip(v,0
 def fill(v,a,r=14):      # under the houses the light of the nearest open ground
     m=a>0; m=nd.binary_erosion(m,iterations=1,border_value=1)
     d,(j,i)=nd.distance_transform_edt(~m,return_indices=True); o=v[j,i]; return o
+def blk(a):      # under the monuments' terraces and walls no light is measured: it is taken from beside them
+    from PIL import ImageDraw
+    h,w=a.shape; k=w/2540; m=Image.new('L',(w,h)); d=ImageDraw.Draw(m); F=json.load(open('/tmp/claude-0/s/512271166213/scratchpad/sam/out/fit.json')); t=lambda r:[((x+1200)*k,(z+980)*k) for x,z in r]
+    for f in F.values():
+        for b in f.get('block',[]):
+            R=b if isinstance(b[0][0],list) else [b]; d.polygon(t(R[0]),fill=1); [d.polygon(t(q),fill=0) for q in R[1:]]
+    return a*(1-np.asarray(m).astype(a.dtype))
 def save(n,r,g=None):
     z=np.zeros_like(r); Image.fromarray(np.dstack([r,z if g is None else g,z])).save(f'{O}/{n}.webp',lossless=True,method=3); print(n,r.shape,os.path.getsize(f'{O}/{n}.webp')//1000,'KB',flush=True)
 def crowns(step,down):
@@ -25,9 +32,9 @@ def dapple(m):
     for sg,q,g in((.8,.93,.85),(1.35,.955,1.0)): n=nd.gaussian_filter(r.standard_normal(m.shape,np.float32),(sg*.85,sg*1.25)); n/=n.std(); t=np.quantile(n[::7,::7],q); o=np.maximum(o,np.clip((n-t)*1.5,0,1)*g)
     return o*m
 if 'ground' in W:
-    if has('g_sun'): save('l_sun',b8((lambda v:v+(1-np.clip(v,0,1))*dapple(crowns(.4,False))*.62)(fill(ld('g_sun'),np.load(f'{I}/g_sun_a.npy')))))
+    if has('g_sun'): save('l_sun',b8((lambda v:v+(1-np.clip(v,0,1))*dapple(crowns(.4,False))*.62)(fill(ld('g_sun'),blk(np.load(f'{I}/g_sun_a.npy'))))))
     if has('g_sky'):
-        k=fill(ld('g_sky'),np.load(f'{I}/g_sky_a.npy')); k=k+(1-np.clip(k,0,1))*crowns(.8,True)*.20; l=fill(ld('g_lamp'),np.load(f'{I}/g_lamp_a.npy')) if has('g_lamp') else k*0; print('lamp max',l.max(),np.percentile(l[l>0.01],[50,90,99]) if l.max()>0 else ''); LK=float(os.environ.get('LAMPK','1')); save('l_amb',b8(enc(k)),b8(enc(l*LK)))
+        k=fill(ld('g_sky'),blk(np.load(f'{I}/g_sky_a.npy'))); k=k+(1-np.clip(k,0,1))*crowns(.8,True)*.20; l=fill(ld('g_lamp'),blk(np.load(f'{I}/g_lamp_a.npy'))) if has('g_lamp') else k*0; print('lamp max',l.max(),np.percentile(l[l>0.01],[50,90,99]) if l.max()>0 else ''); LK=float(os.environ.get('LAMPK','1')); save('l_amb',b8(enc(k)),b8(enc(l*LK)))
 if 'roof' in W and has('r_sun'): save('l_rsun',b8(ld('r_sun'))); save('l_ramb',b8(enc(ld('r_sky'))),b8(ld('r_sky')*0))
 def dil(v,m,n=3):
     d,(j,i)=nd.distance_transform_edt(~m,return_indices=True); return np.where((d<n)[...,None] if v.ndim==3 else d<n,v[j,i],v)
@@ -48,6 +55,18 @@ if 'scan' in W and os.path.exists(I+'/scans.json'):
             if ml.any(): w[...,2]=dil(w[...,2],ml,20)
             o[i//nx*SZ:(i//nx+1)*SZ,i%nx*SZ:(i%nx+1)*SZ]=w
         Image.fromarray(o).save(f'{O}/l_scan{R}.webp',quality=92,method=4); print('l_scan',R,o.shape,os.path.getsize(f'{O}/l_scan{R}.webp')//1000,'KB')
+if 'new' in W:
+    # one sheet a monument: sun, sky, lamps; the grain of the sky's light is smoothed within each piece only
+    LK=float(os.environ.get('LAMPK','1')); L_=[]
+    for n in('regA','regB','goramir','bibixonim','eski'):
+        ok=np.load(f'{I}/new_{n}_ok.npy'); q=[np.load(f'{I}/new_{n}_{k}.npy').astype(np.float32) for k in('sun','sky','lamp')]; lab,_=nd.label(ok); w=ok.astype(np.float32); v=np.where(ok,q[1],0)
+        for _ in range(2):
+            a=v*0; b=v*0
+            for dy in(-1,0,1):
+                for dx in(-1,0,1): g=(2-abs(dx))*(2-abs(dy)); e=(np.roll(lab,(dy,dx),(0,1))==lab)&ok; d_=np.roll(v,(dy,dx),(0,1)); e&=np.abs(d_-v)<.25*v+.04; a+=g*e*d_; b+=g*e
+            v=np.where(ok,a/np.maximum(b,1e-6),0)
+        q[1]=v; o=np.stack([b8(q[0]*.62),b8(enc(q[1])),b8(enc(q[2]*LK))],-1); o=dil(o,ok,9); L_.append(o); print(n,'sun',q[0][ok].max(),'sky',np.percentile(q[1][ok],[5,50,95]).round(2),'lamp',np.percentile(q[2][ok],[50,99]).round(2))
+    Image.fromarray(np.concatenate(L_)).save(f'{O}/l_mon.webp',quality=94,method=4); print('l_mon',os.path.getsize(f'{O}/l_mon.webp')//1000,'KB')
 if 'ground' in W and has('g_sun'):      # where the sun reaches, every 2 m, for whoever stands there
     import zlib
     s=np.asarray(Image.open(f'{O}/l_sun.webp').convert('RGB').getchannel('R').resize((1270,1090),Image.BOX)); open(f'{O}/sun.dat','wb').write(zlib.compress(s.tobytes(),9)); print('sun.dat',os.path.getsize(f'{O}/sun.dat')//1000,'KB')

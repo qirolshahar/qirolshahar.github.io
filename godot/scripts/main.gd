@@ -2077,6 +2077,22 @@ func _unhandled_input(e: InputEvent) -> void:
 		_save_settings()
 
 
+## whoever has slipped through the ground of the city stands on it again
+func _out_of_the_ground() -> void:
+	var b: PhysicsBody3D = car if is_instance_valid(car) else hero
+	var p := b.global_position
+	if p.x < City.X0 or p.x > City.X1 or p.z < City.Z0 or p.z > City.Z1 or p.y > City.hy(p.x, p.z) - 8.0:
+		return
+	b.global_position.y = City.walk_y(p.x, p.z) + (0.8 if b == car else 0.2)
+	if b == car:
+		car.linear_velocity = Vector3.ZERO
+		car.angular_velocity = Vector3.ZERO
+		car.global_basis = Basis(Vector3.UP, car.global_rotation.y)
+	else:
+		hero.velocity = Vector3.ZERO
+	b.reset_physics_interpolation()
+
+
 func _physics_process(dt: float) -> void:
 	if _boot_building:
 		return
@@ -2089,6 +2105,8 @@ func _physics_process(dt: float) -> void:
 		if crash_gate.call("track", player_at):
 			_open_lab_gate.call_deferred()
 			return
+	if mountain == null and _beat % 30 == 0:
+		_out_of_the_ground()
 	Ped.player_pos = hero.global_position if car == null else Vector3(1e9, 0, 0)
 	if car:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
@@ -2928,7 +2946,8 @@ func _hud() -> void:
 	var cr := Label.new()   # CC-BY 4.0 asks for this credit
 	cr.text = "Motor ovozlari: CryHam, Stunt Rally 3 (engine-sim), CC-BY 4.0\n" \
 		+ "Xarita: © OpenStreetMap mualliflari, ODbL\n" \
-		+ "Registon, Go'ri Amir, Bibixonim, Amir Temur haykali: Global Digital Heritage va GDH-Afrika, CC-BY-NC 4.0"
+		+ "Relyef: OpenGeoHub GEDTM30, CC-BY 4.0; Copernicus DEM. Binolar: Overture Maps, ODbL\n" \
+		+ "Amir Temur haykali: Global Digital Heritage va GDH-Afrika, CC-BY-NC 4.0"
 	cr.add_theme_font_size_override("font_size", 12)
 	cr.modulate = Color(1, 1, 1, 0.6)
 	cr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4379,7 +4398,8 @@ func _bus_only(dir: String) -> void:
 			st = s
 	var xf: Transform3D = st.xf
 	# far enough along the pavement that people may appear at the shelter (never within 25 m of the player)
-	hero.global_position = xf.origin + xf.basis.x * 30.0 + Vector3(0, 0.2, 0)
+	hero.global_position = xf.origin + xf.basis.x * 30.0
+	hero.global_position.y = City.walk_y(hero.global_position.x, hero.global_position.z) + 0.2
 	hero.reset_physics_interpolation()
 	for i in 150:
 		await tree.physics_frame

@@ -96,6 +96,8 @@ dm=M('dome'); dm.b.inputs['Base Color'].default_value=(.015,.16,.22,1); dm.b.inp
 for x,y,z,r in D['dome']:
     bpy.ops.mesh.primitive_cylinder_add(radius=r*.98,depth=r*.9,vertices=48,location=(x,-z,y+r*.4)); bpy.context.object.data.materials.append(MAT['cope'])
     bpy.ops.mesh.primitive_uv_sphere_add(radius=r,segments=48,ring_count=24,location=(x,-z,y+r*.8)); o=bpy.context.object; o.scale=(1,1,1.18); o.data.materials.append(dm.m); bpy.ops.object.shade_smooth()
+for q in D.get('cap',[]):
+    n=q['n']; A_=[q['rot']+2*math.pi*i/n for i in range(n)]; v=[(q['x']+r*math.cos(t),-(q['z']+r*math.sin(t)),q['y']+h) for r,h in q['prof'] for t in A_]; f=[(k*n+i,k*n+(i+1)%n,(k+1)*n+(i+1)%n,(k+1)*n+i) for k in range(len(q['prof'])-1) for i in range(n)]; me=bpy.data.meshes.new('cap'); me.from_pydata(v,[],f); o=bpy.data.objects.new('cap',me); cm=M('cap'); cm.b.inputs['Base Color'].default_value=(*q['col'],1); cm.b.inputs['Roughness'].default_value=.4; me.materials.append(cm.m); sc.collection.objects.link(o); [setattr(p_,'use_smooth',n>9) for p_ in me.polygons]
 # trees
 with bpy.data.libraries.load(W+'/out/trees.blend') as (src,dst): dst.collections=[c for c in src.collections if c.startswith('TREE_')]
 T={c.name[5:]:c for c in dst.collections}; KD={0:['plane0','plane1','plane2'],1:['elm0','elm1'],2:['mul0','mul1'],3:['pop0'],4:['jun0'],5:['arch0','arch1','arch2'],6:['pine0','pine1'],7:['mul0','mul1']}
@@ -107,8 +109,10 @@ def stand(ob,top):
     import bmesh
     me=ob.data; v=np.empty(len(me.vertices)*3,np.float32); me.vertices.foreach_get('co',v); v=v.reshape(-1,3); r_=np.hypot(v[:,0]+94,v[:,1]+281); zp=float(np.median(v[r_>6.4,2])); bad=(v[:,2]<zp+.12)&(r_>5.0)|(r_>6.0)
     bm=bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm,geom=[bm.verts[int(i_)] for i_ in np.flatnonzero(bad)],context='VERTS'); bm.to_mesh(me); bm.free(); print('STAND',round(zp,2),'out',int(bad.sum())); return top-zp-.03
+sys.path.insert(0,W+'/py'); import monmesh as MM; MS_=MM.tmats(W); [MM.add(W,k,MS_,sc) for k in MM.NEW]
 FT=json.load(open(W+'/out/fit.json')) if os.path.exists(W+'/out/fit.json') else {}
 for n in [q for q in (a[6].split(',') if len(a)>6 else []) if q]:
+    if n!='temur': continue
     with bpy.data.libraries.load(f'{W}/out/mon_{n}.blend') as (src,dst): dst.collections=[c for c in src.collections if c.endswith('_hi')]
     cx=np.array(FT[n]['cut']); import shapely
     PG=shapely.Polygon(cx).buffer(.6)

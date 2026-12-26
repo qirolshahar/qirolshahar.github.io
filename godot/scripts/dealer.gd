@@ -126,16 +126,7 @@ func _build_pavilion(cx: float, cz: float, y: float, front: int) -> void:
 			_box(Vector3(0.5, h, 0.5), Vector3(cx + sx * w * 0.5, y + h * 0.5, cz + sz * d * 0.5), white, false)
 	# a white band over the glass on the street side
 	_box(Vector3(w, 0.9, 0.3), Vector3(cx, y + h - 1.0, cz + front * (d * 0.5 + 0.15)), white, false)
-	var l := Label3D.new()
-	l.text = "AVTOSALON"
-	l.font_size = 96
-	l.outline_size = 0
-	l.modulate = Color(0.85, 0.12, 0.1)
-	l.shaded = false
-	l.pixel_size = 0.012
-	l.position = Vector3(cx, y + h - 1.0, cz + front * (d * 0.5 + 0.32))
-	l.rotation.y = 0.0 if front > 0 else PI
-	add_child(l)
+	Interiors.plate(self, "sign_motors", Vector3(cx, y + h - 1.0, cz + front * (d * 0.5 + 0.42)), 6.4, 0.0 if front > 0 else PI, 0.1)
 
 
 ## a tall sign by the street
@@ -145,21 +136,11 @@ func _build_sign(cx: float, z: float, y: float, front: int) -> void:
 	post.metallic = 0.5
 	_box(Vector3(0.35, 6.0, 0.35), Vector3(cx + 13.0, y + 3.0, z), post)
 	var board := StandardMaterial3D.new()
-	board.albedo_color = Color(0.8, 0.1, 0.08)
-	board.emission_enabled = true
-	board.emission = Color(0.9, 0.12, 0.08)
-	board.emission_energy_multiplier = 0.5
-	_box(Vector3(4.2, 1.5, 0.3), Vector3(cx + 13.0, y + 6.4, z), board, false)
+	board.albedo_color = Color(0.07, 0.075, 0.085)
+	board.roughness = 0.4
+	_box(Vector3(4.2, 1.0, 0.3), Vector3(cx + 13.0, y + 6.4, z), board, false)
 	for side in [1.0, -1.0]:
-		var l := Label3D.new()
-		l.text = "AVTOSALON"
-		l.font_size = 64
-		l.modulate = Color(1, 1, 1)
-		l.shaded = false
-		l.pixel_size = 0.0075
-		l.position = Vector3(cx + 13.0, y + 6.4, z + side * 0.17)
-		l.rotation.y = 0.0 if side > 0 else PI
-		add_child(l)
+		Interiors.plate(self, "sign_motors", Vector3(cx + 13.0, y + 6.4, z + side * 0.20), 4.0, 0.0 if side > 0 else PI, 0.04)
 
 
 func _process(dt: float) -> void:

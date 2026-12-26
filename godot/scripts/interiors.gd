@@ -122,6 +122,36 @@ func _finish(b: Build, extra: Dictionary) -> void:
 		b.root.add_child(mi)
 
 
+## A name board with a picture of its own (ui/sign_*.webp), lit from within: its middle, its width, its thickness.
+static func plate(root: Node3D, pic: String, pos: Vector3, width: float, yaw := 0.0, thick := 0.12) -> MeshInstance3D:
+	var t := load("res://ui/%s.webp" % pic) as Texture2D
+	var h := width * t.get_height() / t.get_width()
+	var turn := Basis(Vector3.UP, yaw)
+	var back := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(width + 0.08, h + 0.08, thick)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.05, 0.05, 0.055)
+	dark.roughness = 0.5
+	bm.material = dark
+	back.mesh = bm
+	back.transform = Transform3D(turn, pos - turn.z * (thick * 0.5 + 0.004))
+	root.add_child(back)
+	var face := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(width, h)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_texture = t
+	m.albedo_color = Color(0.92, 0.92, 0.92)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	q.material = m
+	face.mesh = q
+	face.transform = Transform3D(turn, pos)
+	root.add_child(face)
+	return face
+
+
 func _label(root: Node3D, text: String, pos: Vector3, size: int, col: Color, yaw := 0.0) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
@@ -425,16 +455,13 @@ func add_bank(at: Transform3D) -> void:
 	b.box(false, "matte", Vector3(0, T - 3.4, 0), Vector3(2 * hw + 0.6, 0.5, 2 * hd + 0.6), white)
 	b.box(false, "glow", Vector3(0, T - 3.75, 0), Vector3(2 * hw + 0.5, 0.12, 2 * hd + 0.5), K.lin(PAL[0]))
 	for side in [1.0, -1.0]:
-		var sg := _label(b.root, "QIROL BANK", Vector3(0, T - 1.6, side * (hd + 0.12)), 160, Color(1, 1, 1), 0.0 if side > 0 else PI)
-		sg.pixel_size = 0.018
-		sg.visibility_range_end = 0.0
-	var fs := _label(b.root, "QIROL BANK", Vector3(0, R + 1.6, hd + 0.12), 140, Color(1.0, 0.86, 0.45))
-	fs.pixel_size = 0.016
+		plate(b.root, "sign_bank", Vector3(0, T - 1.55, side * (hd + 0.30)), 6.9, 0.0 if side > 0 else PI, 0.2)
+	plate(b.root, "sign_bank", Vector3(0, R + 1.6, hd + 0.30), 6.2, 0.0, 0.2)
 	# a canopy over the doors, planters on the forecourt
 	b.solid(false, "matte", Vector3(0, 4.35, hd + 1.9), Vector3(9.0, 0.35, 3.8), white)
 	b.box(false, "glow", Vector3(0, 4.16, hd + 1.9), Vector3(8.4, 0.02, 3.4), K.lin("fff1d6"))
 	b.box(false, "glow", Vector3(0, 4.35, hd + 3.81), Vector3(9.0, 0.14, 0.02), K.lin(PAL[0]))
-	_label(b.root, "QIROL BANK", Vector3(0, 4.78, hd + 3.5), 80, Color(1, 1, 1))
+	plate(b.root, "sign_bank", Vector3(0, 5.12, hd + 3.78), 2.9, 0.0, 0.14)
 	for s in [-1.0, 1.0]:
 		K.tube(b.st(false, "steel"), Vector3(s * 4.1, F, hd + 3.4), Vector3(s * 4.1, 4.2, hd + 3.4), 0.1, 0.1, 10, K.lin("b8bec6"))
 		_coll(b, Vector3(s * 4.1, 2.1, hd + 3.4), Vector3(0.25, 4.2, 0.25))
@@ -673,7 +700,7 @@ func add_bank(at: Transform3D) -> void:
 		b.box(true, "glow", Vector3(x + 0.45, F + 1.42, cz - 0.37), Vector3(0.44, 0.28, 0.01), K.lin("3a6ea8"))
 	_label(b.root, "KASSA", Vector3(0, F + 3.45, cz - 0.15), 64, Color(0.1, 0.55, 0.52))
 	# the back wall: the bank's name in light
-	_label(b.root, "QIROL BANK", Vector3(-6.0, F + 4.05, -idp + 0.06), 80, Color(1.0, 0.86, 0.45))
+	plate(b.root, "sign_bank", Vector3(-6.0, F + 4.05, -idp + 0.10), 2.5, 0.0, 0.05)
 	b.box(true, "glow", Vector3(-6.0, F + 3.62, -idp + 0.05), Vector3(5.6, 0.05, 0.02), K.lin(PAL[5]))
 	# two desks for the staff, with laptops
 	for x in [-9.0, -4.8]:
@@ -2253,8 +2280,7 @@ func add_showroom(at: Transform3D) -> void:
 		for sz in [-1.0, 1.0]:
 			b.box(false, "matte", Vector3(sx * W * 0.5, H * 0.5, sz * fz), Vector3(0.5, H, 0.5), white)
 	b.box(false, "matte", Vector3(0, H - 1.0, fz + 0.15), Vector3(W, 0.9, 0.3), white)
-	var sign := _label(b.root, "AVTOSALON", Vector3(0, H - 1.0, fz + 0.32), 110, Color(0.85, 0.12, 0.1))
-	sign.outline_size = 0
+	plate(b.root, "sign_motors", Vector3(0, H - 1.0, fz + 0.42), 6.4, 0.0, 0.1)
 	# inside: a bright ceiling of light panels, a dark feature wall with the name, a lit podium
 	b.box(true, "matte", Vector3(0, H - 0.62, 0), Vector3(W - 0.4, 0.04, D - 0.4), K.lin("f7f7f5"))
 	for i in 4:
@@ -2263,7 +2289,7 @@ func add_showroom(at: Transform3D) -> void:
 	b.box(true, "paint", Vector3(0, 2.4, -fz + 0.19), Vector3(14.0, 3.6, 0.02), K.lin("26282d"))
 	b.box(true, "glow", Vector3(0, 0.62, -fz + 0.21), Vector3(14.0, 0.04, 0.02), K.lin("ff4a3a"))
 	b.box(true, "glow", Vector3(0, 4.18, -fz + 0.21), Vector3(14.0, 0.04, 0.02), K.lin("ff4a3a"))
-	_label(b.root, "AVTOSALON", Vector3(0, 3.0, -fz + 0.22), 120, Color(1, 1, 1))
+	plate(b.root, "sign_motors", Vector3(0, 3.12, -fz + 0.27), 6.0, 0.0, 0.05)
 	_label(b.root, "yangi va tanlangan mashinalar", Vector3(0, 2.25, -fz + 0.22), 34, Color(0.85, 0.85, 0.88))
 	var pc := Vector3(SHOWROOM_CAR.x, 0, SHOWROOM_CAR.z)
 	var ps := b.st(true, "steel")
