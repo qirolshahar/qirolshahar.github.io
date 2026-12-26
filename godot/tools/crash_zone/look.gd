@@ -14,6 +14,7 @@ func go():
 	var gas:=0.0
 	for o in a.slice(6):
 		if o.begins_with("gas="):gas=float(o.get_slice("=",1))
+		elif o.begins_with("view="):lab.eye.view=int(o.get_slice("=",1))
 		else:lab.set(o.get_slice("=",0),str_to_var(o.get_slice("=",1)))
 	lab._setup()
 	lab.speed=int(a[3])

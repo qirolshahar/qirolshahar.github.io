@@ -139,7 +139,8 @@ func follow(car:Node3D,t:float,gone:bool,moved:=-1.0)->void:
 		FILM:
 			var stand:float=yard.goal if yard.stands.is_empty() else yard.stand_at(look.x)
 			if absf(stand-look.x)<(48.0 if yard.stands.is_empty() else 95.0) and yard.mode in [0,1,2,3,6,9,11,12,19]:
-				pos=Vector3(stand-5.2,1.15+yard.floor_at(stand-5.2,0,look.y),-(yard.half-1.3))
+				var back:=5.2 if yard.mode!=19 else 11.5      # (out of the crushers' reach)
+				pos=Vector3(stand-back,1.15+yard.floor_at(stand-back,0,look.y),-(yard.half-1.3))
 				var gap:=maxf(3.0,pos.distance_to(look))
 				cam.fov=clampf(rad_to_deg(2.0*atan(length*0.72*zoom*tall/gap)),7.0,62.0)
 			else:
