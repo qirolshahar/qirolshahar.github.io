@@ -5418,6 +5418,8 @@ func _jam_test() -> void:
 					n += 1
 					if t.stuck > 50.0:
 						long[t.get_instance_id()] = traffic.why(t)
+					if t.stuck > 30.0 and i % 720 == 0 and OS.get_environment("JAMLOG") == "1":
+						print("JAMLOG ", i / 144, " ", traffic.why(t))
 		print("JAMTEST at ", a, " me=", hero.global_position.snappedf(0.1), " cars=", traffic.cars.size(), " mean_speed=", snappedf(moved / maxf(n, 1), 0.1), " longest_stand=", snappedf(worst, 0.1), " over_50s=", long.size(), "\n     ", "\n     ".join(long.values().slice(0, 9)))
 		ok = ok and long.size() < 3
 	print("JAMTEST ok=", ok)

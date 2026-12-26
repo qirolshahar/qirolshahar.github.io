@@ -18,7 +18,7 @@ void vertex() {
 	vec4 s = k < 4 ? CUSTOM0 : k < 8 ? CUSTOM1 : k < 12 ? CUSTOM2 : CUSTOM3;
 	int c = k - (k / 4) * 4;
 	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * INSTANCE_CUSTOM.z;
-	sk = COLOR.r;
+	sk = 0.11 + 0.89 * COLOR.r;                        // (some light always gets in from the sunny ground)
 	pic = floor(COLOR.g * 4.0 + 0.5) + float(kind * 4);
 	float r = COLOR.b;
 	float q = fract(INSTANCE_CUSTOM.y * 7.13 + r * 0.35);

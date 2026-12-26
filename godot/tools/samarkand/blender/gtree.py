@@ -6,7 +6,7 @@ from mathutils import Vector
 a=sys.argv[sys.argv.index('--')+1:]; W,OUT,WHAT=a[:3]; SEL=a[3].split(',') if len(a)>3 else None; t0=time.time()
 SUN=np.array([.6862,-.3649,.6293])      # Blender's axes: x east, y north, z up
 KIND={'plane0':'plane','plane1':'plane','plane2':'plane','arch0':'plane','arch1':'plane','arch2':'plane','elm0':'elm','elm1':'elm','mul0':'mul','mul1':'mul','pop0':'pop','jun0':'jun','pine0':'pine','pine1':'pine'}
-CARD={'plane':(3.0,300),'elm':(1.9,250),'mul':(1.7,190),'pop':(1.35,210),'pine':(1.7,270),'jun':(.95,120)}      # how large a card, how many
+CARD={'plane':(3.0,300),'elm':(1.9,250),'mul':(1.7,190),'pop':(1.45,240),'pine':(1.7,270),'jun':(.95,120)}      # how large a card, how many
 src=open(W+'/py/trees.py').read(); body=src[:src.index('sp=[(48,68)')]; tail=src[src.index('sp=[(48,68)'):src.index('# juniper')]
 if WHAT=='mesh':
     # the same growth, drawn with few sides; the smallest twigs are in the cards
@@ -79,7 +79,7 @@ if WHAT=='mesh':
         TAB[n]=dict(kind=kd,**e); print('TREE',n,'wood',e['wood']['nt'],'cards',len(Q),'leaf sun',R['leaf']['s'].mean().round(2),'sky',R['leaf']['a'].mean().round(2),'wood sun',R['wood']['s'].mean().round(2),round(time.time()-t0,1),flush=True)
     BINF.close(); json.dump(TAB,open(OUT+'/trees.json','w')); sys.exit()
 bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene
-with bpy.data.libraries.load(W+'/out/trees.blend') as (s_,d_): d_.collections=[c for c in s_.collections if c.startswith('TREE_')]
+with bpy.data.libraries.load(os.environ.get('BLEND',W+'/out/trees.blend')) as (s_,d_): d_.collections=[c for c in s_.collections if c.startswith('TREE_')]
 T={c.name[5:]:c for c in d_.collections}; sc.render.engine='CYCLES'; cy=sc.cycles; cy.use_denoising=True; cy.max_bounces=5; cy.transparent_max_bounces=8; sc.render.film_transparent=True; sc.render.threads_mode='FIXED'; sc.render.threads=3; sc.view_settings.view_transform='Raw'; sc.render.image_settings.file_format='OPEN_EXR'; sc.render.image_settings.color_mode='RGBA'
 wo=bpy.data.worlds.new('w'); sc.world=wo; wo.use_nodes=True; bg=wo.node_tree.nodes['Background']; bg.inputs[0].default_value=(1,1,1,1); sl=bpy.data.lights.new('s','SUN'); sl.angle=.0093; so=bpy.data.objects.new('s',sl); sc.collection.objects.link(so); so.rotation_euler=(-Vector(SUN)).to_track_quat('-Z','Y').to_euler()
 cam=bpy.data.cameras.new('c'); cam.type='ORTHO'; co=bpy.data.objects.new('c',cam); sc.collection.objects.link(co); sc.camera=co
@@ -106,9 +106,9 @@ if WHAT=='twig':      # four photographs of a twig for each kind, straight on, i
     np.savez(OUT+'/twigs.npz',**res)
 def vco(o): q=np.empty(len(o.data.vertices)*3,np.float32); o.data.vertices.foreach_get('co',q); return q.reshape(-1,3)
 if WHAT=='far':      # the whole tree from eight sides: sunlight and skylight apart, and what is leaf, what is wood
-    V=8; RR=256; cy.samples=20; res={}; L=json.load(open(W+'/game/far.json'))
+    V=8; RR=int(os.environ.get('RR','512')); cy.samples=20 if RR<400 else 14; res={}; L=json.load(open(W+'/game/far.json'))
     for n,yaw in L:
-        if SEL and n not in SEL: continue
+        if SEL and n not in SEL: continue      # (gtree.py -- W OUT far pop0: only that one)
         e=bpy.data.objects.new('t',None); e.instance_type='COLLECTION'; e.instance_collection=T[n]; e.rotation_euler=(0,0,yaw*math.pi/8); sc.collection.objects.link(e); ob=T[n].objects; bb=np.concatenate([vco(o)[::7] for o in ob]); c_,s2=math.cos(yaw*math.pi/8),math.sin(yaw*math.pi/8); bx=bb[:,0]*c_-bb[:,1]*s2; by=bb[:,0]*s2+bb[:,1]*c_; rad=float(np.hypot(bx,by).max())*1.02; top=float(bb[:,2].max())*1.01; w_=2*rad; hgt=top+.1; RX=RR; RY=RR; sc.render.resolution_x=RX; sc.render.resolution_y=RY; cam.ortho_scale=max(w_,hgt); sc.render.pixel_aspect_x=1; sc.render.pixel_aspect_y=1
         S_=max(w_,hgt)
         for v in range(V):

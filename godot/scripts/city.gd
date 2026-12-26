@@ -408,8 +408,10 @@ func _build_trees(nd: Dictionary) -> void:
 		var hue: Color = [Color(0.105, 0.165, 0.030), Color(0.095, 0.150, 0.028), Color(0.085, 0.150, 0.028), Color(0.045, 0.080, 0.028),
 			Color(0.10, 0.155, 0.035), Color(0.045, 0.075, 0.035)][TWIGS[TREES[v].rstrip("012")]]
 		hue = Color(hue.r * (0.86 + 0.36 * a[i + 8]), hue.g * (0.96 + 0.10 * a[i + 8]), hue.b)
+		# (what is left of the row's number after the point: how much sun gets to the trunk under the crowns)
 		far[fk].append_array([sx, 0.0, 0.0, x - fo.x, 0.0, a[i + 6], 0.0, y, 0.0, 0.0, sx, z - fo.z,
-			hue.r, hue.g, hue.b, float(nd.far_size[int(a[i + 11])] if int(a[i + 11]) < nd.far_size.size() else 20.0) / 32.0, a[i + 11], a[i + 12], a[i + 9], a[i + 10]])
+			hue.r, hue.g, hue.b, float(nd.far_size[int(a[i + 11])] if int(a[i + 11]) < nd.far_size.size() else 20.0) / 32.0,
+			a[i + 11] + 0.1 + 0.8 * _trunk_sun(x, z), a[i + 12], a[i + 9], a[i + 10]])
 		var rad := snappedf(clampf(0.22 * sx * (1.25 if v < 6 else 1.0), 0.1, 0.42), 0.04)
 		if not shapes.has(rad):
 			var cy := CylinderShape3D.new()
@@ -998,7 +1000,7 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 			var s := trees[k + 5]
 			var hue := Color(0.095, 0.150, 0.028) * rng.randf_range(0.7, 1.25)
 			far[key].append_array([s, 0.0, 0.0, x - (key.x + 0.5) * 800.0, 0.0, trees[k + 6], 0.0, y - 0.1, 0.0, 0.0, s, z - (key.y + 0.5) * 800.0,
-				hue.r, hue.g, hue.b, float(nd.far_size[int(trees[k + 11])]) / 32.0, trees[k + 11], rng.randf() * TAU, 0.8, 0.0])
+				hue.r, hue.g, hue.b, float(nd.far_size[int(trees[k + 11])]) / 32.0, trees[k + 11] + 0.8, rng.randf() * TAU, 0.8, 0.0])
 	for key: Vector2i in parts:
 		_mesh(root, parts[key].commit(), Vector3.ZERO, mats.rim)
 	for key: Vector2i in far:
@@ -1090,6 +1092,19 @@ func set_puddles(water: Material) -> void:
 
 
 ## 0 in the shade of houses and trees .. 1 in the open sun
+## how much sun reaches a trunk between the ground and 7 m, from what the ground gets along its shade
+static func _trunk_sun(x: float, z: float) -> float:
+	if _sun.is_empty() or not inside(x, z, 16.0):
+		return 0.9
+	var sum := 0.0
+	for h in [2.0, 4.5, 7.0]:
+		for s in [-1.6, 1.6]:
+			var px: float = x - TO_SUN.x / TO_SUN.y * h - 0.4695 * s
+			var pz: float = z - TO_SUN.z / TO_SUN.y * h + 0.8829 * s
+			sum += _sun[int((pz - Z0) * 0.5) * 1270 + int((px - X0) * 0.5)]
+	return sum / 1530.0
+
+
 static func sunlit(x: float, z: float) -> float:
 	if _sun.is_empty() or not inside(x, z, 4.0):
 		return 1.0

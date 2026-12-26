@@ -35,6 +35,7 @@ void fragment() {
 	vec3 li = vec3(texture(wall_light, lu).rg, 0.0);
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, lu).r;
 	li.gb *= li.gb * 2.0;
+	li.g = 0.08 + 0.92 * li.g;
 	vec3 base = dec(t.rgb) * COLOR.rgb;
 	float ao = 1.0 - 0.36 * COLOR.a;                // the sides of windows and pilasters see less of the sky
 	vec3 n = nv;
@@ -59,7 +60,7 @@ void fragment() {
 		vec3 gl = base * 0.45 * sky_c * li.g * ao + far_ * fr;
 		if (night > 0.0) {
 			float r = fract(sin((rnd * 91.7 + float(tile)) * 12.9898) * 43758.5453);
-			gl += step(0.60, r) * night * mix(vec3(1.0, 0.62, 0.28), vec3(0.85, 0.92, 1.0), step(0.93, r)) * (0.30 + 0.5 * fract(r * 17.0)) * (0.6 + 0.4 * uv.y);
+			gl += step(0.60, r) * night * mix(vec3(0.86, 0.53, 0.24), vec3(0.30, 0.33, 0.35), step(0.93, r)) * (0.78 + 0.22 * sin((wp.x + wp.z) * 21.0)) * (0.30 + 0.5 * fract(r * 17.0)) * (0.6 + 0.4 * uv.y);
 		}
 		col = mix(col, gl, t.a);
 	}

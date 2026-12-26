@@ -19,7 +19,7 @@ void vertex() {
 	vec4 s = k < 4 ? CUSTOM0 : k < 8 ? CUSTOM1 : k < 12 ? CUSTOM2 : CUSTOM3;
 	int c = k - (k / 4) * 4;
 	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * INSTANCE_CUSTOM.z / to_sun.y;
-	sk = COLOR.r;
+	sk = 0.16 + 0.84 * COLOR.r;
 	up = VERTEX.y;
 	lit = INSTANCE_CUSTOM.w * clamp(1.15 - COLOR.a * 2.6, 0.0, 1.0);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -31,12 +31,12 @@ void vertex() {
 	float s2 = 0.5 * (textureLod(sun_map, (m + side) / area.zw, 1.0).r + textureLod(sun_map, (m - side) / area.zw, 1.0).r);
 	sun *= mix(1.0, s2, low);
 	float a = textureLod(amb_map, (wp.xz - area.xy) / area.zw, 2.0).r;
-	sk *= mix(1.0, min(a * a * 2.0 + 0.06, 1.0), low);
+	sk *= mix(1.0, min(a * a * 2.0 + 0.24, 1.0), low);
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
 void fragment() {
 	vec3 t = dec(texture(bark, vec2(UV.x, UV.y * 0.4)).rgb) * tint;
 	t = mix(t, vec3(0.62, 0.61, 0.57) * (0.75 + 0.5 * t.g), 1.0 - smoothstep(lime, lime + 0.04, up));
-	vec3 col = t * (sun_c * sun + sky_c * sk + lamp_c * lit);
+	vec3 col = t * (sun_c * (sun + 0.05) + sky_c * sk + lamp_c * lit);      // (0.05: what the sunny ground throws back)
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

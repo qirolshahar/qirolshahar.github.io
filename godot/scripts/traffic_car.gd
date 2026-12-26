@@ -47,6 +47,7 @@ var turning := false
 var permit := true
 var claimed := false
 var wait := 0.0
+var asked := 0.0             ## how long it had waited when it last looked for another way out
 var where := Vector3(0, -400, 0)   ## where the car is now (global_transform lags a physics step behind)
 var side := 0.0                ## metres it stands right of its lane (a bus at its stop)
 var side_v := 0.0
@@ -468,11 +469,14 @@ func tick(dt: float, light: String) -> bool:
 		to_stop = stop_distance()
 		var ok := permit and may_enter(light, to_stop, grip)
 		if ok:
-			wait = 0.0
+			# (leave given for a moment and taken back again must not send it to the end of the queue)
+			if speed > 2.0:
+				wait = 0.0
 			if light == "a" or to_stop <= speed * speed / (9.0 * grip) + 0.4:
 				# Commit from the dilemma zone: a new crossing request or a
 				# change of signal must not force a sudden stop at the bumper.
 				claimed = true
+				wait = 0.0
 		else:
 			stop_limit = maxf(0.0, to_stop)
 			wait = wait + dt if to_stop < 20.0 else 0.0

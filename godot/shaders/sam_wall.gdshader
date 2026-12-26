@@ -19,6 +19,7 @@ void fragment() {
 	vec3 li = vec3(texture(wall_light, UV2).rg, 0.0);
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, UV2).r;
 	li.gb *= li.gb * 2.0;
+	li.g = 0.08 + 0.92 * li.g;
 	vec3 base = dec(t.rgb) * COLOR.rgb;
 	float nl = max(dot(nw, to_sun), 0.0) / to_sun.y;
 	vec3 col = base * (sun_c * (li.r * nl) + sky_c * li.g + lamp_c * li.b);
@@ -32,7 +33,7 @@ void fragment() {
 		if (night > 0.0) {
 			vec2 c = floor(wp.xz * 0.31 + nw.zx * 3.1) + floor(wp.y * 0.31) * 7.3;
 			float r = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
-			gl += step(0.62, r) * night * mix(vec3(1.0, 0.62, 0.28), vec3(0.85, 0.92, 1.0), step(0.93, r)) * (0.25 + 0.5 * fract(r * 17.0));
+			gl += step(0.62, r) * night * mix(vec3(0.86, 0.53, 0.24), vec3(0.30, 0.33, 0.35), step(0.93, r)) * (0.78 + 0.22 * sin((wp.x + wp.z) * 21.0)) * (0.25 + 0.5 * fract(r * 17.0));
 		}
 		col = mix(col, gl, t.a);
 	}

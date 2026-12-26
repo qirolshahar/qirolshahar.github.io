@@ -42,6 +42,7 @@ void fragment() {
 	float sun = texture(sun_map, m).r;
 	vec2 a = texture(amb_map, m).rg;
 	a *= a * 2.0;
+	a.r = 0.13 + 0.87 * a.r;                          // what sunlit ground around throws under the crowns
 	vec3 look = CAMERA_POSITION_WORLD - wp;
 	float d = length(look);
 	look /= d;

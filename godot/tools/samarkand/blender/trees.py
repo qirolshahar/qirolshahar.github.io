@@ -41,7 +41,7 @@ def grow(seed,H,first,spread,kind,r0,levels,nl,ls,leafshape,mb,ml,up=.35,name='t
         if lev==0: rad[0]*=1.45; rad.insert(1,r*1.12); pts.insert(1,np.array(p)+np.array([0,0,.45]))
         tube(pts,rad,(14,9,6,4,3)[min(lev,4)])
         if lev>=levels: tips.extend(pts[1:]); return
-        k=(R.randint(6,8),R.randint(5,7),R.randint(4,6),R.randint(3,5))[min(lev,3)]; ph=R.uniform(0,6.28)
+        k=(R.randint(6,8) if kind!='pop' else 22,R.randint(5,7),R.randint(4,6),R.randint(3,5))[min(lev,3)]; ph=R.uniform(0,6.28)
         for i in range(k):
             f=(first+(1-first)*(i+.5)/k) if lev==0 else .22+.78*(i+.6)/k; f=min(.999,f); s=f*(len(pts)-1); a0=int(s); b=pts[a0]+(pts[min(a0+1,len(pts)-1)]-pts[a0])*(s-a0); ax=pts[min(a0+1,len(pts)-1)]-pts[max(a0-0,0)]; ax=ax/(np.linalg.norm(ax)+1e-9)
             ph+=2.4+R.uniform(-.4,.4); x=np.cross(ax,[.3,.8,.1]); x/=np.linalg.norm(x); y=np.cross(ax,x); an=math.radians(R.uniform(*spread[min(lev,len(spread)-1)])); dd=ax*math.cos(an)+(x*math.cos(ph)+y*math.sin(ph))*math.sin(an)
@@ -69,7 +69,10 @@ def grow(seed,H,first,spread,kind,r0,levels,nl,ls,leafshape,mb,ml,up=.35,name='t
         for az,e0,e1,l,k,f_,ns,lb in [(0,69,2,17.2,.66,.34,12,3.6),(R.choice((-1,1))*28,76,16,15.6,.56,.32,11,3.5),(R.choice((-1,1))*62,80,40,12.0,.46,.34,8,3.3)]+([(180,78,46,8.8,.38,.35,6,2.8)] if seed%2 else [(-150,80,58,9.5,.38,.35,6,2.8)]): bough(top-np.array([0,0,.10]),math.radians(az+R.uniform(-7,7)),e0+R.uniform(-3,3),e1+R.uniform(-4,5),l*H/20*R.uniform(.95,1.05),r0*k,f_,ns,lb)
     else: limb((0,0,0),(R.gauss(0,.03),R.gauss(0,.03),1),H*.62,r0,0)
     me=bpy.data.meshes.new(name+'_wood'); me.from_pydata([tuple(v) for v in V],[],F); uv=me.uv_layers.new(); li=np.empty(len(me.loops),np.int32); me.loops.foreach_get('vertex_index',li); uv.data.foreach_set('uv',np.array(U,np.float32)[li].ravel()); me.polygons.foreach_set('use_smooth',np.ones(len(me.polygons),bool)); me.materials.append(mb); w=bpy.data.objects.new(name+'_wood',me)
-    T=np.array(tips); T=T[T[:,2]>5.7] if arch else T; rs=np.random.default_rng(seed); i=rs.integers(0,len(T),nl); C=T[i]+rs.normal(0,.30 if kind!='pop' else .2,(nl,3)); cen=T.mean(0); hi=T[:,2].max(); out=C-(cen-[0,0,2]); out/=np.linalg.norm(out,axis=1)[:,None]
+    T=np.array(tips); T=T[T[:,2]>5.7] if arch else T; rs=np.random.default_rng(seed); i=rs.integers(0,len(T),nl); C=T[i]+rs.normal(0,.30 if kind!='pop' else .2,(nl,3)); 
+    if kind=='pop':      # a poplar is one close column of leaves from low down to its tip
+        zt=T[:,2].max()+.5; m=rs.random(nl)<.62; u=rs.beta(1.05,1.12,nl); z=2.3+u*(zt-2.3); wd=1.02*np.clip(u/.10,.35,1)**.7*np.clip(1-u,0,1)**.42*(1+.13*np.sin(z*1.9+1)+.10*np.sin(z*3.7)); a=rs.uniform(0,6.283,nl); q=wd*(1+.16*np.sin(3*a+z*.9))*np.sqrt(rs.uniform(.12,1,nl)); zz=np.arange(0,zt+1,.5); ax=np.array([T[np.abs(T[:,2]-v)<1.6][:,:2].mean(0) if (np.abs(T[:,2]-v)<1.6).any() else [np.nan]*2 for v in zz]); ok=~np.isnan(ax[:,0]); cx,cy=[np.convolve(np.pad(np.interp(zz,zz[ok],ax[ok,i])*np.clip(zz/4,0,1),3,'edge'),np.ones(7)/7,'valid') for i in(0,1)]; C[m]=np.stack([np.interp(z,zz,cx)+np.cos(a)*q,np.interp(z,zz,cy)+np.sin(a)*q,z],1)[m]
+    cen=T.mean(0); hi=T[:,2].max(); out=C-(cen-[0,0,2]); out/=np.linalg.norm(out,axis=1)[:,None]
     N=out*.55+np.array([0,0,.55])+rs.normal(0,.42,(nl,3)); N/=np.linalg.norm(N,axis=1)[:,None]; X=np.cross(N,rs.normal(0,1,(nl,3))); X/=np.linalg.norm(X,axis=1)[:,None]; Y=np.cross(N,X); s=ls*rs.uniform(.7,1.2,nl); k=len(leafshape); 
     P=C[:,None,:]+(X[:,None,:]*leafshape[None,:,0,None]+Y[:,None,:]*leafshape[None,:,1,None]-N[:,None,:]*(np.abs(leafshape[None,:,0,None])*.35))*s[:,None,None]; me2=bpy.data.meshes.new(name+'_leaf'); me2.vertices.add(nl*k); me2.vertices.foreach_set('co',P.astype(np.float32).ravel()); me2.loops.add(nl*k); me2.loops.foreach_set('vertex_index',np.arange(nl*k,dtype=np.int32)); me2.polygons.add(nl); me2.polygons.foreach_set('loop_start',np.arange(nl,dtype=np.int32)*k); me2.update(calc_edges=True)
     depth=np.clip(np.linalg.norm((C-cen)/np.maximum(np.ptp(T,axis=0)/2,1),axis=1),0,1.2)/1.2; sh=me2.attributes.new('shade','FLOAT','FACE'); sh.data.foreach_set('value',np.clip(.12+.5*depth+rs.normal(0,.13,nl),0,.95).astype(np.float32)); me2.materials.append(ml); l=bpy.data.objects.new(name+'_leaf',me2)
@@ -85,7 +88,7 @@ NT=[]
 for i in range(9): a_=math.radians(-78+i*19.5); l_=1.0-.25*abs(i-4)/4; n_=np.array([-math.cos(a_),math.sin(a_)])*.0085; d_=np.array([math.sin(a_),math.cos(a_)]); NT+=[d_*.10-n_*-1*0+n_*-1,d_*l_,d_*.10+n_]
 NT=np.array([p_ for i in range(9) for p_ in (NT[i*3],NT[i*3+1],NT[i*3+2])])
 for i,s in enumerate((6,15)): grow(s,(15,13)[i],.24,[(66,86),(38,62),(30,55)],'pine',(.24,.20)[i],3,64000,.185,NT,MB['dark'],ML['pine'],name=f'pine{i}',up=.62,narrow=.80)
-grow(9,19,.12,[(18,28),(15,30)],'pop',.2,3,24000,.14,OV,MB['dark'],ML['pop'],name='pop0',narrow=.32,up=1.4)
+grow(9,19,.12,[(18,28),(15,30)],'pop',.2,3,34000,.15,OV,MB['dark'],ML['pop'],name='pop0',narrow=.32,up=1.4)
 # juniper (archa): a dense cone of scaly sprays, one flat star of needles a spray
 ML['jun']=leafmat('leaf_jun',(.018,.045,.016),(.050,.095,.034)); rs=np.random.default_rng(4); nl=26000; hh=4.4; t=rs.beta(1.05,1.6,nl); z=.12+t*hh; rad=(1.02*(1-t)**.8+.05)*(1+.12*np.sin(z*5.1+3*rs.random(nl))); an=rs.uniform(0,6.283,nl); rr=rad*rs.uniform(.55,1,nl)**.5; C=np.stack([np.cos(an)*rr,np.sin(an)*rr,z],1)
 Y=np.stack([np.cos(an)*.55,np.sin(an)*.55,np.full(nl,.85)],1)+rs.normal(0,.28,(nl,3)); Y/=np.linalg.norm(Y,axis=1)[:,None]; X=np.cross(Y,rs.normal(0,1,(nl,3))); X/=np.linalg.norm(X,axis=1)[:,None]; sh_=np.array([(0,0),(.10,.22),(.20,.42),(.07,.50),(.13,.80),(0,1.0),(-.13,.80),(-.07,.50),(-.20,.42),(-.10,.22)]); s_=rs.uniform(.16,.30,nl); P=C[:,None]+(X[:,None]*sh_[None,:,0,None]+Y[:,None]*sh_[None,:,1,None])*s_[:,None,None]; k=len(sh_)

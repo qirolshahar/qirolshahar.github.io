@@ -66,6 +66,8 @@ func setup(is_light: bool) -> void:
 	# the usual ones come twice as often as the rest
 	_models = _car_scenes.keys()
 	_models.append_array(_models.filter(func(id): return id in Car.USUAL and id != "mercedes_sprinter_2006"))
+	if OS.get_environment("QS_VANS") == "1":          # (for the jam check: only wide ones, the worst case on narrow streets)
+		_models = _models.filter(func(id): return id in VAN_IDS)
 	for k in car_count:
 		_new_pooled_car()
 	if not _people.is_empty():
@@ -498,8 +500,10 @@ func _control(ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_w: PackedFl
 		if not _exit_clear(t, q, ob_p, ob_r, ob_w, ob_o):
 			# A prolonged stationary queue can choose another legal exit
 			# before it has committed. Do not drive through a blocked car.
-			if t.wait > 7.0:
-				t.wait = 3.0
+			if t.wait < t.asked:
+				t.asked = 0.0
+			if t.wait > t.asked + 7.0:
+				t.asked = t.wait
 				t.rethink()
 			continue
 		if not ask.has(q.cross):
@@ -591,9 +595,14 @@ func _own(key: int, t: TrafficCar) -> void:
 ## Never enter a crossing whose selected exit already has a queue spilling into it: at least a complete vehicle plus
 ## following space must fit beyond it.
 func _exit_clear(t: TrafficCar, q: TrafficCar.Turn, ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_w: PackedFloat32Array, ob_o: Array) -> bool:
+	return _exit_block(t, q, ob_p, ob_r, ob_w, ob_o) == -1
+
+
+## who is in the way there: the number of the obstacle, -2 somebody on the zebra, -1 nobody
+func _exit_block(t: TrafficCar, q: TrafficCar.Turn, ob_p: PackedVector3Array, ob_r: PackedFloat32Array, ob_w: PackedFloat32Array, ob_o: Array) -> int:
 	for z: Array in t.zebras:
 		if z[0] > q.d0 and z[0] < q.d1 + 12.0 and _on_zebra(t, z):
-			return false
+			return -2
 	var a := net.at(q.to, q.s1, net.edges[q.to].lanes[q.lane])
 	var w := net.way(q.to, q.s1 + 2.0)
 	var end := t.length + TrafficCar.FOLLOW_SPACE + 1.5
@@ -605,11 +614,13 @@ func _exit_clear(t: TrafficCar, q: TrafficCar.Turn, ob_p: PackedVector3Array, ob
 		var along := rx * w.x + rz * w.y
 		if along + ob_r[k] < 0.0 or along - ob_r[k] > end:
 			continue
-		if absf(rx * w.y - rz * w.x) < t.half_width + ob_w[k] + 0.15:
+		# (wide ones squeeze by each other on a narrow street, as in _free_road: or two vans waiting face to face at the
+		# lights would each take the other for a queue in its way, for ever)
+		if absf(rx * w.y - rz * w.x) < minf(t.half_width + ob_w[k] + 0.15, 2.05):
 			if ob_o[k] is TrafficCar and (ob_o[k] as TrafficCar).speed > 4.0 and along > 2.0:
 				continue                  # it is moving off
-			return false
-	return true
+			return k
+	return -1
 
 
 ## Do not step out in front of a physical vehicle occupying (or driving
@@ -719,6 +730,14 @@ func why(t: TrafficCar) -> String:
 	if q:
 		o += " | crossing %d %d>%d ctl=%s light=%s rank=%d stop in %.1f permit=%s claimed=%s wait=%.0f exit_clear=%s" % [q.cross, q.from, q.to, q.ctl, net.light_for(q.from, time), _rank(q),
 			t.stop_distance(), t.permit, t.claimed, t.wait, _exit_clear(t, q, _obs[0], _obs[1], _obs[2], _obs[3])]
+		var k := _exit_block(t, q, _obs[0], _obs[1], _obs[2], _obs[3])
+		if k >= 0:
+			var a := net.at(q.to, q.s1, net.edges[q.to].lanes[q.lane])
+			var w := net.way(q.to, q.s1 + 2.0)
+			var r := Vector2(_obs[0][k].x - a.x, _obs[0][k].z - a.y)
+			o += " exit held by %s at %s w=%.2f mine=%.2f side=%.2f along=%.1f" % [_obs[3][k].get_class() if _obs[3][k] is Object else str(_obs[3][k]), _obs[0][k].snappedf(0.1), _obs[2][k], t.half_width, absf(r.x * w.y - r.y * w.x), r.dot(w)]
+			if _obs[3][k] is TrafficCar:
+				o += " traffic street=%d facing=%.2f" % [(_obs[3][k] as TrafficCar).edge, Vector2((_obs[3][k] as TrafficCar).forward().x, (_obs[3][k] as TrafficCar).forward().z).dot(w)]
 		for c: TrafficCar in _owners.get(q.cross, []):
 			if c != t:
 				o += " owner %s %d>%d v=%.1f stood=%.0f" % [c.where.snappedf(0.1), c.turn().from if c.turn() else -1, c.turn().to if c.turn() else -1, c.speed, c.stuck]

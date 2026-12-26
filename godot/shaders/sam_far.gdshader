@@ -13,6 +13,8 @@ varying float mixv;
 varying vec3 leaf;
 varying vec3 light;                                                       // sun, sky, lamps for this tree
 varying float hy;
+varying float foot;                                                       // the sun that gets to the trunk under the crowns
+varying float up;                                                         // metres above the ground
 void vertex() {
 	// INSTANCE_CUSTOM: row, turn of the tree in radians, how much of the sun it gets, lamps
 	vec3 o = MODEL_MATRIX[3].xyz;
@@ -29,7 +31,10 @@ void vertex() {
 	b = mod(b + 16.0, 8.0);
 	float v = floor(b);
 	mixv = smoothstep(0.3, 0.7, b - v);
-	uv0 = vec2((v + UV.x) / 8.0, (INSTANCE_CUSTOM.x + UV.y) / rows);
+	float row = floor(INSTANCE_CUSTOM.x);
+	foot = clamp((INSTANCE_CUSTOM.x - row - 0.1) / 0.8, 0.0, 1.0);
+	up = (1.0 - UV.y) * big * s;
+	uv0 = vec2((v + UV.x) / 8.0, (row + UV.y) / rows);
 	uv1 = vec2((mod(v + 1.0, 8.0) + UV.x) / 8.0, uv0.y);
 	leaf = COLOR.rgb;
 	light = vec3(INSTANCE_CUSTOM.z, 1.0, INSTANCE_CUSTOM.w);
@@ -40,7 +45,11 @@ void vertex() {
 void fragment() {
 	vec4 t = mix(texture(views, uv0), texture(views, uv1), mixv);
 	if (t.a < 0.38) discard;
-	vec3 base = mix(vec3(0.30, 0.28, 0.23), leaf, t.b);
+	vec3 base = mix(mix(vec3(0.58, 0.57, 0.53), vec3(0.24, 0.215, 0.17), smoothstep(1.2, 1.7, up)), leaf, t.b);
+	// under the crowns the trunks stand in the shade of the whole row
+	float low = 1.0 - smoothstep(5.0, 10.0, up);
+	t.r *= mix(1.0, foot, low);
+	t.g *= mix(1.0, 0.35 + 0.65 * foot, low);
 	vec3 col = base * (sun_c * (t.r * light.x * 1.6) + sky_c * (t.g * 1.2) + lamp_c * (light.z * 0.4 * smoothstep(0.3, 1.0, hy)));
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

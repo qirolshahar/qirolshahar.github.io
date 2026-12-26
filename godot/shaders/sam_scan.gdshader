@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, shadows_disabled;
+render_mode unshaded, shadows_disabled, cull_disabled;   // (behind a wall the scan has no back of, its inner side shows rather than the sky)
 // The scanned monuments: Registan, Gur-e Amir, Bibi-Khanym, the statue. Their photographs under the city's light.
 // Registan's square (corners with red 0) is paved anew, with green 0 as well it is lawn (under trees the photographs saw no ground): the photograph caught people and the shade of its own hour there.
 #include "res://shaders/sam_air.gdshaderinc"
@@ -29,7 +29,7 @@ void fragment() {
 		li.g = max(li.g, 0.085);
 		// what the sunlit square throws back into the shaded fronts; at night floodlights stand before them
 		vec3 back = sun_c * vec3(0.105, 0.092, 0.070) * sqrt(li.g * 0.5);
-		col = base * (sun_c * (li.r * 1.111) + sky_c * li.g + back + lamp_c * li.b * flood);
+		col = base * (sun_c * (li.r * 1.111 * COLOR.b) + sky_c * li.g + back + lamp_c * li.b * flood);
 	}
 	if (square > 0.01) {
 		// along the square's own sides: small baked bricks between bands of pale stone
