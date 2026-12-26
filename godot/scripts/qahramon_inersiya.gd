@@ -1,0 +1,98 @@
+class_name QahramonInersiya
+extends SkeletonModifier3D
+## Overlapping action (v132): the parts of the hero's body do not move in lockstep with his feet. When he sets off,
+## pulls up, swerves or turns, the chest, the head, the arms and the forearms each follow with their own weight and
+## settle a moment later (small springs that swing past and come back), as a real body does. The player feeds it
+## the body's speed changes and turn rate each frame. Eight springs and nine bones turned: next to nothing.
+var amount := 1.0          ## the player lowers it while aiming, driving or in the air
+## each spring: [value, velocity, frequency Hz, damping ratio]
+var _s := {
+	"pitch": [0.0, 0.0, 1.5, 0.42],   # chest: forward on a stop, back on a start
+	"head": [0.0, 0.0, 1.05, 0.33],   # the head nods after the chest, later and looser
+	"arm": [0.0, 0.0, 1.25, 0.3],     # both arms swing on after a stop, hang back on a start
+	"fore": [0.0, 0.0, 1.8, 0.28],    # the forearms after the arms
+	"roll": [0.0, 0.0, 1.4, 0.45],    # the chest tips out of a swerve
+	"sway": [0.0, 0.0, 1.15, 0.3],    # the arms swing out of a swerve
+	"twist": [0.0, 0.0, 1.7, 0.5],    # the chest follows the hips round a turn a moment late
+	"nod": [0.0, 0.0, 2.2, 0.35],     # the head steadies against the chest
+}
+var _ax := {}
+var _b := {}
+var _yr_s := 0.0
+
+func setup(sk: Skeleton3D) -> bool:
+	_ax = QahramonAxes.of(sk)
+	if _ax.is_empty():
+		return false
+	for n in ["Spine1", "Spine2", "Neck", "Head", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm"]:
+		_b[n] = sk.find_bone(n)
+	return _b.Spine2 >= 0 and _b.Head >= 0
+
+
+func _spring(k: String, target: float, dt: float) -> void:
+	var s: Array = _s[k]
+	var w := TAU * float(s[2])
+	var z: float = s[3]
+	# two half steps keep it steady at a low frame rate
+	var h := dt * 0.5
+	for i in 2:
+		s[1] += (w * w * (target - s[0]) - 2.0 * z * w * s[1]) * h
+		s[0] += s[1] * h
+
+
+## a_fwd, a_side: the body's change of speed along and across its facing (m/s each second, left positive);
+## yaw_rate: how fast he turns (rad/s, left positive)
+func feed(dt: float, a_fwd: float, a_side: float, yaw_rate: float, speed: float) -> void:
+	dt = minf(dt, 0.05)
+	var k := amount
+	a_fwd = clampf(a_fwd, -14.0, 14.0) * k
+	a_side = clampf(a_side, -14.0, 14.0) * k
+	# a stop throws the chest on more than a start holds it back: setting off, he leans into the step (anticipation)
+	_spring("pitch", clampf(-a_fwd * (0.015 if a_fwd < 0.0 else 0.005), -0.06, 0.14), dt)
+	_spring("arm", clampf(-a_fwd * 0.03, -0.32, 0.38), dt)
+	_spring("fore", float(_s.arm[0]) * 0.7, dt)
+	_spring("head", clampf(-a_fwd * (0.008 if a_fwd < 0.0 else 0.003), -0.04, 0.09) - float(_s.pitch[0]) * 0.3, dt)
+	_spring("roll", clampf(a_side * 0.006, -0.08, 0.08), dt)
+	_spring("sway", clampf(-a_side * 0.02, -0.22, 0.22), dt)
+	# the chest's lag on a turn is how far the turn's rate is ahead of where the chest has got to
+	var e := Loco.ease_to(_yr_s, 0.0, clampf(yaw_rate, -8.0, 8.0), 0.11, dt)
+	_yr_s = e.x
+	_spring("twist", clampf((_yr_s - yaw_rate) * 0.055, -0.2, 0.2) * k, dt)
+	_spring("nod", -float(_s.twist[0]) * 0.6, dt)
+
+
+func _process_modification() -> void:
+	var sk := get_skeleton()
+	if sk == null or _ax.is_empty():
+		return
+	var up: Vector3 = _ax.up
+	var left: Vector3 = _ax.left
+	var fwd: Vector3 = _ax.fwd
+	var p: float = _s.pitch[0]
+	var r: float = _s.roll[0]
+	var t: float = _s.twist[0]
+	if absf(p) + absf(r) + absf(t) + absf(float(_s.arm[0])) + absf(float(_s.sway[0])) + absf(float(_s.head[0])) < 0.0005:
+		return
+	# chest: forward and back about the hips' left axis, tipped sideways, twisted round
+	for pair in [["Spine1", 0.4], ["Spine2", 0.6]]:
+		var i: int = _b[pair[0]]
+		if i >= 0:
+			var w: float = pair[1]
+			QahramonAxes.turn(sk, i, Quaternion(left, p * w) * Quaternion(fwd, r * w) * Quaternion(up, t * w))
+	# head: its own nod and the steadying against the chest's twist
+	var hd: float = _s.head[0]
+	var nd: float = _s.nod[0]
+	if _b.Neck >= 0:
+		QahramonAxes.turn(sk, _b.Neck, Quaternion(left, hd * 0.4) * Quaternion(up, nd * 0.4))
+	QahramonAxes.turn(sk, _b.Head, Quaternion(left, hd * 0.6) * Quaternion(up, nd * 0.6) * Quaternion(fwd, -r * 0.5))
+	# arms: forward on a stop (a turn about left with a negative angle brings a hanging arm forward), out of a swerve
+	var a: float = _s.arm[0]
+	var sw: float = _s.sway[0]
+	var fo: float = _s.fore[0]
+	for side in ["Left", "Right"]:
+		var ia: int = _b[side + "Arm"]
+		if ia >= 0:
+			QahramonAxes.turn(sk, ia, Quaternion(left, -a) * Quaternion(fwd, sw))
+		var iff: int = _b[side + "ForeArm"]
+		if iff >= 0:
+			QahramonAxes.turn(sk, iff, Quaternion(left, -fo * 0.6))

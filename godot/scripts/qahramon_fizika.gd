@@ -14,7 +14,7 @@ const SETS := [
 	["Qorin", "Qorin_uch", 5.0, 0.6, 0.0],
 ]
 
-## returns {qol, jonli, nafas, sim} (any may be missing) so the player can tune them by speed
+## returns {qol, jonli, nafas, inersiya, sim} (any may be missing) so the player can tune them by speed
 static func add(skel: Skeleton3D) -> Dictionary:
 	var out := {}
 	if skel.find_bone("Zanjir_1") < 0:
@@ -24,7 +24,7 @@ static func add(skel: Skeleton3D) -> Dictionary:
 	skel.add_child(tw)
 	if not tw.setup(skel):
 		tw.queue_free()
-	for pair in [["qol", QahramonQol], ["jonli", QahramonJonli], ["nafas", QahramonNafas]]:
+	for pair in [["qol", QahramonQol], ["jonli", QahramonJonli], ["nafas", QahramonNafas], ["inersiya", QahramonInersiya]]:
 		var m: SkeletonModifier3D = pair[1].new()
 		m.name = "Qahramon_" + pair[0]
 		skel.add_child(m)

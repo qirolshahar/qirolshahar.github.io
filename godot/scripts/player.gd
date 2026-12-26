@@ -26,6 +26,9 @@ var _still_for := 0.0
 const GestureLayer = preload("res://scripts/gesture_layer.gd")
 var _posture:GestureLayer
 var look := "qahramon"          ## which person model the player wears (the clothes shop changes it); v130: the hero from the photographs
+var _hv_last := Vector3.ZERO
+var _acc_s := Vector3.ZERO
+var _yr_phys := 0.0
 var body := {}                 ## the hero model's own layers (QahramonFizika): arms, small step differences, breathing
 var _model_y := 0.0
 var _drop_on := false
@@ -301,6 +304,10 @@ func _physics_process(dt: float) -> void:
 	if absf(lift) < 0.0005:
 		lift = 0.0
 	_stair_t = maxf(_stair_t - dt, 0.0)
+	# v132: the body's change of speed per physics tick, eased, for the overlapping action of the upper body
+	var hv_now := Vector3(velocity.x, 0.0, velocity.z)
+	_acc_s = _acc_s.lerp((hv_now - _hv_last) / maxf(dt, 0.001), 1.0 - exp(-16.0 * dt))
+	_hv_last = hv_now
 	if feet:
 		if is_on_floor():
 			feet.probe(get_world_3d().direct_space_state, [get_rid()], collision_mask, global_position.y)
@@ -330,6 +337,7 @@ func _physics_process(dt: float) -> void:
 	# lean into a turn the faster it is run, as people do
 	var yr := wrapf(yaw - _prev_yaw, -PI, PI) / maxf(dt, 0.001)
 	_prev_yaw = yaw
+	_yr_phys = yr
 	var lean_to := clampf(-yr * hv.length() * 0.022, -0.17, 0.17) if is_on_floor() else 0.0
 	_lean = lerpf(_lean, lean_to, 1.0 - exp(-6.0 * dt))
 	# lean forward when setting off and up a flight, back a little when pulling up; a braking step after a run
@@ -424,6 +432,13 @@ func _process(dt: float) -> void:
 			if body.has("nafas"): body.nafas.rate = lerpf(0.28, 0.6, smoothstep(0.5, 4.0, hv.length()))
 			if body.has("qol"):
 				body.qol.abduct_deg = move_toward(body.qol.abduct_deg, 2.0 if hold or aim_lock else 7.0, dt * 30.0)
+			if body.has("inersiya"):
+				# overlapping action (v132): the body's change of speed and its turn, in its own frame
+				var fa := Vector3(sin(yaw), 0.0, cos(yaw))
+				var la := Vector3(cos(yaw), 0.0, -sin(yaw))
+				var on := is_on_floor() and not hold and not aim_lock and loco.jump == 0
+				body.inersiya.amount = move_toward(body.inersiya.amount, 1.0 if on else 0.0, dt * 4.0)
+				body.inersiya.feed(dt, _acc_s.dot(fa), _acc_s.dot(la), _yr_phys, hv.length())
 		if _posture:
 			var enabled:=not aim_lock and not hold and is_on_floor() and loco.jump==0
 			_posture.tick(dt,hv.length(),yaw,_gaze,1.0 if enabled else 0.0)
