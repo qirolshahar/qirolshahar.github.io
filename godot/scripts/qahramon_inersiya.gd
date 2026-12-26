@@ -5,7 +5,8 @@ extends SkeletonModifier3D
 ## settle a moment later (small springs that swing past and come back), as a real body does. The player feeds it
 ## the body's speed changes and turn rate each frame. Eight springs and nine bones turned: next to nothing.
 var amount := 1.0          ## the player lowers it while aiming, driving or in the air
-var amount_steady := 1.0   ## the steady head and trailing hands; the player lowers it while seated or held
+var amount_steady := 1.0
+var shift := 0.0           ## v135: standing, which foot carries the weight (-1 right .. 1 left); the chest leans back over it   ## the steady head and trailing hands; the player lowers it while seated or held
 ## each spring: [value, velocity, frequency Hz, damping ratio]
 var _s := {
 	"pitch": [0.0, 0.0, 1.5, 0.42],   # chest: forward on a stop, back on a start
@@ -23,7 +24,7 @@ var _yr_s := 0.0
 ## v134: the head keeps the eyes steady and the hands trail the forearms. Each keeps a slowly following copy of
 ## its own turn (in the body's frame) and is turned part of the way back to it, so the quick shakes of the step
 ## are taken out while every real move still comes through, a moment late.
-const STEADY := [["Head", 0.5, 7.0], ["Neck", 0.2, 9.0], ["LeftHand", 0.55, 9.0], ["RightHand", 0.55, 9.0]]
+const STEADY := [["Head", 0.5, 7.0], ["Neck", 0.2, 9.0], ["LeftHand", 0.65, 7.5], ["RightHand", 0.65, 7.5]]
 var _st: Array = []      # [bone, amount, rate, smoothed rotation, has]
 
 func setup(sk: Skeleton3D) -> bool:
@@ -81,6 +82,7 @@ func _process_modification() -> void:
 	var p: float = _s.pitch[0]
 	var r: float = _s.roll[0]
 	var t: float = _s.twist[0]
+	r += shift * 0.035
 	if absf(p) + absf(r) + absf(t) + absf(float(_s.arm[0])) + absf(float(_s.sway[0])) + absf(float(_s.head[0])) < 0.0005:
 		_steady(sk)
 		return

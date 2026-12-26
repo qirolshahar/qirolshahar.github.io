@@ -381,6 +381,12 @@ func _physics_process(dt: float) -> void:
 
 var _pitch := 0.0
 var _pitch_v := 0.0
+var _puff := 0.0
+var _shift := 0.0
+var _shift_w := 0.0
+var _shift_t := 0.0
+var _shift_ax := {}
+var _shift_sk: Skeleton3D
 var _yaw_acc := 0.0
 var _lean_v := 0.0
 var _stop_armed := false
@@ -445,6 +451,7 @@ func _process(dt: float) -> void:
 			_still_for=_still_for+dt if ground and hv.length()<0.12 and want.length()<0.1 else 0.0
 			mm.tick(dt, yaw, hv, want, hv.length(), ground and not face_lock and absf(loco.side.x)<0.12 and _still_for<0.36 and maxf(hv.length(),want.length())<2.3)
 			_mm_on = mm.w
+		_weight_shift(dt, hv.length(), ground)
 		if feet:
 			feet.weight = 1.0 if ground else 0.0
 			feet.tick(dt, global_position.y,hv.length())
@@ -452,10 +459,16 @@ func _process(dt: float) -> void:
 		if not body.is_empty():
 			var spd_k := smoothstep(0.1, 1.4, hv.length()) + 0.25 * smoothstep(2.5, 4.0, hv.length())
 			if body.has("jonli"): body.jonli.intensity = 0.5 + 0.5 * spd_k
-			if body.has("nafas"): body.nafas.rate = lerpf(0.28, 0.6, smoothstep(0.5, 4.0, hv.length()))
+			# v135: running leaves him out of breath for a while: quicker, deeper breaths that slowly calm down
+			var hard := smoothstep(3.0, 5.5, hv.length())
+			_puff = clampf(_puff + dt * hard / 6.0, 0.0, 1.0) if hard > 0.2 else _puff * exp(-dt / 9.0)
+			if body.has("nafas"):
+				body.nafas.rate = lerpf(0.28, 0.6, smoothstep(0.5, 4.0, hv.length())) + 0.32 * _puff * (1.0 - hard)
+				body.nafas.amount_deg = 0.9 + 1.7 * _puff * (1.0 - 0.6 * hard)
 			if body.has("qol"):
 				body.qol.abduct_deg = move_toward(body.qol.abduct_deg, 2.0 if hold or aim_lock else 7.0, dt * 30.0)
 			if body.has("inersiya"):
+				body.inersiya.shift = _shift
 				# overlapping action (v132): the body's change of speed and its turn, in its own frame
 				var fa := Vector3(sin(yaw), 0.0, cos(yaw))
 				var la := Vector3(cos(yaw), 0.0, -sin(yaw))
@@ -469,3 +482,31 @@ func _process(dt: float) -> void:
 	elif mm:
 		mm.interval = 0.1
 		mm.tick(dt, yaw, hv, want, hv.length(), true)
+
+
+## v135: standing still, the weight moves slowly from one foot to the other and back, as people stand; the hips
+## slide over the carrying foot before the planted feet are held, so the knees take it and the feet stay put
+func _weight_shift(dt: float, spd: float, ground: bool) -> void:
+	if not skel or not body.has("inersiya"):
+		return
+	var idle := 1.0 - smoothstep(0.05, 0.5, spd)
+	var on := ground and not aim_lock and not auto and not face_lock and idle > 0.0 and loco.side.length() < 0.1
+	_shift_w = move_toward(_shift_w, idle if on else 0.0, dt * 1.2)
+	_shift_t += dt
+	var target := sin(_shift_t * 0.85) * 0.8 + sin(_shift_t * 0.31 + 1.3) * 0.35
+	_shift = lerpf(_shift, clampf(target, -1.0, 1.0) * _shift_w, 1.0 - exp(-3.0 * dt))
+	if absf(_shift) < 0.002:
+		return
+	if _shift_ax.is_empty() or _shift_sk != skel:
+		_shift_ax = QahramonAxes.of(skel)
+		_shift_sk = skel
+	var hb := skel.find_bone("Hips")
+	var ax := _shift_ax
+	if hb < 0 or ax.is_empty():
+		return
+	var sc := maxf(skel.global_transform.basis.get_scale().x, 0.0001)
+	var v: Vector3 = ax.left * (0.045 * _shift / sc)
+	var par := skel.get_bone_parent(hb)
+	if par >= 0:
+		v = skel.get_bone_global_pose(par).basis.inverse() * v
+	skel.set_bone_pose_position(hb, skel.get_bone_pose_position(hb) + v)
