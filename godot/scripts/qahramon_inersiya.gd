@@ -5,6 +5,7 @@ extends SkeletonModifier3D
 ## settle a moment later (small springs that swing past and come back), as a real body does. The player feeds it
 ## the body's speed changes and turn rate each frame. Eight springs and nine bones turned: next to nothing.
 var amount := 1.0          ## the player lowers it while aiming, driving or in the air
+var amount_steady := 1.0   ## the steady head and trailing hands; the player lowers it while seated or held
 ## each spring: [value, velocity, frequency Hz, damping ratio]
 var _s := {
 	"pitch": [0.0, 0.0, 1.5, 0.42],   # chest: forward on a stop, back on a start
@@ -19,6 +20,11 @@ var _s := {
 var _ax := {}
 var _b := {}
 var _yr_s := 0.0
+## v134: the head keeps the eyes steady and the hands trail the forearms. Each keeps a slowly following copy of
+## its own turn (in the body's frame) and is turned part of the way back to it, so the quick shakes of the step
+## are taken out while every real move still comes through, a moment late.
+const STEADY := [["Head", 0.5, 7.0], ["Neck", 0.2, 9.0], ["LeftHand", 0.55, 9.0], ["RightHand", 0.55, 9.0]]
+var _st: Array = []      # [bone, amount, rate, smoothed rotation, has]
 
 func setup(sk: Skeleton3D) -> bool:
 	_ax = QahramonAxes.of(sk)
@@ -26,6 +32,10 @@ func setup(sk: Skeleton3D) -> bool:
 		return false
 	for n in ["Spine1", "Spine2", "Neck", "Head", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm"]:
 		_b[n] = sk.find_bone(n)
+	for d in STEADY:
+		var i := sk.find_bone(d[0])
+		if i >= 0:
+			_st.append([i, d[1], d[2], Quaternion.IDENTITY, false])
 	return _b.Spine2 >= 0 and _b.Head >= 0
 
 
@@ -48,8 +58,8 @@ func feed(dt: float, a_fwd: float, a_side: float, yaw_rate: float, speed: float)
 	a_fwd = clampf(a_fwd, -14.0, 14.0) * k
 	a_side = clampf(a_side, -14.0, 14.0) * k
 	# a stop throws the chest on more than a start holds it back: setting off, he leans into the step (anticipation)
-	_spring("pitch", clampf(-a_fwd * (0.015 if a_fwd < 0.0 else 0.005), -0.06, 0.14), dt)
-	_spring("arm", clampf(-a_fwd * 0.03, -0.32, 0.38), dt)
+	_spring("pitch", clampf(-a_fwd * (0.019 if a_fwd < 0.0 else 0.006), -0.07, 0.17), dt)
+	_spring("arm", clampf(-a_fwd * 0.036, -0.36, 0.45), dt)
 	_spring("fore", float(_s.arm[0]) * 0.7, dt)
 	_spring("head", clampf(-a_fwd * (0.008 if a_fwd < 0.0 else 0.003), -0.04, 0.09) - float(_s.pitch[0]) * 0.3, dt)
 	_spring("roll", clampf(a_side * 0.006, -0.08, 0.08), dt)
@@ -72,6 +82,7 @@ func _process_modification() -> void:
 	var r: float = _s.roll[0]
 	var t: float = _s.twist[0]
 	if absf(p) + absf(r) + absf(t) + absf(float(_s.arm[0])) + absf(float(_s.sway[0])) + absf(float(_s.head[0])) < 0.0005:
+		_steady(sk)
 		return
 	# chest: forward and back about the hips' left axis, tipped sideways, twisted round
 	for pair in [["Spine1", 0.4], ["Spine2", 0.6]]:
@@ -96,3 +107,20 @@ func _process_modification() -> void:
 		var iff: int = _b[side + "ForeArm"]
 		if iff >= 0:
 			QahramonAxes.turn(sk, iff, Quaternion(left, -fo * 0.6))
+	_steady(sk)
+
+
+func _steady(sk: Skeleton3D) -> void:
+	var dt := minf(get_process_delta_time(), 0.05)
+	for d in _st:
+		var i: int = d[0]
+		var g := sk.get_bone_global_pose(i).basis.get_rotation_quaternion()
+		if not d[4] or g.angle_to(d[3]) > 1.0:
+			d[3] = g
+			d[4] = true
+			continue
+		var sm: Quaternion = (d[3] as Quaternion).slerp(g, 1.0 - exp(-float(d[2]) * dt)).normalized()
+		d[3] = sm
+		var k: float = d[1] * amount_steady
+		if k > 0.001:
+			QahramonAxes.turn(sk, i, (g.slerp(sm, k) * g.inverse()).normalized())

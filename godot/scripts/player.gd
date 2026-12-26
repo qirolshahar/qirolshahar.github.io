@@ -214,6 +214,9 @@ func _physics_process(dt: float) -> void:
 		want = Vector3.ZERO
 		model.rotation = Vector3(0.0,yaw,0.0)
 		_pitch = 0.0
+		_pitch_v = 0.0
+		_lean = 0.0
+		_lean_v = 0.0
 		_yaw_rate=0.0
 		_prev_yaw=yaw
 		_gaze=0.0
@@ -327,26 +330,43 @@ func _physics_process(dt: float) -> void:
 		# turning right round from a standstill is a pivot of a step or two (about half a second), not a spin
 		var cap_rate:=lerpf(7.0,5.9,smoothstep(1.3,5.8,hv.length()))
 		var rate:=clampf(gap*10.0,-cap_rate,cap_rate)
-		_yaw_rate=move_toward(_yaw_rate,rate,dt*48.0)
+		# v134: the turn's rate eases in and out on a spring instead of ramping at a fixed rate (no corners)
+		# (speeding up the turn eases in; slowing it down follows the shrinking gap, which already eases out)
+		if rate*_yaw_rate>=0.0 and absf(rate)>absf(_yaw_rate):
+			var ey:=Loco.ease_to(_yaw_rate,_yaw_acc,rate,0.05,dt)
+			_yaw_rate=ey.x
+			_yaw_acc=ey.y
+		else:
+			_yaw_rate=move_toward(_yaw_rate,rate,dt*48.0)
+			_yaw_acc=0.0
 		var delta:=_yaw_rate*dt
 		if delta*gap>0.0 and absf(delta)>=absf(gap):
 			delta=gap
 			_yaw_rate=0.0
+			_yaw_acc=0.0
 		yaw=wrapf(yaw+delta,-PI,PI)
-	if not moving or aim_lock or (auto and face_lock):_yaw_rate=0.0
+	if not moving or aim_lock or (auto and face_lock):
+		_yaw_rate=0.0
+		_yaw_acc=0.0
 	# lean into a turn the faster it is run, as people do
 	var yr := wrapf(yaw - _prev_yaw, -PI, PI) / maxf(dt, 0.001)
 	_prev_yaw = yaw
 	_yr_phys = yr
 	var lean_to := clampf(-yr * hv.length() * 0.022, -0.17, 0.17) if is_on_floor() else 0.0
-	_lean = lerpf(_lean, lean_to, 1.0 - exp(-6.0 * dt))
+	# v134: the lean and the pitch ease in and out (no kink when they start)
+	var el := Loco.ease_to(_lean, _lean_v, lean_to, 0.13, dt)
+	_lean = el.x
+	_lean_v = el.y
 	# lean forward when setting off and up a flight, back a little when pulling up; a braking step after a run
 	var face := Vector3(sin(yaw), 0.0, cos(yaw))
 	var a_fwd := (hv - hv0).dot(face) / maxf(dt, 0.001)
 	var pitch_to := clampf(a_fwd * 0.012 * (1.0 - 0.7 * _mm_on), -0.12, 0.09) + 0.07 * maxf(up_k, 0.0) if is_on_floor() and not aim_lock else 0.0
-	_pitch = lerpf(_pitch, pitch_to, 1.0 - exp(-7.0 * dt))
-	if absf(_pitch) < 0.003:
+	var ep := Loco.ease_to(_pitch, _pitch_v, pitch_to, 0.12, dt)
+	_pitch = ep.x
+	_pitch_v = ep.y
+	if absf(_pitch) < 0.003 and absf(_pitch_v) < 0.01 and pitch_to == 0.0:
 		_pitch = 0.0
+		_pitch_v = 0.0
 	var spd := hv.length()
 	if spd > 4.2:
 		_stop_armed = true
@@ -360,6 +380,9 @@ func _physics_process(dt: float) -> void:
 
 
 var _pitch := 0.0
+var _pitch_v := 0.0
+var _yaw_acc := 0.0
+var _lean_v := 0.0
 var _stop_armed := false
 
 
@@ -438,6 +461,7 @@ func _process(dt: float) -> void:
 				var la := Vector3(cos(yaw), 0.0, -sin(yaw))
 				var on := is_on_floor() and not hold and not aim_lock and loco.jump == 0
 				body.inersiya.amount = move_toward(body.inersiya.amount, 1.0 if on else 0.0, dt * 4.0)
+				body.inersiya.amount_steady = move_toward(body.inersiya.amount_steady, 0.0 if hold else 1.0, dt * 4.0)
 				body.inersiya.feed(dt, _acc_s.dot(fa), _acc_s.dot(la), _yr_phys, hv.length())
 		if _posture:
 			var enabled:=not aim_lock and not hold and is_on_floor() and loco.jump==0
