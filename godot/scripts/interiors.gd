@@ -2117,7 +2117,7 @@ func add_eatery(kind: String, at: Transform3D) -> void:
 
 ## the clothes shop's outfits: person model, name, price. Each is worn by a still figure on a stand.
 const OUTFITS := [["rb_m02", "Sport uslubi", 300], ["rb_m03", "Kundalik", 400], ["rb_m07", "Ko'cha uslubi", 600],
-	["rb_m14", "Klassik", 900], ["rb_m15", "Oq yozgi", 500], ["rb_m17", "Biznes", 1200], ["rb_m10", "Boshlang'ich", 0]]
+	["rb_m14", "Klassik", 900], ["rb_m15", "Oq yozgi", 500], ["rb_m17", "Biznes", 1200], ["qahramon", "Boshlang'ich", 0]]
 
 
 ## a clothes shop: seven outfits on stands along the walls, racks of shirts, a mirror and a till. E next to an

@@ -25,7 +25,10 @@ var _gaze := 0.0
 var _still_for := 0.0
 const GestureLayer = preload("res://scripts/gesture_layer.gd")
 var _posture:GestureLayer
-var look := "rb_m10"            ## which person model the player wears (the clothes shop changes it)
+var look := "qahramon"          ## which person model the player wears (the clothes shop changes it); v130: the hero from the photographs
+var body := {}                 ## the hero model's own layers (QahramonFizika): arms, small step differences, breathing
+var _model_y := 0.0
+var _drop_on := false
 var yaw := 0.0
 var cam_yaw := 0.0
 var want := Vector3.ZERO
@@ -54,7 +57,13 @@ var hold := false:        ## placed by the game (climbing into a seat): no walki
 		_stop_armed=false
 		if loco:loco.stop_motion()
 		if mm:mm.w=0.0
-		if feet:feet.reset()
+		if feet:
+			feet.reset()
+			feet.hip_drop=0.0
+			feet.applied_drop=0.0
+		if _drop_on and model:
+			model.position.y=_model_y
+			_drop_on=false
 var _layer := 1
 var _mask := 1
 
@@ -99,6 +108,7 @@ func swap_model(name: String) -> Node3D:
 	feet = FootLock.new(skel) if skel and (mm or Loco.rb) else null
 	loco = Loco.Player.new(skel, true) if skel and Loco.ready else null
 	_posture=GestureLayer.new(skel) if skel and loco else null
+	body = QahramonFizika.add(skel) if skel else {}
 	look = name
 	return old
 
@@ -107,6 +117,7 @@ func swap_model(name: String) -> Node3D:
 func _fit_model() -> void:
 	if skel:
 		fit_rig(model, skel, self)
+	_model_y = model.position.y
 
 
 # Keep the original photographs, alpha cutouts and bone weights. Share one
@@ -273,6 +284,15 @@ func _physics_process(dt: float) -> void:
 		velocity.y -= GRAVITY * dt
 	move_and_slide()
 	_step_up(dt)
+	if feet:
+		if is_on_floor():
+			feet.probe(get_world_3d().direct_space_state, [get_rid()], collision_mask, global_position.y)
+		feet.applied_drop = feet.hip_drop if is_on_floor() and feet.weight > 0.5 else move_toward(feet.applied_drop, 0.0, dt * 0.8)
+		# lower the body to the lower foot on a flight or slope; only while one asks for it, so the seat's own
+		# posture keeps the model on flat floors
+		if absf(feet.applied_drop) > 0.0005 or _drop_on:
+			model.position.y = _model_y + feet.applied_drop
+			_drop_on = absf(feet.applied_drop) > 0.0005
 	# turn towards travel in an arc rather than snapping; when aiming, towards the crosshair
 	if auto and (want.length() < 0.3 or face_lock):
 		yaw = lerp_angle(yaw, auto_face, 1.0 - exp(-9.0 * dt))
@@ -374,6 +394,13 @@ func _process(dt: float) -> void:
 		if feet:
 			feet.weight = 1.0 if ground else 0.0
 			feet.tick(dt, global_position.y,hv.length())
+			feet.terrain(dt)
+		if not body.is_empty():
+			var spd_k := smoothstep(0.1, 1.4, hv.length()) + 0.25 * smoothstep(2.5, 4.0, hv.length())
+			if body.has("jonli"): body.jonli.intensity = 0.5 + 0.5 * spd_k
+			if body.has("nafas"): body.nafas.rate = lerpf(0.28, 0.6, smoothstep(0.5, 4.0, hv.length()))
+			if body.has("qol"):
+				body.qol.abduct_deg = move_toward(body.qol.abduct_deg, 2.0 if hold or aim_lock else 7.0, dt * 30.0)
 		if _posture:
 			var enabled:=not aim_lock and not hold and is_on_floor() and loco.jump==0
 			_posture.tick(dt,hv.length(),yaw,_gaze,1.0 if enabled else 0.0)

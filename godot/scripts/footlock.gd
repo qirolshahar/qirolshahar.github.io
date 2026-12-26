@@ -31,6 +31,47 @@ func _init(s: Skeleton3D, actorcore := false) -> void:
 			legs.append(l)
 
 
+## v130 stairs and slopes: each foot finds the floor under its own heel and toe (probe, from the physics step), the
+## body sinks to the lower foot and the higher foot is lifted onto its step (terrain, after tick), so on a flight or
+## a slope neither foot floats nor sinks into the ground. On flat ground both offsets are nil and nothing changes.
+const TERRAIN_MAX := 0.32
+var hip_drop := 0.0       ## how far the body is lowered now (m, <= 0); the caller moves the model by it
+var applied_drop := 0.0   ## what the caller actually applied this frame
+
+
+func probe(space: PhysicsDirectSpaceState3D, exclude: Array[RID], mask: int, ground_y: float) -> void:
+	if space == null:
+		return
+	var xf := skel.global_transform
+	for l in legs:
+		var best := -INF
+		for b in [l.foot, l.toe]:
+			var p: Vector3 = xf * skel.get_bone_global_pose(b).origin
+			var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, ground_y + 0.5, p.z), Vector3(p.x, ground_y - 0.5, p.z), mask, exclude)
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty() and (hit.normal as Vector3).y > 0.6:
+				best = maxf(best, (hit.position as Vector3).y)
+		l.floor_off = clampf(best - ground_y, -TERRAIN_MAX, TERRAIN_MAX) if best > -INF else 0.0
+
+
+func terrain(dt: float) -> void:
+	if legs.size() != 2:
+		return
+	var offs := []
+	for l in legs:
+		l.goff = lerpf(float(l.get("goff", 0.0)), float(l.get("floor_off", 0.0)) * weight, 1.0 - exp(-14.0 * dt))
+		offs.append(l.goff)
+	# the body goes down only part of the way (a person bends the knees of the higher leg), at most 16 cm
+	hip_drop = lerpf(hip_drop, clampf(minf(minf(offs[0], offs[1]), 0.0) * 0.7, -0.16, 0.0), 1.0 - exp(-10.0 * dt))
+	var xf := skel.global_transform
+	for l in legs:
+		var raise: float = float(l.goff) - applied_drop
+		if absf(raise) < 0.004:
+			continue
+		var foot_g := xf * skel.get_bone_global_pose(l.foot).origin
+		_reach(l, xf.affine_inverse() * (foot_g + Vector3.UP * raise))
+
+
 func reset() -> void:
 	for l in legs:
 		l.w = 0.0

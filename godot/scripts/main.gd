@@ -666,7 +666,7 @@ func _save_test() -> void:
 	money = 77
 	engine_level = 0
 	owned_model = ""
-	var old_model := hero.swap_model("rb_m10")
+	var old_model := hero.swap_model("qahramon")
 	if old_model:
 		arsenal.rebind(hero.skel)
 		if fists:
@@ -5364,7 +5364,7 @@ func _dress_test() -> void:
 			" look=", hero.look, " paid=", 5000 - money, " anim=", hero.loco != null or hero.mm != null, " gun_socket=", gun_ok)
 		arsenal.cycle(-1)
 		money = m0
-		set_look("rb_m10")
+		set_look("qahramon")
 
 
 ## a meal in each cafe and restaurant: stand at the counter, press E, health comes back for the price of the food

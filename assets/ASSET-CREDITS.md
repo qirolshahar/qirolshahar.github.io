@@ -8,6 +8,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - Files: `assets/people/rb_*.glb` — Male_Adult_02, 03, 05, 07, 10, 14, 15, 17, Female_Adult_02, 05, 06, 07, 09, 11 the police officers Security_Male_01 (`rb_p02`, shirt recoloured light blue) and Police_Male_03 (`rb_p03`), the GAI officer (`rb_g1`, Police_Male_03 with a lime reflective vest painted on), and the special unit Police_Male_02 (`rb_s1`) and Police_Female_01 (`rb_s2`).
 - Changes for the game: converted from FBX to GLB, textures resized to 1024 px WebP, the facial blendshapes trimmed to 22 (visemes and ARKit-style expressions), bones renamed to the game rig, and the Ara 3D Gen motion clips listed below retargeted onto the Rocketbox skeleton.
 - Microsoft does not endorse this game.
+- The hero (`assets/people/qahramon.glb`, v130): the Rocketbox Male_Adult_16 mesh and skeleton (MIT), reshaped by us in Blender to the owner's own photographs of the character, with textures painted from those photographs, chest and belly spring bones and a chain and watch made by us.
 
 ## Motion clips — Ara 3D Gen
 
