@@ -2344,7 +2344,7 @@ func _process(dt: float) -> void:
 		elif not _exit.is_empty():
 			boarding = _exit.car
 		var hp0 := hero.global_position if boarding else hero.get_global_transform_interpolated().origin
-		var pivot := hp0 + Vector3(0, lerpf(1.55, 1.62, ak), 0)
+		var pivot := hp0 + Vector3(0, lerpf(1.55, 1.62, ak) + (0.0 if boarding else hero.lift), 0)
 		var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		var want := pivot + dir * lerpf(2.25 if photo_lens==2 else cam_dist, 1.7, ak) + Basis(Vector3.UP, cam_yaw) * Vector3(lerpf(0.45, 0.62, ak), 0, 0)
 		# keep the camera out of walls: a ball swept out from the head finds how far it can go (a thin ray slips past

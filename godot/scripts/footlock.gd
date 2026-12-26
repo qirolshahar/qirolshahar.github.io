@@ -34,7 +34,10 @@ func _init(s: Skeleton3D, actorcore := false) -> void:
 ## v130 stairs and slopes: each foot finds the floor under its own heel and toe (probe, from the physics step), the
 ## body sinks to the lower foot and the higher foot is lifted onto its step (terrain, after tick), so on a flight or
 ## a slope neither foot floats nor sinks into the ground. On flat ground both offsets are nil and nothing changes.
-const TERRAIN_MAX := 0.32
+## v131: smooth on a flight. A planted foot keeps the floor it came down on (no flicker as a toe crosses a step's
+## edge), the floor is kept in world height so the body's jump onto the next step cannot move a standing foot, and
+## the body's height eases rather than following every step.
+const TERRAIN_MAX := 0.34
 var hip_drop := 0.0       ## how far the body is lowered now (m, <= 0); the caller moves the model by it
 var applied_drop := 0.0   ## what the caller actually applied this frame
 
@@ -44,6 +47,8 @@ func probe(space: PhysicsDirectSpaceState3D, exclude: Array[RID], mask: int, gro
 		return
 	var xf := skel.global_transform
 	for l in legs:
+		if l.on and l.has("floor_y"):
+			continue      # standing on it: the step it came down on stays its floor
 		var best := -INF
 		for b in [l.foot, l.toe]:
 			var p: Vector3 = xf * skel.get_bone_global_pose(b).origin
@@ -51,18 +56,21 @@ func probe(space: PhysicsDirectSpaceState3D, exclude: Array[RID], mask: int, gro
 			var hit := space.intersect_ray(q)
 			if not hit.is_empty() and (hit.normal as Vector3).y > 0.6:
 				best = maxf(best, (hit.position as Vector3).y)
-		l.floor_off = clampf(best - ground_y, -TERRAIN_MAX, TERRAIN_MAX) if best > -INF else 0.0
+		var fy := clampf(best if best > -INF else ground_y, ground_y - TERRAIN_MAX, ground_y + TERRAIN_MAX)
+		l.floor_y = lerpf(float(l.floor_y), fy, 0.45) if l.has("floor_y") else fy
 
 
-func terrain(dt: float) -> void:
+## base_y: the height the model stands at this frame (the body's floor plus the caller's eased step), world
+func terrain(dt: float, base_y: float) -> void:
 	if legs.size() != 2:
 		return
 	var offs := []
 	for l in legs:
-		l.goff = lerpf(float(l.get("goff", 0.0)), float(l.get("floor_off", 0.0)) * weight, 1.0 - exp(-14.0 * dt))
+		var o := clampf(float(l.get("floor_y", base_y)) - base_y, -TERRAIN_MAX, TERRAIN_MAX) * weight
+		l.goff = lerpf(float(l.get("goff", 0.0)), o, 1.0 - exp(-22.0 * dt))
 		offs.append(l.goff)
-	# the body goes down only part of the way (a person bends the knees of the higher leg), at most 16 cm
-	hip_drop = lerpf(hip_drop, clampf(minf(minf(offs[0], offs[1]), 0.0) * 0.7, -0.16, 0.0), 1.0 - exp(-10.0 * dt))
+	# the body goes down only part of the way (a person bends the knees of the higher leg), at most 16 cm, eased
+	hip_drop = lerpf(hip_drop, clampf(minf(minf(offs[0], offs[1]), 0.0) * 0.7, -0.16, 0.0), 1.0 - exp(-6.0 * dt))
 	var xf := skel.global_transform
 	for l in legs:
 		var raise: float = float(l.goff) - applied_drop

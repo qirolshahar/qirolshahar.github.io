@@ -29,6 +29,10 @@ var look := "qahramon"          ## which person model the player wears (the clot
 var body := {}                 ## the hero model's own layers (QahramonFizika): arms, small step differences, breathing
 var _model_y := 0.0
 var _drop_on := false
+var lift := 0.0                ## v131: the model's eased height after the body steps up or down a stair (m); the camera follows it too
+var _hv_pre := Vector3.ZERO
+var _anim_v := 0.0
+var _stair_t := 0.0
 var yaw := 0.0
 var cam_yaw := 0.0
 var want := Vector3.ZERO
@@ -61,6 +65,7 @@ var hold := false:        ## placed by the game (climbing into a seat): no walki
 			feet.reset()
 			feet.hip_drop=0.0
 			feet.applied_drop=0.0
+		lift=0.0
 		if _drop_on and model:
 			model.position.y=_model_y
 			_drop_on=false
@@ -282,17 +287,30 @@ func _physics_process(dt: float) -> void:
 		if _air_t > 0.22 and loco:
 			loco.falling()
 		velocity.y -= GRAVITY * dt
+	var y0 := global_position.y
+	_hv_pre = Vector3(velocity.x, 0.0, velocity.z)
 	move_and_slide()
 	_step_up(dt)
+	# v131: the body jumps onto a stair (step up, or the floor snap going down) in one tick; the model and the camera
+	# take that jump over about a tenth of a second instead, so a flight is climbed smoothly
+	var dy := global_position.y - y0
+	if is_on_floor() and absf(dy) > 0.035 and absf(dy) < 0.45:
+		lift = clampf(lift - dy, -0.45, 0.45)
+		_stair_t = 0.6
+	lift *= exp(-dt * 6.0)
+	if absf(lift) < 0.0005:
+		lift = 0.0
+	_stair_t = maxf(_stair_t - dt, 0.0)
 	if feet:
 		if is_on_floor():
 			feet.probe(get_world_3d().direct_space_state, [get_rid()], collision_mask, global_position.y)
 		feet.applied_drop = feet.hip_drop if is_on_floor() and feet.weight > 0.5 else move_toward(feet.applied_drop, 0.0, dt * 0.8)
-		# lower the body to the lower foot on a flight or slope; only while one asks for it, so the seat's own
-		# posture keeps the model on flat floors
-		if absf(feet.applied_drop) > 0.0005 or _drop_on:
-			model.position.y = _model_y + feet.applied_drop
-			_drop_on = absf(feet.applied_drop) > 0.0005
+	# lower the body to the lower foot on a flight or slope; only while one asks for it, so the seat's own
+	# posture keeps the model on flat floors
+	var off := lift + (feet.applied_drop if feet else 0.0)
+	if absf(off) > 0.0005 or _drop_on:
+		model.position.y = _model_y + off
+		_drop_on = absf(off) > 0.0005
 	# turn towards travel in an arc rather than snapping; when aiming, towards the crosshair
 	if auto and (want.length() < 0.3 or face_lock):
 		yaw = lerp_angle(yaw, auto_face, 1.0 - exp(-9.0 * dt))
@@ -358,6 +376,9 @@ func _step_up(dt: float) -> void:
 		return
 	var drop := col.get_travel().y
 	global_position += up + ahead + Vector3(0, drop, 0)
+	# keep walking at the pace you had: the riser's push back on this tick is not a stop (v131)
+	velocity.x = _hv_pre.x
+	velocity.z = _hv_pre.z
 
 
 func _process(dt: float) -> void:
@@ -369,7 +390,9 @@ func _process(dt: float) -> void:
 		# Use the real backward / sideways capture rather than moonwalking
 		# with a forward clip while our facing is intentionally locked.
 		var side := Vector2.ZERO
-		var anim_speed:=hv.length()
+		# on a flight the body's speed dips at each riser; the step's rhythm follows the eased pace instead (v131)
+		_anim_v = lerpf(_anim_v, hv.length(), 1.0 - exp(-(3.5 if _stair_t > 0.0 else 40.0) * dt))
+		var anim_speed:=_anim_v if _stair_t > 0.0 and want.length() > 0.3 else hv.length()
 		if (aim_lock or (auto and face_lock)) and hv.length() > 0.15:
 			var l := Basis(Vector3.UP, -yaw) * hv.normalized()
 			side = Vector2(-l.x, maxf(-l.z, 0.0))
@@ -394,7 +417,7 @@ func _process(dt: float) -> void:
 		if feet:
 			feet.weight = 1.0 if ground else 0.0
 			feet.tick(dt, global_position.y,hv.length())
-			feet.terrain(dt)
+			feet.terrain(dt, global_position.y + lift)
 		if not body.is_empty():
 			var spd_k := smoothstep(0.1, 1.4, hv.length()) + 0.25 * smoothstep(2.5, 4.0, hv.length())
 			if body.has("jonli"): body.jonli.intensity = 0.5 + 0.5 * spd_k
