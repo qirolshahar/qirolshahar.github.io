@@ -102,7 +102,7 @@ func _ready() -> void:
 	process_mode=Node.PROCESS_MODE_ALWAYS
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	board.load(SAVE)
-	selected=clampi(int(board.get_value("setup","test",0)),0,D.NAMES.size()-1)
+	selected=clampi(int(board.get_value("setup","test",0)),0,_tests().size()-1)
 	car=clampi(int(board.get_value("setup","car",0)),0,D.CARS.size()-1)
 	speed=_first_speed(selected)
 	number=clampi(int(board.get_value("setup",count_key,number)),1,D.TRAIN_MAX_CARS)
@@ -184,7 +184,7 @@ func _ui() -> void:
 	label(config,"QIROL TEST",28,GOLD)
 	label(config,"SAMARQAND   /   AVTOPOLIGON",12,CYAN)
 	var modes: Array=[]
-	for i in D.NAMES.size():modes.append("%02d   %s" % [i+1,D.NAMES[i]])
+	for i in _tests().size():modes.append("%02d   %s" % [i+1,_tests()[i]])
 	mode_box=choices(config,modes)
 	mode_box.item_selected.connect(_select)
 	vehicle_title=label(config,"AVTOMOBIL   /   %d MODEL" % D.CARS.size(),12,CYAN)
@@ -389,6 +389,10 @@ func _is_comparison() -> bool:
 
 func _first_speed(i:int) -> int:return D.DEFAULT[i]
 
+## The tests this range has; the driven one has more of them.
+func _tests() -> Array:return D.NAMES
+func _hint(i:int) -> String:return D.HINT[i]
+
 func _select(i:int) -> void:
 	selected=i
 	speed=_first_speed(i)
@@ -493,7 +497,7 @@ func _setup() -> void:
 	compare_lock.button_pressed=compare_same
 	compare_speed_row.visible=not compare_same
 	compare_slider.value=compare_speed
-	info.text=("%s  ·  %.2f m  ·  %.2f m baza\n"%[{"ds8":"Dizel","ev":"Elektr"}.get(D.ENGINES[car],"Benzin"),D.CARS[car][4],D.CARS[car][3]])+D.HINT[selected]+("   B — kabina" if selected==7 else "")
+	info.text=("%s  ·  %.2f m  ·  %.2f m baza\n"%[{"ds8":"Dizel","ev":"Elektr"}.get(D.ENGINES[car],"Benzin"),D.CARS[car][4],D.CARS[car][3]])+_hint(selected)+("   B — kabina" if selected==7 else "")
 	slider.step=1 if selected==1 else 5
 	slider.max_value=500 if selected==7 else (35 if selected==6 else 1000)
 	speed=mini(speed,int(slider.max_value))

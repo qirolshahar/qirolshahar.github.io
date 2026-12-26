@@ -5,6 +5,7 @@ extends "res://lab/yard.gd"
 const Solver:=preload("res://lab/live_solver.gd")
 const LiveCar:=preload("res://lab/live_car.gd")
 const Hoist:=preload("res://lab/live_hoist.gd")
+const Zone:=preload("res://lab/zone.gd")
 enum Form {BOX,CYL,LOOP,STAIRS}
 enum Kind {FIXED,DRIVEN,SLIDER}
 enum Set {ON,PLACE,V,W,TURN,BELT,SPEED,HOLD,MU,MOST,KIND}
@@ -84,6 +85,8 @@ var awake:=PackedByteArray()
 var ids:={}                        # names of the shapes the machines move
 var flames:Array[Node3D]=[]
 var rng:=RandomNumberGenerator.new()
+var walls_l:=[]                    # ten-metre pieces of the wall on the left and of the rail on the right
+var walls_r:=[]
 
 # ------------------------------------------------------------------------------------------------ building blocks
 func shape(form:int,kind:int,c:Vector3,h:Vector3,mu:=0.45,o:={})->int:
@@ -127,6 +130,11 @@ func road_look(frozen:=false)->ShaderMaterial:
 	m.set_shader_parameter("car_length",D.CARS[test.car][4])
 	m.set_shader_parameter("hub_shadows",true)
 	m.set_shader_parameter("live_body_shadow",true)
+	if not frozen:
+		m.set_shader_parameter("lanes",Zone.tex("road"))
+		m.set_shader_parameter("grit_map",Zone.tex("grit"))
+		m.set_shader_parameter("shade_map",Zone.tex("shade"))
+		m.set_shader_parameter("motorway",true)
 	return m
 
 func letters(p:Vector3,txt:String,tall:float,yaw:float,col:=Color("f6f4dc"),reach:=260.0)->Label3D:
@@ -149,26 +157,22 @@ func street(from:float,to:float,y:=0.0,m:Material=null,mu:=1.0,sides:=true,solid
 	if m==null:m=road
 	box(Vector3(mid,y-0.31,0),Vector3(long,0.62,half*2+1.4),m)
 	if solid:shape(Form.BOX,Kind.FIXED,Vector3(mid,y-1.0,0),Vector3(long*0.5,1.0,half+1.0),mu)
-	for side in [-1,1]:
+	for side in ([-1,1] if m!=road else []):      # (the motorway's own paint is in its picture)
 		box(Vector3(mid,y+0.008,side*(half-0.55)),Vector3(long,0.012,0.14),yellow)
 		for i in int(long/10.0):
 			var x:=from+5.0+i*10.0
 			box(Vector3(x,y+0.007,side*half/3.0),Vector3(4,0.010,0.12),white)
 	if sides:curbs(from,to,y)
 
+## A concrete wall on the left and a steel rail on the right, as along any motorway.
 func curbs(from:float,to:float,y:float)->void:
-	for side in [-1,1]:
-		var z:float=side*(half+0.28)
-		for i in int(ceil((to-from)/10.0)):
-			var x0:=from+i*10.0
-			var x1:=minf(x0+10.0,to)
-			var x:=(x0+x1)*0.5
-			var l:=x1-x0
-			box(Vector3(x,y+0.52,z),Vector3(l-0.03,1.04,0.5),concrete)
-			box(Vector3(x,y+1.07,z),Vector3(l-0.1,0.07,0.52),steel)
-			box(Vector3(x,y+0.30,z-side*0.255),Vector3(l-0.05,0.16,0.02),orange if i%2==0 else white)
-			for k in 2:box(Vector3(x0+2.5+k*5.0,y+1.85,z+side*0.12),Vector3(0.08,1.6,0.08),steel)
-			for h in [1.45,1.95,2.55]:box(Vector3(x,y+h,z+side*0.12),Vector3(l,0.03,0.03),bright)
+	var n:=maxi(1,int(round((to-from)/10.0)))
+	var long:=(to-from)/n
+	for i in n:
+		var b:=Basis.from_scale(Vector3(long/10.0,1,1))
+		var x:=from+(i+0.5)*long
+		walls_l.append(Transform3D(b,Vector3(x,y,-half-0.34)))
+		walls_r.append(Transform3D(b,Vector3(x,y,half+0.10)))
 
 ## What cannot be passed: the sides all along, and both ends.
 func fence(from:float,to:float,low:=0.0,high:=-1.0)->void:
@@ -248,12 +252,16 @@ func make(with:RefCounted,t:Dictionary)->bool:
 	road=road_look()
 	track=road
 	if mode in [14,15]:frost=road_look(true)
+	plate_v=top
 	call("_test_%d"%mode)
 	var abyss:=-42.0 if mode==5 else 0.0
-	box(Vector3(600,abyss-0.53,0),Vector3(2600,1,1700),surface("asphalt","746d5d",19.0))
-	_town(abyss)
+	Zone.build(self,abyss,back-420.0,maxf(finish,goal)+700.0)
+	# the road goes on under the bridge, before the start and beyond the end
+	for part in ([[-1200.0,3200.0,abyss]] if mode==5 or ground>0.0 else [[-1200.0,back-1.0,0.0],[finish+2.0,3200.0,0.0]]):
+		box(Vector3((part[0]+part[1])*0.5,part[2]-0.345,0),Vector3(part[1]-part[0],0.62,20.4),road)
+	Zone.edge(self,"wall",walls_l,false)
+	Zone.edge(self,"rail",walls_r,true)
 	flush()
-	_sky_bounce()
 	for k in seats.size():
 		var car:=LiveCar.new()
 		add_child(car)
@@ -267,6 +275,7 @@ func make(with:RefCounted,t:Dictionary)->bool:
 		var at:Vector3=s[1]
 		var set_:=drive_set(s[0])
 		var payload_:float=t.payload if k==0 or pair else 0.0
+		pushes.append(set_[3])
 		calls.append([Solver.CAR,PackedFloat32Array([at.x,at.y,at.z,s[2],s[3],set_[0],set_[1],1.0,D.CARS[s[0]][6]*1.0,set_[2],set_[3],payload_,s[4]]),PackedInt32Array([int(cars[k].net[0])])])
 	_rockets()
 	_probe()
@@ -282,6 +291,7 @@ static func own_top(id:int)->float:
 func drive_set(id:int)->Array:
 	var p:float=POWER[id]*1000.0*0.88
 	if mode in [2,7,10,16]:return [p,own_top(id),AXLE[id],0.0]      # there the chosen speed is the machine's
+	if mode==19:return [p,top,AXLE[id],0.0]                        # and here the plate's
 	var run:=maxf(60.0,goal-6.0-seats[0][1].x)
 	var need:=top*top/(1.45*run)
 	var has:float=minf(1.5*p/(D.CARS[id][2]*maxf(top,8.0)),7.5)
@@ -289,43 +299,129 @@ func drive_set(id:int)->Array:
 	if id==test.car:rocket=push
 	return [p,top,AXLE[id],push]
 
-func _sky_bounce()->void:
-	var bounce:=DirectionalLight3D.new()
-	bounce.light_cull_mask=2
-	bounce.light_color=Color("dbebff")
-	bounce.rotation_degrees=Vector3(-34,39,0)
-	bounce.light_energy=0.64
-	bounce.light_specular=0.36
-	add_child(bounce)
-
-func _town(y:float)->void:
-	var site:=Site.new()
-	site.lane=half+0.9
-	site.build(self,y)
-	var sheds:=[surface("lf1","b0a8a2",10.0),surface("bk0","c0c3c8",10.0),surface("lf0","adaaa3",12.0)]
-	var shutters:=surface("f2","939998",7.0,0.38)
-	var pick:=RandomNumberGenerator.new()
-	pick.seed=171
-	for side in [-1,1]:
-		for i in range(-3,26):
-			var x:=float(i*60+8)
-			var z:float=side*pick.randf_range(50,83)
-			var h:=pick.randf_range(6.0,13.8)
-			box(Vector3(x,h*0.5+y,z),Vector3(40,h,16),sheds[pick.randi()%3])
-			box(Vector3(x,h+y,z),Vector3(41,0.5,17.2),steel)
-			for j in 11:box(Vector3(x-19+j*3.8,h*0.5+y,z-side*8.28),Vector3(0.23,h,0.38),bright)
-			for j in 3:box(Vector3(x-12+j*12,2.55+y,z-side*8.46),Vector3(6.9,5.1,0.28),shutters)
-			for j in 4:box(Vector3(x-12+j*8,h+0.88+y,z),Vector3(3.1,1.40,3.4),steel)
-			if i%3==0:letters(Vector3(x,h-1.0+y,z-side*8.55),"QIROL   /   %02d"%(i+4),0.98,0.0 if side<0 else PI)
-			var mast:=Vector3(x+20,y,side*14)
-			drum(mast+Vector3.UP*7.5,0.14,15,bright)
-			box(mast+Vector3.UP*15,Vector3(4.4,1.7,0.32),steel)
+## The zone's own daylight: the same sun and sky its picture was worked out with.
+func _world()->void:
+	var env:=Environment.new()
+	env.background_mode=Environment.BG_SKY
+	var sky:=Sky.new()
+	sky.sky_material=Zone.skin("sky",{pano=Zone.tex("sky"),gain=0.78})
+	sky.radiance_size=Sky.RADIANCE_SIZE_128
+	env.sky=sky
+	env.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy=1.0
+	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure=0.66
+	env.tonemap_white=1.5
+	env.fog_enabled=true
+	env.fog_light_color=Zone.HAZE.linear_to_srgb()
+	env.fog_density=0.00036
+	env.fog_sky_affect=0.0
+	env.adjustment_enabled=true
+	env.adjustment_contrast=1.16
+	env.adjustment_saturation=1.06
+	var world:=WorldEnvironment.new()
+	world.environment=env
+	add_child(world)
+	var sun:=DirectionalLight3D.new()
+	sun.look_at_from_position(Zone.TO_SUN*10.0,Vector3.ZERO,Vector3.UP)
+	sun.light_color=Color(1.0,Zone.SUN.g/Zone.SUN.r,Zone.SUN.b/Zone.SUN.r).linear_to_srgb()
+	sun.light_energy=Zone.SUN.r
+	sun.shadow_enabled=true
+	sun.directional_shadow_max_distance=92.0
+	# two cascades: the near one reaches past the car, the far one holds the still scenery (four drew it all twice more)
+	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1=0.16
+	sun.shadow_bias=0.06
+	sun.shadow_normal_bias=1.6
+	sun.shadow_blur=1.0
+	add_child(sun)
+	cam=Camera3D.new()
+	cam.far=3200.0
+	cam.near=0.09
+	add_child(cam)
+	cam.make_current()
 
 func run_up(extra:=0.0)->float:
 	return clampf(230.0+1.35*top*3.6+extra,260.0,1450.0)
 
 func seat(x:=0.0,z:=0.0,y:=0.0)->void:
 	seats.append([test.car,Vector3(x,y,z),0.0,0.0,0.0])
+
+# ------------------------------------------------------------------------------------------------ the launch plate
+var plates:=[]                     # per car: [the plate, its speed sign]; it can be laid down on any test road
+var plate_v:=30.0                  # m/s the car leaves it with
+var kick:=[0.0,0.0]                # m/s2 with which it is thrown just now
+var kicked:=[0.0,0.0]              # s since that began; below zero: ready
+var thrown:=[false,false]
+const THROW:=250.0                 # m/s2 at most: more would tear the engine off its mounts
+var pushes:=[]                     # per car: what its own rockets add, m/s2
+var noises:=[]                     # sounds of the machines, for the mixer
+var stands:=[]                     # where the standing camera may wait
+
+func lay_plate(k:int,p:Vector3,yaw:=0.0)->void:
+	while plates.size()<=k:
+		var n:=Zone.machine("plate",Vector3.ZERO,self)
+		for z in [2.2,3.5]:box(Vector3(1.9,0.52,z),Vector3(0.05,1.04,0.05),steel,n)
+		box(Vector3(1.9,1.22,2.85),Vector3(0.08,0.52,1.6),mat("07090c",0.1,0.35),n)
+		var l:=letters(Vector3.ZERO,"",0.27,-PI/2,Color("ffb52e"),120.0)
+		l.reparent(n,false)
+		l.position=Vector3(1.85,1.22,2.85)
+		plates.append([n,l])
+	plates[k][0].transform=Transform3D(Basis(Vector3.UP,yaw),p)
+	kicked[k]=-1.0
+	plate_speed(plate_v)
+
+func plate_speed(v:float)->void:
+	plate_v=v
+	for row in plates:row[1].text="%d km/soat"%roundi(v*3.6)
+
+## Puts the plate on the road before the car. False where there is no room for it.
+func lay_ahead()->bool:
+	if mode in [3,11] or held or cars.is_empty() or cars[0].last.is_empty():return false
+	var done:=false
+	for k in (2 if pair else 1):
+		var o:=cars[k].last
+		var turn:Basis=cars[k].pivot.transform.basis
+		var nose:=Vector3(turn.x.x,0,turn.x.z)
+		if turn.y.y<0.7 or nose.length()<0.5 or o[24]>0.5:continue
+		nose=nose.normalized()
+		var p:=Vector3(o[1],0,o[3])+nose*(cars[k].net[5]*0.5+4.5+0.5*maxf(0.0,Vector3(o[8],0,o[10]).dot(nose)))
+		p.z=clampf(p.z,-half+2.2,half-3.8)
+		if p.x>finish-12.0 or p.x<back+4.0:continue
+		p.y=floor_at(p.x,p.z,o[2])
+		if absf(p.y-floor_at(o[1],o[3],o[2]))>0.05 or absf(floor_at(p.x+2.4,p.z,o[2])-p.y)>0.05:continue
+		lay_plate(k,p,atan2(-nose.z,nose.x))
+		done=true
+	return done
+
+func _launch(s:PackedFloat32Array,dt:float)->void:
+	noises.clear()
+	for k in mini(plates.size(),cars.size()):
+		var o:=s if k==0 else cars[k].last
+		if o.is_empty():continue
+		var at:Transform3D=plates[k][0].transform
+		var q:=at.affine_inverse()*Vector3(o[1],o[2],o[3])
+		var v:=Vector3(o[8],o[9],o[10])
+		var going:=v.dot(at.basis.x)
+		if kick[k]>0.0:kicked[k]+=dt
+		elif kicked[k]>=0.0:
+			if absf(q.x)>7.0:kicked[k]=-1.0
+		elif absf(q.x)<3.0 and absf(q.z)<2.4 and q.y>-0.7 and q.y<2.6 and going>-1.0 and o[24]<0.5:
+			kicked[k]=0.0
+			noises.append_array([["lock",0.50,0.62],["air",0.42,0.55],["snap",0.30,0.6]])
+		var left:=minf(plate_v,top-0.8)-going
+		kick[k]=minf(clampf(plate_v/0.30,27.0,THROW),left/maxf(dt,0.001)) if kicked[k]>=0.0 and kicked[k]<1.5 and left>0.25 and (kick[k]>0.0 or kicked[k]==0.0) else 0.0
+		if kicked[k]==0.0 and kick[k]>0.0:thrown[k]=true
+
+## A car the plate has thrown keeps that speed while its driver stays on the gas, until something hits it: [gas, push].
+func cruise(k:int,o:PackedFloat32Array,gas:float,brake:float,boost:float,hits:int)->Array:
+	if not thrown[k]:return [gas,pushes[k]]
+	if hits>0 or brake>0.05 or boost>0.05 or o[24]>0.5:
+		thrown[k]=false
+		return [gas,pushes[k]]
+	if gas<0.05:return [gas,pushes[k]]
+	var lack:=minf(plate_v,top-0.8)-Vector3(o[8],o[9],o[10]).length()
+	return [1.0,clampf(lack*6.0,0.0,60.0)] if lack>0.0 else [0.0,0.0]
 
 # ------------------------------------------------------------------------------------------------ the nineteen tests
 func _test_0()->void:   # a hundred light walls
@@ -367,20 +463,15 @@ func _test_0()->void:   # a hundred light walls
 
 func goan(n:int)->float:return goal+n*D.SPACING+70.0
 
-func _hall(x:float)->void:   # the measuring floor before the wall, with its lamps
-	var pad:=surface("landscape_concrete","90979b",2.1,0.96)
-	pad.roughness_texture=load("res://assets/tex/landscape_concrete_r.jpg")
-	pad.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
-	pad.metallic_specular=0.18
+func _hall(x:float)->void:   # the measured stretch before the wall, with its lamps
 	var paint_y:=mat("e8b21a",0.0,0.5)
 	var paint_w:=mat("eeeeea",0.0,0.5)
 	var dark:=mat("1c1d1f",0.3,0.5)
 	var lamp:=mat("ffffff",0.0,0.4,5.0)
 	var from:=x-30.0
-	box(Vector3((from+x)*0.5,0.0,0),Vector3(x-from,0.012,half*2-1.4),pad)
-	box(Vector3((from+x)*0.5,0.011,0),Vector3(x-from,0.004,0.07),paint_y)
+	box(Vector3((from+x)*0.5,0.004,0),Vector3(x-from,0.006,0.07),paint_y)
 	for i in range(1,30):
-		for side in [-1,1]:box(Vector3(x-i,0.011,side*3.3),Vector3(0.05,0.004,0.9 if i%5==0 else 0.4),paint_w)
+		for side in [-1,1]:box(Vector3(x-i,0.004,side*3.3),Vector3(0.05,0.004,0.9 if i%5==0 else 0.4),paint_w)
 	for side in [-1,1]:
 		var foot:=Vector3(x-6.5,0,side*(half-0.5))
 		for part in [[Vector3(0,2.9,0),Vector3(0.16,5.8,0.16)],[Vector3(0,0.05,0),Vector3(0.7,0.1,0.7)]]:
@@ -1028,6 +1119,114 @@ func _whirl()->void:
 		dust.append(puff)
 
 ## The still things of the place seen in the paint of the car.
+## The motorway of the video: a plate throws the car to a chosen speed, through a toll gate, under a hammer as tall as a
+## house and between two crushers. course: 0 the hammer keeps its own time, 1 it waits for the car, 2 the hammer alone,
+## 3 the crushers alone, 4 an open road.
+const HANG:=Vector2(21.1,19.8)     # m: how high the hammer hangs, and how far below that its head is
+const SWING:=1.2                   # rad to either side
+const HUBS:=4.35                   # m the crushers stand from the middle of the road
+const REACH:=4.1                   # m from a hub to the middle of a block
+const CRUSH:=120.0                 # m from the hammer to the crushers
+const TOLL:=95.0
+var swing_at:=0.9                  # where the hammer and the crushers are in their turn, and how fast they go
+var swing_rate:=1.25
+var spin_at:=0.0
+var acted:=0.0
+var measured:Label3D
+func _test_19()->void:
+	goal=230.0
+	finish=goal+330.0
+	street(back,finish)
+	fence(back,finish)
+	end_wall(back,0.0,"",1.0)
+	far_wall()
+	seat()
+	lay_plate(0,Vector3(15,0,0))
+	var course:int=test.get("course",0)
+	Zone.machine("toll",Vector3(TOLL,0,0),self)
+	for z in [-6.6,-2.6,2.6,6.6]:
+		Zone.machine("booth",Vector3(TOLL,0,z),self)
+		shape(Form.BOX,Kind.FIXED,Vector3(TOLL,0.12,z),Vector3(5.0,0.12,0.42),0.7)
+		shape(Form.BOX,Kind.FIXED,Vector3(TOLL-4.0,0.7,z),Vector3(0.95,0.5,0.38),0.5)
+		shape(Form.BOX,Kind.FIXED,Vector3(TOLL,1.5,z),Vector3(1.4,1.26,0.40),0.5)
+	measured=letters(Vector3(TOLL-1.80,7.2,0),"QIROL   TEST",0.62,-PI/2,Color("ffb52e"),500.0)
+	stands=[TOLL]
+	if course<3:
+		Zone.machine("gantry",Vector3(goal,0,0),self)
+		hammers.append(Zone.machine("hammer",Vector3(goal,HANG.x,0),self))
+		ids.head=shape(Form.CYL,Kind.DRIVEN,_head(0.0),Vector3(0.98,2.38,0.98),0.35,{q=Quaternion(Vector3.RIGHT,PI/2)})
+		ids.shaft=shape(Form.BOX,Kind.DRIVEN,_head(0.0),Vector3(0.27,5.0,0.27),0.35)
+		stands.append(goal)
+	if course in [0,1,3]:
+		for side in [-1,1]:
+			var hub:=Vector3(goal+CRUSH,0,side*HUBS)
+			Zone.machine("hub",hub,self)
+			shape(Form.CYL,Kind.FIXED,hub+Vector3(0,1.75,0),Vector3(0.80,1.75,0.80),0.4)
+			rotor.append(Zone.machine("crusher",hub,self))
+			for k in 4:
+				var id:=shape(Form.BOX,Kind.DRIVEN,hub+Vector3(REACH,1.14,0),Vector3(0.90,0.82,0.95),0.45)
+				shape(Form.BOX,Kind.DRIVEN,hub+Vector3(2.0,1.12,0),Vector3(1.3,0.33,0.42),0.45)
+				if side<0 and k==0:ids.first=id
+		stands.append(goal+CRUSH)
+	unit="ta to‘siq"
+
+static func _head(a:float,r:=HANG.y)->Vector3:return Vector3(0,HANG.x-r*cos(a),-r*sin(a))
+
+func _motorway(p:Vector3,v:Vector3,dt:float,t:float)->void:
+	swing_at+=swing_rate*(t-acted)
+	spin_at+=2.3*(t-acted)
+	acted=t
+	var course:int=test.get("course",0)
+	var passed:=0
+	if p.x>TOLL+5.0:passed+=1
+	if measured and p.x>TOLL-30.0 and p.x<TOLL+2.0:measured.text="%d km/soat"%roundi(v.length()*3.6)
+	if ids.has("head"):
+		swing_rate=1.25
+		var ahead:=goal-p.x
+		if course in [1,2] and ahead>1.0 and v.x>4.0 and kick[0]<=0.0:      # it comes down when the car is there
+			var need:=ahead/v.x
+			var n:=roundf((swing_at+1.25*need)/PI)
+			swing_rate=clampf((n*PI-swing_at)/need,0.5,2.2)
+		var a:=-SWING*sin(swing_at)
+		var b:=-SWING*sin(swing_at+swing_rate*dt)
+		var by:=maxf(dt,1e-4)
+		for row in [[ids.head,HANG.y,PI/2],[ids.shaft,HANG.y-6.2,0.0]]:
+			var c:=_head(a,row[1])
+			tell_v(row[0],Set.PLACE,c+Vector3(goal,0,0))
+			tell_v(row[0],Set.V,(_head(b,row[1])-c)/by)
+			tell_v(row[0],Set.W,Vector3((b-a)/by,0,0))
+			var q:=Quaternion(Vector3.RIGHT,a+row[2])
+			tell(row[0],Set.TURN,q.x,q.y,q.z,q.w)
+		if signf(a)!=signf(b) and absf(ahead)<70.0:noises.append(["air",0.34*(1.0-absf(ahead)/80.0),0.42])
+		if p.x>goal+4.0:passed+=1
+	if ids.has("first"):
+		var id:int=ids.first
+		for side in [-1,1]:
+			var w:float=side*2.3
+			for k in 4:
+				var g:=_spin(side)+k*PI*0.5
+				var out:=Vector3(cos(g),0,-sin(g))
+				var q:=Quaternion(Vector3.UP,g)
+				for r in [[REACH,1.14],[2.0,1.12]]:
+					tell_v(id,Set.PLACE,Vector3(goal+CRUSH,r[1],side*HUBS)+out*r[0])
+					tell_v(id,Set.V,Vector3(0,w,0).cross(out*r[0]))
+					tell_v(id,Set.W,Vector3(0,w,0))
+					tell(id,Set.TURN,q.x,q.y,q.z,q.w)
+					id+=1
+			id+=1      # (the other hub)
+		if p.x>goal+CRUSH+7.0:passed+=1
+	result=maxf(result,passed)
+	note="W — plitaga chiqing    ·    Z / X  tezlik    ·    B  plitani mashina oldiga qo‘yish" if t<1.0 or (kicked[0]<0.0 and p.x<14.0 and v.length()<15.0) else ""
+	gauge_text="Plita  %d km/soat"%roundi(plate_v*3.6)
+
+func _spin(side:int,more:=0.0)->float:return side*(spin_at+more)+(PI*0.25 if side>0 else 0.0)
+
+## Where the standing camera waits for a car at x.
+func stand_at(x:float)->float:
+	for s in stands:
+		if x<s+22.0:return s
+	return goal
+
 func _probe()->void:
 	if not mode in [1,2,3,6,9,11]:return
 	var probe:=ReflectionProbe.new()
@@ -1038,6 +1237,7 @@ func _probe()->void:
 	probe.origin_offset=Vector3(6.7 if mode in [1,9] else -5.0,0.2,0)
 	probe.box_projection=true
 	probe.max_distance=70
+	probe.ambient_mode=ReflectionProbe.AMBIENT_DISABLED      # (its own light would lay a dark square on the road)
 	probe.intensity=1.12
 	add_child(probe)
 
@@ -1078,6 +1278,15 @@ func restart(serial:int)->void:
 	note=""
 	gauge_text=""
 	awake.fill(0)
+	kick=[0.0,0.0]
+	kicked=[-1.0,-1.0]
+	thrown=[false,false]
+	noises.clear()
+	swing_at=0.9
+	swing_rate=1.25
+	spin_at=0.0
+	acted=0.0
+	if measured:measured.text="QIROL   TEST"
 	held=mode==4 and test.fall>0
 	hoist_elapsed=0.0
 	hoist_release_requested=false
@@ -1134,6 +1343,7 @@ func act(s:PackedFloat32Array,dt:float,t:float)->void:
 	var p:=Vector3(s[1],s[2],s[3])
 	var v:=Vector3(s[8],s[9],s[10])
 	var going:=v.length()
+	_launch(s,dt)
 	match mode:
 		0:
 			for i in 500:
@@ -1241,6 +1451,7 @@ func act(s:PackedFloat32Array,dt:float,t:float)->void:
 			field=PackedFloat32Array([2,x,z,112.0,11.0,0])
 			result=maxf(result,p.y)
 			note="Girdob markazidan uzoqroq o‘ting" if p.x<x-40.0 else ""
+	if mode==19:_motorway(p,v,dt,t)
 	if mode in [6]:
 		for side in [-1,1]:tell_v(ids["drum%d"%side],Set.W,Vector3(0,-side*minf(1.3,t*0.4),0))
 
@@ -1471,6 +1682,11 @@ func scene_now(state:=PackedFloat32Array())->PackedFloat32Array:
 		scene.append_array(press_jam_turn)
 		scene.append_array(press_jam)
 		scene.append_array(press_jam_settled)
+	elif mode==19:
+		var done:=state[0] if not state.is_empty() else 0.0
+		scene.append(swing_at+swing_rate*done)
+		scene.append(2.3*done)
+		scene.append(spin_at)
 	return scene
 
 func show_scene(t:float,scene:PackedFloat32Array)->void:
@@ -1480,7 +1696,11 @@ func show_scene(t:float,scene:PackedFloat32Array)->void:
 		if hoist.lower.size()!=4:hoist.bind(cars[0])
 		cars[0].position=Vector3.UP*scene[3]
 		hoist.pose(scene[3],scene[4]>0.5,t)
-	for i in hammers.size():hammers[i].rotation.x=_swing(i,t)
+	if mode==19 and scene.size()>=6:
+		for h in hammers:h.rotation.x=-SWING*sin(scene[3])
+		for i in rotor.size():rotor[i].rotation.y=(1 if i else -1)*(scene[5]+scene[4])+(PI*0.25 if i else 0.0)
+	else:
+		for i in hammers.size():hammers[i].rotation.x=_swing(i,t)
 	if mode==2:
 		belt_look.set_shader_parameter("shift",scene[2])
 		for hub in rollers:hub.rotation.z=scene[2]/0.16

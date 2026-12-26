@@ -54,7 +54,7 @@ func action(p:Node,value:String,callback:Callable,accent:=false)->Button:
 	return b
 
 func mode_name(i:int)->String:
-	return "Balandlikdan tashlash" if i==4 else D.NAMES[i]
+	return "Balandlikdan tashlash" if i==4 else lab._tests()[i]
 
 func build(owner_lab)->void:
 	lab=owner_lab
@@ -96,12 +96,12 @@ func refresh()->void:
 	var rule:=HSeparator.new()
 	body.add_child(rule)
 	page_title=text(body,["Sinovni tanlang","Avtomobilni tanlang","Sinovni sozlang"][step],28)
-	page_hint=text(body,["Rasmli kartani bosing. 19 ta jonli fizika sinovi. Tasvirlar — sinov illyustratsiyalari.","Avtomobil kartasini bosing. Rasmlar — o‘yindagi modellar.","Qiymatlarni kiriting va boshlang. Sinov o‘yin ichida hisoblanadi."][step],14,MUTED)
+	page_hint=text(body,["Rasmli kartani bosing. 20 ta jonli fizika sinovi. Tasvirlar — sinov illyustratsiyalari.","Avtomobil kartasini bosing. Rasmlar — o‘yindagi modellar.","Qiymatlarni kiriting va boshlang. Sinov o‘yin ichida hisoblanadi."][step],14,MUTED)
 	var bar:=HBoxContainer.new()
 	bar.add_theme_constant_override("separation",10)
 	body.add_child(bar)
 	if step==0:
-		text(bar,"19 TA SINOV   •   "+mode_name(lab.selected),16,ACCENT)
+		text(bar,"20 TA SINOV   •   "+mode_name(lab.selected),16,ACCENT)
 	elif step==1:
 		vehicle_bar(bar)
 	else:
@@ -194,11 +194,11 @@ func choose(i:int)->void:
 func fill_grid(query:String)->void:
 	for n in grid.get_children():grid.remove_child(n);n.queue_free()
 	cards.clear()
-	var count:int=D.NAMES.size() if step==0 else D.CARS.size()
+	var count:int=lab._tests().size() if step==0 else D.CARS.size()
 	for i in count:
 		var title:String=mode_name(i) if step==0 else D.CARS[i][0]
 		if not query.is_empty() and not title.to_lower().contains(query.to_lower()):continue
-		var subtitle:String=("Lokomotiv bilan bevosita kuchli zarbalar" if i==7 else D.HINT[i]) if step==0 else "%d kg   ·   %.2f m"%[D.CARS[i][2],D.CARS[i][4]]
+		var subtitle:String=("Lokomotiv bilan bevosita kuchli zarbalar" if i==7 else ("Plita, ulkan bolg‘a, ikki maydalagich" if i==19 else D.HINT[i])) if step==0 else "%d kg   ·   %.2f m"%[D.CARS[i][2],D.CARS[i][4]]
 		var b:=Button.new()
 		b.set_meta("id",i)
 		b.custom_minimum_size=Vector2(174,155)
@@ -309,11 +309,13 @@ func settings()->void:
 	if m not in [3,11] and not (m==4 and lab.fall>0):
 		var max_speed:=300 if m in [7,10,16] else (60 if m==6 else (400 if m==4 else 1000))
 		lab.speed=clampi(lab.speed,20,max_speed)
-		number_setting(p,"Tezlik","W / S orqali boshqarish.",lab.speed,20,max_speed,"km/soat",func(v):lab.speed=v)
+		number_setting(p,"Tezlik" if m!=19 else "Plita tezligi","W / S orqali boshqarish." if m!=19 else "Plita mashinani shu tezlikda uchiradi. Yo‘lda Z / X bilan o‘zgaradi.",lab.speed,20,max_speed,"km/soat",func(v):lab.speed=v)
 	if m==1 and not lab.compare_enabled:
 		options(p,"To‘siq turi","Zarba yo‘li va materiali.",["Qattiq beton","Zarba yutuvchi","Ustun · markaz","Ustun · chap","Ustun · o‘ng","40% ofset"],lab.pole+1 if lab.pole>0 else int(lab.padded),func(i):lab.padded=i==1;lab.pole=maxi(0,i-1))
 	if m in [14,15]:
 		options(p,"Muzdagi ilashish","Koeffitsiyent — kichik son sirpanchiqroq.",["0.050","0.105","0.180","0.300"],maxi(0,[50,105,180,300].find(lab.grip)),func(i):lab.grip=[50,105,180,300][i])
+	if m==19:
+		options(p,"Yo‘ldagi to‘siqlar","Yo‘lda mashinani nima kutadi.",lab.COURSES,lab.course,func(i):lab.course=i)
 	if m==17:
 		options(p,"Gravitatsiya","Sayyorani tanlang.",D.WORLDS,lab.world,func(i):lab.world=i)
 	options(p,"Qo‘shimcha yuk","Har ikkala avtomobil uchun bir xil qo‘shimcha massa." if lab.compare_enabled and m==1 else "Avtomobilga yuklangan massa.",["0 kg","100 kg","250 kg","500 kg"],maxi(0,[0,100,250,500].find(lab.payload)),func(i):lab.payload=[0,100,250,500][i])
@@ -360,6 +362,7 @@ func diagram(i:int,is_car:bool)->String:
 			15:art='<path d="M158 100H305" stroke="#b8e1ed" stroke-width="12"/><path d="M177 81L190 97M213 81L226 97M249 81L262 97" stroke="#ffc25e" stroke-width="3"/>'
 			16:art='<circle cx="235" cy="54" r="46" fill="#1d2b36" stroke="#7b94a3" stroke-width="12"/><circle cx="235" cy="54" r="24" fill="#8797a7" stroke="#b0c4cf" stroke-width="5"/>'
 			17:art='<circle cx="230" cy="42" r="34" fill="#8aa3c0"/><ellipse cx="230" cy="42" rx="53" ry="14" fill="none" stroke="#d4c399" stroke-width="4" transform="rotate(-25 230 42)"/><path d="M180 84V46L173 54M180 46L187 54" stroke="#ffc25e" stroke-width="3"/>'
+			19:art='<path d="M150 104H196" stroke="#e8b21a" stroke-width="7"/><path d="M205 6L238 74" stroke="#a8452f" stroke-width="8"/><rect x="214" y="70" width="52" height="24" rx="4" fill="#20262d" stroke="#8a9eaf" stroke-width="2" transform="rotate(-26 240 82)"/><path d="M272 98H314M293 78V98" stroke="#8d979e" stroke-width="11"/>'
 			18:art='<path d="M164 17Q300 8 289 36Q279 64 183 45Q162 39 257 61Q290 71 218 80Q190 85 242 96" fill="none" stroke="#98c0ca" stroke-width="10" stroke-linecap="round"/>'
 		art+=car_svg
 	return base+art+"</svg>"

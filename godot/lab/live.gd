@@ -120,7 +120,12 @@ func _begin(dt:float,budget:float)->void:
 	if yard.field.size()>0:solver.run(Solver.FIELD,yard.field,Solver.NO_INTS)
 	for k in yard.cars.size():
 		var mine:bool=k==0 or yard.pair
-		var controls:=PackedFloat32Array([gas,brake,steer,hand,boost] if mine else [0,0.0,0,0.15,0])
+		var controls:=PackedFloat32Array([gas,brake,steer,hand,boost,yard.pushes[k]] if mine else [0,0.0,0,0.15,0,yard.pushes[k]])
+		if mine:
+			var held_:Array=yard.cruise(k,p if k==0 else yard.cars[k].last,gas,brake,boost,hits)
+			controls[0]=held_[0]
+			controls[5]=held_[1]
+		if mine and yard.kick[k]>0.0:controls=PackedFloat32Array([1.0,0.0,steer,0.0,0.0,yard.kick[k]])      # the plate throws it
 		# An engaged stationary press holds the specimen's controls, not
 		# a powered burnout under the plate. Free driving before/after
 		# the press is unchanged.
@@ -211,6 +216,10 @@ func _events()->Array:
 				if e[8]>=0.0:told[_named(TYRES[clampi(int(e[8]),0,3)],who)]=true
 			6:say(TYRES[clampi(int(e[8]),0,3)],who)
 			7:say("Dvigatel o‘rnidan uzildi",who)
+	for row in yard.noises:
+		if shots.size()<9:shots.append(row)
+		if row[0]=="lock" and yard.kicked[0]>=0.0:fx.thrown(Vector3(main()[1],0.1,main()[3]))
+	yard.noises.clear()
 	for who in watched():
 		var s:=main(who)
 		var off:=int(s[39])

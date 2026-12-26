@@ -312,7 +312,7 @@ func show_nodes(raw:PackedFloat32Array)->void:
 ## detached panels or the original uncrushed nose. The local offset is bounded
 ## to the actual steel and recomputed from the solver on every draw.
 func emission_anchor()->Vector3:
-	if _effect_bytes.is_empty() or _effect_home.is_empty():
+	if _effect_bytes.is_empty() or _effect_home.is_empty() or whole.size.x<0.05 or whole.size.y<0.05 or whole.size.z<0.05:
 		return pivot.transform*_effect_target
 	var valid:=whole.grow(0.04)
 	var best:=Vector3.ZERO
@@ -345,7 +345,7 @@ func fire_anchor()->Vector3:
 	if last.size()>=120 and last[119]<0.5 and D.ENGINES[model_id]!="ev":
 		var engine:=Vector3(last[112],last[113],last[114])
 		var local:=pivot.transform.affine_inverse()*engine
-		if whole.grow(-0.015).has_point(local):
+		if minf(whole.size.x,minf(whole.size.y,whole.size.z))>0.05 and whole.grow(-0.015).has_point(local):
 			local.y=clampf(local.y+0.15,whole.position.y,whole.end.y)
 			return pivot.transform*local
 	return emission_anchor()

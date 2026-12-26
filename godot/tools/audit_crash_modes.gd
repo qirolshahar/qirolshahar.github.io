@@ -7,7 +7,7 @@ func go()->void:
 	lab.shot_mode=true
 	root.add_child(lab)
 	await process_frame
-	var cases=[[0,85,0,0],[1,56,0,0],[1,64,4,1],[1,56,1,0],[2,55,0,0],[5,65,0,0],[6,28,0,0],[7,65,0,0],[8,45,0,0],[9,55,0,0],[10,110,0,0],[11,30,0,0],[12,90,0,0],[13,120,0,0],[14,55,0,0],[15,65,0,0],[16,55,0,0],[17,100,0,0],[18,50,0,0]]
+	var cases=[[0,85,0,0],[1,56,0,0],[1,64,4,1],[1,56,1,0],[2,55,0,0],[5,65,0,0],[6,28,0,0],[7,65,0,0],[8,45,0,0],[9,55,0,0],[10,110,0,0],[11,30,0,0],[12,90,0,0],[13,120,0,0],[14,55,0,0],[15,65,0,0],[16,55,0,0],[17,100,0,0],[18,50,0,0],[19,200,0,0]]
 	var only:=OS.get_cmdline_user_args()
 	for c in cases:
 		if not only.is_empty() and str(c[0]) not in only:continue
@@ -24,6 +24,7 @@ func go()->void:
 		if c[0] in [10,16]:before=goal
 		if c[0]==7:before=-230.0
 		if c[0]==11:before=0.0
+		if c[0]==19:before=60.0
 		lab.place.start_near(before,0.0 if c[0] in [10,11,16] else float(c[1])/3.6)
 		if c[0]==0:
 			for call in lab.place.calls:

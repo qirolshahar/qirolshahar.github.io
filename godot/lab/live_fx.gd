@@ -114,6 +114,11 @@ func puff(kind:int,p:Vector3,v:Vector3,size:float,life:float,rise:float,late:=0.
 	if audit_emissions and kind in [Puff.FLAME,Puff.SMOKE]:audited_births.append(p)
 	put("puff",p,v,Vector3(time+late,life,size),Vector3(rise,low(p),kind+0.98*rng.randf()))
 
+## The plate lets go of a car: dust from under it, sparks from the edges.
+func thrown(p:Vector3)->void:
+	for i in 9:puff(Puff.DUST,p+Vector3(rng.randf_range(-2.4,1.6),0.15,rng.randf_range(-1.5,1.5)),Vector3(rng.randf_range(-5.0,-1.0),0.6,rng.randf_range(-1.6,1.6)),rng.randf_range(0.8,1.5),rng.randf_range(0.9,1.7),0.25,rng.randf()*0.05)
+	for z in [-1.5,1.5]:sparks(p+Vector3(-1.0,0.1,z),Vector3(-6.0,2.2,0),9,2.0,0.04)
+
 func mark(kind:int,at:Vector3,along:Vector3,across:Vector3,strength:float)->void:
 	put("mark",at,along,Vector3(time,strength,kind),across)
 

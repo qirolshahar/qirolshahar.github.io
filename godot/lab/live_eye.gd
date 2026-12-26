@@ -118,7 +118,7 @@ func follow(car:Node3D,t:float,gone:bool,moved:=-1.0)->void:
 		if held and idle>1.6 and speed>5.0 and not gone:held=false
 		if not held:
 			yaw=lerp_angle(yaw,heading,1.0 if fresh else 1.0-exp(-t*(6.0 if idle>4.0 else 2.6)))
-			pitch=lerpf(pitch,0.17,1.0-exp(-t*2.0))
+			pitch=lerpf(pitch,0.17 if yard.mode!=19 else 0.24,1.0-exp(-t*2.0))
 			pan=pan.lerp(Vector3.ZERO,1.0-exp(-t*3.0))
 	elif view==SIDE:yaw=heading+PI*0.5
 	elif view==TOP:yaw=lerp_angle(yaw,heading,1.0-exp(-t*2.0))
@@ -137,8 +137,8 @@ func follow(car:Node3D,t:float,gone:bool,moved:=-1.0)->void:
 			cam.look_at_from_position(pos+_shake(),pos+steady*Vector3(1,-0.17,0),up)
 			return
 		FILM:
-			var stand:float=yard.goal
-			if absf(stand-look.x)<48.0 and yard.mode in [0,1,2,3,6,9,11,12]:
+			var stand:float=yard.goal if yard.stands.is_empty() else yard.stand_at(look.x)
+			if absf(stand-look.x)<(48.0 if yard.stands.is_empty() else 95.0) and yard.mode in [0,1,2,3,6,9,11,12,19]:
 				pos=Vector3(stand-5.2,1.15+yard.floor_at(stand-5.2,0,look.y),-(yard.half-1.3))
 				var gap:=maxf(3.0,pos.distance_to(look))
 				cam.fov=clampf(rad_to_deg(2.0*atan(length*0.72*zoom*tall/gap)),7.0,62.0)

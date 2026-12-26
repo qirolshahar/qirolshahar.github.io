@@ -30,14 +30,17 @@ const HINTS:=[
 	"Muz ustida tormoz masofasi. Chiziqdan keyin S bosing, rul bilan ushlang.",
 	"Orqangizdan 26 tonnalik g‘ildirak dumalab keladi. Qoching yoki ostida qoling.",
 	"Tramplin: Oy, Yer yoki Yupiter tortishish kuchida.",
-	"Girdob yo‘lni kesib yuradi. Yaqinidan o‘tsangiz, ko‘tarib ketadi."]
-const KEYS:="W / S  Gaz va tormoz (orqaga ham)   ·   A / D  Rul\nSpace  Qo‘l tormozi, drift   ·   Shift  Nitro\nQ  Sekin harakat   ·   C  Kamera   ·   R  Qaytadan\nSichqoncha bosib torting — kamera aylanadi,\ng‘ildirakchasi — yaqin / uzoq. T  Takror ko‘rish\nNatijalar hisoblangan, zavod sinovi emas."
-const PACE:=[300,110,250,100,120,120,30,120,60,100,140,60,130,200,110,80,110,110,110]      # what a test starts with, km/h
+	"Girdob yo‘lni kesib yuradi. Yaqinidan o‘tsangiz, ko‘tarib ketadi.",
+	"Sariq plita mashinani siz aytgan tezlikda uchirib yuboradi: to‘lov darvozasi, ulkan bolg‘a va ikki aylanma maydalagich. Z / X — tezlik, B — plitani mashina oldiga qo‘yish."]
+const COURSES:=["Bolg‘a va maydalagich · tasodifiy","Bolg‘a va maydalagich · aniq uradi","Faqat bolg‘a · aniq uradi","Faqat maydalagich","Bo‘sh yo‘l"]
+const KEYS:="W / S  Gaz va tormoz (orqaga ham)   ·   A / D  Rul\nSpace  Qo‘l tormozi, drift   ·   Shift  Nitro\nB  Tezlatish plitasi (mashina oldiga)\nQ  Sekin harakat   ·   C  Kamera   ·   R  Qaytadan\nSichqoncha bosib torting — kamera aylanadi,\ng‘ildirakchasi — yaqin / uzoq. T  Takror ko‘rish\nNatijalar hisoblangan, zavod sinovi emas."
+const PACE:=[300,110,250,100,120,120,30,120,60,100,140,60,130,200,110,80,110,110,110,300]      # what a test starts with, km/h
 var session:=Session.new()
 var eye:=Eye.new()
 var solver:RefCounted
 var built:=""
 var calm_for:=0.0
+var course:=1                      # test 20: what stands on the motorway
 var fall:=0                        # test 5: 0 over the edge, 1 crane on the wheels, 2 crane on the roof
 var best:=-1.0
 var dreamy:=false
@@ -60,6 +63,8 @@ func _init()->void:
 	count_key="live_count"
 
 func _first_speed(i:int)->int:return PACE[i]
+func _tests()->Array:return D.NAMES+["Magistral"]
+func _hint(i:int)->String:return HINTS[i]
 
 func _ready()->void:
 	solver=Solver.world() if Solver.available() else null
@@ -92,13 +97,14 @@ func _ui()->void:
 		lift_control.build(self)
 
 func _speed_label()->void:
-	var name_:="Lenta tezligi" if selected==2 else ("Poyezd tezligi" if selected==7 else ("To‘lqin tezligi" if selected==10 else ("G‘ildirak tezligi" if selected==16 else "Eng katta tezlik")))
+	var name_:="Lenta tezligi" if selected==2 else ("Poyezd tezligi" if selected==7 else ("To‘lqin tezligi" if selected==10 else ("G‘ildirak tezligi" if selected==16 else ("Plita tezligi" if selected==19 else "Eng katta tezlik"))))
 	speed_title.text=name_+"   %d km/soat"%speed
 
 func _record_label()->void:
 	super._record_label()
 	last_key="live_"+last_key
 	if selected==4:last_key=last_key.replace("_wheels","").replace("_roof","")+"_%d"%fall
+	if selected==19:last_key+="_course%d"%course
 	best=float(board.get_value("values",last_key,-1.0))
 	record.text="Shaxsiy rekord    "+str(board.get_value("records",last_key,"—"))
 
@@ -110,7 +116,8 @@ func _reset_sim()->void:
 	var pace:=speed
 	if selected in [3,4,11]:pace=120 if selected!=4 else clampi(speed,40,400)
 	if selected in [2,7,10,16]:pace=maxi(speed,60)
-	var want:=str([selected,car,pace,height_m if selected==4 else 0,fall if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,rail_models if selected==7 else 0,grip if selected in [14,15] else 0,payload,padded if selected==1 else false,pole if selected==1 else 0,other])
+	if selected==19:pace=1020               # the plate gives the speed, the road is the same
+	var want:=str([selected,car,pace,height_m if selected==4 else 0,fall if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,rail_models if selected==7 else 0,grip if selected in [14,15] else 0,payload,padded if selected==1 else false,pole if selected==1 else 0,other,course if selected==19 else 0])
 	history=[{}]
 	cursor=0
 	if want!=built or not is_instance_valid(place):
@@ -120,10 +127,11 @@ func _reset_sim()->void:
 		place=LiveYard.new()
 		yard=place
 		view.add_child(place)
-		var ok:=place.make(solver,{car=car,mode=selected,top=pace/3.6,height=height_m,fall=fall,world=world,number=number,row=rail_models,ice=grip/1000.0,payload=payload,padded=padded and other<0,pole=0 if other>=0 else pole,other=other,hoist_support=_hoist_support})
+		var ok:=place.make(solver,{car=car,mode=selected,top=pace/3.6,height=height_m,fall=fall,world=world,number=number,row=rail_models,ice=grip/1000.0,payload=payload,padded=padded and other<0,pole=0 if other>=0 else pole,other=other,course=course,hoist_support=_hoist_support})
 		if not ok:push_error("live range: a car would not load")
 		session.open(solver,place)
 		if is_instance_valid(lift_control) and selected==4 and fall>0:lift_control.install(place)
+	if selected==19:place.plate_speed(speed/3.6)
 	if place.hoist:place.stage_hoist(_hoist_from)
 	session.restart()
 	eye.reset(place)
@@ -174,7 +182,7 @@ func _run()->void:
 		lift_control.position=Vector2(maxf(12,root.size.x-290),84)
 		lift_control.reset_height()
 	camera=0
-	banner.text="W / S  Gaz, tormoz     A / D  Rul     Space  Drift     Shift  Nitro     Q  Sekin     Sichqoncha  Kamera"
+	banner.text="W / S  Gaz, tormoz     A / D  Rul     Space  Drift     Shift  Nitro     B  Plita     Q  Sekin     Sichqoncha  Kamera"
 
 ## v125: going into a test froze the picture: the graphics driver makes the shader of every material the first time it is
 ## seen, and the cover was already gone by then. Now the car is read from the disk in the background, and every material,
@@ -387,7 +395,8 @@ func _process(dt:float)->void:
 	calm_for=calm_for+t if session.calm() and session.hits>0 else 0.0
 	if calm_for>0.5:report.text=session.verdict()+"\nKamerani aylantirib ko‘ring   ·   T  Takror   ·   R  Qaytadan"
 	elif not session.calm():report.text=""
-	notice.text=place.note
+	said_for=maxf(0.0,said_for-dt)
+	notice.text=said if said_for>0.0 else place.note
 
 func _live_again()->void:
 	audio.stop()
@@ -423,7 +432,7 @@ func _draw_frame(f:Dictionary,preview:=false)->void:
 	lens.set_shader_parameter("smear",Vector2.ZERO)
 	lens.set_shader_parameter("focus",0.0)
 	badge.text="QIROL   /   TEST     %02d"%(selected+1)
-	vehicle_text.text=D.CARS[car][0]+"    ·    "+("Balandlikdan tashlash" if selected==4 else D.NAMES[selected])
+	vehicle_text.text=D.CARS[car][0]+"    ·    "+("Balandlikdan tashlash" if selected==4 else _tests()[selected])
 	if _is_comparison():vehicle_text.text="A  %s   /   B  %s"%[D.CARS[car][0],D.CARS[compare_car][0]]
 	metric.text="%03d  km/soat"%roundi(kmh)
 	gauge.size=Vector2(gauge_bg.size.x*clampf(kmh/maxf(speed,1),0,1),gauge_bg.size.y)
@@ -519,6 +528,9 @@ func _input(e:InputEvent)->void:
 		cursor=clampi(cursor+(1 if key==KEY_RIGHT else -1),0,session.frames.size()-1)
 		replay_at=session.frames[cursor].real_t
 		return
+	if selected==19 and state==State.LIVE and key in [KEY_Z,KEY_X]:
+		_plate_faster(1 if key==KEY_X else -1)
+		return
 	if e.echo:return
 	match key:
 		KEY_ESCAPE:
@@ -532,6 +544,8 @@ func _input(e:InputEvent)->void:
 			elif state==State.SETUP:_run()
 		KEY_Q:dreamy=not dreamy
 		KEY_C:_camera()
+		KEY_B:
+			if state==State.LIVE and not place.lay_ahead():say_for("Bu yerga plita sig‘maydi")
 		KEY_H:_toggle_hud()
 		KEY_F:film.visible=not film.visible
 		KEY_P:_frame()
@@ -539,6 +553,21 @@ func _input(e:InputEvent)->void:
 		KEY_V:_capture()
 		KEY_EQUAL,KEY_KP_ADD:eye.closer(0.85)
 		KEY_MINUS,KEY_KP_SUBTRACT:eye.closer(1.18)
+
+## The plate's speed while one drives: by tens below 100 km/h, by twenties above.
+func _plate_faster(way:int)->void:
+	_store()
+	speed=clampi(speed+way*(10 if speed+way<100 else 20),20,1000)
+	place.plate_speed(speed/3.6)
+	slider.set_value_no_signal(speed)
+	_speed_label()
+	_record_label()
+
+var said:=""
+var said_for:=0.0
+func say_for(text:String)->void:
+	said=text
+	said_for=1.6
 
 func _toggle_hud()->void:
 	if exporting:return

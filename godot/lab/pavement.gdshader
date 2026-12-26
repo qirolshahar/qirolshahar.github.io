@@ -1,10 +1,14 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
+render_mode diffuse_lambert, specular_schlick_ggx;      // (Burley's surface doubles the light at a low glance: the zone's own picture knows no such thing)
 uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D skyline : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool frozen = false;
+uniform bool motorway = false;                         // the crash zone's road: its own picture, and the shade of what stands beside it
+uniform sampler2D lanes : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grit_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D shade_map : filter_linear_mipmap, repeat_enable;
 uniform float wetness:hint_range(0.0,1.0)=1.0;
 uniform vec3 car_center;
 uniform float car_length;
@@ -66,6 +70,16 @@ void fragment(){
 	if(frozen){
 		float frost=smoothstep(0.47,0.75,0.65*grit+0.35*macro);
 		base=mix(vec3(0.12,0.25,0.34),vec3(0.52,0.69,0.79),frost);
+	}
+	if(motorway){
+		vec3 g=texture(grit_map,p/2.4).rgb;
+		float near=clamp(1.35-length(wp-CAMERA_POSITION_WORLD)/46.0,0.0,1.0);
+		base=texture(lanes,vec2((p.y+10.24)/20.48,p.x/40.96)).rgb*vec3(0.85,0.87,0.86)*(0.93+0.14*macro)*mix(1.0,g.r*2.0,0.6*near);
+		n=normalize(nw+vec3(g.g-0.5,0.0,g.b-0.5)*0.9*near);
+		NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
+		if(abs(wp.y)<0.4&&abs(p.y)<10.24)base*=texture(shade_map,vec2(p.x/960.0,(p.y+10.24)/20.48)).rgb;
+		rubber=0.0;
+		seam=0.0;
 	}
 	vec2 car=local*(-q.xz);
 	vec2 body=abs(car);
