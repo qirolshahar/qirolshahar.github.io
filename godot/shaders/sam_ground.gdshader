@@ -40,19 +40,19 @@ void fragment() {
 	// asphalt is an even grey; earth, grass and paving are blotched
 	base *= l < 2 && !roof ? (0.93 + 0.14 * v) * (0.95 + 0.10 * v2) : (0.80 + 0.40 * v) * (0.88 + 0.24 * v2);
 	vec2 m = (wp.xz - area.xy) / area.zw;
-	float sun = texture(sun_map, m).r;
+	bool flat_ = nw.y > (roof ? 0.12 : 0.6);
+	float sun = texture(sun_map, m, flat_ || roof ? 0.0 : 2.2).r;          // (an upright kerb stands over one line of the map: finer spots of sun would run down it as bars)
 	vec2 a = texture(amb_map, m).rg;
 	a *= a * 2.0;
 	a.r = 0.20 + 0.80 * a.r;                          // what sunlit ground around throws under the crowns
 	vec3 look = CAMERA_POSITION_WORLD - wp;
 	float d = length(look);
 	look /= d;
-	bool flat_ = nw.y > (roof ? 0.12 : 0.6);
 	vec3 cs = vec3(1.0, 1.0, 0.0);
 	float micro = 1.0;
 	if (!roof) {
 		// the edges of the leaves' shade are finer than the map
-		float edge = 4.0 * sun * (1.0 - sun) * clamp(1.6 - d / 45.0, 0.0, 1.0);
+		float edge = flat_ ? 4.0 * sun * (1.0 - sun) * clamp(1.6 - d / 45.0, 0.0, 1.0) : 0.0;
 		if (edge > 0.02) {
 			float f = texture(noise, wp.xz * 0.61 + 0.37).r;
 			sun = mix(sun, smoothstep(0.36, 0.64, sun + (f - 0.5) * 1.1), edge);

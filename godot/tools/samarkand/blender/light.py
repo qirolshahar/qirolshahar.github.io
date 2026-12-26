@@ -59,7 +59,11 @@ if 'new' in W:
     # one sheet a monument: sun, sky, lamps; the grain of the sky's light is smoothed within each piece only
     LK=float(os.environ.get('LAMPK','1')); L_=[]
     for n in('regA','regB','goramir','bibixonim','eski'):
-        ok=np.load(f'{I}/new_{n}_ok.npy'); q=[np.load(f'{I}/new_{n}_{k}.npy').astype(np.float32) for k in('sun','sky','lamp')]; lab,_=nd.label(ok); w=ok.astype(np.float32); v=np.where(ok,q[1],0)
+        ok=np.load(f'{I}/new_{n}_ok.npy'); q=[np.load(f'{I}/new_{n}_{k}.npy').astype(np.float32) for k in('sun','sky','lamp')]; lab,nl_=nd.label(ok); bf=f'{I}/new_{n}_bury.npy'
+        if os.path.exists(bf):      # under the ground or inside a wall: the light of the nearest open spot of the same piece
+            bu=(np.load(bf)|((q[1]<.012)&(q[0]<.01)))&ok; good=ok&~bu; ij=nd.distance_transform_edt(~good,return_distances=False,return_indices=True); same=bu&(lab[ij[0],ij[1]]==lab); rest=bu&~same; cnt=np.maximum(np.bincount(lab[good],minlength=nl_+1),1); hid=np.bincount(lab[good],minlength=nl_+1)==0; print(n,'buried',int(bu.sum()),'whole pieces',int(hid[1:].sum()))
+            for i_ in range(3): mean=np.bincount(lab[good],q[i_][good],minlength=nl_+1)/cnt; f_=q[i_][ij[0],ij[1]]; q[i_]=np.where(same,f_,np.where(rest,mean[lab],q[i_]))
+        w=ok.astype(np.float32); v=np.where(ok,q[1],0)
         for _ in range(2):
             a=v*0; b=v*0
             for dy in(-1,0,1):

@@ -27,8 +27,10 @@ def flatset(names,src,smooth):
     for k in names:
         if k not in src: continue
         v,uv,f=src[k][:3]; v=v.astype(np.float64); p=v[f]; fn=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]); a=np.linalg.norm(fn,axis=1); ok=a>1e-7; f,fn=f[ok],fn[ok]/a[ok][:,None]
-        n=np.zeros_like(v); np.add.at(n,f.ravel(),np.repeat(fn,3,0)); n/=np.maximum(np.linalg.norm(n,axis=1),1e-9)[:,None]
-        if smooth: up=n[:,1]>.9; n[up]=land_n(v[up,0],v[up,2])
+        n=np.zeros_like(v); np.add.at(n,f.ravel(),np.repeat(fn*a[ok][:,None],3,0)); n/=np.maximum(np.linalg.norm(n,axis=1),1e-12)[:,None]      # by area: a sliver between two layers must not turn a corner on its side
+        if smooth: up=n[:,1]>.75; n[up]=land_n(v[up,0],v[up,2])
+        q=np.where((fn[:,1]>.7)&(n[f][:,:,1]<.64).any(1))[0]      # a level piece that shares its corners with an upright one gets corners of its own
+        if len(q): j=f[q].ravel(); f=f.copy(); f[q]=np.arange(len(j)).reshape(-1,3)+len(v); v=np.concatenate([v,v[j]]); uv=np.concatenate([uv,uv[j]]); n=np.concatenate([n,np.repeat(fn[q],3,0)])
         V.append(v); N.append(n); U.append(uv); c=np.ones((len(v),4)); c[:,0]=LI[k]/255.; C.append(c); F.append(f+m); m+=len(v)
     return [np.concatenate(q) for q in(V,N,U,C,F)]
 G_=[k for k in LAY[:18] if k not in('paint',)]+['rbrick']

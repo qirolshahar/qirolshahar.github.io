@@ -264,6 +264,7 @@ def cells(M,F,a,b,d,dep,h,n,back=True,out=0):
         x=a+(i+.5)*p; A=arch(p*.66,0,h*.50,h*.80,5,x); tk.append(Polygon(A)); M.reveal(F,A,d,d-.7,'brick',OG); M.poly(F,Polygon(A),d-.7,'plaster',(.98,.95,.88)); M.misc(F,x-.55,x+.55,0,2.0,d-.65,0); M.misc(F,x-.4,x+.4,2.3,h*.72,d-.65,1)
         c=F.p(x,0,d-dep/2); dome(M,(c[0],c[2]),F.y0+h-.1,min(p,dep)*.40,min(p,dep)*.24,None,'brick',[(1,0),(.93,.38),(.74,.68),(.42,.90),(0,1)],su=5,n=16,tint=OG,spike=False)
     M.band(F,(a,h-.45),(b,h-.45),.30,'loz',d+.001,OG); u=unary_union(tk).buffer(.001); M.poly(F,sbox(a,-.4,b,h).difference(u),d,'brick',OG); M.floor(F,sbox(a,d-dep,b,d),h,'plaster',(.80,.76,.68))
+    for sg,x in((-1,a),(1,b)): Q=edgef(F,x,0,sg); k=1 if Q.r@F.n>0 else -1; M.poly(Q,sbox(min(k*(d-dep),k*d),-.4,max(k*(d-dep),k*d),h+(.5 if back else 0)),0,'brick',OG)      # the two ends of the row
     if back: M.poly(F,sbox(a,-.4,b,h+.5),d-dep,'brick',OG,back=True); M.poly(F,sbox(a,h-.05,b,h+.5),d-dep+.35,'brick',OG); M.floor(F,sbox(a,d-dep,b,d-dep+.35),h+.5,'brick')
 def tomb(M,F,a,b,h,door=2.2,oct_=3.3,r=5.6,H=7.4,drum=.9,butt=True,iwan=False):
     """a plain old tomb: a cube, eight sides, a round drum, a pointed brick dome"""

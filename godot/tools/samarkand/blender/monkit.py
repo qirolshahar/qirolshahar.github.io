@@ -192,10 +192,9 @@ class Mon:
         """a raised floor g (s,d) with a stone face down to low; steps: (s0,s1,d,n,tread) flights in front of the edge d"""
         s.floor(F,g,h,lay,tint)
         for q in (g.geoms if hasattr(g,'geoms') else [g]):
-            for R in [q.exterior]+list(q.interiors):
+            for k,R in enumerate([q.exterior]+list(q.interiors)):
                 C=np.array(R.coords)
-                if R is q.exterior and not R.is_ccw: C=C[::-1]
-                if R is not q.exterior and R.is_ccw: C=C[::-1]
+                if R.is_ccw!=(k==0): C=C[::-1]      # the rim runs one way, holes the other, so that the stone always looks away from the floor
                 for a,b in zip(C[:-1],C[1:]):
                     l=np.hypot(*(b-a))
                     if l<.05: continue

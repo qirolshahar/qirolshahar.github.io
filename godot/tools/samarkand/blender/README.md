@@ -24,6 +24,8 @@ OpenStreetMap extract (© OpenStreetMap contributors, ODbL 1.0) and the heights 
    (which kind of house, from the map and from looking at photographs), `fit.py`, `facades.py`, `refront.py`.
 3. Monuments built anew: `montile.py` (tilework), `monkit.py` (portals, domes, minarets, vaults), `monbuild.py` (the five buildings), `monmesh.py`,
    `monlight.py`, `mongame.py`; `monview.py` pictures them.
+   After `monbuild.py`: `monflip.py` turns the faces whose front sees no sky while their back does; after `monlight.py`: `monbury.py` lights what is
+   dug into the ground as its neighbours. `undermon.py` takes the city's ground out from under the monuments, `skirt.py` lets kerbs that hang reach down.
 4. Boards and screens: `ads.py` (which crossroads), `signs.py WORK full.pkl WORK/light MODELS assets/samarkand-signs/peshlavha assets/samarkand-signs/logo`
    (which name goes where), `banners.py` (the owner's banners -> `reklama/ekran_NN.jpg`), `adclear.py` (no tree in front of a screen).
    `adpics.py` drew the first set of advertisements, no longer used.
