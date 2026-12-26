@@ -11,19 +11,24 @@ def mat(n,img=None,size=2.0,col=(1,1,1),mix=1.0,rough=.8,metal=0,bump=1.0,sat=1.
         g=nt.nodes.new('ShaderNodeRGBToBW'); nt.links.new(t.outputs[0],g.inputs[0]); bu=nt.nodes.new('ShaderNodeBump'); bu.inputs['Strength'].default_value=.35*bump; bu.inputs['Distance'].default_value=.02; nt.links.new(g.outputs[0],bu.inputs['Height']); nt.links.new(bu.outputs[0],b.inputs['Normal'])
     else: b.inputs['Base Color'].default_value=(*col,1)
     m['glass']=0; return m
+def pane_mat():
+    """shop glass: what is behind it is seen through, a little darker"""
+    m=bpy.data.materials.new('pane'); m.use_nodes=True; nt=m.node_tree; t=nt.nodes.new('ShaderNodeBsdfTransparent'); t.inputs[0].default_value=(.66,.70,.71,1); nt.links.new(t.outputs[0],nt.nodes['Material Output'].inputs[0]); m['glass']=.42; return m
 def reset():
     global MT
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    MT={'brick':mat('brick','brick_wall_003',2.0,(1.45,1.40,1.25),sat=.72),'brick2':mat('brick2','brick_wall_11',1.5,(2.3,2.15,1.85),sat=.6),'red':mat('red','brick_wall_09',2.0),
+    MT={'brick':mat('brick','brick_wall_11',3.2,(2.35,2.45,2.45),sat=.80),'brick2':mat('brick2','brick_wall_11',3.2,(2.95,3.05,2.95),sat=.70),'red':mat('red','brick_wall_09',2.0),
      'plaster':mat('plaster','grey_plaster_03',3.0,(1.55,1.55,1.5),sat=.6),'clay':mat('clay','clay_plaster',3.0,(2.3,2.35,2.35),sat=.45),'old':mat('old','grey_plaster_02',3.0,(1.25,1.2,1.1)),'smooth':mat('smooth','beige_wall_002',2.0,(1.95,2.0,2.05),bump=.4,sat=.35),
      'plinth':mat('plinth','granite_tile_04',2.0,(1.25,1.22,1.18),sat=.6),'lime':mat('lime','marble_01',2.6,(1.60,1.62,1.62),bump=.5,sat=.62),'limed':mat('limed','marble_01',1.7,(1.72,1.75,1.77),bump=.3,sat=.55),'gplinth':mat('gplinth','granite_tile_03',1.6,(.95,1.0,1.08),sat=.3),'dframe':mat('dframe',col=(.055,.045,.038),rough=.4),
      'white':mat('white','beige_wall_002',1.0,(2.2,2.3,2.4),bump=.3,sat=.2),'cream':mat('cream','beige_wall_002',1.0,(2.0,1.95,1.8),sat=.4),
      'frame':mat('frame',col=(.82,.82,.80),rough=.4),'brownf':mat('brownf',col=(.20,.105,.05),rough=.5),'glass':mat('glass',col=(.035,.05,.06),rough=.05),'curtain':mat('curtain',col=(.17,.16,.14)),
      'wood':mat('wood','brown_planks_03',1.2,(.95,.75,.6)),'carved':mat('carved','brown_planks_03',.6,(1.0,.72,.5)),'green':mat('green',col=(.055,.19,.11),rough=.45),'blue':mat('blue',col=(.05,.20,.33),rough=.45),'brownm':mat('brownm',col=(.115,.045,.022),rough=.4),'silver':mat('silver',col=(.40,.41,.42),rough=.4,metal=.4),'gold':mat('gold',col=(.42,.29,.09),rough=.45,metal=.4),'paxsa':mat('paxsa','clay_plaster',3.0,(1.9,1.75,1.5),sat=.8),'iron':mat('iron',col=(.045,.045,.05),rough=.5,metal=.4),
-     'pipe':mat('pipe',col=(.75,.52,.04),rough=.5),'tile':mat('tile',col=(.02,.27,.36),rough=.25),'tile2':mat('tile2',col=(.02,.09,.30),rough=.25),'dark':mat('dark',col=(.02,.02,.022)),'anth':mat('anth',col=(.040,.043,.047),rough=.4),'trav':mat('trav','marble_01',2.2,(1.66,1.58,1.42),bump=.4,sat=.7),'slat':mat('slat','brown_planks_03',.9,(1.25,.88,.60)),'terra':mat('terra','beige_wall_002',2.0,(1.32,.98,.72),bump=.4),'warm':mat('warm',col=(.90,.78,.55),rough=.4),'steel':mat('steel',col=(.55,.56,.57),rough=.35,metal=.6),'conc':mat('conc','grey_plaster_02',2.0,(1.0,1.0,1.0))}
-    MT['glass']['glass']=1; MT['curtain']['glass']=.6
+     'pipe':mat('pipe',col=(.75,.52,.04),rough=.5),'tile':mat('tile',col=(.02,.27,.36),rough=.25),'tile2':mat('tile2',col=(.02,.09,.30),rough=.25),'dark':mat('dark',col=(.02,.02,.022)),'anth':mat('anth',col=(.040,.043,.047),rough=.4),'trav':mat('trav','marble_01',2.2,(1.50,1.46,1.40),bump=.4,sat=.50),'slat':mat('slat','brown_planks_03',.9,(1.25,.88,.60)),'terra':mat('terra','beige_wall_002',2.0,(1.32,.98,.72),bump=.4),'warm':mat('warm',col=(.90,.78,.55),rough=.4),'steel':mat('steel',col=(.55,.56,.57),rough=.35,metal=.6),'conc':mat('conc','grey_plaster_02',2.0,(1.0,1.0,1.0)),'ybrick':mat('ybrick','brick_wall_11',3.2,(3.15,3.55,3.75),sat=.95),'ybrick2':mat('ybrick2','brick_wall_11',3.2,(3.6,4.1,4.4),sat=.85),'bbrick':mat('bbrick','brick_wall_11',3.2,(1.75,1.85,1.95),sat=.85),'stucco':mat('stucco','white_stucco',2.4,(.98,.97,.94),bump=.6,sat=.7),'stuccow':mat('stuccow','white_stucco',1.6,(1.16,1.18,1.18),bump=.4,sat=.5),'worn':mat('worn','plastered_wall_03',4.0,(2.35,2.35,2.25),bump=.8,sat=.75),'dwood':mat('dwood','dark_paneled_wood',2.4,(3.2,4.4,4.0),sat=.75),'umber':mat('umber','white_stucco',2.0,(.22,.135,.09)),'dmetal':mat('dmetal',col=(.040,.028,.022),rough=.35,metal=.3),'bronze':mat('bronze',col=(.30,.20,.10),rough=.4,metal=.4),'bglass':mat('bglass',col=(.030,.155,.44),rough=.05),'alu':mat('alu','white_stucco',3.0,(1.12,1.16,1.20),bump=.05,sat=.3),'blind':mat('blind',col=(.50,.49,.45)),'shut':mat('shut','painted_metal_shutter',1.9,(1.5,1.5,1.5),sat=.5),'signb':mat('signb',col=(.012,.055,.30),rough=.35),'signr':mat('signr',col=(.42,.018,.016),rough=.35),'signg':mat('signg',col=(.015,.17,.07),rough=.35),'signy':mat('signy',col=(.75,.46,.03),rough=.35),'orange':mat('orange',col=(.75,.22,.03)),'pink':mat('pink',col=(.72,.12,.25)),'bread':mat('bread',col=(.62,.32,.10)),'leaf':mat('leaf',col=(.05,.16,.035)),'skin':mat('skin',col=(.45,.36,.27)),'pane':pane_mat()}
+    MT['glass']['glass']=1; MT['bglass']['glass']=1; MT['curtain']['glass']=.6; MT['blind']['glass']=.45; MT['pane']['glass']=.42
+BOXN=[0]
 def box(x0,x1,z0,z1,y0,y1,m,bev=0.0):
     """x across, z up, y towards the viewer is negative"""
+    BOXN[0]+=1; y1+=(BOXN[0]*7%23)*.00022      # (no two faces in the very same plane)
     v=[(x,y,z) for x in(x0,x1) for y in(-y1,-y0) for z in(z0,z1)]; f=[(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)]
     me=bpy.data.meshes.new('b'); me.from_pydata(v,[],f); o=bpy.data.objects.new('b',me); me.materials.append(MT[m]); bpy.context.scene.collection.objects.link(o)
     if bev: md=o.modifiers.new('b','BEVEL'); md.width=bev; md.segments=2
@@ -251,7 +256,7 @@ def sac_a(W,H):      # burnt brick with a row of blind arches and a band of tile
 def plain(m,plinth=None):
     def f(W,H): wall(W,H,[],m)
     return f
-FR={'mah_a':(mah_a,8,3.6),'mah_b':(mah_b,8,3.6),'mah_c':(mah_c,8,3.6),'mah_up':(mah_up,6,3.1),'mah_d':(mah_d,8,3.6),'mah_e':(mah_e,8,3.6),'mah_f':(mah_f,8,3.6),'rus_a':(rus_a,9,4.6),'rus_b':(rus_b,9,4.6),'pub_a':(pub_a,9,3.8),'pub_b':(pub_b,9,9.0),**{f'shop{k}':(shop1(k,*q),4.5,3.9) for k,q in enumerate(SHOPS)},'dom_a':(dom_a,13.2,8.4),'dom_b':(dom_b,13.2,8.4),'sac_a':(sac_a,8,5),'mah_plain':(plain('clay'),6,6),'rus_plain':(plain('brick'),6,6),'pub_plain':(plain('smooth'),6,6)}
+FR={'mah_a':(mah_a,8,3.6),'mah_b':(mah_b,8,3.6),'mah_c':(mah_c,8,3.6),'mah_up':(mah_up,6,3.1),'mah_d':(mah_d,8,3.6),'mah_e':(mah_e,8,3.6),'mah_f':(mah_f,8,3.6),'rus_a':(rus_a,9,4.6),'rus_b':(rus_b,9,4.6),'pub_a':(pub_a,9,3.8),'pub_b':(pub_b,9,9.0),**{f'shop{k}':(shop1(k,*q),4.5,3.9) for k,q in enumerate(SHOPS)},'dom_a':(dom_a,13.2,8.4),'dom_b':(dom_b,13.2,8.4),'sac_a':(sac_a,8,5),'mah_plain':(plain('clay'),6,6),'rus_plain':(plain('ybrick'),6,6),'pub_plain':(plain('smooth'),6,6)}
 def slats(x0,x1,z0,z1,y=.03,step=.11,m='slat',up=True):
     """a panel of narrow timbers"""
     box(x0,x1,z0,z1,0,y,'dark')
@@ -315,6 +320,260 @@ def mod_dom(W,H):      # the flats done up: smooth cream and terracotta, every l
         for q in(bay,2*bay,3*bay): box(q-.05,q+.05,z+.1,z+fh-.08,0,.90,'smooth')
     box(bay-.02,3*bay+.02,H-.08,H+.06,0,.98,'conc')
 FR.update({'mod_a':(mod_a,9,3.8),'mod_b':(mod_b,9,3.6),'mod_up':(mod_up,9,3.2),'mod_dom':(mod_dom,13.2,8.4)})
+# ------------------------------------------------------------------ after the street photographs: what really stands along Samarkand's streets
+def steps(x0,x1,n=3,rise=.13,go=.28,m='conc'):
+    for i in range(n): box(x0-.0*i,x1,i*rise,(i+1)*rise,-.05,go*(n-i),m,.01)
+def rim(x0,x1,z0,z1,w,d,m,sill=True):
+    """a plain raised frame round an opening"""
+    box(x0-w,x0,z0,z1,0,d,m); box(x1,x1+w,z0,z1,0,d,m); box(x0-w,x1+w,z1,z1+w,0,d,m)
+    if sill: box(x0-w-.05,x1+w+.05,z0-.10,z0,0,d+.06,m)
+def win(x0,x1,z0,z1,n=2,f='frame',g='glass',tr=.72,deep=.20,cur=None,seed=0,blind=False,grille=False):
+    """a window as they are put in today: white or brown plastic, a small leaf above"""
+    r=random.Random(seed*13+int(x0*10)); o=[(x0,z0),(x1,z0),(x1,z1),(x0,z1)]; plate(o,[[(x0+.075,z0+.075),(x1-.075,z0+.075),(x1-.075,z1-.075),(x0+.075,z1-.075)]],-deep,.08,f); box(x0-.02,x1+.02,z0-.02,z1+.02,-deep-.12,-deep-.11,g)
+    for i in range(1,n): q=x0+(x1-x0)*i/n; box(q-.045,q+.045,z0,z1,-deep-.05,-deep+.06,f)
+    if tr: q=z0+(z1-z0)*tr; box(x0,x1,q-.035,q+.035,-deep-.05,-deep+.05,f)
+    if blind:
+        for i in range(n):
+            a=x0+(x1-x0)*i/n+.06; b=x0+(x1-x0)*(i+1)/n-.06; h=(z1-z0)*r.choice((.35,.55,.8,.95)); box(a,b,z1-h,z1,-deep-.10,-deep-.09,'blind')
+            for k in range(int(h/.09)): box(a,b,z1-k*.09-.012,z1-k*.09,-deep-.09,-deep-.085,'curtain')
+    elif cur!=False and r.random()<.85:
+        s=(x1-x0)*r.uniform(.16,.34); box(x0,x0+s,z0,z1,-deep-.10,-deep-.09,'curtain'); box(x1-s*.8,x1,z0,z1,-deep-.10,-deep-.09,'curtain')
+    if grille:
+        m=int((x1-x0)/.14)
+        for i in range(1,m): q=x0+(x1-x0)*i/m; box(q-.007,q+.007,z0+.02,z1-.02,-.05,-.035,'iron')
+        for q in(.08,.36,.64,.92): box(x0,x1,z0+(z1-z0)*q-.008,z0+(z1-z0)*q+.008,-.055,-.03,'iron')
+    return o
+def dent(W,z,h=.12,st=.26,d=.16,m='stuccow'):
+    for i in range(-1,int(W/st)+1): box(i*st+.05,i*st+.05+st*.52,z,z+h,0,d,m)
+def lampw(x,z):
+    box(x-.05,x+.05,z,z+.10,0,.14,'dmetal'); box(x-.07,x+.07,z+.10,z+.36,.05,.19,'warm'); box(x-.09,x+.09,z+.36,z+.41,.03,.21,'dmetal')
+def meter(x,z): box(x-.17,x+.17,z,z+.46,0,.16,'silver',.01); box(x-.12,x+.12,z+.22,z+.38,.16,.165,'glass')
+def dish(x,z):
+    import bmesh; me=bpy.data.meshes.new('d'); bm=bmesh.new(); bmesh.ops.create_uvsphere(bm,u_segments=16,v_segments=8,radius=.42)
+    bmesh.ops.delete(bm,geom=[v for v in bm.verts if v.co.z>-.24],context='VERTS'); bm.to_mesh(me); o=bpy.data.objects.new('d',me); o.rotation_euler=(math.radians(62),0,math.radians(-14)); o.location=(x,-.62,z+.1); me.materials.append(MT['frame']); bpy.context.scene.collection.objects.link(o); box(x-.025,x+.025,z-.10,z+.05,0,.42,'silver')
+def forged(x,w,h):
+    """the dark forged gate every second house has: pressed panels, bronze leaves, spear heads"""
+    x0,x1=x-w/2,x+w/2; box(x0,x1,.05,h,-.16,-.12,'dmetal'); 
+    for s in(-1,1):
+        a,b=(x0+.06,x-.04) if s<0 else (x+.04,x1-.06)
+        for q in((a,a+.07,.08,h-.04),(b-.07,b,.08,h-.04),(a,b,.08,.16),(a,b,h*.40,h*.40+.07),(a,b,h*.78,h*.78+.07),(a,b,h-.11,h-.04)): box(q[0],q[1],q[2],q[3],-.12,-.075,'dmetal',.01)
+        for c,d in((.20,h*.40-.05),(h*.40+.12,h*.78-.05)):
+            box(a+.14,b-.14,c+.05,d-.05,-.12,-.09,'dmetal',.03); m=((a+b)/2,(c+d)/2); k=min(b-a-.4,d-c-.25)*.5
+            for g,rr in((.020,1.0),(.016,.55)):
+                cu=bpy.data.curves.new('s','CURVE'); cu.dimensions='3D'; cu.bevel_depth=g; sp=cu.splines.new('POLY'); sp.points.add(47); sp.use_cyclic_u=True
+                for i in range(48): t=i/48*2*math.pi; q=k*rr*(1+.20*math.cos(4*t)); sp.points[i].co=(m[0]+q*math.cos(t),.085,m[1]+q*math.sin(t)*1.0,1)
+                ob=bpy.data.objects.new('s',cu); cu.materials.append(MT['bronze']); bpy.context.scene.collection.objects.link(ob)
+            for i in range(8): t=i/8*2*math.pi; u,v=m[0]+k*.78*math.cos(t),m[1]+k*.78*math.sin(t); box(u-.03,u+.03,v-.045,v+.045,-.09,-.06,'bronze')
+        n=int((b-a)/.13)
+        for i in range(n): q=a+.09+(b-a-.18)*(i+.5)/n; box(q-.012,q+.012,h*.78+.07,h-.11,-.12,-.09,'bronze')
+    box(x-.03,x+.03,.05,h,-.12,-.07,'dmetal'); box(x+.07,x+.10,1.0,1.32,-.075,-.02,'bronze'); return arch(x0,x1,0,h,'flat')
+def dbl(x,w,h,m='umber',top=.5):
+    """a panelled double door with a light above"""
+    x0,x1=x-w/2,x+w/2; z=h-top; box(x0,x1,0,z,-.24,-.19,m); box(x0,x1,z,z+.08,-.24,-.13,'dframe'); box(x0,x1,z+.08,h,-.26,-.25,'glass')
+    for s in(0,1):
+        a=x0+s*w/2+.05; b=a+w/2-.10
+        for c,d in((.12,.82),(.95,z-.10)): box(a+.06,b-.06,c,d,-.19,-.165,'umber',.015); box(a+.13,b-.13,c+.08,d-.08,-.165,-.14,'umber',.015)
+    box(x-.012,x+.012,0,z,-.19,-.15,'dark'); box(x-.11,x-.075,.9,1.35,-.17,-.10,'bronze'); box(x+.075,x+.11,.9,1.35,-.17,-.10,'bronze'); return [(x0,0),(x1,0),(x1,h),(x0,h)]
+def kv_a(W,H):      # the pale stone houses of Bo'stonsaroy street: a high dark plinth, pilasters, wide windows, a door up three steps
+    hs=[win(.62,2.38,1.0,3.05,2,'dframe',tr=.74,seed=1,blind=True),dbl(4.5,1.5,2.95),win(6.62,8.38,1.0,3.05,2,'dframe',tr=.74,seed=4)]; wall(W,H,hs,'trav',.36)
+    for z in [.80+.36*k for k in range(9)]:
+        for a,b in((-.5,.45),(2.55,3.55),(5.45,6.45),(8.55,W+.5)): box(a,b,z-.008,z+.008,-.012,.002,'conc')
+    for a,b in((.62,2.38),(6.62,8.38)): rim(a,b,1.0,3.05,.14,.07,'limed'); box((a+b)/2-.12,(a+b)/2+.12,3.05,3.30,0,.12,'limed')
+    rim(3.75,5.25,0,2.95,.16,.09,'limed',False); steps(3.55,5.45); box(3.45,5.55,3.12,3.22,0,.95,'dmetal'); box(3.5,5.5,3.09,3.12,.05,.90,'pane')
+    for x in(0,3,6,9): box(x-.24,x+.24,.80,H-.34,0,.11,'limed',.01); box(x-.29,x+.29,H-.46,H-.34,0,.17,'limed'); box(x-.29,x+.29,.80,.98,0,.16,'limed')
+    base(W,.80,'gplinth',.09,[(3.5,5.5)]); box(-.5,W+.5,H-.34,H-.20,0,.12,'limed'); box(-.5,W+.5,H-.20,H+.1,0,.24,'limed'); lampw(3.38,2.3); lampw(5.62,2.3); ac(2.98,3.0) if False else None
+def kv_up(W,H):
+    hs=[win(x-.72,x+.72,.62,2.55,2,'frame',tr=.70,seed=3+i,blind=i==1) for i,x in enumerate((1.5,4.5,7.5))]; wall(W,H,hs,'trav',.34)
+    for z in [.36*k for k in range(1,8)]:
+        for a,b in((-.5,.62),(2.38,3.62),(5.38,6.62),(8.38,W+.5)): box(a,b,z-.008,z+.008,-.012,.002,'conc')
+    for i,x in enumerate((1.5,4.5,7.5)):
+        rim(x-.72,x+.72,.62,2.55,.13,.07,'limed'); box(x-.92,x+.92,2.68,2.78,0,.15,'limed'); box(x-.10,x+.10,2.50,2.70,0,.11,'limed')
+        box(x-.70,x+.70,.12,.48,0,.045,'limed')
+    for x in(0,3,6,9): box(x-.24,x+.24,-.1,H-.56,0,.11,'limed',.01); box(x-.30,x+.30,H-.68,H-.56,0,.18,'limed')
+    box(-.5,W+.5,H-.56,H-.42,0,.13,'limed'); dent(W,H-.42,.13,.27,.22,'limed'); box(-.5,W+.5,H-.29,H-.16,0,.32,'limed'); box(-.5,W+.5,H-.16,H+.1,0,.40,'limed'); ac(3.02,.35)
+def bb9(W,H):      # two storeys at a busy corner: eating houses below under a dark canopy, tall sky-blue windows above between paired pilasters
+    hs=[[(a,.0),(a+2.45,.0),(a+2.45,2.85),(a,2.85)] for a in(.28,3.28,6.28)]; up=[win(x-.82,x+.82,4.75,7.75,2,'frame','bglass',tr=.72,deep=.16,cur=False) for x in(1.5,4.5,7.5)]; wall(W,H,hs+up,'trav',.40)
+    for i,a in enumerate((.28,3.28,6.28)):
+        b=a+2.45; r=random.Random(i)
+        if not os.environ.get('FDEF'): li=bpy.data.lights.new('i','AREA'); li.energy=40; li.size=1.2; li.color=(1,.88,.70); lo=bpy.data.objects.new('i',li); lo.location=(a+1.2,1.0,2.7); bpy.context.scene.collection.objects.link(lo)
+        if 1: box(a,b,0,3.2,-2.2,-2.18,'skin'); box(a,b,0,1.0,-2.18,-2.15,'slat'); box(a,b,0,.03,-2.2,0,'conc'); box(a+.3,b-.3,1.35,2.05,-2.18,-2.14,('signy','leaf','signr')[i])
+        for k in range(3): x=a+.4+k*.8; box(x-.3,x+.3,.70,.74,-1.6,-1.0,'slat'); box(x-.03,x+.03,0,.7,-1.33,-1.27,'dark'); box(x-.38,x-.28,0,.95,-1.5,-1.1,'slat'); box(x+.28,x+.38,0,.95,-1.5,-1.1,'slat'); box(x-.07,x+.07,2.0,2.2,-1.4,-1.2,'warm')
+        box(a,b,0,.42,-.14,-.06,'umber'); box(a,b,.42,2.85,-.11,-.105,'pane')
+        for q in(a,a+.82,a+1.63,b): box(q-.04,q+.04,0,2.85,-.14,-.03,'dframe')
+        for z in(.42,2.25,2.82): box(a,b,z-.035,z+.035,-.14,-.04,'dframe')
+        if i==1: box(a+.86,a+1.59,.05,2.2,-.12,-.09,'pane'); box(a+1.48,a+1.52,.9,1.5,-.06,.0,'bronze'); steps(a+.7,a+1.75,1)
+    for x in(0,3,6,9): box(x-.27,x+.27,0,3.0,0,.10,'umber',.01); box(x-.31,x+.31,0,.55,0,.14,'gplinth')
+    box(-.5,W+.5,2.98,3.62,0,.16,'umber'); sign(4.5,3.30,'MILLIY TAOMLAR',.36,'warm',.17); box(-.5,W+.5,2.86,2.96,0,1.25,'dmetal'); 
+    for x in(.0,2.25,4.5,6.75,9): box(x-.02,x+.02,2.90,3.45,.02,.06,'dmetal')
+    box(-.5,W+.5,3.62,3.80,0,.22,'limed'); box(-.5,W+.5,3.80,4.05,0,.10,'limed')
+    for x in(1.5,4.5,7.5):
+        rim(x-.82,x+.82,4.75,7.75,.16,.09,'limed'); box(x-1.0,x+1.0,4.18,4.60,0,.05,'limed'); box(x-1.12,x+1.12,7.93,8.05,0,.16,'limed'); box(x-.14,x+.14,7.70,7.95,0,.13,'limed')
+    for x in(0,3,6,9):
+        for d in(-.18,.18):
+            if -.3<x+d<W+.3: box(x+d-.12,x+d+.12,4.2,8.05,0,.12,'limed',.012); box(x+d-.16,x+d+.16,7.95,8.10,0,.17,'limed'); box(x+d-.16,x+d+.16,4.05,4.30,0,.16,'limed')
+    box(-.5,W+.5,8.10,8.22,0,.14,'limed'); dent(W,8.22,.14,.28,.24,'limed'); box(-.5,W+.5,8.36,8.50,0,.36,'limed'); box(-.5,W+.5,8.50,8.60,0,.42,'limed')
+    for x in(1.5,4.5,7.5): box(x-1.1,x+1.1,8.68,8.92,0,.06,'limed')
+    box(-.5,W+.5,8.94,9.2,0,.12,'limed')
+def yb_a(W,H):      # yellow brick by the road out of town: a brown foot, windows behind bars, an iron door up two steps
+    hs=[win(.7,2.5,1.15,2.75,2,'brownf',tr=.72,seed=2,grille=True),[(3.45,0),(4.55,0),(4.55,2.45),(3.45,2.45)],win(5.5,7.3,1.15,2.75,2,'brownf',tr=.72,seed=7,grille=True,blind=True)]; wall(W,H,hs,'ybrick',.32)
+    box(3.45,4.55,0,2.45,-.20,-.15,'brownm'); 
+    for c,d in((.15,1.0),(1.12,2.3)): box(3.58,4.42,c,d,-.15,-.125,'brownm',.02); box(3.70,4.30,c+.12,d-.12,-.125,-.10,'brownm',.02)
+    box(4.34,4.38,.95,1.25,-.13,-.06,'steel'); steps(3.25,4.75,2)
+    for a,b in((.7,2.5),(5.5,7.3)): box(a-.08,b+.08,1.05,1.15,0,.11,'conc'); box(a-.12,b+.12,2.75,2.98,0,.05,'ybrick2')
+    box(3.3,4.7,2.45,2.68,0,.05,'ybrick2'); box(3.2,4.8,2.74,2.80,0,.80,'brownm'); base(W,.55,'umber',.06,[(3.3,4.7)]); box(-.5,W+.5,3.22,3.30,0,.05,'ybrick2'); box(-.5,W+.5,3.42,3.50,0,.05,'ybrick2'); pipe(W,3.12,drops=(2.95,)); meter(5.05,1.35); ac(1.6,2.99) if False else None
+def yb_up(W,H):
+    hs=[win(1.15,2.85,.75,2.25,2,'brownf',tr=None,seed=3),win(5.15,6.85,.75,2.25,2,'brownf',tr=None,seed=5)]; wall(W,H,hs,'ybrick',.32)
+    for a,b in((1.15,2.85),(5.15,6.85)):
+        for q in((a-.55,a-.43,.35,2.72),(b+.43,b+.55,.35,2.72),(a-.55,b+.55,2.60,2.72),(a-.55,b+.55,.35,.47)): box(*q,0,.05,'ybrick2')
+        box(a-.10,b+.10,.65,.75,0,.11,'conc'); box(a-.1,b+.1,2.25,2.45,0,.05,'ybrick2')
+    for x in(0,4,8): box(x-.19,x+.19,-.1,H-.18,0,.06,'ybrick2')
+    box(-.5,W+.5,H-.30,H-.12,0,.08,'ybrick2'); box(-.5,W+.5,H-.12,H+.1,0,.22,'umber'); ac(4.0,.7)
+def kb_a(W,H):      # brown brick with a forged gate, a white plastic window beside it
+    g=forged(5.15,3.3,2.75); w=win(.95,2.45,1.35,2.65,2,'frame',tr=None,seed=6,grille=True); wall(W,H,[g,w],'bbrick',.34)
+    for a,b,c,d in((3.35,3.5,0,2.95),(6.8,6.95,0,2.95),(3.35,6.95,2.80,2.98)): box(a,b,c,d,0,.09,'brick2')
+    box(.82,2.58,1.24,1.35,0,.12,'conc'); box(.85,2.55,2.65,2.86,0,.05,'brick2'); base(W,.42,'conc',.05,[(3.35,6.95)]); box(3.2,7.1,3.0,3.07,0,.75,'umber'); box(-.5,W+.5,3.36,3.7,0,.06,'brick2'); pipe(W,3.22,drops=(2.95,)); meter(7.45,1.3); lampw(7.42,2.2)
+    for i in range(int(W/.24)): box(i*.24+.02,i*.24+.13,3.26,3.36,0,.05,'brick2')
+def kb_up(W,H):
+    hs=[win(1.0,2.9,.80,2.20,3,'frame',tr=None,seed=8),win(5.1,7.0,.80,2.20,3,'frame',tr=None,seed=9)]; wall(W,H,hs,'bbrick',.32)
+    for a,b in((1.0,2.9),(5.1,7.0)): box(a-.12,b+.12,.68,.80,0,.13,'conc'); box(a-.1,b+.1,2.20,2.42,0,.05,'brick2')
+    box(-.5,W+.5,-.05,.12,0,.06,'brick2'); box(-.5,W+.5,H-.46,H-.38,0,.05,'brick2'); 
+    for i in range(int(W/.24)): box(i*.24+.02,i*.24+.13,H-.38,H-.26,0,.09,'brick2')
+    box(-.5,W+.5,H-.26,H-.12,0,.12,'brick2'); box(-.5,W+.5,H-.12,H+.1,0,.30,'umber'); ac(3.7,.5); dish(4.45,1.5)
+def so_a(W,H):      # an old plastered house: a deep grey foot, tall white windows in white frames, a plain door
+    hs=[win(.75,1.95,1.15,2.85,2,'frame',tr=.70,seed=1),win(3.05,4.25,1.15,2.85,2,'frame',tr=.70,seed=5),dbl(6.1,1.25,2.75,'umber',.45)]; wall(W,H,hs,'worn',.36)
+    for a,b in((.75,1.95),(3.05,4.25)): rim(a,b,1.15,2.85,.13,.05,'stuccow'); box(a-.2,b+.2,2.98,3.08,0,.13,'stuccow')
+    rim(5.475,6.725,0,2.75,.13,.06,'stuccow',False); steps(5.3,6.9,2); base(W,.88,'old',.07,[(5.3,6.9)]); box(-.5,5.3,.88,.95,0,.10,'conc'); box(6.9,W+.5,.88,.95,0,.10,'conc')
+    for x in(0,8): box(x-.35,x+.35,.95,H-.22,0,.06,'stuccow')
+    box(-.5,W+.5,H-.40,H-.30,0,.07,'stuccow'); box(-.5,W+.5,H-.22,H+.1,0,.20,'stuccow'); pipe(W,3.14,drops=(4.75,)); ac(7.35,2.1); meter(2.5,1.3)
+def rus2(W,H,door_=False):      # the painted houses of the old Russian town: rusticated corners, hoods over the windows, a deep cornice
+    xs=(1.35,3.45,5.55,7.65); hs=[]
+    for i,x in enumerate(xs):
+        if door_ and i==1: hs.append(dbl(x,1.35,3.15,'umber',.65))
+        else: hs.append(win(x-.55,x+.55,1.15,3.25,2,'frame' if not door_ else 'brownf',tr=.70,seed=i+20,deep=.22))
+    wall(W,H,hs,'stucco',.38)
+    for i,x in enumerate(xs):
+        if door_ and i==1: rim(x-.675,x+.675,0,3.15,.17,.09,'stuccow',False); steps(x-.95,x+.95,3); box(x-1.05,x+1.05,3.45,3.55,0,.95,'dmetal'); continue
+        rim(x-.55,x+.55,1.15,3.25,.15,.07,'stuccow'); box(x-.86,x+.86,3.52,3.62,0,.20,'stuccow'); box(x-.78,x+.78,3.44,3.52,0,.14,'stuccow'); box(x-.72,x+.72,.66,1.02,0,.05,'stuccow')
+        for d in(-.70,.62): box(x+d,x+d+.09,3.18,3.44,0,.12,'stuccow')
+        box(x-.10,x+.10,3.28,3.50,0,.12,'stuccow')
+    for x in(0,4.5,9):
+        z=.62; k=0
+        while z<3.70: box(x-(.30 if k%2 else .24),x+(.30 if k%2 else .24),z,z+.30,0,.09,'stuccow',.015); z+=.335; k+=1
+    box(-.5,W+.5,3.78,3.90,0,.12,'stuccow'); dent(W,4.02,.16,.27,.20,'stuccow'); box(-.5,W+.5,4.18,4.32,0,.30,'stuccow'); box(-.5,W+.5,4.32,4.42,0,.38,'stuccow'); box(-.5,W+.5,4.42,H+.1,0,.10,'stuccow'); base(W,.55,'gplinth',.10,[(2.5,4.4)] if door_ else []); ac(4.5,2.2) if not door_ else None
+def rc_a(W,H): rus2(W,H)
+def rc_b(W,H): rus2(W,H,True)
+def gl9(W,H):      # a new office: white panels round a wall of blue glass
+    g=[(.55,.95),(6.05,.95),(6.05,8.05),(.55,8.05)]; e=[(6.75,0),(8.55,0),(8.55,3.0),(6.75,3.0)]; u=[(6.95,4.3),(8.35,4.3),(8.35,7.6),(6.95,7.6)]; wall(W,H,[g,e,u],'alu',.35)
+    box(.5,6.1,.9,8.1,-.16,-.15,'bglass'); box(6.9,8.4,4.25,7.65,-.16,-.15,'bglass'); box(6.7,8.6,0,3.05,-.30,-.29,'glass')
+    for i in range(6): x=.55+i*1.1; box(x-.03,x+.03,.95,8.05,-.15,-.04,'anth')
+    for z in(.95,2.05,3.25,4.35,5.55,6.65,8.05): box(.55,6.05,z-.03,z+.03,-.15,-.05,'anth')
+    for z in(3.25,4.35): box(.58,6.02,3.28,4.32,-.145,-.14,'anth') if z==3.25 else None
+    for i in(0,1,2): x=6.95+i*.7; box(x-.03,x+.03,4.3,7.6,-.15,-.05,'anth')
+    for z in(4.3,5.4,6.5,7.6): box(6.95,8.35,z-.03,z+.03,-.15,-.05,'anth')
+    for x in(6.75,7.65,8.55): box(x-.045,x+.045,0,3.0,-.29,-.18,'steel')
+    for z in(.05,2.3,2.97): box(6.75,8.55,z-.04,z+.04,-.29,-.18,'steel')
+    box(7.50,7.54,.9,1.6,-.2,-.10,'steel'); box(7.76,7.80,.9,1.6,-.2,-.10,'steel'); box(6.45,8.85,3.12,3.30,0,1.35,'alu',.01); steps(6.6,8.7,2,.12,.34,'gplinth')
+    for z in(1.5,3.0,4.5,6.0,7.5):
+        for a,b in((-.5,.55),(6.05,6.75),(8.55,W+.5)): box(a,b,z-.008,z+.008,-.02,.002,'dark')
+    for x in(0,9): box(x-.008,x+.008,0,H,-.02,.002,'dark')
+    box(-.5,W+.5,8.35,9.2,0,.20,'alu'); box(-.5,W+.5,8.33,8.36,0,.21,'dark'); base(W,.55,'gplinth',.06,[(6.5,8.8)]); 
+def ball(x,y,z,r,m,sq=1.0):
+    import bmesh; me=bpy.data.meshes.new('o'); bm=bmesh.new(); bmesh.ops.create_icosphere(bm,subdivisions=2,radius=r); bm.to_mesh(me); [setattr(p,'use_smooth',True) for p in me.polygons]; o=bpy.data.objects.new('o',me); o.location=(x,y,z); o.scale=(1,1,sq); me.materials.append(MT[m]); bpy.context.scene.collection.objects.link(o)
+def inside(kind,a,b,z0,z1,seed):
+    """what is seen through a shop's window; everything stands behind the glass"""
+    r=random.Random(seed); w=b-a; box(a,b,0,z1+.3,-2.3,-2.28,'cream'); box(a-.02,a,0,z1+.3,-2.3,-.2,'cream'); box(b,b+.02,0,z1+.3,-2.3,-.2,'cream'); box(a,b,-.02,.02,-2.3,-.1,'conc'); box(a,b,z1+.02,z1+.06,-2.3,-.1,'white')
+    for q in(.3,.7): box(a+w*q-.45,a+w*q+.45,z1-.10,z1-.02,-1.3,-1.1,'warm')
+    if not os.environ.get('FDEF'):      # the lights in the shop are on
+        for q in((.5,) if w<2.5 else (.28,.72)): li=bpy.data.lights.new('i','AREA'); li.energy=46; li.size=1.0; li.color=(1,.95,.86); lo=bpy.data.objects.new('i',li); lo.location=(a+w*q,.9,z1-.12); bpy.context.scene.collection.objects.link(lo)
+    if kind=='bread':
+        box(a+.1,b-.1,0,.95,-1.1,-.6,'slat'); box(a+.15,b-.15,1.5,1.53,-1.9,-1.4,'slat')
+        for z,y in((1.0,.85),(1.56,1.6)):
+            x=a+.3
+            while x<b-.25: ball(x,y,z+.12,.15,'bread',.35); ball(x+.05,y+.02,z+.22,.14,'bread',.35); x+=.33
+    elif kind=='pharm':
+        box(a+.15,b-.15,0,1.0,-1.3,-.9,'white')
+        for z in(.5,.95,1.4,1.85):
+            box(a+.1,b-.1,z-.02,z,-2.2,-1.9,'white'); x=a+.15
+            while x<b-.2: q=r.uniform(.08,.18); h=r.uniform(.10,.26); box(x,x+q,z,z+h,-2.15,-1.95,r.choice(['white','frame','white','tile','signg','cream','pink'])); x+=q+.015
+    elif kind=='hair':
+        for i in range(max(1,int(w/1.1))): x=a+.65+i*1.15; box(x-.32,x+.32,.9,2.0,-2.27,-2.24,'steel'); box(x-.38,x+.38,.75,.80,-2.2,-1.9,'umber'); box(x-.27,x+.27,.42,.55,-1.6,-1.1,'dark',.05); box(x-.27,x+.27,.55,1.15,-1.2,-1.08,'dark',.05); box(x-.04,x+.04,0,.42,-1.4,-1.3,'steel')
+    elif kind=='food':
+        for i in range(max(2,int(w/.85))):
+            x=a+.42+i*.85
+            if x>b-.3: break
+            box(x-.38,x+.38,0,2.0,-1.9,-1.35,'white' if i%2 else 'signr')
+            for z in(.35,.70,1.05,1.40,1.72):
+                q=x-.32
+                while q<x+.28: h=r.uniform(.17,.27); m=r.choice(['signr','orange','leaf','tile2','bread','signy','umber']); box(q,q+.065,z-.12,z-.12+h,-1.35,-1.30,m); q+=.078
+        for k in range(3): x=a+.4+k*.5; box(x-.2,x+.2,0,.28,-1.0,-.6,'slat'); [ball(x-.12+j%3*.12,.8-(j//3)*.13,.33,.065,r.choice(['orange','signr','signy','leaf'])) for j in range(6)]
+    elif kind=='flower':
+        for i in range(int(w/.34)):
+            x=a+.25+i*.34
+            for y,z in((.75,.0),(1.15,.35),(1.6,.75)):
+                box(x-.11,x+.11,z,z+.32,-y-.11,-y+.11,'silver'); m=r.choice(['pink','signr','white','signy','orange','pink']); [ball(x+r.uniform(-.13,.13),y+r.uniform(-.1,.1),z+.52+r.uniform(-.08,.14),.055,m) for _ in range(9)]; [ball(x+r.uniform(-.11,.11),y,z+.40,.07,'leaf') for _ in range(3)]
+    elif kind=='phone':
+        box(a+.1,b-.1,0,.95,-1.3,-.8,'white'); box(a+.12,b-.12,.95,.99,-1.28,-.82,'steel')
+        for i in range(int(w/.62)):
+            x=a+.4+i*.62; box(x-.24,x+.24,1.15,2.05,-2.26,-2.22,r.choice(['signb','dark','orange','signr'])); box(x-.10,x+.10,1.30,1.75,-2.22,-2.20,'frame')
+    elif kind=='tea':
+        for i in range(max(1,int(w/1.3))): x=a+.7+i*1.35; box(x-.45,x+.45,.70,.75,-1.6,-.9,'slat'); box(x-.03,x+.03,0,.7,-1.3,-1.2,'dark'); ball(x-.1,1.2,.84,.09,'tile2'); ball(x+.15,1.1,.79,.045,'tile2'); box(x-.65,x-.55,0,1.0,-1.5,-1.0,'slat'); box(x+.55,x+.65,0,1.0,-1.5,-1.0,'slat')
+        box(a,b,.0,1.2,-2.27,-2.24,'slat')
+    elif kind=='cloth':
+        x=a+.12
+        while x<b-.15: q=r.uniform(.12,.17); box(x,x+q,.25,r.uniform(1.6,2.1),-1.9,-1.72,r.choice(['signr','pink','tile2','signy','leaf','white','umber','tile','gold','orange']),.03); x+=q+.02
+        for k in range(2): x=a+w*(.3+.42*k); box(x-.17,x+.17,.85,1.55,-1.0,-.82,r.choice(['signr','tile2','pink']),.06); box(x-.21,x+.21,.35,.90,-1.06,-.78,'umber',.05); box(x-.02,x+.02,0,.4,-.93,-.89,'steel')
+    elif kind=='gift':
+        for z in(.55,1.05,1.55): box(a+.1,b-.1,z-.02,z,-1.7,-1.3,'slat')
+        for z in(.55,1.05,1.55):
+            x=a+.25
+            while x<b-.2: m=r.choice(['tile','tile2','tile','signy','white']); ball(x,1.5,z+.15,.14,m,1.0) if r.random()<.5 else box(x-.05,x+.05,z,z+.30,-1.55,-1.45,m,.03); x+=.32
+    else:      # an office: blinds and a desk
+        box(a+.3,b-.3,0,.78,-1.5,-.9,'slat'); box(a+w*.4,a+w*.4+.4,.78,1.12,-1.3,-1.25,'dark')
+def shop2(i,t,kind,sg,lt,wallm,f,aw):
+    def g(W,H):
+        a,b=.32,W-.32; wall(W,H,[[(a,0),(b,0),(b,2.72),(a,2.72)]],wallm,.32); dw=1.05; dx=(a+.12,b-.12-dw)[i%2] if i%3 else (a+b-dw)/2; inside(kind,a,b,.1,2.62,i*7+1); foot={0:'gplinth',1:'umber',2:'conc'}[i%3]; hi=.48 if i%3!=2 else .22
+        for u,v in((a,dx),(dx+dw,b)):
+            if v-u<.2: box(u,v,0,2.72,-.16,-.04,f); continue
+            box(u,v,0,hi,-.20,-.03,foot); box(u,v,hi,2.70,-.115,-.11,'pane')
+            for q in(u,v): box(q-.035,q+.035,hi,2.72,-.15,-.05,f)
+            for q in(hi,2.10,2.69): box(u,v,q-.035,q+.035,-.15,-.05,f)
+            n=max(1,round((v-u)/1.25))
+            for k in range(1,n): q=u+(v-u)*k/n; box(q-.03,q+.03,hi,2.72,-.15,-.06,f)
+            if kind in('air','phone','pharm') and v-u>.8: box(u+.1,u+.1+min(.75,v-u-.2),.75,1.55,-.108,-.104,sg); box(u+.18,u+.02+min(.75,v-u-.2),.85,1.05,-.104,-.102,lt)
+            if kind=='air':
+                for k in range(16): box(u+.05,v-.05,2.08-k*.075,2.12-k*.075,-.22,-.21,'blind')
+        box(dx,dx+dw,.12,2.05,-.115,-.11,'pane'); box(dx,dx+dw,2.05,2.70,-.115,-.11,'pane')
+        for q in(dx+.04,dx+dw-.04): box(q-.05,q+.05,.10,2.12,-.14,-.03,f)
+        for q in(.16,2.08,2.69): box(dx,dx+dw,q-.05,q+.05,-.14,-.03,f)
+        box(dx+dw-.16,dx+dw-.12,.85,1.35,-.05,.02,'steel'); box(dx+.35,dx+.72,1.42,1.56,-.108,-.10,'signr' if i%2 else 'signb'); steps(dx-.18,dx+dw+.18,2 if hi>.3 else 1,.12,.30)
+        z0,z1=(2.84,3.44) if i%2 else (2.88,3.40); s0,s1=(a-.12,b+.12)
+        if sg: box(s0,s1,z0,z1,0,.16,sg,.01); box(s0,s1,z0-.03,z0,0,.17,'steel'); sign((a+b)/2,(z0+z1)/2,t,.37 if len(t)<10 else .33 if len(t)<13 else .28,lt,.175)
+        if aw=='cloth': awn(a-.05,b+.05,z0-.05,.50,1.15,{'food':'signg','tea':'umber','bread':'umber','flower':'signg'}.get(kind,'umber'),{'food':'signg','tea':'umber','bread':'umber','flower':'white'}.get(kind,'umber'),8)
+        elif aw=='flat': box(a-.15,b+.15,z0-.10,z0-.03,0,.95,'dmetal'); [box(q-.015,q+.015,z0-.05,z1-.1,.05,.09,'dmetal') for q in(a,b)]
+        elif aw=='shut': box(a-.02,b+.02,2.50,2.76,-.02,.20,'shut')
+        for q in(.05,W-.05): box(q-.20,q+.20,0,H-.2,0,.05,wallm)
+        box(-.5,W+.5,H-.24,H-.12,0,.10,'stuccow' if wallm!='ybrick' else 'ybrick2'); box(-.5,W+.5,H-.12,H+.1,0,.18,'stuccow' if wallm!='ybrick' else 'umber')
+        if i%4==2: ac(W-.62,z1+.02) if H>4.2 else None
+    return g
+SHOP2=[('NON','bread','umber','warm','stucco','brownf','cloth'),('DORIXONA','pharm','signg','frame','stucco','frame','flat'),('SARTAROSHXONA','hair','dark','frame','trav','dframe','shut'),('OZIQ-OVQAT','food','signr','frame','trav','frame','cloth'),('GULLAR','flower','frame','signg','stucco','dframe','cloth'),('TELEFONLAR','phone','signb','frame','trav','dframe','flat'),('CHOYXONA','tea','umber','warm','ybrick','brownf','cloth'),('MATO VA ATLAS','cloth','signy','dark','stucco','frame','shut'),('ESDALIKLAR','gift','tile','frame','trav','brownf','flat'),('AVIAKASSA','air','signb','frame','ybrick','brownf','shut')]
+FR.update({f'shop{k}':(shop2(k,*q),4.5,3.9) for k,q in enumerate(SHOP2)})
+FR.update({'kv_a':(kv_a,9,3.8),'kv_up':(kv_up,9,3.3),'bb9':(bb9,9,9.0),'yb_a':(yb_a,8,3.6),'yb_up':(yb_up,8,3.1),'kb_a':(kb_a,8,3.6),'kb_up':(kb_up,8,3.1),'so_a':(so_a,8,3.6),'rc_a':(rc_a,9,4.6),'rc_b':(rc_b,9,4.6),'gl9':(gl9,9,9.0)})
+def par_a(W,H):      # a curved gable over the middle of the front, posts with balls: the skyline of the new trading houses
+    c=W/2; o=[(0,0),(W,0),(W,.62),(c+2.3,.62)]+[(c+2.3-.35*(1-math.cos(t)),.62+.35*math.sin(t)) for t in(.4,.8,1.2,1.57)]+[(c+1.95*math.cos(t),.97+.42*math.sin(t)) for t in [math.pi*i/14 for i in range(1,14)]]; o+=[(2*c-x,z) for x,z in reversed(o[3:8])]+[(0,.62)]
+    q=[]; [q.append(p) for p in o if not q or math.dist(p,q[-1])>.005]; plate(q,[],-.02,.22,'limed'); box(c-1.1,c+1.1,.30,.92,.20,.24,'trav'); box(-.0,c-2.35,.56,.66,-.05,.28,'limed'); box(c+2.35,W,.56,.66,-.05,.28,'limed')
+    for i in range(12):
+        t0,t1=math.pi*i/12,math.pi*(i+1)/12; a=(c+2.0*math.cos(t0),1.0+.44*math.sin(t0)); b=(c+2.0*math.cos(t1),1.0+.44*math.sin(t1)); l=math.dist(a,b); me=bpy.data.meshes.new('r'); dx,dz=(b[0]-a[0])/l,(b[1]-a[1])/l; nx,nz=dz,-dx; 
+        if nz<0 or (nz==0 and nx*(a[0]-c)<0): nx,nz=-nx,-nz
+        w=.07; p=[a,b,(b[0]+nx*w,b[1]+nz*w),(a[0]+nx*w,a[1]+nz*w)]; v=[(x,-.30,z) for x,z in p]+[(x,.06,z) for x,z in p]; me.from_pydata(v,[],[(0,1,2,3),(3,2,6,7),(0,4,5,1),(7,6,5,4)]); ob=bpy.data.objects.new('r',me); me.materials.append(MT['limed']); bpy.context.scene.collection.objects.link(ob)
+    for x in(.24,W/4-.1,3*W/4+.1,W-.24): box(x-.21,x+.21,0,.82,-.10,.30,'limed',.01); box(x-.27,x+.27,.82,.90,-.16,.36,'limed'); ball(x,.10,1.05,.15,'limed')
+def par_b(W,H):      # a stepped wall top with panels and little pillars between
+    box(0,W,0,.14,-.05,.30,'limed'); box(0,W,.58,.70,-.05,.30,'limed'); n=36
+    for i in range(n):
+        x=(i+.5)*W/n
+        if all(abs(x-p)>.30 for p in(0,3,6,9)) and not 3.2<x<5.8: box(x-.055,x+.055,.14,.58,.06,.20,'limed',.02)
+    for x in(.22,3,6,W-.22): box(x-.22,x+.22,0,.84,-.08,.32,'limed',.01); box(x-.28,x+.28,.84,.92,-.14,.38,'limed')
+    box(3.2,5.8,.14,.98,-.02,.24,'trav'); box(3.35,5.65,.98,1.08,-.08,.32,'limed'); box(3.7,5.3,1.08,1.28,-.02,.24,'limed'); box(3.6,5.4,1.28,1.36,-.08,.30,'limed'); box(3.6,5.4,.30,.82,.24,.27,'limed')
+FR.update({'par_a':(par_a,9,1.5),'par_b':(par_b,9,1.4)})
 for n,(f,W,H) in (FR.items() if __name__=='__main__' and not os.environ.get('FDEF') else ()):
     if ONLY and n not in ONLY: continue
     reset(); f(W,H); sc=bpy.context.scene; sc.render.engine='CYCLES'; sc.cycles.samples=24; sc.cycles.use_denoising=True; sc.render.threads_mode='FIXED'; sc.render.threads=2; sc.view_settings.view_transform='Standard'

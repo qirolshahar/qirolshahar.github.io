@@ -21,7 +21,7 @@ void fragment() {
 	float sun = texture(sun_map, m).r;
 	vec2 a = texture(amb_map, m).rg;
 	a *= a * 2.0;
-	a.r = 0.13 + 0.87 * a.r;
+	a.r = 0.20 + 0.80 * a.r;
 	vec3 cs = distance(wp, CAMERA_POSITION_WORLD) < 140.0 ? car_shade(wp) : vec3(1.0, 1.0, 0.0);
 	// 255 white, 0 yellow, 128 where the wheels run, 64 a new patch, 190 an old pale one, 32 a manhole
 	int c = int(COLOR.r * 255.0 + 0.5);

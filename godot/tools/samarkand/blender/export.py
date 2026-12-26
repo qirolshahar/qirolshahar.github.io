@@ -52,7 +52,7 @@ q=np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]); w=(q*N[F[:,0]]).sum(1)<0; F
 for cx,cz,q in group(V,F,BIG): (p,n,u,c),i=compact([V,N,U,C],F[q]); mesh('roof',cx,cz,p,n,u,c,i)
 # ---- the walls: pictures far away, real shapes near
 A=np.load(LT+'/walls_uv.npz'); P_,AW,AH=A['P'],int(A['AW']),int(A['AH']); WA=D['walls']
-FR=['mah_a','mah_b','mah_c','mah_d','mah_e','mah_f','mah_up','rus_a','rus_b','pub_a','pub_b','dom_a','dom_b','sac_a']+[f'shop{k}' for k in range(9)]+['mah_plain','rus_plain','pub_plain','mod_a','mod_b','mod_up','mod_dom']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
+FR=['mah_a','mah_b','mah_c','mah_d','mah_e','mah_f','mah_up','rus_a','rus_b','pub_a','pub_b','dom_a','dom_b','sac_a']+[f'shop{k}' for k in range(9)]+['mah_plain','rus_plain','pub_plain','mod_a','mod_b','mod_up','mod_dom','kv_a','kv_up','bb9','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','shop9','par_a','par_b']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
 def light_uv(p,w):
     a=WA[w]; d=a[:,2:4]-a[:,0:2]; l2=np.maximum((d**2).sum(1),1e-9); t=((p[:,[0,2]]-a[:,0:2])*d).sum(1)/l2; h=(p[:,1]-a[:,4])/np.maximum(a[:,5]-a[:,4],1e-6); q=P_[w]; return np.stack([(q[:,0]+.5+np.clip(t,0,1)*(q[:,2]-1))/AW,(q[:,1]+q[:,3]-.5-np.clip(h,0,1)*(q[:,3]-1))/AH],1)
 V=[];N=[];U=[];C=[];F=[];U2=[];SW=[];m=0
@@ -74,7 +74,7 @@ for k in FR:
         r=dict(kind='shape',name=k,lod=lod,p=put(p.astype('<f4')),n=put(n.astype('<f4')),uv=put(u.astype('<f4')),col=put((c*255).round().astype(np.uint8)),i=put(f.ravel().astype('<i4')),nv=len(p),nt=len(f),size=[float(v) for v in S[k+'_size']]); TAB.append(r)
 UN=D['units']; cells=collections.defaultdict(list); ID=np.zeros((((len(UN)+1023)//1024),1024,4),np.float32)
 for j,(t,ex,y,ez,dx,dz,sx,sy,wd,k0,k1,r_,g_,b_) in enumerate(UN):
-    w=WA[wd]; q=P_[wd]; TW,TH=S[t+'_size']; h0=(y-w[4])/(w[5]-w[4]); ID[j//1024,j%1024]=((q[0]+.5+k0*(q[2]-1))/AW,(k1-k0)*(q[2]-1)/AW/TW,(q[1]+q[3]-.5-h0*(q[3]-1))/AH,-sy*(q[3]-1)/(w[5]-w[4])/AH)
+    w=WA[wd]; q=P_[wd]; TW,TH=S[t+'_size']; h0=(y-w[4])/(w[5]-w[4]); ID[j//1024,j%1024]=((q[0]+.5+k0*(q[2]-1))/AW,(k1-k0)*(q[2]-1)/AW/TW,(q[1]+q[3]-.5-h0*(q[3]-1))/AH,(-(q[3]-1)/TH/AH*(1-h0) if t[:3]=='par' else -sy*(q[3]-1)/(w[5]-w[4])/AH))      # a gable stands on its parapet: the wall's light is drawn over its whole height
     nx,nz=-dz,dx; th=math.degrees(math.atan2(SUN[0]*dx+SUN[2]*dz,SUN[0]*nx+SUN[2]*nz)); k=int((th+90)//11.25) if abs(th)<89.9 else -1; mx,mz=ex+dx*sx*TW/2,ez+dz*sx*TW/2; cx,cz=int((mx-X0)//CELL),int((mz-Z0)//CELL)
     cells[(cx,cz,t)].append((dx*sx,0,nx,ex-(X0+(cx+.5)*CELL),0,sy,0,y,dz*sx,0,nz,ez-(Z0+(cz+.5)*CELL),r_,g_,b_,1,j%1024,j//1024,k,(wd*37%101)/101))      # rows of the matrix, tint, own numbers
 for (cx,cz,t),q in cells.items(): TAB.append(dict(kind='units',name=t,o=[X0+(cx+.5)*CELL,0.0,Z0+(cz+.5)*CELL],n=len(q),buf=put(np.array(q,'<f4'))))

@@ -271,6 +271,7 @@ func _make_materials() -> void:
 	mats.jet = _mat("jet", {"noise": noise})
 	mats.shade = _mat("shade", {"sun_map": sun, "amb_map": amb})
 	mats.shade.render_priority = 1
+	mats.kerb = _mat("kerb", {"sun_map": sun, "amb_map": amb})
 	if FileAccess.file_exists(DIR + "sun.dat"):
 		_sun = FileAccess.get_file_as_bytes(DIR + "sun.dat").decompress(1270 * 1090, FileAccess.COMPRESSION_DEFLATE)
 
@@ -330,7 +331,7 @@ func _build_city() -> void:
 	var ids := ImageTexture.create_from_image(r.ids)
 	for i in r.fronts.size():
 		var m := _mat("front", {"front": _tex("front"), "frontn": _tex("frontn"), "mask": _tex("mask"), "wall_light": _tex("l_wall"),
-			"wall_lamp": _tex("l_wallamp"), "ids": ids, "tile": i})
+			"wall_lamp": _tex("l_wallamp"), "ids": ids, "tile": i, "shop": 0.0 if r.fronts[i].begins_with("shop") else 0.62 if r.fronts[i] == "bb9" else 2.0})
 		fronts.append(m)
 	mats.fronts = fronts
 	for i in r.unit_front.size():

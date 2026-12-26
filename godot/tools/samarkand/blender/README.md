@@ -10,7 +10,12 @@ OpenStreetMap extract (© OpenStreetMap contributors, ODbL 1.0) and the heights 
    unseen floor); `gbakebibi.py`, `grelit.py`: Bibixonim's light once more without the gallery that stood in its portal.
    Afterwards: `gopen.py` (that gallery taken away), `gpine.py` (pines), `rails.py` (railings), `gprune.py` (crowns cut above
    the street), `gsheet.py` (the twigs' and the far trees' pictures).
-5. `godot --headless --path godot -s tools/samarkand/build.gd -- WORK/game models/samarkand/ city,scan,net,tree,props`
+   `gtwig.py` makes those twigs from photographs of single leaves.
+5. The houses' street sides: `phget.py` (surfaces), `facades.py` + `fmesh.py` (44 fronts, pictured in Blender), `refront.py` (which house gets which:
+   `layout2.json full.pkl full_r.pkl`), `export.py` (`WORK full_r.pkl WORK/light WORK/game/bin`), `gopen.py` (`layout2.json WORK/game`, once
+   after every export), `gtex.py` (the pictures `front`, `frontn`, `mask`).
+6. `gpark.py` (`layout2.json full.pkl net.json net.json`): where cars stand along the kerbs and in the car parks.
+7. `godot --headless --path godot -s tools/samarkand/build.gd -- WORK/game models/samarkand/ city,scan,net,tree,props`
 
 Paths inside the scripts are those of the machine they were written on. Textures come from Poly Haven, the scans from
 Sketchfab (see `assets/ASSET-CREDITS.md`).

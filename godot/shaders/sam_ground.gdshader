@@ -35,14 +35,15 @@ void fragment() {
 		vec3 gr = dec(texture(tex, vec3(UV / size[7] * 1.13, 7.0)).rgb);
 		base = mix(base, mix(gr * vec3(0.95, 0.80, 0.85), base * vec3(0.95, 1.02, 0.80), 0.35), w * 0.85);
 	} else if (l == 7) {
-		base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(1.02, 1.05, 0.72), 0.30) * vec3(0.92, 0.94, 1.0);
+		base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(1.02, 1.05, 0.72), 0.38) * vec3(0.80, 0.80, 0.86);
 	}
-	base *= (0.80 + 0.40 * v) * (0.88 + 0.24 * v2);
+	// asphalt is an even grey; earth, grass and paving are blotched
+	base *= l < 2 && !roof ? (0.93 + 0.14 * v) * (0.95 + 0.10 * v2) : (0.80 + 0.40 * v) * (0.88 + 0.24 * v2);
 	vec2 m = (wp.xz - area.xy) / area.zw;
 	float sun = texture(sun_map, m).r;
 	vec2 a = texture(amb_map, m).rg;
 	a *= a * 2.0;
-	a.r = 0.13 + 0.87 * a.r;                          // what sunlit ground around throws under the crowns
+	a.r = 0.20 + 0.80 * a.r;                          // what sunlit ground around throws under the crowns
 	vec3 look = CAMERA_POSITION_WORLD - wp;
 	float d = length(look);
 	look /= d;

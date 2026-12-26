@@ -10,6 +10,7 @@ uniform sampler2D wall_light : filter_linear_mipmap, repeat_disable;
 uniform sampler2D wall_lamp : filter_linear_mipmap, repeat_disable;
 uniform sampler2D ids : filter_nearest, repeat_disable;
 uniform int tile = 0;
+uniform float shop = 2.0;                              // up to this height of the picture (0 the top) the panes are not a shop's; 2: none are
 varying vec3 wp;
 varying vec4 haze;
 varying vec2 lu;
@@ -35,7 +36,7 @@ void fragment() {
 	vec3 li = vec3(texture(wall_light, lu).rg, 0.0);
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, lu).r;
 	li.gb *= li.gb * 2.0;
-	li.g = 0.08 + 0.92 * li.g;
+	li.g = 0.20 + 0.80 * li.g;                       // and what the sunlit street throws into the shade
 	vec3 base = dec(t.rgb) * COLOR.rgb;
 	float ao = 1.0 - 0.36 * COLOR.a;                // the sides of windows and pilasters see less of the sky
 	vec3 n = nv;
@@ -52,13 +53,18 @@ void fragment() {
 	}
 	float nl = max(dot(n, to_sun), 0.0) / to_sun.y;
 	vec3 col = base * (sun_c * (sun * nl) + sky_c * (li.g * ao * (0.8 + 0.2 * n.y)) + lamp_c * li.b * ao);
+	// the signs over the shops shine after dark
+	if (night > 0.0 && shop == 0.0 && t.a < 0.02) col += base * night * 0.9 * smoothstep(0.110, 0.125, uv.y) * (1.0 - smoothstep(0.262, 0.277, uv.y)) * step(0.9, dot(nv, nf));
 	if (t.a > 0.02) {
 		vec3 look = normalize(CAMERA_POSITION_WORLD - wp);
 		vec3 rd = reflect(-look, normalize(nf + tw * (rnd - 0.5) * 0.03));
 		float fr = 0.09 + 0.60 * pow(1.0 - max(dot(look, nf), 0.0), 4.0);
 		vec3 far_ = mix(sky_c * vec3(0.10, 0.10, 0.085), sky_of(rd), smoothstep(0.02, 0.30, rd.y)) * (0.35 + 0.65 * min(li.g * 1.6, 1.0));
 		vec3 gl = base * 0.45 * sky_c * li.g * ao + far_ * fr;
-		if (night > 0.0) {
+		float inside = step(shop, uv.y);
+		// in a shop the lamps are on by day too: what it sells is seen through the pane
+		gl += base * vec3(0.34, 0.31, 0.25) * inside * (0.75 + 0.5 * night);
+		if (night > 0.0 && inside < 0.5) {
 			float r = fract(sin((rnd * 91.7 + float(tile)) * 12.9898) * 43758.5453);
 			gl += step(0.60, r) * night * mix(vec3(0.86, 0.53, 0.24), vec3(0.30, 0.33, 0.35), step(0.93, r)) * (0.78 + 0.22 * sin((wp.x + wp.z) * 21.0)) * (0.30 + 0.5 * fract(r * 17.0)) * (0.6 + 0.4 * uv.y);
 		}

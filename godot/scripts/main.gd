@@ -386,6 +386,15 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--jamtest"):
 		_test_mode = true
 		_jam_test()
+	elif OS.get_cmdline_user_args().has("--carentrytest"):
+		_test_mode = true
+		_car_entry_only()
+	elif OS.get_cmdline_user_args().has("--kerbwalktest"):
+		_test_mode = true
+		_kerb_walk_test()
+	elif OS.get_cmdline_user_args().has("--kerbtest"):
+		_test_mode = true
+		_kerb_test()
 	elif OS.get_cmdline_user_args().has("--repairtest"):
 		_test_mode = true
 		_repair_only()
@@ -998,8 +1007,8 @@ func _environment() -> void:
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/sky.gdshader")
 	# a clear, sunny sky: deep blue overhead, paling towards a bright horizon, with fair-weather clouds
-	sm.set_shader_parameter("sky_top_color", Color(0.16, 0.4, 0.8))
-	sm.set_shader_parameter("sky_horizon_color", Color(0.64, 0.8, 0.95))
+	sm.set_shader_parameter("sky_top_color", Color(0.19, 0.46, 0.80))
+	sm.set_shader_parameter("sky_horizon_color", Color(0.70, 0.84, 0.95))
 	sm.set_shader_parameter("ground_horizon_color", Color(0.62, 0.66, 0.7))
 	sm.set_shader_parameter("ground_bottom_color", Color(0.2, 0.2, 0.22))
 	sm.set_shader_parameter("sky_curve", 0.22)
@@ -1166,32 +1175,25 @@ func _save_settings() -> void:
 
 # ---------------------------------------------------------------- cars
 func _spawn_cars() -> void:
-	var spots: Array = city.parking_spots.duplicate()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 77
-	# the nearest spots to the start first, so there is always a car right next to the player
-	spots.sort_custom(func(a, b): return (a[0] as Vector3).distance_to(city.spawn_point) < (b[0] as Vector3).distance_to(city.spawn_point))
-	var count := mini(spots.size(), 50)
-	var models := Car.todays(CAR_IDS, _light(), _test_mode)
-	for i in count:
-		var s: Array = spots[i]
+	# along the kerbs all over the city: a few real cars where the player is, light copies everywhere else (KerbCars)
+	kerb = KerbCars.new()
+	add_child(kerb)
+	kerb.setup(self, Car.todays(CAR_IDS, _light(), _test_mode))
+	var first := kerb.fill(city.spawn_point)
+	if first >= 0:
 		# The single Tracker is always in the parking spot nearest the start,
 		# never duplicated among the random traffic cars with the same plate.
-		var id: String = Car.TRACKER_ID if i == 0 else models[rng.randi() % models.size()]
-		var c: Car = Car.create(id)
-		if c == null:
-			continue
-		c.process_mode = Node.PROCESS_MODE_PAUSABLE
-		add_child(c)
-		# set down on its wheels and left to settle on its springs for a moment, then held still (frozen cars cost
-		# nothing); the old 0.25 m drop was frozen in mid-air, so parked cars hung above the road
-		c.global_position = (s[0] as Vector3) + Vector3(0, 0.12, 0)
-		c.reset_physics_interpolation()
-		c.rotation.y = s[1]
-		c.reset_physics_interpolation()
-		c.idle()
-		cars.append(c)
-		parked.append(c)
+		var s: Array = city.parking_spots[first]
+		var c: Car = Car.create(Car.TRACKER_ID)
+		if c:
+			c.process_mode = Node.PROCESS_MODE_PAUSABLE
+			add_child(c)
+			c.global_position = (s[0] as Vector3) + Vector3(0, 0.12, 0)
+			c.rotation.y = s[1]
+			c.reset_physics_interpolation()
+			c.idle()
+			cars.push_front(c)
+			parked.push_front(c)
 	get_tree().create_timer(1.5, false, true).timeout.connect(func():
 		for pc in parked:
 			if is_instance_valid(pc) and pc != car and pc.driver == null and pc.linear_velocity.length() < 0.3:
@@ -1219,8 +1221,33 @@ static func _body_dist(c: Car, p: Vector3) -> float:
 	return Vector2(dx, dz).length()
 
 
+## how much room there is behind and in front of the car before the next thing stands there
+func _end_room(c: Car) -> Array:
+	var out := [9.0, 9.0]
+	var sp := get_world_3d().direct_space_state
+	for e in 2:
+		for x: float in [-0.75, 0.0, 0.75]:
+			var a := c.global_transform * Vector3(c.half_width * x, 0.7, 0.0)
+			var z := (c.length * 0.5 + 2.0) * (-1.0 if e == 0 else 1.0)
+			var q := PhysicsRayQueryParameters3D.create(a, a + c.global_basis.z * z)
+			q.exclude = [c.get_rid(), hero.get_rid()]
+			var h := sp.intersect_ray(q)
+			if h:
+				out[e] = minf(out[e], maxf(0.0, a.distance_to(h.position) - c.length * 0.5))
+	return out
+
+
+## which end of the car to walk round: the nearer one, unless nobody gets through there
+static func _door_end(c: Car, from: Vector3, room: Array) -> float:
+	var l := c.global_transform.affine_inverse() * from
+	var end := signf(l.z) if absf(l.z) > 0.01 else 1.0
+	var here: float = room[0] if end < 0.0 else room[1]
+	var there: float = room[1] if end < 0.0 else room[0]
+	return -end if here < 0.72 and there > here + 0.1 else end
+
+
 ## where to walk next to reach the driver's door without walking into the car: round the nearer end first
-static func _door_path(c: Car, from: Vector3) -> Vector3:
+static func _door_path(c: Car, from: Vector3, room := [9.0, 9.0], held_end := 0.0) -> Vector3:
 	var door := c.door_point()
 	var l := c.global_transform.affine_inverse() * from
 	var dl := c.global_transform.affine_inverse() * door
@@ -1229,9 +1256,11 @@ static func _door_path(c: Car, from: Vector3) -> Vector3:
 	var hl := c.length * 0.5
 	if l.x * side > hw + 0.25:
 		return door
-	var end := signf(l.z) if absf(l.z) > 0.01 else 1.0
-	var zend := end * (hl + 0.9)
-	if absf(l.z) < hl + 0.6:
+	var end := held_end if held_end != 0.0 else _door_end(c, from, room)
+	var gap: float = room[0] if end < 0.0 else room[1]
+	var out := clampf(gap * 0.5, 0.36, 0.9)           # between two parked cars: right in the middle
+	var zend := end * (hl + out)
+	if l.z * end < hl + out * 0.66:
 		# beside the car on the wrong side: walk along it to the nearer end
 		return c.global_transform * Vector3(clampf(l.x, -hw - 0.8, hw + 0.8) if absf(l.x) > hw else (-hw - 0.8) * side, 0.0, zend)
 	# past the end: round the corner on the door side
@@ -1327,7 +1356,8 @@ func _begin_entry() -> void:
 		c.linear_velocity = Vector3.ZERO
 		jack = true
 	var keys := Input.get_vector("move_left", "move_right", "move_fwd", "move_back").length() > 0.5
-	_entry = {"car": c, "phase": "walk", "t": 0.0, "jack": jack, "from": Vector3.ZERO, "free": not keys}
+	_entry = {"car": c, "phase": "walk", "t": 0.0, "jack": jack, "from": Vector3.ZERO, "free": not keys, "room": _end_room(c)}
+	_entry.end = _door_end(c, hero.global_position, _entry.room)
 	hero.auto = true
 	arsenal.stow(true)
 
@@ -1431,7 +1461,7 @@ func _tick_entry(dt: float) -> void:
 	inward.y = 0.0
 	var cxf := c.global_transform
 	if _entry.phase in ["walk", "reach", "open"]:
-		hero.auto_to = cxf * _stand_local(c, 0.0) if _entry.phase != "walk" else _door_path(c, hero.global_position)
+		hero.auto_to = cxf * _stand_local(c, 0.0) if _entry.phase != "walk" else _door_path(c, hero.global_position, _entry.room, _entry.end)
 		if _entry.phase == "walk":
 			hero.auto_to = door if hero.global_position.distance_to(door) < 2.0 else hero.auto_to
 		hero.auto_face = atan2(inward.x, inward.z)
@@ -1449,6 +1479,25 @@ func _tick_entry(dt: float) -> void:
 			var keys := Input.get_vector("move_left", "move_right", "move_fwd", "move_back").length() > 0.5
 			if not keys:
 				_entry.free = true
+			# something stands in the way (a tree, a post): round the other end; no way there either: straight in
+			if hero.global_position.distance_to(_entry.get("spot", Vector3.INF)) > 0.25:
+				_entry.spot = hero.global_position
+				_entry.still = 0.0
+			else:
+				_entry.still += dt
+			if _entry.still > 0.9 and d > 0.6 and not (keys and _entry.free):
+				_entry.still = 0.0
+				_entry.stuck = int(_entry.get("stuck", 0)) + 1
+				if _entry.stuck == 1:
+					_entry.end = -float(_entry.end)
+					_entry.t = minf(_entry.t, 2.0)
+				elif d < 7.0:
+					if c.driver is JackedDriver:
+						(c.driver as JackedDriver).eject()
+					_cancel_entry()
+					_seat_in(c)
+					_play("door_shut", c.global_position)
+					return
 			if (keys and _entry.free and _entry.t > 0.35) or d > 12.0 or _entry.t > 8.0 or c.linear_velocity.length() > 4.0:
 				_cancel_entry()
 			elif (d < 0.3 or (_entry.t > 3.0 and d < 1.0) or (_entry.t > 6.0 and d < 1.8)) and \
@@ -1701,6 +1750,8 @@ func remove_car(c: Car) -> void:
 	if c == car:
 		return
 	cars.erase(c)
+	if kerb:
+		kerb.loose.erase(c)
 	c.queue_free()
 
 
@@ -2064,7 +2115,8 @@ func _physics_process(dt: float) -> void:
 		hills.physics(dt)
 	if cam and not _warming:
 		# the traffic keeps clear of police cars standing in the road as of any parked car
-		var stand: Array = cars if police.units.is_empty() else cars + police.street_cars()
+		var free: Array = kerb.loose if kerb else cars
+		var stand: Array = free if police.units.is_empty() else free + police.street_cars()
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, stand)
 		pt = _pt("traffic", pt)
 		buses.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z)
@@ -2105,6 +2157,8 @@ func _physics_process(dt: float) -> void:
 		for dc in dealer._display:
 			if is_instance_valid(dc[0]) and dc[0] is Car:
 				(dc[0] as Car).rest((dc[0] as Car).freeze)
+	if kerb and not _warming:
+		kerb.step()
 	_pt("parked", pt)
 
 
@@ -3950,6 +4004,7 @@ func _lights_seen() -> Dictionary:
 			got[l] = int(got.get(l, 0)) + 1
 	return got
 var parked: Array[Car] = []      ## the cars parked along the kerbs at the start
+var kerb: KerbCars               ## the cars along all the kerbs of the city
 
 
 ## tests: a camera level with the hero's middle, off to their side, following them
@@ -5386,6 +5441,176 @@ func _place_car(p: Vector3) -> void:
 		await get_tree().physics_frame
 
 
+## Development check (godot -- --kerbwalktest, SEED=n): cars in the middle of a parked row, the player on the side away
+## from the driver's door: do they get round the car and in, and how long does it take?
+func _kerb_walk_test() -> void:
+	var tree := get_tree()
+	for i in 130:
+		await tree.physics_frame
+	var overlap := 0
+	var tight := 0
+	for i in kerb._xf.size():
+		for n: int in kerb._around(kerb._xf[i].origin, 9.0):
+			if n > i:
+				var l := kerb._xf[i].affine_inverse() * kerb._xf[n].origin
+				if absf(l.x) < 1.6:
+					var g: float = absf(l.z) - kerb._half[kerb._kind[i]] - kerb._half[kerb._kind[n]]
+					overlap += int(g < 0.05)
+					tight += int(g < 0.7)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 1
+	var tried := 0
+	var good := 0
+	var times := []
+	var tries := 0
+	while tried < 6 and tries < 4000:
+		tries += 1
+		var i := rng.randi() % kerb._xf.size()
+		var ends := [false, false]
+		for n: int in kerb._around(kerb._xf[i].origin, 8.0):
+			var l := kerb._xf[i].affine_inverse() * kerb._xf[n].origin
+			if n != i and absf(l.x) < 1.6 and absf(l.z) < 6.8:
+				ends[int(l.z > 0.0)] = true
+		if not (ends[0] and ends[1]) or kerb._gone[i]:
+			continue
+		hero.global_position = kerb._xf[i] * Vector3(2.4, 0.6, 0)
+		hero.velocity = Vector3.ZERO
+		hero.reset_physics_interpolation()
+		for f in 60:
+			await tree.physics_frame
+		if not kerb._real.has(i):
+			print("KERBWALK place ", i, " is no real car")
+			tried += 1
+			continue
+		var c: Car = kerb._real[i]
+		var beside := c.global_transform * Vector3(-(c.half_width + 0.75) * c.side, 0.5, rng.randf_range(-0.8, 0.8))
+		# (not where a wall is)
+		var q := PhysicsShapeQueryParameters3D.new()
+		var ball := SphereShape3D.new()
+		ball.radius = 0.36
+		q.shape = ball
+		q.transform = Transform3D(Basis(), beside + Vector3(0, 0.55, 0))
+		q.exclude = [hero.get_rid()]
+		if not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			continue
+		hero.global_position = beside
+		hero.velocity = Vector3.ZERO
+		hero.reset_physics_interpolation()
+		for f in 20:
+			await tree.physics_frame
+		tried += 1
+		_begin_entry()
+		var got: Car = _entry.get("car")
+		var room: Array = _entry.get("room", [])
+		var stuck := 0
+		var t := 0.0
+		while t < 12.0 and car == null and not _entry.is_empty():
+			stuck = maxi(stuck, int(_entry.get("stuck", 0)))
+			await tree.physics_frame
+			t += 1.0 / Engine.physics_ticks_per_second
+		good += int(car != null)
+		times.append(snappedf(t, 0.1))
+		print("KERBWALK ", kerb.kinds[kerb._kind[i]], " same=", got == c, " in=", car != null, " t=", snappedf(t, 0.1), " stuck=", stuck, " room=", room, " at=", c.global_transform.affine_inverse() * hero.global_position)
+		_cancel_entry()
+		if car != null:
+			_leave_car(0.0)
+			car = null
+		_exit = {}
+	print("KERBWALKTEST places=", kerb._xf.size(), " overlap=", overlap, " tight=", tight, " tried=", tried, " in=", good, " times=", times, " ok=", tried > 0 and good == tried)
+	quit_after_enter()
+
+
+## Development check (godot -- --kerbtest): the cars along the kerbs (KerbCars). Wherever the player goes the nearest ones
+## are real, one of them can be taken and driven off, its place stays empty, one that is hit gives way and is dented,
+## and what the player leaves far behind goes back to the stock
+func _kerb_test() -> void:
+	var tree := get_tree()
+	for i in 130:
+		await tree.physics_frame
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var res := {"places": kerb._xf.size(), "kinds": kerb.kinds.size(), "missing": 0, "seen": 0, "most_real": 0, "off_ground": 0.0}
+	var goto := func(p: Vector3) -> void:
+		hero.global_position = p + Vector3(0, 0.6, 0)
+		hero.velocity = Vector3.ZERO
+		hero.reset_physics_interpolation()
+	for k in 24:
+		var i := rng.randi() % kerb._xf.size()
+		goto.call(kerb._xf[i] * Vector3(2.6, 0, 0))
+		for f in 90:
+			await tree.physics_frame
+		res.most_real = maxi(res.most_real, kerb._real.size())
+		for n in kerb._around(hero.global_position, 8.0):
+			if kerb._gone[n] == 0 and kerb._xf[n].origin.distance_to(hero.global_position) < 5.0:
+				res.seen += 1
+				if not kerb._real.has(n):
+					res.missing += 1
+				else:
+					res.off_ground = maxf(res.off_ground, absf((kerb._real[n] as Car).global_position.y - kerb._xf[n].origin.y))
+	# take the car next to the player and drive it off
+	var mine := -1
+	for n in kerb._real:
+		if mine < 0 or kerb._xf[n].origin.distance_to(hero.global_position) < kerb._xf[mine].origin.distance_to(hero.global_position):
+			mine = n
+	var c: Car = kerb._real[mine]
+	goto.call(c.global_transform * Vector3((c.half_width + 0.9) * c.side, 0, 0))
+	for f in 20:
+		await tree.physics_frame
+	_seat_in(c)
+	Input.action_press("move_fwd")
+	for f in 150:
+		await tree.physics_frame
+	Input.action_release("move_fwd")
+	res.drove = snappedf(c.global_position.distance_to(kerb._xf[mine].origin), 0.1)
+	res.empty = kerb._gone[mine] == 1 and not kerb._real.has(mine)
+	# into the back of another one
+	var hit := -1
+	for n in kerb._xf.size():
+		if kerb._gone[n] == 0 and kerb._xf[n].origin.distance_to(c.global_position) > 150.0 and absf(City.slope_at(kerb._xf[n].origin.x, kerb._xf[n].origin.z).length()) < 0.02:
+			var clear := true
+			for m in kerb._around(kerb._xf[n].origin, 20.0):
+				if m != n and kerb._gone[m] == 0 and (kerb._xf[n].affine_inverse() * kerb._xf[m].origin).abs().x < 3.0 and (kerb._xf[n].affine_inverse() * kerb._xf[m].origin).z < 0.0 and (kerb._xf[n].affine_inverse() * kerb._xf[m].origin).z > -20.0:
+					clear = false
+			if clear:
+				hit = n
+				break
+	var xf := kerb._xf[hit]
+	c.global_transform = Transform3D(xf.basis, xf * Vector3(0, 0.25, -14.0))
+	c.linear_velocity = xf.basis.z * 14.0
+	c.angular_velocity = Vector3.ZERO
+	c.reset_physics_interpolation()
+	var was: Car = null
+	for f in 200:
+		if kerb._real.has(hit):
+			was = kerb._real[hit]
+		await tree.physics_frame
+	res.hit = was != null and kerb._gone[hit] == 1
+	res.pushed = snappedf(was.global_position.distance_to(xf.origin), 0.1) if was else -1.0
+	res.dent = was != null and KerbCars._hurt(was)
+	# far away: everything but the player's own car goes back
+	_leave_car(0.0)
+	car = null
+	goto.call(Vector3(-94, City.walk_y(-94, 300), 300))
+	for f in 240:
+		await tree.physics_frame
+	res.back = was != null and not was in kerb._out and not was.visible and not KerbCars._hurt(was)
+	var t0 := Time.get_ticks_usec()
+	for k in 60:
+		kerb.step()
+	var t1 := Time.get_ticks_usec()
+	kerb._eye = Vector3(-810, 2, 31)
+	kerb._way = Vector3(-1, 0, 0)
+	for k in 20:
+		kerb._show(cam)
+	res.step_us = (t1 - t0) / 60
+	res.show_us = (Time.get_ticks_usec() - t1) / 20
+	res.drawn = kerb.drawn
+	res.tris = kerb.tris
+	var ok: bool = res.missing == 0 and res.drove > 3.0 and res.empty and res.hit and res.pushed > 0.3 and res.dent and res.back and res.off_ground < 0.4
+	print("KERBTEST ", res, " ok=", ok)
+	quit_after_enter()
+
+
 ## Development check (godot -- --jamtest): does the traffic keep moving? The player stands at the busy crossings
 ## (JAM="x,z;x,z") for a while each; prints how many cars there are, how many stand, and for how long at most
 func _jam_test() -> void:
@@ -5494,6 +5719,29 @@ func _repair_test() -> void:
 
 
 ## one way of getting into a car: side 1 starts by the door, -1 on the far side, 0 next to a car from the traffic
+## Development check (godot -- --carentrytest, AT="x,z"): only the getting into cars of the test above, there
+func _car_entry_only() -> void:
+	for i in 130:
+		await get_tree().physics_frame
+	if OS.get_environment("AT") == "showroom":
+		for pl in interiors.places:
+			if pl.kind == "showroom":
+				hero.global_position = (pl.root as Node3D).to_global(Vector3(-3.0, 0.3, 2.1))
+		hero.reset_physics_interpolation()
+		for i in 60:
+			await get_tree().physics_frame
+	elif OS.has_environment("AT"):
+		var xz := OS.get_environment("AT").split_floats(",")
+		hero.global_position = Vector3(xz[0], City.walk_y(xz[0], xz[1]) + 0.3, xz[1])
+		hero.reset_physics_interpolation()
+		for i in 60:
+			await get_tree().physics_frame
+	await _car_entry_test("near_door", 1, false)
+	await _car_entry_test("far_side_holding_w", -1, true)
+	await _car_entry_test("jack", 0, true)
+	quit_after_enter()
+
+
 func _car_entry_test(label: String, side: int, hold_w: bool) -> void:
 	var tree := get_tree()
 	if car != null:
@@ -5501,15 +5749,31 @@ func _car_entry_test(label: String, side: int, hold_w: bool) -> void:
 		car = null
 	var c: Car = null
 	if side == 0:
-		for tc in traffic.cars:
-			if (tc as Node3D).visible:
-				var tp := (tc as Node3D).global_position
-				hero.global_position = tp + (tc as Node3D).global_transform.basis.x * 2.2 + Vector3(0, 0.6, 0)
+		# one that stands or crawls: the others are gone before anybody reaches the door
+		var slow: TrafficCar = null
+		for n in 600:
+			for tc: TrafficCar in traffic.cars:
+				if tc.visible and not tc.has_meta("bus") and tc.speed < 0.5:
+					slow = tc
+			if slow:
 				break
+			await tree.physics_frame
+		if slow:
+			hero.global_position = slow.global_position + slow.global_transform.basis.x * 2.2 + Vector3(0, 0.6, 0)
 	else:
 		var best := 1e9
+		# (the stock of the cars along the kerbs waits out of sight: first to where one of them stands)
+		if kerb and not cars.any(func(q: Car) -> bool: return q.visible and q.driver == null and q.global_position.distance_to(hero.global_position) < 60.0):
+			var near := -1
+			for i in kerb._xf.size():
+				if kerb._gone[i] == 0 and (near < 0 or kerb._xf[i].origin.distance_to(hero.global_position) < kerb._xf[near].origin.distance_to(hero.global_position)):
+					near = i
+			hero.global_position = kerb._xf[near] * Vector3(2.6, 0.6, 0)
+			hero.reset_physics_interpolation()
+			for i in 60:
+				await tree.physics_frame
 		for pc in cars:
-			if pc.driver == null and pc != car and pc.linear_velocity.length() < 0.5:
+			if pc.visible and pc.driver == null and pc != car and pc.linear_velocity.length() < 0.5:
 				var dd := pc.global_position.distance_to(hero.global_position)
 				if dd < best:
 					best = dd
@@ -5527,6 +5791,9 @@ func _car_entry_test(label: String, side: int, hold_w: bool) -> void:
 	var started := not _entry.is_empty()
 	var t := 0.0
 	while t < 9.0 and car == null:
+		if OS.has_environment("ENTRYLOG") and int(t * 60.0) % 30 == 0 and _entry.has("car"):
+			print("ENTRY t=", snappedf(t, 0.1), " ", _entry.phase, " hero=", ((_entry.car as Car).global_transform.affine_inverse() * hero.global_position).snappedf(0.01),
+				" door=", ((_entry.car as Car).global_transform.affine_inverse() * (_entry.car as Car).door_point()).snappedf(0.01), " end=", _entry.end, " stuck=", _entry.get("stuck", 0), " room=", _entry.room)
 		await tree.physics_frame
 		t += 1.0 / Engine.physics_ticks_per_second
 	Input.action_release("move_fwd")
@@ -5540,7 +5807,7 @@ func _car_entry_test(label: String, side: int, hold_w: bool) -> void:
 			speed = car.linear_velocity.length()
 		Input.action_release("move_fwd")
 	print("CARTEST ", label, " started=", started, " in_car=", in_car, " t=", snappedf(t, 0.1), " speed=", snappedf(speed, 0.1),
-		" phase=", _entry.get("phase", "-"), " drivers=", drivers.map(func(d): return d.mood))
+		" phase=", _entry.get("phase", "-"), " exit=", not _exit.is_empty(), " aiming=", arsenal.aiming, " at=", hero.global_position.snappedf(0.1), " drivers=", drivers.map(func(d): return d.mood))
 	_cancel_entry()
 	if car != null:
 		_leave_car(0.0)

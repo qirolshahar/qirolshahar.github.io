@@ -22,7 +22,7 @@ void vertex() {
 	pic = floor(COLOR.g * 4.0 + 0.5) + float(kind * 4);
 	float r = COLOR.b;
 	float q = fract(INSTANCE_CUSTOM.y * 7.13 + r * 0.35);
-	tone = mix(vec3(0.86, 0.96, 0.90), vec3(1.22, 1.06, 0.80), q);
+	tone = mix(vec3(0.88, 0.96, 0.92), vec3(1.16, 1.05, 0.84), q);
 	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float w = TIME * 1.7 + at.x * 0.23 + at.z * 0.19 + r * 6.28;
 	at += vec3(sin(w), 0.35 * sin(w * 1.7), cos(w * 0.8)) * (0.05 + 0.09 * COLOR.a) * wind;
@@ -32,13 +32,20 @@ void vertex() {
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
 void fragment() {
-	vec4 t = texture(twigs, vec3(UV, pic));
-	if (t.a < 0.42) discard;
-	vec3 base = dec(t.rgb) * tone;
+	vec4 t = texture(twigs, vec3(UV, pic), -0.6);
+	// from further off the leaves run together in the picture and a twig would look like one big leaf:
+	// its edge is broken up again, leaf by leaf, as long as a leaf is a pixel or more
+	vec2 gx = dFdx(UV) * 1024.0;
+	vec2 gy = dFdy(UV) * 1024.0;
+	float lod = 0.5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1.0));
+	vec2 cell = floor(UV * 44.0 + vec2(0.0, 0.5 * floor(mod(UV.x * 44.0, 2.0))));
+	float h = fract(sin(dot(cell, vec2(12.9898, 78.233)) + pic * 7.1) * 43758.5453);
+	if (t.a < 0.44 + (h - 0.42) * 0.62 * smoothstep(0.8, 2.2, lod) * (1.0 - smoothstep(3.4, 4.8, lod))) discard;
+	vec3 base = dec(t.rgb) * tone * (1.26 + 0.28 * h);
 	vec3 look = normalize(wp - CAMERA_POSITION_WORLD);
 	float through = max(dot(look, to_sun), 0.0);
 	through *= through;
-	vec3 col = base * (sun_c * sun * (0.62 + 0.75 * through) + sky_c * sk * 1.25 + lamp_c * lit * 0.5);
-	col += base * base * vec3(3.2, 3.4, 0.7) * sun_c * (sun * (0.35 + 1.5 * through));
+	vec3 col = base * (sun_c * sun * (0.66 + 0.40 * through) + sky_c * sk * 1.30 + lamp_c * lit * 0.5);
+	col += base * vec3(1.03, 1.12, 0.46) * sun_c * (sun * (0.13 + 0.70 * through));      // what shines through the leaves
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

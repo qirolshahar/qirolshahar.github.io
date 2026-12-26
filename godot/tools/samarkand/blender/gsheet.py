@@ -7,16 +7,14 @@ def bleed(rgb,a,t=.5):
     m=a>t
     if not m.any(): return rgb
     d,(j,i)=nd.distance_transform_edt(~m,return_indices=True); return rgb[j,i]
-if 'twig' in WHAT:
-    Z=np.load(W+'/game/tree/twigs.npz'); o=np.zeros((6*512,4*512,4),np.uint8)
+if 'twig' in WHAT:      # twigs of photographed leaves (gtwig.py): what is seen is divided by how much is there, and the colour runs on past the edges
+    R=1024; o=np.zeros((6*R,4*R,4),np.uint8); T=W+'/../leaf/out/'
     for r,k in enumerate(('plane','elm','mul','pine','pop','jun')):
         for v in range(4):
-            q=Z[f'{k}{v}'].astype(np.float32); a=np.clip(q[...,3],0,1); c=q[...,:3]/np.maximum(a,.02)[...,None]; c=bleed(c,a)
-            # twigs: brown, not white; and none that hang in the air away from any leaf
-            lf=(c[...,1]>c[...,0]*1.18)&(c[...,1]>c[...,2]*1.5)|(c.max(2)<.05); wd=~lf&(a>.05); wd=nd.binary_opening(wd|(a<=.05),iterations=1)&(a>.05)|(wd&(c.max(2)>.16)); near=nd.distance_transform_edt(~(lf&(a>.5))); g_=c.mean(2,keepdims=True); dark=np.array([.150,.112,.072] if k!='pine' else [.120,.078,.050],np.float32); c=np.where(wd[...,None],np.clip(g_/.45,.35,1.3)*dark,c); a=np.where(wd&(near>(9 if k!='pine' else 16)),0,a)
-            o[r*512:r*512+512,v*512:v*512+512]=np.dstack([(np.clip(srgb(c),0,1)*255).round(),(a*255).round()]).astype(np.uint8)
-        m=o[r*512:r*512+512][...,3]>128; print(k,o[r*512:r*512+512][m][:,:3].mean(0).round(),m.mean().round(2))
-    Image.fromarray(o).save(OUT+'/twigs.webp',quality=90,exact=True,method=4)
+            q=np.load(f'{T}tw_{k}{v}.npy').astype(np.float32); q=q if q.shape[0]==R else np.asarray(q).repeat(R//q.shape[0],0).repeat(R//q.shape[0],1); a=np.clip(q[...,3],0,1); c=q[...,:3]/np.maximum(a,.03)[...,None]; c=bleed(c,a,.35)
+            o[r*R:r*R+R,v*R:v*R+R]=np.dstack([(np.clip(srgb(c),0,1)*255).round(),(a*255).round()]).astype(np.uint8)
+        m=o[r*R:r*R+R][...,3]>128; print(k,o[r*R:r*R+R][m][:,:3].mean(0).round(),m.mean().round(2),flush=True)
+    Image.fromarray(o).save(OUT+'/twigs.webp',quality=92,exact=True,method=4)
 if 'far' in WHAT:
     R=512; Z=dict(np.load(W+'/game/tree512/far_all.npz')); import glob; [Z.update(dict(np.load(q))) for q in sorted(glob.glob(W+'/game/tree512/far_*.npz')) if not q.endswith('_all.npz')]; L=json.load(open(W+'/game/far.json')); n=len(L); o=np.zeros((n*R,8*R,4),np.uint8); size=[]; lum=lambda c:c@np.array([.2126,.7152,.0722],np.float32); HUE={'plane':(.105,.165,.030),'arch':(.105,.165,.030),'elm':(.095,.150,.028),'mul':(.085,.150,.028),'pine':(.045,.080,.028),'pop':(.10,.155,.035),'jun':(.045,.075,.035)}
     for r,(k,y) in enumerate(L):

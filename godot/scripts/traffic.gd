@@ -276,6 +276,8 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		ob_w.append(o.half_width)
 		ob_o.append(o)
 	for c in parked:
+		if not is_instance_valid(c):
+			continue
 		var cc: Car = c
 		var at := cc.global_position
 		if at.distance_squared_to(focus) < 90000.0:
