@@ -18,6 +18,9 @@ KEEP = ("ui/", "fonts/")
 ## close-up detail matters less on a phone screen than memory does (a Galaxy A23 has 4 GB for everything):
 ## cars, people and street props get half of that
 SMALL = ("assets/vehicles/", "assets/people/", "assets/people_sd/", "assets/props/", "lab/", "assets/decals/")
+## v136: the player's own hero is seen up close behind the camera all game: his skin and tattoos keep 2048 px
+## (two textures, about 6 MB compressed), or the tattoos smear
+HERO = ("assets/people/qahramon_",)
 scenes = 0
 
 changed = 0
@@ -47,7 +50,7 @@ for dirpath, dirs, files in os.walk(root):
         if 'importer="texture"' not in text:
             continue
         seen += 1
-        lim = LIMIT // 2 if rel.startswith(SMALL) else LIMIT
+        lim = LIMIT * 2 if rel.startswith(HERO) else (LIMIT // 2 if rel.startswith(SMALL) else LIMIT)
         new = re.sub(r"^compress/mode=0$", "compress/mode=2", text, flags=re.M)
         new = re.sub(r"^process/size_limit=\d+$", "process/size_limit=%d" % lim, new, flags=re.M)
         if "process/size_limit=" not in new:

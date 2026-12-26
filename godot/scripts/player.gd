@@ -117,6 +117,7 @@ func swap_model(name: String) -> Node3D:
 	loco = Loco.Player.new(skel, true) if skel and Loco.ready else null
 	_posture=GestureLayer.new(skel) if skel and loco else null
 	body = QahramonFizika.add(skel) if skel else {}
+	_sharp_textures(model)
 	look = name
 	return old
 
@@ -309,7 +310,11 @@ func _physics_process(dt: float) -> void:
 	_stair_t = maxf(_stair_t - dt, 0.0)
 	# v132: the body's change of speed per physics tick, eased, for the overlapping action of the upper body
 	var hv_now := Vector3(velocity.x, 0.0, velocity.z)
-	_acc_s = _acc_s.lerp((hv_now - _hv_last) / maxf(dt, 0.001), 1.0 - exp(-16.0 * dt))
+	# a jump of several metres a second in one tick is a teleport or a set speed (a door, a seat), not a push
+	var dv := hv_now - _hv_last
+	if dv.length() > 4.0:
+		dv = Vector3.ZERO
+	_acc_s = _acc_s.lerp(dv / maxf(dt, 0.001), 1.0 - exp(-16.0 * dt))
 	_hv_last = hv_now
 	if feet:
 		if is_on_floor():
@@ -469,6 +474,8 @@ func _process(dt: float) -> void:
 				body.qol.abduct_deg = move_toward(body.qol.abduct_deg, 2.0 if hold or aim_lock else 7.0, dt * 30.0)
 			if body.has("inersiya"):
 				body.inersiya.shift = _shift
+				body.inersiya.run_k = loco.w_run * body.inersiya.amount
+				body.inersiya.walk_k = loco.w_move * (1.0 - loco.w_run) * body.inersiya.amount
 				# overlapping action (v132): the body's change of speed and its turn, in its own frame
 				var fa := Vector3(sin(yaw), 0.0, cos(yaw))
 				var la := Vector3(cos(yaw), 0.0, -sin(yaw))
@@ -510,3 +517,17 @@ func _weight_shift(dt: float, spd: float, ground: bool) -> void:
 	if par >= 0:
 		v = skel.get_bone_global_pose(par).basis.inverse() * v
 	skel.set_bone_pose_position(hb, skel.get_bone_pose_position(hb) + v)
+
+
+## v136: the hero is seen up close and at a slant behind the camera; filter his textures anisotropically so the
+## skin and the tattoos stay sharp there instead of going to a blurred smaller copy
+func _sharp_textures(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.mesh:
+			for i in mi.mesh.get_surface_count():
+				var m := mi.get_active_material(i) as BaseMaterial3D
+				if m:
+					m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	for c in n.get_children():
+		_sharp_textures(c)

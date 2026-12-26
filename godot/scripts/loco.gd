@@ -25,6 +25,12 @@ static var lite := PackedInt32Array()
 static var run_mean: Array = []
 static var gain := PackedFloat32Array()
 static var hips_b := -1
+## v136: the player's walk and run made looser: each bone's swing around the cycle's own average pose is made
+## bigger (the pelvis turns and tips more, the chest counter-turns, the collarbones and arms swing freely, the
+## elbows give), the legs and the head stay as captured
+const LOOSE := {"Hips": 1.35, "Spine": 1.3, "Spine1": 1.3, "Spine2": 1.2, "Neck": 0.9, "Head": 0.85,
+	"LeftShoulder": 1.8, "RightShoulder": 1.8, "LeftArm": 1.4, "RightArm": 1.4, "LeftForeArm": 1.3,
+	"RightForeArm": 1.3, "LeftHand": 1.25, "RightHand": 1.25}
 ## v102: idle, walk, run and sprint come from the Rocketbox library's own capture (mo/rb_moves.res, MIT), made on
 ## this very skeleton; MOVE_OLD=1 or RB_MOVES=0 keeps the older clips
 static var rb := false
@@ -86,8 +92,40 @@ static func load_data() -> bool:
 			acc += Vector4(q.x, q.y, q.z, q.w)
 		acc = acc.normalized()
 		run_mean.append(Quaternion(acc.x, acc.y, acc.z, acc.w))
+	for name in ["Walk", "WalkB", "Run"]:
+		if clips.has(name):
+			clips[name]["mean"] = mean_pose(clips[name])
 	ready = clips.has("Idle") and clips.has("Walk")
 	return ready
+
+
+static func mean_pose(c: Dictionary) -> Array:
+	var out := []
+	for b in nb:
+		var acc := Vector4.ZERO
+		var ref := rot(c, 0, b)
+		for f in int(c.n):
+			var q := rot(c, f, b)
+			if q.dot(ref) < 0.0:
+				q = -q
+			acc += Vector4(q.x, q.y, q.z, q.w)
+		acc = acc.normalized()
+		out.append(Quaternion(acc.x, acc.y, acc.z, acc.w))
+	return out
+
+
+## a pose's swing around the clip's average, made g times bigger
+static func amp(c: Dictionary, b: int, q: Quaternion, g: float) -> Quaternion:
+	if g == 1.0 or not c.has("mean"):
+		return q
+	var m: Quaternion = c.mean[b]
+	var d := (m.inverse() * q).normalized()
+	if d.w < 0.0:
+		d = -d
+	var a := 2.0 * acos(clampf(d.w, -1.0, 1.0))
+	if a < 0.0001:
+		return q
+	return (m * Quaternion(d.get_axis().normalized(), a * g)).normalized()
 
 
 static func _rb_moves(sk: Skeleton3D, xf: Transform3D, up_s: Vector3, metres: float) -> bool:
@@ -415,6 +453,7 @@ class Player:
 	var _v_move := 0.0
 	var _v_run := 0.0
 	var _v_spr := 0.0
+	var lg := PackedFloat32Array()   ## v136: how much looser each bone swings (the player only)
 
 	func _init(s: Skeleton3D, full: bool, walk_name := "Walk") -> void:
 		skel = s
@@ -431,6 +470,9 @@ class Player:
 		if full:
 			walk_b = Loco.clips.get("WalkB", {})
 			smooth = true
+			if OS.get_environment("LOOSE") != "0":
+				for b in Loco.nb:
+					lg.append(float(Loco.LOOSE.get(Loco.bones[b], 1.0)))
 		phase = randf()
 		idle_t = randf() * float(Loco.clips["Idle"].len)
 		idle_delay=2.8+fmod(s.get_instance_id()%171,7.9)
@@ -609,13 +651,14 @@ class Player:
 			if gesture_weight>0.001 and not hands.is_empty() and (bone.ends_with("Arm") or bone.ends_with("Hand") or bone.ends_with("Shoulder")):
 				q=q.slerp(Loco.loop_q(hands,gesture_t/float(hands.len),b),gesture_weight*0.87)
 			if w_move > 0.005:
-				var m := Loco.loop_q(walk, ph_w, b)
+				var g := lg[b] if not lg.is_empty() else 1.0
+				var m := Loco.amp(walk, b, Loco.loop_q(walk, ph_w, b), g)
 				if wb > 0.01:
-					m = m.slerp(Loco.loop_q(walk_b, ph_b, b), wb)
+					m = m.slerp(Loco.amp(walk_b, b, Loco.loop_q(walk_b, ph_b, b), g), wb)
 				if sides:
 					m = _side_q(m, b)
 				if w_run > 0.005:
-					var r := Loco.loop_q(run, ph_r, b)
+					var r := Loco.amp(run, b, Loco.loop_q(run, ph_r, b), lerpf(g, 1.0 + (g - 1.0) * 0.7, sprint))
 					if sprint > 0.01:
 						r = r.slerp(Loco.loop_q(spr, ph_s, b), sprint) if not spr.is_empty() else Loco.sprint_q(b, r, sprint)
 					m = m.slerp(r, w_run)
