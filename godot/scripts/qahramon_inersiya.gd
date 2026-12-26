@@ -33,7 +33,7 @@ func setup(sk: Skeleton3D) -> bool:
 	_ax = QahramonAxes.of(sk)
 	if _ax.is_empty():
 		return false
-	for n in ["Spine1", "Spine2", "Neck", "Head", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm"]:
+	for n in ["Spine1", "Spine2", "Neck", "Head", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftShoulder", "RightShoulder"]:
 		_b[n] = sk.find_bone(n)
 	for d in STEADY:
 		var i := sk.find_bone(d[0])
@@ -100,6 +100,19 @@ func _process_modification() -> void:
 	if _b.Neck >= 0:
 		QahramonAxes.turn(sk, _b.Neck, Quaternion(left, hd * 0.4) * Quaternion(up, nd * 0.4))
 	QahramonAxes.turn(sk, _b.Head, Quaternion(left, hd * 0.6) * Quaternion(up, nd * 0.6) * Quaternion(fwd, -r * 0.5))
+	# posture (v137): walking and running, the collarbones stay back and down and the chest stays open, as an
+	# upright person carries them; the capture rolls the shoulders forward as the arms swing
+	var mv := walk_k + run_k
+	if mv > 0.01:
+		if _b.Spine2 >= 0:
+			QahramonAxes.turn(sk, _b.Spine2, Quaternion(left, -deg_to_rad(2.5) * mv))
+		if _b.Neck >= 0:
+			# running, the head stays over the shoulders instead of jutting forward
+			QahramonAxes.turn(sk, _b.Neck, Quaternion(left, -deg_to_rad(7.0) * run_k))
+		for pr in [["LeftShoulder", 1.0], ["RightShoulder", -1.0]]:
+			var ic: int = _b.get(pr[0], -1)
+			if ic >= 0:
+				QahramonAxes.turn(sk, ic, Quaternion(up, deg_to_rad(10.0) * mv * float(pr[1])) * Quaternion(fwd, -deg_to_rad(2.5) * mv * float(pr[1])))
 	# arms: forward on a stop (a turn about left with a negative angle brings a hanging arm forward), out of a swerve
 	var a: float = _s.arm[0]
 	var sw: float = _s.sway[0]
@@ -107,7 +120,8 @@ func _process_modification() -> void:
 	for side in ["Left", "Right"]:
 		var ia: int = _b[side + "Arm"]
 		if ia >= 0:
-			QahramonAxes.turn(sk, ia, Quaternion(left, -a) * Quaternion(fwd, sw))
+			# running, the swing is centred a little further forward (the capture's arms reach far back)
+			QahramonAxes.turn(sk, ia, Quaternion(left, -a - deg_to_rad(10.0) * run_k) * Quaternion(fwd, sw))
 		var iff: int = _b[side + "ForeArm"]
 		if iff >= 0:
 			QahramonAxes.turn(sk, iff, Quaternion(left, -fo * 0.6 + deg_to_rad(24.0) * run_k + deg_to_rad(22.0) * walk_k))

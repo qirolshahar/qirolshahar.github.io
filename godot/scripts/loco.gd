@@ -28,9 +28,9 @@ static var hips_b := -1
 ## v136: the player's walk and run made looser: each bone's swing around the cycle's own average pose is made
 ## bigger (the pelvis turns and tips more, the chest counter-turns, the collarbones and arms swing freely, the
 ## elbows give), the legs and the head stay as captured
-const LOOSE := {"Hips": 1.35, "Spine": 1.3, "Spine1": 1.3, "Spine2": 1.2, "Neck": 0.9, "Head": 0.85,
-	"LeftShoulder": 1.8, "RightShoulder": 1.8, "LeftArm": 1.4, "RightArm": 1.4, "LeftForeArm": 1.3,
-	"RightForeArm": 1.3, "LeftHand": 1.25, "RightHand": 1.25}
+const LOOSE := {"Hips": 1.3, "Spine": 1.0, "Spine1": 0.95, "Spine2": 0.85, "Neck": 0.9, "Head": 0.85,
+	"LeftShoulder": 1.15, "RightShoulder": 1.15, "LeftArm": 1.0, "RightArm": 1.0, "LeftForeArm": 1.2,
+	"RightForeArm": 1.2, "LeftHand": 1.25, "RightHand": 1.25}
 ## v102: idle, walk, run and sprint come from the Rocketbox library's own capture (mo/rb_moves.res, MIT), made on
 ## this very skeleton; MOVE_OLD=1 or RB_MOVES=0 keeps the older clips
 static var rb := false

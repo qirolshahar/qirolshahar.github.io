@@ -471,7 +471,7 @@ func _process(dt: float) -> void:
 				body.nafas.rate = lerpf(0.28, 0.6, smoothstep(0.5, 4.0, hv.length())) + 0.32 * _puff * (1.0 - hard)
 				body.nafas.amount_deg = 0.9 + 1.7 * _puff * (1.0 - 0.6 * hard)
 			if body.has("qol"):
-				body.qol.abduct_deg = move_toward(body.qol.abduct_deg, 2.0 if hold or aim_lock else 7.0, dt * 30.0)
+				body.qol.abduct_deg = move_toward(body.qol.abduct_deg, 2.0 if hold or aim_lock else 4.0, dt * 30.0)
 			if body.has("inersiya"):
 				body.inersiya.shift = _shift
 				body.inersiya.run_k = loco.w_run * body.inersiya.amount
