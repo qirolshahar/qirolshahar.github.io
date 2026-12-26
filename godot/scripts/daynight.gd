@@ -88,6 +88,12 @@ func step(dt: float) -> void:
 	main.shade.step()
 	_eye = move_toward(_eye, 1.0 if _indoor else 0.0, dt * 1.6)
 	main.env.tonemap_exposure = _expo * lerpf(1.0, 0.84, _eye)
+	BakedRoom.expo = main.env.tonemap_exposure
+	# (the rooms carry Blender's own film; the street's grade would only make their shade black)
+	var lens: Camera3D = main.get_viewport().get_camera_3d()
+	var indoors := BakedRoom.within(lens.global_position) if lens else 0.0
+	main.env.adjustment_saturation = lerpf(lerpf(0.87, 0.90, night), 1.0, indoors)
+	main.env.adjustment_contrast = lerpf(lerpf(1.08, 1.0, night), 1.0, indoors)
 	# the cars' glows ride with the cars every frame (the real lights above move only four times a second)
 	glow.step()
 	# the car lacquer: the player's own faint reflection, and no city mirrored indoors (v70)
@@ -120,6 +126,7 @@ func _city_light(gold: float, wx: Node) -> void:
 	# up on the mountain the air is clearer: one looks far over the plain
 	_clear = move_toward(_clear, 1.0 if main.mountain else 0.0, 0.06)
 	var reach: float = 1.0 / (main.fog_base * (wx.fog_k() if wx else 1.0)) * lerpf(1.0, 2.2, _clear * _clear * (3.0 - 2.0 * _clear))
+	BakedRoom.hour(sc, sky)
 	main.city.set_light(sc, sky, Color(1.0, 0.72, 0.42) * night, air, glow_, night, reach)
 	main.env.fog_light_color = air.linear_to_srgb()
 	main.env.fog_density = 1.0 / reach
@@ -164,8 +171,6 @@ func apply(force: bool) -> void:
 	# off: switching shadows makes the OpenGL renderer recompile every material on screen (a freeze of seconds)
 	# A broader penumbra at low sun and under clouds.
 	sun.shadow_blur = 0.86 + 0.38 * gold + (0.36 * wx.cloud if wx else 0.0)
-	env.adjustment_saturation = lerpf(0.87, 0.90, night)
-	env.adjustment_contrast = lerpf(1.08, 1.0, night)
 	sun.shadow_opacity = 1.0 - clampf((wx.storm_q - 0.25) / 0.5, 0.0, 1.0) * 0.92 if wx else 1.0
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
 	env.ambient_light_energy = lerpf(0.83, 0.95, day)

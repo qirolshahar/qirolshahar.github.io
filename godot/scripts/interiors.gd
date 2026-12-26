@@ -18,6 +18,16 @@ var _marble: StandardMaterial3D
 var _wood: StandardMaterial3D
 var _staff: Array = []
 var _people: Array = []
+var _bare := false            ## while a building with an inside from Blender is made: no furniture from here
+
+
+## the inside of this building comes from Blender, when its files are there
+func _baked(b: Build, name_: String, half: Vector3) -> bool:
+	b.baked = BakedRoom.has(name_)
+	_bare = b.baked
+	if b.baked:
+		BakedRoom.add(b.root, name_, half)
+	return b.baked
 
 
 func setup(m: Node) -> void:
@@ -87,16 +97,19 @@ class Build:
 	var inn := {}       ## the inside (drawn near only)
 	var body: StaticBody3D
 	var root: Node3D
+	var baked := false  ## the inside comes from Blender (scripts/rooms.gd): only what is solid is made here
+	var _bin := {}
 
 	func st(inside: bool, name: String) -> SurfaceTool:
-		var d: Dictionary = inn if inside else ext
+		var d: Dictionary = (_bin if baked else inn) if inside else ext
 		if not d.has(name):
 			d[name] = MeshKit.begin()
 		return d[name]
 
 	## a box that is also solid
 	func solid(inside: bool, name: String, c: Vector3, s: Vector3, col: Color) -> void:
-		MeshKit.box(st(inside, name), c, s, col)
+		if not (inside and baked):
+			MeshKit.box(st(inside, name), c, s, col)
 		var cs := CollisionShape3D.new()
 		var sh := BoxShape3D.new()
 		sh.size = s
@@ -105,7 +118,8 @@ class Build:
 		body.add_child(cs)
 
 	func box(inside: bool, name: String, c: Vector3, s: Vector3, col: Color) -> void:
-		MeshKit.box(st(inside, name), c, s, col)
+		if not (inside and baked):
+			MeshKit.box(st(inside, name), c, s, col)
 
 
 func _finish(b: Build, extra: Dictionary) -> void:
@@ -252,6 +266,8 @@ var _tglass: StandardMaterial3D
 
 ## a free CC0 model from assets/props (Poly Haven), drawn near only and without a shadow
 func _prop(root: Node3D, name: String, pos: Vector3, yaw := 0.0, scale := 1.0) -> Node3D:
+	if _bare:
+		return null
 	var sc: PackedScene = _props.get(name)
 	if sc == null:
 		sc = load("res://assets/props/%s.glb" % name) as PackedScene
@@ -269,6 +285,23 @@ func _prop(root: Node3D, name: String, pos: Vector3, yaw := 0.0, scale := 1.0) -
 		mi.visibility_range_end = 45.0
 		mi.visibility_range_end_margin = 5.0
 	return n
+
+
+## lettering and lamps of an inside: a room from Blender brings its own
+func _in_label(b: Build, text: String, pos: Vector3, size: int, col: Color, yaw := 0.0) -> Label3D:
+	return null if b.baked else _label(b.root, text, pos, size, col, yaw)
+
+
+func _in_light(b: Build, pos: Vector3, rng: float, energy: float) -> void:
+	if not b.baked:
+		_light(b.root, pos, rng, energy)
+
+
+## the solid parts that only a room from Blender has: [centre, size] pairs
+func _more_solid(b: Build, a: Array) -> void:
+	if b.baked:
+		for q in a:
+			_coll(b, q[0], q[1])
 
 
 ## something solid that is drawn by something else (a model, a sloped part)
@@ -470,6 +503,7 @@ func add_bank(at: Transform3D) -> void:
 		for k in 3:
 			_prop(b.root, "potted_plant_04", Vector3(s * 8.6 + (k - 1) * 1.2, F + 0.6, hd + 2.2), rng.randf() * TAU, 3.2)
 
+	_baked(b, "bank", Vector3(hw + 0.6, R + 0.3, hd + 1.2))
 	# ---- inside: floors, ceilings, walls in colour
 	var ATR := [-6.0, -1.0, 6.0, 7.0]
 	var ST1 := [9.4, -3.75, 12.75, 6.25]
@@ -529,8 +563,8 @@ func add_bank(at: Transform3D) -> void:
 	b.solid(true, "matte", Vector3(-11.1, (L2 + L3 - 0.3) * 0.5, 6.3), Vector3(3.2, L3 - 0.3 - L2, 0.1), K.lin(PAL[1]))
 	_rail(b, Vector3(-9.4, L3, -3.75), Vector3(-9.4, L3, 6.25), K.lin(PAL[2]))
 	_rail(b, Vector3(-12.7, L3, -3.75), Vector3(-9.4, L3, -3.75), K.lin(PAL[2]))
-	_label(b.root, "Zinapoya: 2-qavat", Vector3(11.1, F + 2.9, 7.4), 34, Color(1, 1, 1))
-	_label(b.root, "Zinapoya: 3-qavat", Vector3(-11.1, L2 + 2.9, -4.9), 34, Color(1, 1, 1), PI)
+	_in_label(b, "Zinapoya: 2-qavat", Vector3(11.1, F + 2.9, 7.4), 34, Color(1, 1, 1))
+	_in_label(b, "Zinapoya: 3-qavat", Vector3(-11.1, L2 + 2.9, -4.9), 34, Color(1, 1, 1), PI)
 	# the glass lift in the middle of the atrium, its doors toward the back: a real cabin that you walk into; it
 	# rides up and down its glass shaft, and the doors on each floor slide open only where it stands
 	var lift_h := R - F
@@ -553,8 +587,9 @@ func add_bank(at: Transform3D) -> void:
 		# a dark plate over the doors: LIFT and the floor, with the floor's colour in a strip under it
 		b.box(true, "paint", Vector3(0, y0 + 2.86, -1.05), Vector3(1.05, 0.54, 0.02), K.lin("1b2a3a"))
 		b.box(true, "glow", Vector3(0, y0 + 2.57, -1.065), Vector3(1.05, 0.05, 0.01), K.lin(PAL[[0, 6, 2][k]]))
-		var lt := _label(b.root, "LIFT\n%d-QAVAT" % (k + 1), Vector3(0, y0 + 2.87, -1.07), 17, Color(1, 1, 1), PI)
-		lt.line_spacing = -2.0
+		var lt := _in_label(b, "LIFT\n%d-QAVAT" % (k + 1), Vector3(0, y0 + 2.87, -1.07), 17, Color(1, 1, 1), PI)
+		if lt:
+			lt.line_spacing = -2.0
 		# the call button beside the doors
 		b.box(true, "steel", Vector3(-1.45, y0 + 1.15, -1.04), Vector3(0.16, 0.26, 0.03), K.lin("39414a"))
 		b.box(true, "glow", Vector3(-1.45, y0 + 1.15, -1.06), Vector3(0.07, 0.07, 0.01), K.lin("ffd27a"))
@@ -562,8 +597,7 @@ func add_bank(at: Transform3D) -> void:
 		var leaves := []
 		for side in [-1.0, 1.0]:
 			var lp := {}
-			K.box(StreetKit._st(lp, "steel"), Vector3.ZERO, Vector3(0.56, 2.4, 0.04), K.lin("aab2ba"))
-			K.box(StreetKit._st(lp, "glass"), Vector3(0, 0.35, -0.025), Vector3(0.3, 1.1, 0.01), K.lin("d5ecf2"))
+			_lift_leaf(lp, 0.56, 2.4)
 			var leaf := _kit_mesh(lp)
 			leaf.position = Vector3(side * 0.28, y0 + 1.2, -1.02)
 			b.root.add_child(leaf)
@@ -581,20 +615,33 @@ func add_bank(at: Transform3D) -> void:
 	cabin.sync_to_physics = false
 	var cparts := {}
 	var cs1 := StreetKit._st(cparts, "steel")
-	K.box(cs1, Vector3(0, 0.05, 0), Vector3(1.9, 0.1, 1.9), K.lin("9aa3ab"))
-	K.box(StreetKit._st(cparts, "wood"), Vector3(0, 0.105, 0), Vector3(1.8, 0.01, 1.8), K.lin("6b4a32"))
-	K.box(cs1, Vector3(0, 2.55, 0), Vector3(1.9, 0.1, 1.9), K.lin("9aa3ab"))
-	K.box(cs1, Vector3(0, 1.0, 0.9), Vector3(1.6, 0.05, 0.05), K.lin("d8dde2"))
-	K.box(StreetKit._st(cparts, "glow"), Vector3(0, 2.49, 0), Vector3(1.5, 0.02, 1.5), K.lin("fff4e0"))
-	K.box(StreetKit._st(cparts, "glow"), Vector3(0, 2.3, 0.93), Vector3(1.7, 0.08, 0.02), K.lin(PAL[3]))
-	K.box(cs1, Vector3(0, 1.2, 0.94), Vector3(1.8, 2.3, 0.02), K.lin("c9d1d8"))
-	for sx in [-0.93, 0.93]:
-		K.box(cs1, Vector3(sx, 1.3, 0.0), Vector3(0.02, 2.4, 1.86), K.lin("c9d1d8"))
-		K.box(cs1, Vector3(sx * 0.985, 1.0, 0.0), Vector3(0.05, 0.05, 1.6), K.lin("d8dde2"))
-	# the button panel inside, by the door
-	K.box(cs1, Vector3(0.8, 1.3, -0.7), Vector3(0.05, 0.5, 0.22), K.lin("39414a"))
+	# a steel tray with an oak floor, four slim posts, glass between them over a kick plate, a rail to hold on to
+	K.box(cs1, Vector3(0, 0.045, 0), Vector3(1.9, 0.09, 1.9), K.lin("8f959b"))
+	K.box(StreetKit._st(cparts, "matte"), Vector3(0, 0.1, 0), Vector3(1.82, 0.012, 1.82), K.lin("8a6a4c"))
+	K.box(cs1, Vector3(0, 2.56, 0), Vector3(1.9, 0.08, 1.9), K.lin("8f959b"))
+	K.box(StreetKit._st(cparts, "matte"), Vector3(0, 2.515, 0), Vector3(1.84, 0.01, 1.84), K.lin("ece9e2"))
+	for e in [[Vector3(0, 2.507, 0.62), Vector3(1.32, 0.008, 0.05)], [Vector3(0, 2.507, -0.62), Vector3(1.32, 0.008, 0.05)],
+			[Vector3(0.635, 2.507, 0), Vector3(0.05, 0.008, 1.19)], [Vector3(-0.635, 2.507, 0), Vector3(0.05, 0.008, 1.19)]]:
+		K.box(StreetKit._st(cparts, "glow"), e[0], e[1], K.lin("fff1dc"))
+	for sx in [-0.925, 0.925]:
+		for sz in [-0.925, 0.925]:
+			K.box(cs1, Vector3(sx, 1.3, sz), Vector3(0.045, 2.44, 0.045), K.lin("c9d1d8"))
+	var cg := StreetKit._st(cparts, "glass")
+	for w in [[Vector3(0, 0, 0.935), Vector3(1.8, 0, 0.012), Vector3(0, 0, -0.05), Vector3.RIGHT], [Vector3(-0.935, 0, 0), Vector3(0.012, 0, 1.8), Vector3(0.05, 0, 0), Vector3.BACK],
+			[Vector3(0.935, 0, 0), Vector3(0.012, 0, 1.8), Vector3(-0.05, 0, 0), Vector3.BACK]]:
+		var o: Vector3 = w[0]
+		var sz2: Vector3 = w[1]
+		K.box(cg, o + Vector3(0, 1.42, 0), sz2 + Vector3(0, 2.16, 0), K.lin("d5ecf2"))
+		K.box(cs1, o + Vector3(0, 0.215, 0), sz2 * 1.0 + Vector3(0, 0.23, 0) + (Vector3(0, 0, 0.012) if sz2.x > 1.0 else Vector3(0.012, 0, 0)), K.lin("b7bdc3"))
+		K.tube(cs1, o + (w[2] as Vector3) * 1.4 + Vector3(0, 0.95, 0) - (w[3] as Vector3) * 0.78, o + (w[2] as Vector3) * 1.4 + Vector3(0, 0.95, 0) + (w[3] as Vector3) * 0.78, 0.019, 0.019, 12, K.lin("dfe2e5"))
+		for q in [-0.6, 0.6]:
+			K.tube(cs1, o + (w[3] as Vector3) * q + Vector3(0, 0.95, 0), o + (w[2] as Vector3) * 1.4 + (w[3] as Vector3) * q + Vector3(0, 0.95, 0), 0.009, 0.009, 8, K.lin("b7bdc3"))
+	# the button panel inside, by the door: black glass with a lit ring for each floor
+	K.box(StreetKit._st(cparts, "paint"), Vector3(0.89, 1.3, -0.72), Vector3(0.03, 0.56, 0.2), K.lin("15171a"))
+	K.box(cs1, Vector3(0.898, 1.3, -0.72), Vector3(0.03, 0.58, 0.22), K.lin("c9d1d8"))
 	for k in 3:
-		K.box(StreetKit._st(cparts, "glow"), Vector3(0.77, 1.15 + k * 0.14, -0.7), Vector3(0.01, 0.08, 0.08), K.lin(PAL[[0, 6, 2][k]]))
+		K.ring(StreetKit._st(cparts, "glow"), Vector3(0.874, 1.14 + k * 0.14, -0.72), Vector3.LEFT, 0.032, 0.004, 24, K.lin("ffe9c4"), 6)
+		K.lathe(cs1, Vector3(0.875, 1.14 + k * 0.14, -0.72), Vector3.LEFT, [Vector2(0.027, 0.0), Vector2(0.025, 0.006), Vector2(0.0, 0.007)], 20, K.lin("dfe2e5"))
 	var cmi := MeshInstance3D.new()
 	cmi.mesh = StreetKit.finish(cparts)
 	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -616,7 +663,7 @@ func add_bank(at: Transform3D) -> void:
 	var cleaves := []
 	for side in [-1.0, 1.0]:
 		var lp2 := {}
-		K.box(StreetKit._st(lp2, "steel"), Vector3.ZERO, Vector3(0.5, 2.3, 0.03), K.lin("b8c0c8"))
+		_lift_leaf(lp2, 0.5, 2.3)
 		var leaf2 := _kit_mesh(lp2)
 		leaf2.position = Vector3(side * 0.25, 1.25, -0.93)
 		cabin.add_child(leaf2)
@@ -643,11 +690,12 @@ func add_bank(at: Transform3D) -> void:
 		var ap := Vector3(-iw + 0.4, F, 1.4 + i * 1.4)
 		_coll(b, ap + Vector3(0.05, 0.85, 0), Vector3(0.8, 1.7, 0.9))
 		_atm(b, ap, K.lin(PAL[[3, 6, 2][i]]))
-	_label(b.root, "BANKOMAT 24/7", Vector3(-iw + 0.07, F + 2.3, 2.8), 40, Color(1, 1, 1), PI * 0.5)
+	_in_label(b, "BANKOMAT 24/7", Vector3(-iw + 0.07, F + 2.3, 2.8), 40, Color(1, 1, 1), PI * 0.5)
 	b.box(true, "glow", Vector3(-iw + 0.06, F + 2.5, -2.6), Vector3(0.04, 2.0, 3.0), K.lin("0f1a2e"))
-	var rates := _label(b.root, "VALYUTA KURSLARI\nUSD     12 850\nEUR     13 940\nRUB          142\nKZT          25.6",
+	var rates := _in_label(b, "VALYUTA KURSLARI\nUSD     12 850\nEUR     13 940\nRUB          142\nKZT          25.6",
 		Vector3(-iw + 0.09, F + 2.5, -2.6), 34, Color(1.0, 0.85, 0.35), PI * 0.5)
-	rates.line_spacing = 6.0
+	if rates:
+		rates.line_spacing = 6.0
 	_prop(b.root, "wall_clock", Vector3(-iw + 0.06, F + 3.95, -2.6), PI * 0.5, 2.2)
 	_prop(b.root, "sofa_03", Vector3(-iw + 0.55, F, 7.9), PI * 0.5)
 	_sit_prop(b.root, Vector3(-iw + 0.55, F, 7.9), PI * 0.5, SOFA3_H, SOFA3_FWD, [-0.8, 0.0, 0.8])
@@ -671,7 +719,7 @@ func add_bank(at: Transform3D) -> void:
 	dcs.position = dc + Vector3(0, 0.55, 0)
 	b.body.add_child(dcs)
 	b.box(true, "paint", dc + Vector3(0, 0.66, 1.13), Vector3(1.25, 0.32, 0.03), K.lin("1b2a3a"))
-	_label(b.root, "MA'LUMOT", dc + Vector3(0, 0.66, 1.15), 26, Color(1, 1, 1))
+	_in_label(b, "MA'LUMOT", dc + Vector3(0, 0.66, 1.15), 26, Color(1, 1, 1))
 	# a ticket machine for the queue
 	_ticket_kiosk(b, Vector3(3.0, F, 7.0), K.lin(PAL[1]))
 	# a lounge on the right, under the window
@@ -695,12 +743,13 @@ func add_bank(at: Transform3D) -> void:
 	for i in 4:
 		var x: float = wx[i]
 		b.box(true, "glow", Vector3(x, F + 2.7, cz - 0.2), Vector3(0.9, 0.45, 0.04), K.lin(PAL[[0, 1, 2, 3][i]]))
-		_label(b.root, str(i + 1), Vector3(x, F + 2.7, cz - 0.17), 48, Color(1, 1, 1))
+		_in_label(b, str(i + 1), Vector3(x, F + 2.7, cz - 0.17), 48, Color(1, 1, 1))
 		b.box(true, "paint", Vector3(x + 0.45, F + 1.42, cz - 0.4), Vector3(0.5, 0.34, 0.04), K.lin("15171a"))
 		b.box(true, "glow", Vector3(x + 0.45, F + 1.42, cz - 0.37), Vector3(0.44, 0.28, 0.01), K.lin("3a6ea8"))
-	_label(b.root, "KASSA", Vector3(0, F + 3.45, cz - 0.15), 64, Color(0.1, 0.55, 0.52))
+	_in_label(b, "KASSA", Vector3(0, F + 3.45, cz - 0.15), 64, Color(0.1, 0.55, 0.52))
 	# the back wall: the bank's name in light
-	plate(b.root, "sign_bank", Vector3(-6.0, F + 4.05, -idp + 0.10), 2.5, 0.0, 0.05)
+	if not b.baked:
+		plate(b.root, "sign_bank", Vector3(-6.0, F + 4.05, -idp + 0.10), 2.5, 0.0, 0.05)
 	b.box(true, "glow", Vector3(-6.0, F + 3.62, -idp + 0.05), Vector3(5.6, 0.05, 0.02), K.lin(PAL[5]))
 	# two desks for the staff, with laptops
 	for x in [-9.0, -4.8]:
@@ -736,7 +785,7 @@ func add_bank(at: Transform3D) -> void:
 				b.box(true, "steel", Vector3(gx, sy + 0.06, -10.1), Vector3(0.42, 0.1, 0.2), K.lin("e0b24a"))
 				b.box(true, "steel", Vector3(gx, sy + 0.16, -10.1), Vector3(0.36, 0.1, 0.18), K.lin("e0b24a"))
 	b.box(true, "glow", Vector3(5.3, L2 - 0.33, -9.2), Vector3(6.5, 0.02, 2.4), K.lin("fff0c8"))
-	_label(b.root, "SEYF", Vector3(6.4, F + 3.85, vz + 0.17), 44, Color(1.0, 0.85, 0.4))
+	_in_label(b, "SEYF", Vector3(6.4, F + 3.85, vz + 0.17), 44, Color(1.0, 0.85, 0.4))
 	_coll(b, Vector3(5.3, F + 1.1, -10.1), Vector3(7.0, 2.2, 0.8))
 	var heist := _vault_kit(b.root, Vector3(7.4, F, vz), F, idp)
 	# safe-deposit boxes behind the stairs
@@ -756,7 +805,7 @@ func add_bank(at: Transform3D) -> void:
 	b.solid(true, "glass", Vector3(-4.0, L2 + 2.2, (mz - idp) * 0.5), Vector3(0.04, 4.4, idp + mz), K.lin("d5e4ea"))
 	b.box(true, "steel", Vector3(-8.35, L2 + 4.42, mz), Vector3(8.7, 0.06, 0.08), K.lin("6f7882"))
 	b.box(true, "glow", Vector3(-8.35, L2 + 1.0, mz + 0.03), Vector3(8.7, 0.05, 0.01), K.lin(PAL[1]))
-	_label(b.root, "MAJLISLAR ZALI", Vector3(-9.0, L2 + 2.6, mz + 0.05), 40, Color(0.95, 0.5, 0.2))
+	_in_label(b, "MAJLISLAR ZALI", Vector3(-9.0, L2 + 2.6, mz + 0.05), 40, Color(0.95, 0.5, 0.2))
 	b.solid(true, "wood", Vector3(-8.4, L2 + 0.74, -8.35), Vector3(5.0, 0.06, 1.4), K.lin("efe7dc"))
 	b.solid(true, "paint", Vector3(-8.4, L2 + 0.36, -8.35), Vector3(4.2, 0.7, 0.4), K.lin("2b2e35"))
 	for i in 3:
@@ -767,7 +816,7 @@ func add_bank(at: Transform3D) -> void:
 	for k in 6:
 		var bh := 0.3 + k * 0.22
 		b.box(true, "glow", Vector3(-9.8 + k * 0.5, L2 + 1.5 + bh * 0.5, -idp + 0.07), Vector3(0.32, bh, 0.01), K.lin(PAL[k]))
-	_label(b.root, "O'SISH  +38%", Vector3(-8.4, L2 + 3.0, -idp + 0.08), 30, Color(1, 1, 1))
+	_in_label(b, "O'SISH  +38%", Vector3(-8.4, L2 + 3.0, -idp + 0.08), 30, Color(1, 1, 1))
 	# open-plan desks
 	for i in 3:
 		var x := 1.5 + i * 3.0
@@ -799,7 +848,7 @@ func add_bank(at: Transform3D) -> void:
 	b.solid(true, "glass", Vector3(10.35, L3 + 2.2, vf), Vector3(4.7, 4.4, 0.04), K.lin("d5e4ea"))
 	b.solid(true, "glass", Vector3(2.0, L3 + 2.2, (vf - idp) * 0.5), Vector3(0.04, 4.4, idp + vf), K.lin("d5e4ea"))
 	b.box(true, "steel", Vector3(7.35, L3 + 4.42, vf), Vector3(10.7, 0.06, 0.08), K.lin("c9a24a"))
-	_label(b.root, "DIREKTOR", Vector3(4.4, L3 + 2.6, vf + 0.05), 38, Color(0.85, 0.65, 0.3))
+	_in_label(b, "DIREKTOR", Vector3(4.4, L3 + 2.6, vf + 0.05), 38, Color(0.85, 0.65, 0.3))
 	_prop(b.root, "metal_office_desk", Vector3(7.4, L3, -8.6))
 	_prop(b.root, "classic_laptop", Vector3(7.4, L3 + 0.79, -8.6), PI, 0.8)
 	_coll(b, Vector3(7.4, L3 + 0.4, -8.6), Vector3(2.0, 0.8, 0.95))
@@ -818,7 +867,7 @@ func add_bank(at: Transform3D) -> void:
 		var bh2 := 0.4 + absf(sin(k * 1.7)) * 1.6
 		b.box(true, "glow", Vector3(-10.2 + k * 0.5, L3 + 1.1 + bh2 * 0.5, -idp + 0.08), Vector3(0.3, bh2, 0.01),
 			K.lin("3bd16f" if sin(k * 2.3) > -0.3 else "e5484d"))
-	_label(b.root, "BIRJA   QRL +4.2%   USD 12 850   OLTIN +1.1%", Vector3(-6.4, L3 + 3.65, -idp + 0.09), 30, Color(1.0, 0.85, 0.35))
+	_in_label(b, "BIRJA   QRL +4.2%   USD 12 850   OLTIN +1.1%", Vector3(-6.4, L3 + 3.65, -idp + 0.09), 30, Color(1.0, 0.85, 0.35))
 	for x in [-9.0, -7.0, -5.0]:
 		_prop(b.root, "greenchair_01", Vector3(x, L3, -7.6), PI)
 	# the cafe: a bar with stools, little tables by the window
@@ -828,7 +877,7 @@ func add_bank(at: Transform3D) -> void:
 	b.solid(true, "paint", Vector3(10.5, L3 + 0.48, 5.4), Vector3(3.8, 0.95, 0.6), K.lin("3a2f2a"))
 	b.box(true, "steel", Vector3(9.6, L3 + 1.2, 5.4), Vector3(0.6, 0.5, 0.45), K.lin("c0c6cc"))
 	b.box(true, "glow", Vector3(11.4, L3 + 2.2, 5.1), Vector3(2.0, 1.0, 0.03), K.lin("2a1a14"))
-	_label(b.root, "KAFE\nQahva  $5\nChoy  $3", Vector3(11.4, L3 + 2.2, 5.13), 26, Color(1.0, 0.8, 0.45))
+	_in_label(b, "KAFE\nQahva  $5\nChoy  $3", Vector3(11.4, L3 + 2.2, 5.13), 26, Color(1.0, 0.8, 0.45))
 	for k in 4:
 		_prop(b.root, "bar_chair_round_01", Vector3(9.0 + k * 1.0, L3, 8.1), rng.randf() * TAU)
 	_coll(b, Vector3(10.5, L3 + 0.4, 8.1), Vector3(3.9, 0.8, 0.5))
@@ -846,15 +895,21 @@ func add_bank(at: Transform3D) -> void:
 		_prop(b.root, "potted_plant_04", p + Vector3(0, 0.5, 0), rng.randf() * TAU, 4.5)
 		_coll(b, p + Vector3(0, 0.5, 0), Vector3(0.8, 1.0, 0.8))
 	for k in 3:
-		_label(b.root, BANK_FLOORS[k], Vector3(-3.4, float(BANK_LV[k]) + 2.9, -1.05), 26, Color(1, 1, 1), PI)
+		_in_label(b, BANK_FLOORS[k], Vector3(-3.4, float(BANK_LV[k]) + 2.9, -1.05), 26, Color(1, 1, 1), PI)
 
 	for lv in [F, L2, L3]:
 		_fire_kit(b, Vector3(iw, lv, 0.6), -1.0)
+	# what only the room from Blender has: benches and cabinets by the counter, the cafe's back wall, shelves, plants
+	_more_solid(b, [[Vector3(-3.9, F + 0.25, -1.95), Vector3(1.5, 0.5, 0.46)], [Vector3(4.15, F + 0.25, -1.95), Vector3(1.5, 0.5, 0.46)],
+		[Vector3(-0.51, F + 0.56, -10.4), Vector3(2.48, 1.12, 0.5)], [Vector3(10.85, L2 + 0.56, -10.43), Vector3(3.1, 1.12, 0.5)],
+		[Vector3(10.55, L3 + 1.5, 5.03), Vector3(4.2, 3.0, 0.1)], [Vector3(3.4, L3 + 1.17, -10.5), Vector3(2.1, 2.35, 0.4)],
+		[Vector3(2.6, L3 + 0.5, -6.1), Vector3(0.7, 1.0, 0.7)], [Vector3(11.9, L3 + 0.5, -10.2), Vector3(0.7, 1.0, 0.7)]])
 	_finish(b, {"marble": _marble, "wood": _wood, "tglass": _tglass})
-	_light(b.root, Vector3(0.0, 4.2, -2.5), 16.0, 1.0)
-	_light(b.root, Vector3(0.0, 4.2, 8.0), 13.0, 0.8)
-	_light(b.root, Vector3(0.0, 9.3, 2.0), 17.0, 0.9)
-	_light(b.root, Vector3(0.0, 14.3, 2.0), 17.0, 0.9)
+	_bare = false
+	_in_light(b, Vector3(0.0, 4.2, -2.5), 16.0, 1.0)
+	_in_light(b, Vector3(0.0, 4.2, 8.0), 13.0, 0.8)
+	_in_light(b, Vector3(0.0, 9.3, 2.0), 17.0, 0.9)
+	_in_light(b, Vector3(0.0, 14.3, 2.0), 17.0, 0.9)
 	var place := {"kind": "bank", "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 3.4, 3.6),
 		"half": Vector3(hw, R, hd), "levels": BANK_LV, "top": R, "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
 		"lift": {"cabin": cabin, "level": 0, "target": 0, "state": "closed", "door": 0.0, "t": 0.0, "hall": hall_doors,
@@ -942,8 +997,9 @@ func _ticket_kiosk(b: Build, c: Vector3, brand: Color) -> void:
 	K.box(b.st(true, "paint"), Vector3.ZERO, Vector3(0.5, 0.42, 0.08), brand, 0.0, xf)
 	K.box(b.st(true, "matte"), Vector3(0, 0, 0.042), Vector3(0.44, 0.36, 0.006), K.lin("1d2126"), 0.0, xf)
 	K.box(b.st(true, "glow"), Vector3(0, 0.0, 0.046), Vector3(0.4, 0.31, 0.004), K.lin("3f7fd0"), 0.0, xf)
-	var tl := _label(b.root, "NAVBAT\nchiptasi", xf * Vector3(0, 0, 0.052), 9, Color(1, 1, 1))
-	tl.rotation.x = deg_to_rad(-28.0)
+	var tl := _in_label(b, "NAVBAT\nchiptasi", xf * Vector3(0, 0, 0.052), 9, Color(1, 1, 1))
+	if tl:
+		tl.rotation.x = deg_to_rad(-28.0)
 	K.box(b.st(true, "steel"), c + Vector3(0, 0.82, 0.215), Vector3(0.16, 0.03, 0.04), K.lin("aeb3b8"))
 	K.box(b.st(true, "matte"), c + Vector3(0, 0.82, 0.236), Vector3(0.12, 0.008, 0.004), K.lin("1d2126"))
 	var cs := CollisionShape3D.new()
@@ -1202,6 +1258,17 @@ static func _make_drill() -> AudioStreamWAV:
 	return _wav(d, rate)
 
 
+## a leaf of the lift's doors: glass in a slim steel frame
+func _lift_leaf(parts: Dictionary, w: float, h: float) -> void:
+	var st := StreetKit._st(parts, "steel")
+	var c := K.lin("b8c0c8")
+	for s in [-1.0, 1.0]:
+		K.box(st, Vector3(s * (w * 0.5 - 0.0225), 0, 0), Vector3(0.045, h, 0.034), c)
+	K.box(st, Vector3(0, h * 0.5 - 0.03, 0), Vector3(w - 0.09, 0.06, 0.034), c)
+	K.box(st, Vector3(0, -h * 0.5 + 0.09, 0), Vector3(w - 0.09, 0.18, 0.034), c)
+	K.box(StreetKit._st(parts, "glass"), Vector3(0, 0.06, 0), Vector3(w - 0.09, h - 0.24, 0.012), K.lin("d5ecf2"))
+
+
 func _kit_mesh(parts: Dictionary, range_end := 70.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = StreetKit.finish(parts)
@@ -1224,21 +1291,45 @@ func _vault_kit(root: Node3D, hinge: Vector3, F: float, idp: float) -> Dictionar
 	door.add_child(cs)
 	var dp := {}
 	var ds := StreetKit._st(dp, "steel")
-	K.box(ds, Vector3(-1.0, 1.3, 0.0), Vector3(1.96, 2.56, 0.28), K.lin("8d9196"))
+	K.box(ds, Vector3(-1.0, 1.3, -0.01), Vector3(1.96, 2.56, 0.26), K.lin("7f858c"))
 	var c := Vector3(-1.0, 1.3, 0.15)
-	K.disc(ds, c + Vector3(0, 0, 0.01), Vector3.BACK, 0.92, 28, K.lin("a3a8ad"))
-	K.tube(ds, c, c + Vector3(0, 0, 0.06), 0.92, 0.92, 28, K.lin("6c7075"), 0.25, false)
-	K.disc(ds, c + Vector3(0, 0, 0.07), Vector3.BACK, 0.7, 24, K.lin("bfc3c7"))
-	for k in 6:
-		var ang := TAU * k / 6.0
-		K.tube(ds, c + Vector3(0, 0, 0.2), c + Vector3(cos(ang) * 0.5, sin(ang) * 0.5, 0.2), 0.03, 0.03, 6, K.lin("d9dcdf"))
-	K.tube(ds, c + Vector3(0, 0, 0.07), c + Vector3(0, 0, 0.24), 0.1, 0.1, 12, K.lin("d9dcdf"))
-	for k in 10:
-		var a3 := TAU * k / 10.0
-		K.box(ds, c + Vector3(cos(a3) * 0.82, sin(a3) * 0.82, 0.08), Vector3(0.09, 0.09, 0.06), K.lin("c9ccd0"))
+	# a raised frame round the plate, then the round boss in steps, darker in its grooves
+	for e in [[Vector3(-1.0, 2.53, 0.125), Vector3(1.96, 0.1, 0.03)], [Vector3(-1.0, 0.07, 0.125), Vector3(1.96, 0.1, 0.03)],
+			[Vector3(-1.93, 1.3, 0.125), Vector3(0.1, 2.36, 0.03)], [Vector3(-0.07, 1.3, 0.125), Vector3(0.1, 2.36, 0.03)]]:
+		K.box(ds, e[0], e[1], K.lin("a9afb5"))
+	var hall := Vector3.BACK
+	K.lathe(ds, c, hall, [Vector2(0.885, -0.04), Vector2(0.885, 0.03), Vector2(0.865, 0.05), Vector2(0.79, 0.05)], 72, K.lin("b9bec3"))
+	K.lathe(ds, c, hall, [Vector2(0.79, 0.05), Vector2(0.785, 0.022), Vector2(0.745, 0.022), Vector2(0.74, 0.07)], 72, K.lin("3c4045"))
+	K.lathe(ds, c, hall, [Vector2(0.74, 0.07), Vector2(0.72, 0.085), Vector2(0.47, 0.095)], 72, K.lin("c3c8cc"))
+	K.lathe(ds, c, hall, [Vector2(0.47, 0.095), Vector2(0.467, 0.07), Vector2(0.44, 0.07), Vector2(0.437, 0.105)], 64, K.lin("9c7a34"))
+	K.lathe(ds, c, hall, [Vector2(0.437, 0.105), Vector2(0.42, 0.115), Vector2(0.0, 0.12)], 64, K.lin("aeb4b9"))
+	for k in 24:                                                       # the bolts of the outer ring
+		var a3 := TAU * k / 24.0
+		K.lathe(ds, c + Vector3(cos(a3) * 0.828, sin(a3) * 0.828, 0.05), hall, [Vector2(0.026, 0.0), Vector2(0.026, 0.012), Vector2(0.018, 0.02), Vector2(0.0, 0.021)], 12, K.lin("d5d9dc"))
+	for k in 8:                                                        # and the round ends of the locking bars
+		var a4 := TAU * (k + 0.5) / 8.0
+		K.lathe(ds, c + Vector3(cos(a4) * 0.6, sin(a4) * 0.6, 0.088), hall, [Vector2(0.062, 0.0), Vector2(0.062, 0.03), Vector2(0.052, 0.042), Vector2(0.02, 0.042), Vector2(0.016, 0.034), Vector2(0.0, 0.034)], 24, K.lin("8a9096"))
+	# the hand wheel: a ring on five spokes that end in knobs
+	K.ring(ds, c + hall * 0.215, hall, 0.4, 0.019, 64, K.lin("dfe2e5"))
+	for k in 5:
+		var ang := TAU * k / 5.0 + PI * 0.5
+		var e := Vector3(cos(ang), sin(ang), 0.0)
+		K.tube(ds, c + hall * 0.2 + e * 0.1, c + hall * 0.215 + e * 0.5, 0.022, 0.015, 12, K.lin("d5d9dc"))
+		K.lathe(ds, c + hall * 0.215 + e * 0.49, e, [Vector2(0.018, 0.0), Vector2(0.03, 0.012), Vector2(0.034, 0.03), Vector2(0.028, 0.05), Vector2(0.012, 0.062), Vector2(0.0, 0.064)], 14, K.lin("b08a3e"))
+	K.lathe(ds, c, hall, [Vector2(0.15, 0.11), Vector2(0.15, 0.15), Vector2(0.13, 0.17), Vector2(0.115, 0.245), Vector2(0.0, 0.25)], 40, K.lin("cfd3d7"))
+	# three heavy hinges, and the bars that go into the frame
 	for y in [0.35, 1.3, 2.25]:
-		K.box(ds, Vector3(-0.04, y, 0.0), Vector3(0.12, 0.3, 0.36), K.lin("5c6066"))
+		K.lathe(ds, Vector3(-0.015, y - 0.19, 0.17), Vector3.UP, [Vector2(0.0, 0.0), Vector2(0.05, 0.0), Vector2(0.06, 0.01), Vector2(0.06, 0.12), Vector2(0.054, 0.125), Vector2(0.06, 0.13), Vector2(0.06, 0.25), Vector2(0.054, 0.255),
+			Vector2(0.06, 0.26), Vector2(0.06, 0.37), Vector2(0.05, 0.38), Vector2(0.0, 0.38)], 20, K.lin("9aa0a6"))
+		K.box(ds, Vector3(-0.16, y, 0.15), Vector3(0.26, 0.24, 0.03), K.lin("878d93"))
+	for k in 5:
+		K.tube(ds, Vector3(-1.96, 0.4 + k * 0.45, 0.0), Vector3(-1.995, 0.4 + k * 0.45, 0.0), 0.045, 0.042, 16, K.lin("dfe2e5"))
+	# its inner side: a plate with the bars that the wheel moves
 	K.box(ds, Vector3(-1.0, 1.3, -0.15), Vector3(1.7, 2.3, 0.02), K.lin("9aa0a6"))
+	K.lathe(ds, Vector3(-1.0, 1.3, -0.16), Vector3.FORWARD, [Vector2(0.3, 0.0), Vector2(0.3, 0.03), Vector2(0.28, 0.045), Vector2(0.0, 0.05)], 40, K.lin("c3c8cc"))
+	for k in 5:
+		K.tube(ds, Vector3(-1.8, 0.4 + k * 0.45, -0.185), Vector3(-0.2, 0.4 + k * 0.45, -0.185), 0.022, 0.022, 10, K.lin("d5d9dc"))
+	K.tube(ds, Vector3(-1.45, 0.3, -0.2), Vector3(-1.45, 2.3, -0.2), 0.028, 0.028, 10, K.lin("8a9096"))
 	door.add_child(_kit_mesh(dp))
 	root.add_child(door)
 	# the drill, clamped to the door's wheel: an orange motor on three legs, the bit spinning into the lock
@@ -1271,14 +1362,14 @@ func _vault_kit(root: Node3D, hinge: Vector3, F: float, idp: float) -> Dictionar
 	var dial := Node3D.new()
 	dial.position = c + Vector3(0, 0, 0.25)
 	var dp2 := {}
-	K.tube(StreetKit._st(dp2, "steel"), Vector3.ZERO, Vector3(0, 0, 0.05), 0.25, 0.25, 32, K.lin("b08a3e"))
-	K.disc(StreetKit._st(dp2, "steel"), Vector3(0, 0, 0.051), Vector3.BACK, 0.235, 32, K.lin("16181b"))
+	K.lathe(StreetKit._st(dp2, "steel"), Vector3.ZERO, Vector3.BACK, [Vector2(0.24, 0.0), Vector2(0.25, 0.008), Vector2(0.25, 0.042), Vector2(0.242, 0.052), Vector2(0.232, 0.052), Vector2(0.23, 0.048)], 56, K.lin("b08a3e"))
+	K.disc(StreetKit._st(dp2, "paint"), Vector3(0, 0, 0.048), Vector3.BACK, 0.231, 48, K.lin("16181b"))
 	for k in 20:
 		var ta := TAU * k / 20.0
 		var tl := 0.06 if k % 5 == 0 else 0.03
 		K.box(StreetKit._st(dp2, "glow"), Vector3(0, 0.215 - tl * 0.5, 0.055), Vector3(0.016, tl, 0.004), K.lin("f2e3b3"), 0.0,
 			Transform3D(Basis(Vector3.BACK, ta - PI * 0.5), Vector3.ZERO))
-	K.tube(StreetKit._st(dp2, "steel"), Vector3(0, 0, 0.05), Vector3(0, 0, 0.12), 0.07, 0.07, 14, K.lin("c9ccd0"))
+	K.lathe(StreetKit._st(dp2, "steel"), Vector3.ZERO, Vector3.BACK, [Vector2(0.09, 0.048), Vector2(0.085, 0.06), Vector2(0.07, 0.066), Vector2(0.066, 0.115), Vector2(0.058, 0.122), Vector2(0.0, 0.123)], 32, K.lin("c9ccd0"))
 	K.box(StreetKit._st(dp2, "steel"), Vector3(0, 0, 0.13), Vector3(0.16, 0.035, 0.03), K.lin("c9ccd0"))
 	dial.add_child(_kit_mesh(dp2))
 	door.add_child(dial)
@@ -1333,7 +1424,7 @@ func _vault_kit(root: Node3D, hinge: Vector3, F: float, idp: float) -> Dictionar
 	var bells: Array = []
 	bells.append(Beacon.bell(root, Vector3(0.0, F + 3.75, -idp + 0.03), Vector3(0, 0, 1)))
 	for x in [-12.64, 12.64]:
-		bells.append(Beacon.bell(root, Vector3(x, F + 3.1, 2.0), Vector3(-signf(x), 0, 0)))
+		bells.append(Beacon.bell(root, Vector3(x, F + 4.3, 2.0), Vector3(-signf(x), 0, 0)))
 	var light := OmniLight3D.new()
 	light.position = Vector3(1.5, F + 3.3, -3.5)
 	light.light_color = Color(1.0, 0.12, 0.08)
@@ -1769,6 +1860,7 @@ func add_shop(at: Transform3D) -> void:
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
+	_baked(b, "shop", Vector3(8.6, 4.7, 7.2))
 	var W := 16.0
 	var D := 12.0
 	var H := 4.6
@@ -1789,7 +1881,8 @@ func add_shop(at: Transform3D) -> void:
 		for k in 4:
 			b.box(false, "steel", Vector3(sx * (2.0 + k * 2.0), 1.9, fz + 0.03), Vector3(0.08, 2.8, 0.08), dark)
 		# posters in the windows
-		b.box(false, "glow", Vector3(sx * 4.5, 2.0, fz - 0.03), Vector3(1.0, 1.4, 0.01), K.lin("f2c94c") if sx < 0 else K.lin("e8553d"))
+		if not b.baked:
+			b.box(false, "glow", Vector3(sx * 4.5, 2.0, fz - 0.03), Vector3(1.0, 1.4, 0.01), K.lin("f2c94c") if sx < 0 else K.lin("e8553d"))
 	b.solid(false, "matte", Vector3(0, 3.95, fz), Vector3(W, 1.3, 0.35), dark)
 	b.box(false, "steel", Vector3(-1.1, 1.65, fz + 0.03), Vector3(0.1, 3.3, 0.1), dark)
 	b.box(false, "steel", Vector3(1.1, 1.65, fz + 0.03), Vector3(0.1, 3.3, 0.1), dark)
@@ -1853,7 +1946,7 @@ func add_shop(at: Transform3D) -> void:
 					z += 0.02
 		b.box(true, "glow", gc + Vector3(0, 2.0, 2.85), Vector3(1.05, 0.34, 0.04), K.lin(goods[gi * 3]))
 		b.box(true, "paint", gc + Vector3(0, 2.0, 2.83), Vector3(1.11, 0.4, 0.03), K.lin("1d1f24"))
-		_label(b.root, sections[gi], gc + Vector3(0, 2.0, 2.885), 12, Color(1, 1, 1))
+		_in_label(b, sections[gi], gc + Vector3(0, 2.0, 2.885), 12, Color(1, 1, 1))
 	# fridges along the back wall: glass doors, lit inside, rows of drinks
 	for fi in 5:
 		var fc := Vector3(-6.0 + fi * 2.0, F, -fz + 0.65)
@@ -1871,7 +1964,7 @@ func add_shop(at: Transform3D) -> void:
 		b.box(true, "glass", fc + Vector3(0, 1.05, 0.46), Vector3(1.8, 1.9, 0.02), K.lin("dfeef5"))
 		b.box(true, "steel", fc + Vector3(0, 1.05, 0.48), Vector3(0.04, 1.9, 0.04), K.lin("9aa1a8"))
 	b.box(true, "glow", Vector3(0, 2.5, -fz + 0.22), Vector3(3.2, 0.45, 0.03), K.lin("1f5fa8"))
-	_label(b.root, "ICHIMLIKLAR", Vector3(0, 2.5, -fz + 0.25), 30, Color(1, 1, 1))
+	_in_label(b, "ICHIMLIKLAR", Vector3(0, 2.5, -fz + 0.25), 30, Color(1, 1, 1))
 	# a fruit stand by the window: pomegranates, apples and melons in wooden crates
 	var fruit: Array = []
 	for ci in 3:
@@ -1885,11 +1978,12 @@ func add_shop(at: Transform3D) -> void:
 				var fp := cp + Vector3(-0.36 + (ix + 0.5) * 0.72 / n + rng.randf_range(-0.01, 0.01), 0.72 + r, -0.26 + (iz + 0.5) * 0.52 / (4 if ci < 2 else 2))
 				var sc := Vector3(r, r, r) * 2.0 * (Vector3(1.0, 1.0, 1.35) if ci == 2 else Vector3.ONE)
 				fruit.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(sc), fp), fcol.lerp(Color(0.3, 0.6, 0.1), rng.randf() * (0.15 if ci == 1 else 0.05))])
-	_label(b.root, "MEVALAR", Vector3(-5.4, 0.45, fz - 1.67), 20, Color(1.0, 0.95, 0.8), PI)
-	_goods_mm(b.root, packs, 0)
-	_goods_mm(b.root, cans, 1)
-	_goods_mm(b.root, bottles, 2)
-	_fruit_mm(b.root, fruit)
+	_in_label(b, "MEVALAR", Vector3(-5.4, 0.45, fz - 1.67), 20, Color(1.0, 0.95, 0.8), PI)
+	if not b.baked:
+		_goods_mm(b.root, packs, 0)
+		_goods_mm(b.root, cans, 1)
+		_goods_mm(b.root, bottles, 2)
+		_fruit_mm(b.root, fruit)
 	# cashier's counter by the window, with the till, a screen and racks of sweets
 	var cc := Vector3(5.6, F, 3.0)
 	b.solid(true, "wood", cc + Vector3(0, 0.5, 0), Vector3(1.0, 1.0, 3.2), K.lin("5b4636"))
@@ -1903,9 +1997,14 @@ func add_shop(at: Transform3D) -> void:
 		for k in 8:
 			b.box(true, "paint", Vector3(6.95, F + 0.3 + lv * 0.4, -0.8 + k * 0.33), Vector3(0.12, 0.26, 0.26), K.lin(goods[(lv * 2 + k) % goods.size()]))
 	_fire_kit(b, Vector3(W * 0.5 - 0.2, F, 4.9), -1.0)
+	# the freezer chest, the bread stand, the ends of the gondolas, a trolley and a plant
+	_more_solid(b, [[Vector3(-7.4, F + 0.45, -1.6), Vector3(0.8, 0.9, 4.6)], [Vector3(5.4, F + 1.0, -5.32), Vector3(3.1, 2.0, 0.9)],
+		[Vector3(-3.5, F + 0.7, 2.22), Vector3(0.7, 1.4, 0.44)], [Vector3(0.0, F + 0.7, 2.22), Vector3(0.7, 1.4, 0.44)],
+		[Vector3(3.5, F + 0.7, 2.22), Vector3(0.7, 1.4, 0.44)], [Vector3(3.05, F + 0.5, 5.15), Vector3(0.6, 1.0, 0.9)]])
 	_finish(b, {"marble": _marble, "wood": _wood})
-	_light(b.root, Vector3(-3.0, 3.6, 0.0), 10.0, 0.9)
-	_light(b.root, Vector3(3.5, 3.6, 0.0), 10.0, 0.9)
+	_bare = false
+	_in_light(b, Vector3(-3.0, 3.6, 0.0), 10.0, 0.9)
+	_in_light(b, Vector3(3.5, 3.6, 0.0), 10.0, 0.9)
 	var place := {"kind": "shop", "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 2.2, 3.1),
 		"half": Vector3(W * 0.5, H, D * 0.5), "staff": [], "people": [], "robbed": 0.0, "fear": 0.0}
 	if not _staff.is_empty():
@@ -1935,6 +2034,7 @@ func add_eatery(kind: String, at: Transform3D) -> void:
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
+	_baked(b, "cafe" if cafe else "restaurant", Vector3(8.6, 4.7, 7.2))
 	var W := 16.0
 	var D := 12.0
 	var H := 4.6
@@ -1986,7 +2086,7 @@ func add_eatery(kind: String, at: Transform3D) -> void:
 			b.box(true, "paint", Vector3(cc.x - 2.5 + k * 0.45, F + 1.72 + lv * 0.5, -fz + 0.42), Vector3(0.16, 0.2 if cafe else 0.16, 0.16), col)
 	b.box(true, "glow", Vector3(cc.x, F + 3.5, -fz + 0.24), Vector3(4.0, 0.9, 0.03), K.lin("1d1f22"))
 	var menu := "QAHVA $3   CHOY $2\nSOMSA $4   TORT $5" if cafe else "OSH $12   SHASHLIK $15\nLAG'MON $10   CHOY $3"
-	_label(b.root, menu, Vector3(cc.x, F + 3.5, -fz + 0.27), 22, Color(1.0, 0.92, 0.6))
+	_in_label(b, menu, Vector3(cc.x, F + 3.5, -fz + 0.27), 22, Color(1.0, 0.92, 0.6))
 	if cafe:
 		# the coffee machine and a glass cake case on the counter, real cakes and croissants in it
 		b.box(true, "steel", cc + Vector3(-2.0, 1.4, -0.1), Vector3(0.8, 0.5, 0.5), K.lin("b8bcc0"))
@@ -2089,16 +2189,22 @@ func add_eatery(kind: String, at: Transform3D) -> void:
 			_prop(b.root, "bar_chair_round_01", stp, PI)
 			_seat(b.root, stp, PI, 0.75, 0.6)
 		_prop(b.root, "standing_chalkboard_01", Vector3(-2.6, F, fz - 1.1), 0.25)
-		_label(b.root, "BUGUN:\nKAPUCHINO\n$3", Vector3(-2.6, F + 1.05, fz - 0.98), 20, Color(0.95, 0.95, 0.9), 0.25)
+		_in_label(b, "BUGUN:\nKAPUCHINO\n$3", Vector3(-2.6, F + 1.05, fz - 0.98), 20, Color(0.95, 0.95, 0.9), 0.25)
 		for k in 2:
 			var ap := Vector3(-W * 0.5 + 0.22, 2.4, -1.5 + k * 3.4)
 			b.box(true, "wood", ap, Vector3(0.04, 1.1, 1.5), K.lin("2b1d14"))
 			b.box(true, "paint", ap + Vector3(0.025, 0, 0), Vector3(0.01, 0.95, 1.35), [K.lin("c46a3a"), K.lin("3d6e8a")][k])
 			b.box(true, "paint", ap + Vector3(0.03, -0.1, 0.2), Vector3(0.01, 0.4, 0.6), [K.lin("f1c27d"), K.lin("e9e2d0")][k])
 	_fire_kit(b, Vector3(W * 0.5 - 0.2, F, 3.4), -1.0)
+	if cafe:      # the bar along the window, a sofa with its low table, books, the chalkboard
+		_more_solid(b, [[Vector3(-7.55, F + 0.53, 1.2), Vector3(0.5, 1.06, 6.6)], [Vector3(7.03, F + 0.35, -3.55), Vector3(0.95, 0.7, 2.1)],
+			[Vector3(5.7, F + 0.2, -3.55), Vector3(0.6, 0.4, 0.9)], [Vector3(5.35, F + 1.17, -5.64), Vector3(1.9, 2.35, 0.32)], [Vector3(-2.6, F + 0.5, fz - 1.1), Vector3(0.6, 1.0, 0.5)]])
+	else:         # a chest by the wall
+		_more_solid(b, [[Vector3(-7.52, F + 0.39, -3.0), Vector3(0.54, 0.78, 1.56)]])
 	_finish(b, {"marble": _marble, "wood": _wood})
-	_light(b.root, Vector3(-3.0, 3.6, 0.0), 10.0, 0.9)
-	_light(b.root, Vector3(3.5, 3.6, 0.0), 10.0, 0.9)
+	_bare = false
+	_in_light(b, Vector3(-3.0, 3.6, 0.0), 10.0, 0.9)
+	_in_light(b, Vector3(3.5, 3.6, 0.0), 10.0, 0.9)
 	var place := {"kind": kind, "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 2.2, 3.1),
 		"half": Vector3(W * 0.5, H, D * 0.5), "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
 		"counter": cc + Vector3(0, 0, 1.0)}
@@ -2129,6 +2235,7 @@ func add_clothes(at: Transform3D) -> void:
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
+	_baked(b, "clothes", Vector3(8.6, 4.7, 7.2))
 	var W := 16.0
 	var D := 12.0
 	var H := 4.6
@@ -2181,8 +2288,9 @@ func add_clothes(at: Transform3D) -> void:
 		K.tube(b.st(true, "steel"), ep, ep + Vector3(0, 0.78, 0), 0.015, 0.015, 6, K.lin("2a2a2e"), 0.0, false)
 		K.box(b.st(true, "wood"), Vector3.ZERO, Vector3(0.62, 0.36, 0.025), K.lin("3a2a1e"), 0.0, Transform3D(eb, ep + Vector3(0, 0.88, 0)))
 		K.box(b.st(true, "paint"), Vector3.ZERO, Vector3(0.56, 0.3, 0.01), K.lin("f5efe2"), 0.0, Transform3D(eb, ep + Vector3(0, 0.88, 0) + eb * Vector3(0, 0, 0.014)))
-		var lb := _label(b.root, tag, ep + Vector3(0, 0.88, 0) + eb * Vector3(0, 0, 0.022), 12, Color(0.1, 0.08, 0.06), yaw)
-		lb.rotation = eb.get_euler()
+		var lb := _in_label(b, tag, ep + Vector3(0, 0.88, 0) + eb * Vector3(0, 0, 0.022), 12, Color(0.1, 0.08, 0.06), yaw)
+		if lb:
+			lb.rotation = eb.get_euler()
 		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if main._light() else "people", o[0]]) as PackedScene
 		if sc:
 			var n := _npc(b.root, sc, sp + Vector3(0, 0.2, 0), yaw)
@@ -2229,9 +2337,11 @@ func add_clothes(at: Transform3D) -> void:
 	for k in 3:
 		b.box(true, "paint", cc + Vector3(-2.0, 0.6 + k * 0.08, 0.0), Vector3(0.36, 0.07, 0.3), cols[(k + 2) % cols.size()])
 	_fire_kit(b, Vector3(W * 0.5 - 0.2, F, 4.9), -1.0)
+	_more_solid(b, [[Vector3(7.0, F + 0.9, -2.8), Vector3(0.6, 1.8, 2.9)], [Vector3(7.0, F + 0.9, 0.8), Vector3(0.6, 1.8, 2.9)], [cc + Vector3(-2.0, 0.3, 0.0), Vector3(0.5, 0.6, 0.5)]])
 	_finish(b, {"marble": _marble, "wood": _wood})
-	_light(b.root, Vector3(-3.0, 3.6, -1.0), 10.0, 0.9)
-	_light(b.root, Vector3(3.5, 3.6, 1.0), 10.0, 0.9)
+	_bare = false
+	_in_light(b, Vector3(-3.0, 3.6, -1.0), 10.0, 0.9)
+	_in_light(b, Vector3(3.5, 3.6, 1.0), 10.0, 0.9)
 	var place := {"kind": "clothes", "root": b.root, "doors": _doors(b, Vector3(0, F, fz), 2.2, 3.1),
 		"half": Vector3(W * 0.5, H, D * 0.5), "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
 		"counter": cc + Vector3(0, 0, -0.9), "looks": looks}
@@ -2255,6 +2365,7 @@ func add_showroom(at: Transform3D) -> void:
 	add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
+	_baked(b, "showroom", Vector3(11.6, 5.5, 6.6))
 	var W := 22.0
 	var D := 11.0
 	var H := 5.5
@@ -2289,8 +2400,9 @@ func add_showroom(at: Transform3D) -> void:
 	b.box(true, "paint", Vector3(0, 2.4, -fz + 0.19), Vector3(14.0, 3.6, 0.02), K.lin("26282d"))
 	b.box(true, "glow", Vector3(0, 0.62, -fz + 0.21), Vector3(14.0, 0.04, 0.02), K.lin("ff4a3a"))
 	b.box(true, "glow", Vector3(0, 4.18, -fz + 0.21), Vector3(14.0, 0.04, 0.02), K.lin("ff4a3a"))
-	plate(b.root, "sign_motors", Vector3(0, 3.12, -fz + 0.27), 6.0, 0.0, 0.05)
-	_label(b.root, "yangi va tanlangan mashinalar", Vector3(0, 2.25, -fz + 0.22), 34, Color(0.85, 0.85, 0.88))
+	if not b.baked:
+		plate(b.root, "sign_motors", Vector3(0, 3.12, -fz + 0.27), 6.0, 0.0, 0.05)
+	_in_label(b, "yangi va tanlangan mashinalar", Vector3(0, 2.25, -fz + 0.22), 34, Color(0.85, 0.85, 0.88))
 	var pc := Vector3(SHOWROOM_CAR.x, 0, SHOWROOM_CAR.z)
 	var ps := b.st(true, "steel")
 	K.tube(ps, pc + Vector3(0, F, 0), pc + Vector3(0, 0.3, 0), 3.0, 3.0, 40, K.lin("e9e9ea"))
@@ -2317,12 +2429,16 @@ func add_showroom(at: Transform3D) -> void:
 	_prop(b.root, "modern_arm_chair_01", ac, -PI * 0.5)
 	_coll(b, ac + Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.8))
 	_seat(b.root, ac + Vector3(-0.1, 0, 0), -PI * 0.5, 0.46)
-	for pp in [Vector3(-10.3, F, -4.7), Vector3(10.3, F, -4.7), Vector3(10.3, F, 4.7), Vector3(-10.3, F, 4.6)]:
+	for pp in ([Vector3(-10.3, F, -4.7), Vector3(10.35, F, -3.6), Vector3(10.3, F, 4.6)] if b.baked else
+			[Vector3(-10.3, F, -4.7), Vector3(10.3, F, -4.7), Vector3(10.3, F, 4.7), Vector3(-10.3, F, 4.6)]):
 		_prop(b.root, "potted_plant_04", pp, pp.x, 4.5)
 		_coll(b, pp + Vector3(0, 0.5, 0), Vector3(0.6, 1.0, 0.6))
+	# the coffee cabinet, the board of colours, the offer on its stand
+	_more_solid(b, [[Vector3(9.7, F + 0.45, -4.81), Vector3(1.9, 0.9, 0.52)], [Vector3(9.9, F + 0.88, 2.1), Vector3(0.12, 1.75, 1.5)], [Vector3(0.42, F + 0.6, 1.75), Vector3(0.4, 1.2, 0.4)]])
 	_finish(b, {"marble": _marble, "wood": _wood})
-	_light(b.root, Vector3(-5.0, H - 1.2, 0.0), 12.0, 0.9)
-	_light(b.root, Vector3(4.0, H - 1.2, -0.3), 12.0, 1.0)
+	_bare = false
+	_in_light(b, Vector3(-5.0, H - 1.2, 0.0), 12.0, 0.9)
+	_in_light(b, Vector3(4.0, H - 1.2, -0.3), 12.0, 1.0)
 	var place := {"kind": "showroom", "root": b.root, "doors": _doors(b, Vector3(door_x, F, fz), 2.4, 3.1),
 		"half": Vector3(W * 0.5, H, D * 0.5), "staff": [], "people": [], "robbed": 0.0, "fear": 0.0,
 		"counter": dk + Vector3(0, 0, 0.9)}
@@ -2498,6 +2614,7 @@ func add_home(at: Transform3D) -> void:
 	var fz := D * 0.5
 	var hw := W * 0.5
 	var top := HOME_STOREY * HOME_FLOORS
+	_baked(b, "home", Vector3(hw + 5.0, H, fz))
 	var wall := K.lin("d8c7a8")       # warm sand render
 	var base := K.lin("6b5a4a")       # a stone plinth
 	var trim := K.lin("f2eee6")
@@ -2505,7 +2622,15 @@ func add_home(at: Transform3D) -> void:
 	var glass := K.lin("9fb8c4")
 	# --- the outside: walls to the roof, the front with the flat's door and windows
 	b.solid(true, "wood", Vector3(0, F * 0.5, 0), Vector3(W, F, D), K.lin("b98a5e"))
-	b.solid(false, "matte", Vector3(0, top * 0.5, -fz), Vector3(W, top, 0.35), wall)
+	if b.baked:
+		# the bedroom's window in the back wall (x -9.15..-7.45, y 1.05..2.55)
+		b.solid(false, "matte", Vector3(0, (top + 2.55) * 0.5, -fz), Vector3(W, top - 2.55, 0.35), wall)
+		b.solid(false, "matte", Vector3(0, 0.525, -fz), Vector3(W, 1.05, 0.35), wall)
+		b.solid(false, "matte", Vector3((-7.45 + hw) * 0.5, 1.8, -fz), Vector3(hw + 7.45, 1.5, 0.35), wall)
+		b.solid(false, "matte", Vector3((-9.15 - hw) * 0.5, 1.8, -fz), Vector3(hw - 9.15, 1.5, 0.35), wall)
+		b.solid(false, "glass", Vector3(-8.3, 1.8, -fz), Vector3(1.7, 1.5, 0.04), glass)
+	else:
+		b.solid(false, "matte", Vector3(0, top * 0.5, -fz), Vector3(W, top, 0.35), wall)
 	b.solid(false, "matte", Vector3(-hw, top * 0.5, 0), Vector3(0.35, top, D), wall)
 	b.solid(false, "matte", Vector3(hw, top * 0.5, 0), Vector3(0.35, top, D), wall)
 	# front: solid wall above the flat, the ground floor has the door (x -0.7..0.7) and two wide windows
@@ -2527,7 +2652,10 @@ func add_home(at: Transform3D) -> void:
 		b.box(false, "matte", Vector3(0, 0.3, sz * (fz + 0.02)), Vector3(W + 0.1, 0.6, 0.36), base)
 	for f in range(1, HOME_FLOORS + 1):
 		var y := f * HOME_STOREY
-		b.box(false, "matte", Vector3(0, y, 0), Vector3(W + 0.3, 0.18, D + 0.3), trim)
+		# only round the outside: a whole slab would hang below the flat's own ceiling
+		for sd in [-1.0, 1.0]:
+			b.box(false, "matte", Vector3(0, y, sd * fz), Vector3(W + 0.3, 0.18, 0.3), trim)
+			b.box(false, "matte", Vector3(sd * hw, y, 0), Vector3(0.3, 0.18, D - 0.3), trim)
 	b.solid(false, "matte", Vector3(0, top + 0.1, 0), Vector3(W, 0.2, D), K.lin("8c8a86"))
 	b.box(false, "matte", Vector3(0, top + 0.5, fz), Vector3(W + 0.2, 0.8, 0.25), wall)
 	b.box(false, "matte", Vector3(0, top + 0.5, -fz), Vector3(W + 0.2, 0.8, 0.25), wall)
@@ -2714,7 +2842,8 @@ func add_home(at: Transform3D) -> void:
 	b.box(true, "steel", Vector3(-hw + 0.79, F + 1.1, -3.25), Vector3(0.02, 0.5, 0.03), K.lin("9aa0a6"))
 	b.box(true, "steel", Vector3(-hw + 0.79, F + 1.1, -3.15), Vector3(0.02, 0.5, 0.03), K.lin("9aa0a6"))
 	# a window in the bedroom's back wall
-	b.box(false, "paint", Vector3(-8.3, 1.8, -fz - 0.19), Vector3(1.7, 1.5, 0.05), frame)
+	if not b.baked:
+		b.box(false, "paint", Vector3(-8.3, 1.8, -fz - 0.19), Vector3(1.7, 1.5, 0.05), frame)
 	b.box(true, "glow", Vector3(-8.3, 1.8, -fz + 0.21), Vector3(1.5, 1.3, 0.02), K.lin("cfe4f0"))
 	for e2 in [-1.0, 1.0]:
 		b.box(true, "matte", Vector3(-8.3 + e2 * 0.95, 1.75, -fz + 0.3), Vector3(0.4, 2.6, 0.05), K.lin("e7dcc8"))
@@ -2856,6 +2985,7 @@ func add_home(at: Transform3D) -> void:
 	gdoor.add_child(_kit_mesh(gp))
 	b.root.add_child(gdoor)
 	var bed_seat := {"root": b.root, "hip": bed + Vector3(1.25, 0, 0.35), "yaw": PI * 0.5, "h": 0.6}
+	_bare = false
 	_home = {"kind": "home", "root": b.root, "doors": [], "half": Vector3(hw, H, fz), "staff": [], "people": [],
 		"robbed": 999999.0, "fear": 0.0, "door": door, "door_t": 0.0, "sale": sale, "gdoor": gdoor, "gdoor_t": 0.0,
 		"car_at": Vector3(12.45, 0.06, 2.6), "bed_seat": bed_seat,
@@ -3140,6 +3270,21 @@ func settle() -> void:
 		_rooms.append(place.room)
 
 
+## where people stand, for the soft shade under them in the rooms from Blender
+func _shade(hero_pos: Vector3) -> void:
+	if BakedRoom.all.is_empty():
+		return
+	var at := [hero_pos]
+	for place in places:
+		if (place.root as Node3D).global_position.distance_squared_to(hero_pos) > 1600.0:
+			continue
+		for n in place.staff + place.people:
+			if is_instance_valid(n) and (n as Node3D).is_inside_tree():
+				at.append((n as Node3D).global_position)
+	at.sort_custom(func(a, b): return a.distance_squared_to(hero_pos) < b.distance_squared_to(hero_pos))
+	BakedRoom.people(at.slice(0, 6))
+
+
 func inside_any(p: Vector3) -> bool:
 	for place in places:
 		if inside(place, p):
@@ -3181,6 +3326,7 @@ func keep_camera_in(pivot: Vector3, want: Vector3) -> Vector3:
 
 ## hero_pos: where the player is; aim_from/aim_dir: the crosshair ray while a gun is raised (aim_dir zero if not)
 func tick(dt: float, hero_pos: Vector3, aim_from: Vector3, aim_dir: Vector3) -> void:
+	_shade(hero_pos)
 	_eat_note_t = maxf(_eat_note_t - dt, 0.0)
 	if _eat_note_t <= 0.0 and main.car == null:
 		var ep := eatery_at(hero_pos)

@@ -302,3 +302,46 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   Blender and Python. Made from Poly Haven pictures, all CC0 1.0 (https://polyhaven.com): surfaces aerial_asphalt_01, asphalt_02, concrete_floor_02,
   concrete_floor_worn_001, corrugated_iron, gravel_ground_01, green_metal_rust, rusty_metal_02, withered_grass; sky sunflowers_puresky. The leaves come from the city's
   own sheet of twigs (ambientCG, CC0, see above). The menu picture of test 20 is taken in the game itself.
+
+## The rooms inside the houses (v135)
+
+`godot/models/rooms/`, built by `godot/tools/rooms/`: laid out, furnished and lit by us in Blender and Python; walls, counters, shelves, goods, labels, pictures and
+signs were made by us, for firms that do not exist. The furniture and things below were downloaded; each was simplified, resized and lit anew for the game.
+
+- Models from Poly Haven (https://polyhaven.com), all CC0 1.0: CoffeeCart_01, GreenChair_01, Ottoman_01, Sofa_01, WetFloorSign_01, alarm_clock_01, bar_chair_round_01, barrel_03, bench_vice_01, brass_goblets, brass_pot_01, brass_pot_02, brass_vase_01, brass_vase_03, cardboard_box_01, carrot_cake, ceramic_vase_01, ceramic_vase_02, ceramic_vase_03, ceramic_vase_04, classic_laptop, cleaner_tin_01, coffee_table_round_01, combination_wrench, croissant, desk_lamp_arm_01, dining_chair_02, fire_alarm, gamepad, gaming_console, hamburger_buns, horse_statue_01, jug_01, korean_fire_extinguisher_01, ladder_sectioned_01, lemon, marble_bust_01, measuring_tape_01, metal_jerrycan, metal_tool_chest, metal_toolbox, metal_trash_can, mid_century_lounge_chair, modern_arm_chair_01, modern_coffee_table_01, office_notepads, old_tyre, ornate_mirror_01, painted_wooden_chair_01, planter_pot_clay, plastic_broom, plastic_crate_01, plastic_crate_02, pliers, pot_enamel_01, potted_plant_01, potted_plant_02, potted_plant_04, ratchet_wrench, rubber_duck_toy, screwdrivers_02, security_camera_01, side_table_01, sofa_02, sofa_03, standing_picture_frame_01, stationery_supplies, steel_frame_shelves_03, strawberry_chocolate_cake, tea_set_01, tool_cart, utility_box_01, vintage_electric_kettle, vintage_wooden_drawer_01, wall_clock, wicker_basket_01, wicker_basket_02, wine_bottles_01, wooden_bowl_01, wooden_crate_01, wooden_cutting_board.
+- Surfaces from Poly Haven, all CC0 1.0: beige_wall_001, black_oak_veneer, brown_leather, concrete_floor_02, concrete_wall_008, cotton_jersey, curly_teddy_natural, denim_fabric, dirty_carpet, fabric_leather_01, gingham_check, granite_tile_03, herringbone_parquet, hessian_380, interior_tiles, kitchen_wood, knitted_fleece, laminate_floor_03, leather_white, marble_01, oak_veneer_01, oak_veneer_03, plank_flooring_02, plastered_wall_04, plywood, poly_wool_herringbone, rectangular_parquet, red_brick_03, rough_linen, smooth_concrete_floor, terrazzo_tiles, terry_cloth, tiled_floor_001, velour_velvet, walnut_veneer, white_stucco, wool_boucle.
+- Models from Sketchfab (through Objaverse), all Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/):
+  - "Modern Chair" by jQueary: https://sketchfab.com/3d-models/c603a9922c6a4e77ab2306590f536ad6
+  - "Sofa" by andree: https://sketchfab.com/3d-models/f5ca70f46c5549b8a754ee1abf42af68
+  - "1" by modeling.of: https://sketchfab.com/3d-models/7f1392ba478242d7a2093930b213e954
+  - "2" by modeling.of: https://sketchfab.com/3d-models/0776052b361b4002aba142e6ec6bd01e
+  - "Shopping Trolley" by MehraN: https://sketchfab.com/3d-models/5770a906c5004041b65604126e71b620
+  - "Coffee Maker" by Ryan_Nein: https://sketchfab.com/3d-models/383923d4412f4b66937d9c1779a9a0a2
+  - "AD-012" by 杭州维界科技有限公司: https://sketchfab.com/3d-models/7d0e63fad86240a6a827fd4d9a9ba507
+  - "Сhest of drawers" by Henry VIII: https://sketchfab.com/3d-models/ae54ed6897e7487484f96e0aae64d39d
+  - "Coffe Machine New" by berke cakir: https://sketchfab.com/3d-models/9a87c4971eed4fd5aa6e1e3441cd1e70
+  - "Coffee Machine scan (Trnio Plus - Beta)" by Norod78: https://sketchfab.com/3d-models/19039ee81e004877a958f4566aef9178
+  - "Refrigerator" by alexworkflows: https://sketchfab.com/3d-models/14b8ae60eae240ff8bf1abdf9af5e49c
+  - "Grey Suede Jacket" by IsraelK: https://sketchfab.com/3d-models/a01d9f81e26749aabd7bdca3726236f5
+  - "AGC: Denim Tai Chi-fu (Chinese Martial Arts Top)" by TheMazinCoqui: https://sketchfab.com/3d-models/86bc7207cbe34ab787bf5a0cd66b988a
+  - "Game Res US Army Jacket" by brand_onart: https://sketchfab.com/3d-models/5645433aa729429f9b60aa33bb921bdd
+  - "Leather Jacket 2" by Matthew.J.Garcia: https://sketchfab.com/3d-models/d45c39547a9846a9a54840faee0f8990
+  - "Denim Jacket" by k_Helferty99: https://sketchfab.com/3d-models/1f11ec52bd8c4421abc18f45197c198e
+  - "AGC Jacket" by akhaller: https://sketchfab.com/3d-models/93ccd8bac0ed44c28ecfd0d60d8ceace
+  - "Max MXT-70" by Stala: https://sketchfab.com/3d-models/ec1352ff44754308b602f3d75eb32acb
+  - "SamMicroWm" by anybody: https://sketchfab.com/3d-models/69a33a97aa884e98be90b1cf87715cc2
+  - "Built-in oven" by 3DDomino: https://sketchfab.com/3d-models/50be70931dcb4a838b906382233a28f1
+  - "T-shirt Polo Lengan Pendek" by Ikal.Ichwan: https://sketchfab.com/3d-models/74c33d16b31346f1a46a55c3ec8e8a78
+  - "T-shirt Polo Lengan Pendek (Model 2)" by Ikal.Ichwan: https://sketchfab.com/3d-models/0ca5cefbaecd4ece83e8b2fe9d011225
+  - "Radiator" by Jiří Kuba: https://sketchfab.com/3d-models/5860d67cf13c41c9903a7f7de86c7187
+  - "Common Projects Achilles Low" by alban: https://sketchfab.com/3d-models/5d7cb3916c074068aa8b69e8225583bf
+  - "PB135 Shoe Low" by Makovetkyi Volodymyr: https://sketchfab.com/3d-models/1ed333dc22e74cf6b4aeb2c9dabd469c
+  - "Lotta tra Como" by Francesco Coldesina: https://sketchfab.com/3d-models/2554c38364d0432dba69bf721fb14e5e
+  - "max SOFA.unity" by kendra024: https://sketchfab.com/3d-models/b1155b5ebd7c478bb0d35747c2211e5f
+  - "T-shirt - Lengan Pendek" by Ikal.Ichwan: https://sketchfab.com/3d-models/0f7c1ad13f114f2b9da596641bb47fa7
+  - "Tshirt model" by 123muse: https://sketchfab.com/3d-models/3ae3b153415d4987b171a08aec95ddc9
+  - "Toilet" by 1239899282: https://sketchfab.com/3d-models/883a2fb67b5045598a94cd172c790237
+  - "Angelo Freestanding Bath" by tissinouk: https://sketchfab.com/3d-models/dcd691724f6b4d29a6d16def24d14e6e
+  - "Bm7 C1" by KRONZI: https://sketchfab.com/3d-models/12b9545d618d4d02ad38e0262fba0cf8
+  - "Woodcote54 SHWR K2 V1" by KRONZI: https://sketchfab.com/3d-models/d9c061979e9048dab4f780ff70337d9d
+  - "Washing machine" by RMrando: https://sketchfab.com/3d-models/a7fc42a0751c4be6a4cc22775b9b2cc5

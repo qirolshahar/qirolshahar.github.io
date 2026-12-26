@@ -1,0 +1,27 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://ff40x0dvjg1g"
+path.s3tc="res://.godot/imported/restaurant_n.webp-1147fee98fddab94241eff65fbee83be.s3tc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://models/rooms/restaurant_n.webp"
+dest_files=["res://.godot/imported/restaurant_n.webp-1147fee98fddab94241eff65fbee83be.s3tc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=4
+slices/vertical=4

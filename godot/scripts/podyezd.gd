@@ -149,6 +149,7 @@ static func build(it: Node, b, at: Transform3D) -> Dictionary:
 	it.add_child(b.root)
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
+	it._baked(b, "podyezd", Vector3(W * 0.5 + 0.6, ROOF + 3.2, D * 0.5 + 0.8))
 	var hw := W * 0.5
 	var hd := D * 0.5
 	var render := K.lin("e4d8c2")     # warm render
@@ -333,7 +334,7 @@ static func build(it: Node, b, at: Transform3D) -> Dictionary:
 			for e in [-1.0, 1.0]:
 				K.box(dfr, Vector3(s * 2.98, L + 1.1, DOOR_Z + e * (DOOR_W * 0.5 + 0.04)), Vector3(0.05, 2.2, 0.08), K.lin("6b4a32"))
 			K.box(dfr, Vector3(s * 2.98, L + 2.21, DOOR_Z), Vector3(0.05, 0.08, DOOR_W + 0.16), K.lin("6b4a32"))
-			it._label(b.root, "Kv. %d" % flat_no(k, s), Vector3(s * 2.97, L + 2.45, DOOR_Z), 20, Color(0.2, 0.2, 0.22), -s * PI * 0.5)
+			it._in_label(b, "Kv. %d" % flat_no(k, s), Vector3(s * 2.97, L + 2.45, DOOR_Z), 20, Color(0.2, 0.2, 0.22), -s * PI * 0.5)
 			# a doormat
 			b.box(true, "matte", Vector3(s * 2.45, L + 0.02, DOOR_Z), Vector3(0.6, 0.02, 0.95), [K.lin("6b3f2a"), K.lin("3d4a5c"), K.lin("4a5a3a")][(k + s + 2) % 3])
 			if is_open(k, s):
@@ -346,7 +347,7 @@ static func build(it: Node, b, at: Transform3D) -> Dictionary:
 				K.box(dd, Vector3(s * 3.015, L + 1.55, DOOR_Z), Vector3(0.02, 0.05, 0.05), K.lin("1a1a1a"))
 				K.box(dd, Vector3(s * 2.99, L + 1.45, DOOR_Z + DOOR_W * 0.5 + 0.25), Vector3(0.02, 0.08, 0.06), K.lin("f2f2f2"))
 		# the floor's number, a lamp under the ceiling over the landing and over the half landing
-		it._label(b.root, "%d-qavat" % (k + 1), Vector3(-2.98, L + 2.35, 1.6), 24, Color(0.15, 0.35, 0.3), PI * 0.5)
+		it._in_label(b, "%d-qavat" % (k + 1), Vector3(-2.98, L + 2.35, 1.6), 24, Color(0.15, 0.35, 0.3), PI * 0.5)
 		if k < FLOORS - 1:
 			b.box(true, "glow", Vector3(0, lv(k + 1) - 0.32, 4.0), Vector3(0.45, 0.03, 0.45), K.lin("fff3e0"))
 		else:
@@ -400,21 +401,38 @@ static func build(it: Node, b, at: Transform3D) -> Dictionary:
 			var yc := F + 0.98 + r * 0.24
 			K.box(pb, Vector3(-2.72, yc, zc), Vector3(0.01, 0.2, 0.3), K.lin("b4bbc1"))
 			K.box(pb, Vector3(-2.715, yc + 0.06, zc), Vector3(0.01, 0.02, 0.16), K.lin("2b2e31"))
-	it._label(b.root, "POCHTA", Vector3(-2.72, F + 1.95, 3.0), 16, Color(0.2, 0.22, 0.25), PI * 0.5)
+	it._in_label(b, "POCHTA", Vector3(-2.72, F + 1.95, 3.0), 16, Color(0.2, 0.22, 0.25), PI * 0.5)
 	b.box(true, "wood", Vector3(2.96, F + 1.6, 3.2), Vector3(0.04, 0.95, 1.4), K.lin("b28a5a"))
 	var notes: SurfaceTool = b.st(true, "matte")
 	for n in 7:
 		K.box(notes, Vector3(2.935, F + 1.4 + (n % 3) * 0.27, 2.7 + (n % 4) * 0.33 + rng.randf() * 0.05), Vector3(0.005, 0.22, 0.18),
 			[K.lin("fbf8f2"), K.lin("fff3a8"), K.lin("e8f1fb")][n % 3])
-	it._label(b.root, "E'LONLAR", Vector3(2.93, F + 2.2, 3.2), 18, Color(0.2, 0.22, 0.25), -PI * 0.5)
+	it._in_label(b, "E'LONLAR", Vector3(2.93, F + 2.2, 3.2), 18, Color(0.2, 0.22, 0.25), -PI * 0.5)
 	b.box(true, "matte", Vector3(0, F + 0.015, 6.0), Vector3(1.3, 0.02, 0.9), K.lin("3b3b38"))
 	it._prop(b.root, "potted_plant_04", Vector3(2.45, F, 1.25), 0.7, 3.0)
 	it._prop(b.root, "fire_extinguisher", Vector3(-2.85, F, 5.0), PI * 0.5)
-	it._light(b.root, Vector3(0, F + 2.6, 3.6), 9.0, 0.7)
+	it._in_light(b, Vector3(0, F + 2.6, 3.6), 9.0, 0.7)
+
+	# what only the hall from Blender has: a bench, plants, a chest, crates, the extinguisher, a rail at the stairs' top
+	it._more_solid(b, [[Vector3(2.74, F + 0.22, 3.5), Vector3(0.42, 0.45, 1.4)], [Vector3(2.52, F + 0.5, 1.42), Vector3(0.6, 1.0, 0.6)],
+		[Vector3(-2.55, lv(1) + 0.5, 1.35), Vector3(0.6, 1.0, 0.6)], [Vector3(2.52, lv(3) + 0.5, 1.4), Vector3(0.6, 1.0, 0.6)],
+		[Vector3(2.62, lv(2) + 0.4, 2.2), Vector3(0.5, 0.8, 0.8)], [Vector3(-2.6, lv(4) + 0.25, 1.5), Vector3(0.6, 0.5, 0.6)],
+		[Vector3(-2.45, ROOF + 0.25, 1.95), Vector3(0.6, 0.5, 0.6)], [Vector3(-2.82, F + 0.35, 4.55), Vector3(0.3, 0.7, 0.3)],
+		[Vector3(-1.555, ROOF + 0.5, 0.85), Vector3(2.89, 1.0, 0.08)]])
 
 	# --- the open flats
 	for o in OPEN:
-		_flat(it, b, int(o[0]), int(o[1]), wins, place)
+		if b.baked:
+			_flat_solid(it, b, int(o[0]), int(o[1]))
+		else:
+			_flat(it, b, int(o[0]), int(o[1]), wins, place)
+		# a neighbour at home
+		if not it._people.is_empty():
+			var fk := int(o[0])
+			var fs := float(o[1])
+			var home := Vector3(fs * 5.4, lv(fk), -0.2) if fk == 1 else Vector3(fs * 8.0, lv(fk), 6.1)
+			place.people.append(it._npc(b.root, it._people[(fk + 3) % it._people.size()], home, PI if fk == 1 else 0.0))
+	it._bare = false        # the roof has its own things
 
 	# --- the roof: water tanks, air-conditioners, dishes and an antenna, a washing line, a bench with a view
 	var rp: SurfaceTool = b.st(false, "paint")
@@ -687,11 +705,30 @@ static func _flat(it: Node, b, k: int, s: int, wins: Array, place: Dictionary) -
 	for gp in [Vector3(sf * 6.5, 0, 2.4), Vector3(sf * 6.5, 0, -4.2)]:
 		b.box(true, "glow", gp + Vector3(0, top - 0.02, 0), Vector3(0.6, 0.03, 0.6), K.lin("fff6e6"))
 	it._light(b.root, Vector3(sf * 6.5, top - 0.4, 2.2), 9.5, 0.8)
-	# a neighbour at home
-	if not it._people.is_empty():
-		var at := Vector3(sf * 5.4, L, -0.2) if k == 1 else Vector3(sf * 8.0, L, 6.1)
-		var face := PI if k == 1 else 0.0
-		place.people.append(it._npc(b.root, it._people[(k + 3) % it._people.size()], at, face))
+
+
+## what is solid in one of the open flats when its rooms come from Blender (tools/rooms/podyezd_flats.py), and its seats
+static func _flat_solid(it: Node, b, k: int, s: int) -> void:
+	var L := lv(k)
+	var top := lv(k + 1) - 0.3
+	var family := k == 1
+	# [x (on the right side), z, height, size x, size z]; the wall between living room and bedroom first
+	var a := [[5.37, -1.4, top - L, 4.46, 0.12], [9.225, -1.4, top - L, 1.25, 0.12],
+		[3.39, 2.4, 0.5, 0.42, 1.9], [9.24, 2.4, 0.75, 0.95, 2.0 if family else 2.3], [7.62, 2.4, 0.42, 0.65 if family else 0.9, 1.25 if family else 0.9],
+		[7.6, 4.85, 0.8, 0.8, 0.85], [9.46, 4.62, 1.5, 0.26, 0.26], [9.30, 6.15, 1.0, 0.6, 0.6],
+		[6.5, 6.69, 2.1 if family else 0.7, 1.05, 0.32 if family else 0.42], [3.3, 4.62, 0.4, 0.3, 1.1],
+		[5.43, -1.03, 0.9, 3.0, 0.63], [3.54, -0.94, 2.0, 0.76, 0.78], [5.3, 1.25, 0.76, 1.45 if family else 0.7, 0.86 if family else 0.7],
+		[5.75, -2.68, 0.6, 1.95, 2.3], [4.5, -1.75, 0.54, 0.5, 0.42], [7.0, -1.75, 0.54, 0.5, 0.42],
+		[3.45, -5.35, 2.35, 0.62, 2.2], [8.05, -6.44, 0.75, 1.5, 0.66], [9.55, -2.35, 0.8, 0.5, 1.4]]
+	for q in a:
+		it._coll(b, Vector3(s * float(q[0]), L + float(q[2]) * 0.5, q[1]), Vector3(q[3], q[2], q[4]))
+	it._coll(b, Vector3(s * 8.1, (L + 2.2 + top) * 0.5, -1.4), Vector3(1.0, top - L - 2.2, 0.12))
+	var out := -s * PI * 0.5
+	it._sit_prop(b.root, Vector3(s * 9.24, L, 2.4), out, 0.37 if family else 0.40, 0.08, [-0.45, 0.45])
+	it._sit_prop(b.root, Vector3(s * 7.6, L, 4.85), atan2(-s * 0.2, -2.6), 0.42 if family else 0.46, 0.1, [0.0])
+	for e in [-1.0, 1.0]:
+		it._seat(b.root, Vector3(s * 5.3, L, 1.25 + e * 0.74), 0.0 if e < 0.0 else PI, 0.46, -0.6)
+	it._seat(b.root, Vector3(s * 8.05, L, -5.55), PI, 0.5, -0.6)
 
 
 # ---------------------------------------------------------------- every frame

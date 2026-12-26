@@ -1,0 +1,27 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://q8i7ugm52yxf"
+path.s3tc="res://.godot/imported/home_t.webp-199d0b9b197490dc12bcc9a24756744a.s3tc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://models/rooms/home_t.webp"
+dest_files=["res://.godot/imported/home_t.webp-199d0b9b197490dc12bcc9a24756744a.s3tc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=7
+slices/vertical=6

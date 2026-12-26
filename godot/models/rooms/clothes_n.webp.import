@@ -1,0 +1,27 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://1huud8v3ai4w"
+path.s3tc="res://.godot/imported/clothes_n.webp-e7960819f639cf60efef49370c9eb5d1.s3tc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://models/rooms/clothes_n.webp"
+dest_files=["res://.godot/imported/clothes_n.webp-e7960819f639cf60efef49370c9eb5d1.s3tc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=4
+slices/vertical=4

@@ -204,6 +204,9 @@ func _signs(src: String) -> void:
 	for r: Dictionary in d.parts:
 		out.meshes.append(_mesh(r))
 		out.origins.append(Vector3(r.o[0], r.o[1], r.o[2]))
+	if not FileAccess.file_exists(src + "/bin/ads.json"):      # (no screens on this sheet)
+		print("SIGNS ", ResourceSaver.save(out, _out + "signs.res", ResourceSaver.FLAG_COMPRESS), " ", out.meshes.size())
+		return
 	d = JSON.parse_string(FileAccess.get_file_as_string(src + "/bin/ads.json"))
 	_f = FileAccess.open(src + "/bin/ads.bin", FileAccess.READ)
 	out.shapes["screen"] = _mesh(d.shape)

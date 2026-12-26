@@ -79,9 +79,36 @@ func setup(m: Node) -> void:
 		l.position = Vector3(px, at.y + 2.5, pz)
 		l.visibility_range_end = 60.0
 		add_child(l)
+		if i == STOCK.size() - 1 and BakedRoom.has("showroom"):      # (indoors no sun draws its shadow: a soft one lies under it)
+			l.add_child(_shade(Vector3(px, at.y + 0.012, pz) - l.position, yaw))
 		_display.append([c, i, l])
 	if main._test_mode:
 		print("SELFTEST dealer cars=", _display.size())
+
+
+## the soft shade under a car that stands in a room (goes away with its price tag)
+func _shade(at: Vector3, yaw: float) -> MeshInstance3D:
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, shadows_disabled, depth_draw_never;
+void fragment() {
+	vec2 p = (UV - 0.5) * vec2(3.2, 6.0);
+	float d = length(max(abs(p) - vec2(0.62, 2.0), 0.0));
+	ALBEDO = vec3(0.0);
+	ALPHA = 0.78 * pow(1.0 - smoothstep(0.0, 0.92, d), 1.5);
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	var q := QuadMesh.new()
+	q.size = Vector2(3.2, 6.0)
+	q.orientation = PlaneMesh.FACE_Y
+	q.material = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = at
+	mi.rotation.y = yaw
+	return mi
 
 
 func _box(size: Vector3, pos: Vector3, mat: Material, collide := true) -> void:

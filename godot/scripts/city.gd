@@ -15,6 +15,9 @@ const TO_SUN := Vector3(0.6862, 0.6293, 0.3649)
 const FRONT_CELL := 80.0
 const TREE_CELL := 60.0
 const TREES := ["plane0", "plane1", "plane2", "arch0", "arch1", "arch2", "elm0", "elm1", "mul0", "mul1", "pop0", "jun0", "pine0", "pine1", "hedge"]
+## the houses that can be walked into, in their lots' own frame (x, z)
+const HOUSE := {"bank": Rect2(-13, -11, 26, 22), "dealer": Rect2(-11.6, -15.1, 23.2, 13.2), "home": Rect2(-10.5, -7.2, 25, 14.4), "podyezd": Rect2(-11, -8, 22, 16),
+	"shop": Rect2(-8.2, -6.2, 16.4, 12.4), "cafe": Rect2(-8.2, -6.2, 16.4, 12.4), "restaurant": Rect2(-8.2, -6.2, 16.4, 12.4), "clothes": Rect2(-8.2, -6.2, 16.4, 12.4)}
 const TWIGS := {"plane": 0, "arch": 0, "elm": 1, "mul": 2, "hedge": 2, "pine": 3, "pop": 4, "jun": 5}
 const BARK := {"plane": Color(1.05, 1.0, 0.92), "arch": Color(1.05, 1.0, 0.92), "elm": Color(0.62, 0.55, 0.48), "mul": Color(0.60, 0.52, 0.44),
 	"pop": Color(0.95, 0.93, 0.86), "pine": Color(0.62, 0.42, 0.30), "jun": Color(0.55, 0.45, 0.38)}
@@ -386,11 +389,21 @@ func _build_trees(nd: Dictionary) -> void:
 	var far := {}
 	var bodies := {}
 	var shapes := {}
+	var wide := PackedFloat32Array()                 # how far each kind's crown reaches
+	for n: String in TREES:
+		var lm: Mesh = r.shapes.get(n + "_leaf")
+		wide.append(0.0 if lm == null or n == "hedge" else maxf(lm.get_aabb().size.x, lm.get_aabb().size.z) * 0.5)
+	var houses := []
+	for l: Dictionary in nd.lots:
+		if HOUSE.has(l.kind):
+			houses.append([Transform3D(Basis(Vector3.UP, float(l.yaw)), Vector3(l.x, 0, l.z)).affine_inverse(), HOUSE[l.kind]])
 	for i in range(0, a.size(), 13):
 		var v := int(a[i])
 		var x := a[i + 1]
 		var y := a[i + 2]
 		var z := a[i + 3]
+		if wide[v] * a[i + 5] > 0.0 and _in_house(houses, x, z, wide[v] * a[i + 5] * 0.8):
+			continue                                 # (its crown would hang in a room)
 		var cx := floori((x - X0) / TREE_CELL)
 		var cz := floori((z - Z0) / TREE_CELL)
 		var key := Vector3i(cx, cz, v)
@@ -446,6 +459,16 @@ func _build_trees(nd: Dictionary) -> void:
 		var buf: PackedFloat32Array = far[fk]
 		var mi := _many(root, _card, buf, buf.size() / 20, Vector3(X0 + (fk.x + 0.5) * 240.0, 0, Z0 + (fk.y + 0.5) * 240.0), mats.far)
 		mi.custom_aabb = AABB(Vector3(-132, -60, -132), Vector3(264, 110, 264))
+
+
+## does a crown that reaches r metres from (x, z) get into one of the houses that can be walked into?
+static func _in_house(houses: Array, x: float, z: float, r: float) -> bool:
+	for h: Array in houses:
+		var p: Vector3 = (h[0] as Transform3D) * Vector3(x, 0, z)
+		var b: Rect2 = h[1]
+		if p.x > b.position.x - r and p.x < b.end.x + r and p.z > b.position.y - r and p.z < b.end.y + r:
+			return true
+	return false
 
 
 ## solid things by cells of 90 m, one still body each (a body with thousands of shapes takes long to make)

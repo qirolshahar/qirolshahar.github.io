@@ -401,6 +401,11 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--banktest"):
 		_test_mode = true
 		_bank_only()
+	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--roomshots=")):
+		_test_mode = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--roomshots="):
+				_room_shots(a.substr(12))
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--interiorshots=")):
 		_test_mode = true
 		for a in OS.get_cmdline_user_args():
@@ -6675,6 +6680,62 @@ func _tri_budget(at: Vector3) -> void:
 ## true in the exported game; "--as-shipped" lets a test run the editor binary through the start-up checks
 static func _shipped() -> bool:
 	return OS.has_feature("template") or OS.get_cmdline_user_args().has("--as-shipped")
+
+
+## Development check (godot -- --roomshots=dir; ROOM=home LOOK="x y z tx ty tz fov;..."): the game's picture from exactly the
+## places tools/rooms takes Blender's own (the same LOOK), so that the two can be laid side by side
+func _room_shots(dir: String) -> void:
+	var tree := get_tree()
+	var kinds := OS.get_environment("ROOM").split("|", false)      # several rooms: a|b, and their looks likewise
+	var looks := OS.get_environment("LOOK").split("|", false)
+	while _warming or is_instance_valid(_boot_cover):
+		await tree.process_frame
+	get_viewport().scaling_3d_scale = 1.0
+	get_viewport().msaa_3d = Viewport.MSAA_4X
+	adaptive_graphics = false
+	for at_ in kinds.size():
+		var kind := kinds[at_]
+		var here := BakedRoom.all.filter(func(b: BakedRoom) -> bool: return b.kind == kind)
+		if here.is_empty():
+			print("ROOMSHOT no ", kind)
+			continue
+		var r: BakedRoom = here[0]
+		var n := 0
+		for v in looks[at_].split(";", false):
+			var q := v.split_floats(" ", false)
+			hero.global_position = r.to_global(Vector3(q[0], q[1] - 1.3, q[2]))
+			hero.reset_physics_interpolation()
+			hero.visible = v.contains("hero")
+			if n == 0:
+				RenderingServer.render_loop_enabled = false      # (nobody looks yet: far quicker without a graphics card)
+				for i in 50:
+					await tree.physics_frame
+				r.now()
+			test_cam = true
+			cam.keep_aspect = Camera3D.KEEP_WIDTH
+			# the game's own camera work changes the lens every frame; the last word is ours
+			var lens := func() -> void: cam.fov = q[6]
+			RenderingServer.frame_pre_draw.connect(lens)
+			for i in 8:
+				hero.global_position = r.to_global(Vector3(q[0], q[1] - 1.3, q[2]))
+				cam.global_position = r.to_global(Vector3(q[0], q[1], q[2]))
+				cam.look_at(r.to_global(Vector3(q[3], q[4], q[5])), Vector3.UP)
+				hud_layer.visible = false
+				RenderingServer.render_loop_enabled = i > 4
+				await tree.process_frame
+			if n == 0 and OS.has_environment("WHAT"):      # what else stands in this room
+				for q_: Node in tree.root.find_children("*", "GeometryInstance3D", true, false):
+					var g_ := q_ as GeometryInstance3D
+					var bx := r.global_transform.affine_inverse() * g_.global_transform * g_.get_aabb()
+					var c_ := bx.get_center()
+					if g_.is_visible_in_tree() and g_.get_parent() != r and absf(c_.x) < 13.0 and absf(c_.z) < 11.0 and c_.y > -1.0 and c_.y < 15.0 and bx.size.length() < 14.0:
+						print("ROOMSHOT has ", g_.get_path(), " at ", c_.snapped(Vector3.ONE * 0.01), " size ", bx.size.snapped(Vector3.ONE * 0.01))
+			var rs := RenderingServer
+			print("ROOMSHOT ", kind, " ", n, " tris=", rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " draws=", rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " vram=", rs.get_rendering_info(rs.RENDERING_INFO_VIDEO_MEM_USED) / 1048576, "MB")
+			get_viewport().get_texture().get_image().save_jpg("%s/%s_%d.jpg" % [dir, kind, n], 0.93)
+			RenderingServer.frame_pre_draw.disconnect(lens)
+			n += 1
+	tree.quit()
 
 
 ## Development check (godot -- --interiorshots=dir): a picture from inside each cafe, restaurant, clothes shop and
