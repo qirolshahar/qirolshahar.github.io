@@ -161,7 +161,7 @@ static func pit_aim(cop: Car, tgt: Car, side: float) -> Dictionary:
 static func pit_side(tgt: Car) -> float:
 	var p := tgt.global_position
 	var fwd := tgt.global_transform.basis.z
-	var on := City.roads.nearest_edge(p, 25.0, fwd) if City.roads and p.z > City.Z0 else []
+	var on := City.roads.nearest_edge(p, 25.0, fwd) if City.roads and City.inside(p.x, p.z) else []
 	if on.is_empty():
 		return 1.0
 	var e: RoadNet.Edge = City.roads.edges[on[0]]

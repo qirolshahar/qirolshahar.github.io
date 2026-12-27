@@ -611,7 +611,7 @@ func _exit_block(t: TrafficCar, q: TrafficCar.Turn, ob_p: PackedVector3Array, ob
 	for k in ob_p.size():
 		var rx := ob_p[k].x - a.x
 		var rz := ob_p[k].z - a.y
-		if rx * rx + rz * rz > 240.0 or ob_o[k] == t:
+		if rx * rx + rz * rz > 240.0 or ob_o[k] == t or absf(ob_p[k].y - t.where.y) > 4.0:
 			continue
 		var along := rx * w.x + rz * w.y
 		if along + ob_r[k] < 0.0 or along - ob_r[k] > end:

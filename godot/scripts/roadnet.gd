@@ -31,6 +31,7 @@ class Edge:
 	var rev := -1
 	var zebras: Array = []         ## [metres along, zebra]
 	var stop := 0.0                ## where the front bumper waits
+	var low := false               ## runs below a crossroads
 
 
 class Path:
@@ -95,6 +96,7 @@ func setup(d: Dictionary) -> void:
 		e.dead = int(r.dead) == 1
 		e.out = int(r.out) == 1
 		e.rev = int(r.rev)
+		e.low = int(r.get("u", 0)) == 1
 		for i in range(0, r.nx.size(), 2):
 			e.next.append([int(r.nx[i]), float(r.nx[i + 1])])
 		for i in range(0, r.zb.size(), 2):
@@ -281,8 +283,11 @@ func nearest_edge(p: Vector3, reach := 60.0, heading := Vector3.ZERO, yards := f
 	var h := Vector2(heading.x, heading.z)
 	var best: Array = []
 	var bd := reach
+	var below := City.roofed(p)
 	for i: int in edges_near(p, minf(reach, 90.0)):
 		var e := edges[i]
+		if below and not e.low or e.low and not below and City.over(p):
+			continue
 		if e.yard and not yards or main_only and not e.main:
 			continue
 		var c := _closest(e.pts, e.cum, q)

@@ -2086,9 +2086,9 @@ func _unhandled_input(e: InputEvent) -> void:
 func _out_of_the_ground() -> void:
 	var b: PhysicsBody3D = car if is_instance_valid(car) else hero
 	var p := b.global_position
-	if p.x < City.X0 or p.x > City.X1 or p.z < City.Z0 or p.z > City.Z1 or p.y > City.hy(p.x, p.z) - 8.0:
+	if not City.inside(p.x, p.z) or p.y > City.hy(p.x, p.z, p.y) - 8.0:
 		return
-	b.global_position.y = City.walk_y(p.x, p.z) + (0.8 if b == car else 0.2)
+	b.global_position.y = City.walk_y(p.x, p.z, p.y) + (0.8 if b == car else 0.2)
 	if b == car:
 		car.linear_velocity = Vector3.ZERO
 		car.angular_velocity = Vector3.ZERO
@@ -3331,7 +3331,17 @@ func _hilltest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var net := City.roads
-	while runs.size() < 5:
+	# (HILL="x,z,x,z;...": along these ways instead, from .. to)
+	for w in OS.get_environment("HILL").split(";", false):
+		var q := w.split_floats(",")
+		var ends := []
+		for k in [0, 2]:
+			var on: Array = net.nearest_edge(Vector3(q[k], City.hy(q[k], q[k + 1]), q[k + 1]), 90.0, Vector3.ZERO, false, true)
+			ends.append(net.at3(on[0], net.edges[on[0]].length * 0.5, net.edges[on[0]].lanes[0]))
+		runs.append(ends)
+	if not runs.is_empty():
+		_underpass_rays()
+	while runs.size() < 5 and not OS.has_environment("HILL"):
 		var a := rng.randi() % net.edges.size()
 		var b := rng.randi() % net.edges.size()
 		if net.edges[a].main and net.edges[b].main and net.edges[a].length > 60.0 and net.at(a, 0.0).distance_to(net.at(b, 0.0)) > 500.0:
@@ -3346,6 +3356,7 @@ func _hilltest() -> void:
 			continue
 		var line := Array(City.roads.line(ways, 3.0)).map(func(p: Vector3) -> Vector3: return City.lift(p))
 		var d: Vector3 = (line[1] - line[0]).normalized()
+		var under_m := 0.0
 		c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), line[0] + Vector3(0, 0.7, 0))
 		c.reset_physics_interpolation()
 		var min_up := 1.0
@@ -3358,7 +3369,7 @@ func _hilltest() -> void:
 		var off_at := Vector3.ZERO
 		var last := c.global_position
 		var n := 1
-		for i in 90 * Engine.physics_ticks_per_second:
+		for i in (90 if not OS.has_environment("HILL") else 420) * Engine.physics_ticks_per_second:
 			await tree.physics_frame
 			var g := c.global_position
 			while n < line.size() - 1 and Vector2(line[n].x - g.x, line[n].z - g.z).length() < 3.5 + c.linear_velocity.length() * 0.35:
@@ -3379,22 +3390,125 @@ func _hilltest() -> void:
 				c.drive(1.0 / Engine.physics_ticks_per_second, -1.0, clampf(-turn_ * 1.6, -1.0, 1.0), false)
 			else:
 				c.drive(1.0 / Engine.physics_ticks_per_second, 1.0 if c.linear_velocity.length() < lerpf(15.0, 4.0, clampf(bend * 1.5, 0.0, 1.0)) else -0.3, clampf(turn_ * 1.6, -1.0, 1.0), false)
+			if c.global_transform.basis.y.y < 0.8 and min_up >= 0.8:
+				print("HILLTEST tipping at ", g.snappedf(0.1), " kmh=", int(c.linear_velocity.length() * 3.6), " touching ", c.get_colliding_bodies().map(func(b): return "%s %s" % [b.name, (b as Node3D).global_position.snappedf(0.1)]))
 			min_up = minf(min_up, c.global_transform.basis.y.y)
-			if absf(g.y - City.rise(g)) > max_off:
-				max_off = absf(g.y - City.rise(g))
+			var off := absf(g.y - City.hy(g.x, g.z, g.y + 1.0))
+			if off > max_off:
+				max_off = off
 				off_at = g
 			max_kmh = maxf(max_kmh, c.linear_velocity.length() * 3.6)
 			dist += Vector2(g.x - last.x, g.z - last.z).length()
+			under_m += Vector2(g.x - last.x, g.z - last.z).length() if City.roofed(g) else 0.0
 			last = g
 			slow = slow + 1 if c.linear_velocity.length() < 0.6 and i > 120 and back < -90 else 0
 			if backs > 6:
 				print("HILLTEST stuck at ", g.snappedf(0.1), " touching ", c.get_colliding_bodies().map(func(b): return "%s %s" % [b.name, (b as Node3D).global_position.snappedf(0.1)]), " next point ", line[n].snappedf(0.1), " furthest off the ground at ", off_at.snappedf(0.1))
 				break
 		print("HILLTEST from=", (r[0] as Vector3).snapped(Vector3.ONE), " dist=", int(dist), " of ", line.size() * 3, " max_kmh=", int(max_kmh), " min_up=", snappedf(min_up, 0.01), " backed off=", backs,
-			" max_height_off=", snappedf(max_off, 0.01), " end_y=", snappedf(c.global_position.y, 0.1), " ground=", snappedf(City.rise(c.global_position), 0.1))
+			" max_height_off=", snappedf(max_off, 0.01), " end_y=", snappedf(c.global_position.y, 0.1), " ground=", snappedf(City.rise(c.global_position), 0.1),
+			" under_bridges=", int(under_m), " worst_at=", off_at.snappedf(0.1))
 		c.queue_free()
 		await tree.process_frame
 	get_tree().quit()
+
+
+## is there a floor everywhere in the underpasses and on the bridges over them, and room for a bus below?
+func _underpass_rays() -> void:
+	var space := get_world_3d().direct_space_state
+	var down := func(at: Vector3, to: float) -> Dictionary:
+		var q := PhysicsRayQueryParameters3D.create(at, Vector3(at.x, to, at.z))
+		for k in 6:
+			var h := space.intersect_ray(q)
+			if h.is_empty() or h.collider is StaticBody3D:
+				return h
+			q.exclude = q.exclude + [h.rid]
+		return {}
+	for u in City.unders:
+		var n := 0
+		var holes := []
+		var worst := 0.0
+		var room := 99.0
+		var up_n := 0
+		var up_holes := []
+		var up_worst := 0.0
+		var s := u.open.x + 1.0
+		while s < u.open.y - 1.0:
+			var i := clampi(u.cum.bsearch(s), 1, u.pts.size() - 1)
+			var p := u.pts[i - 1].lerp(u.pts[i], (s - u.cum[i - 1]) / maxf(u.cum[i] - u.cum[i - 1], 0.01))
+			var t := (u.pts[i] - u.pts[i - 1]).normalized()
+			var hw := u.at(u.half, s) - 0.7
+			var o := -hw
+			while o <= hw:
+				var g := p + Vector2(-t.y, t.x) * o
+				var y := u.at(u.y, s)
+				var h: Dictionary = down.call(Vector3(g.x, y + 1.6, g.y), y - 4.0)
+				n += 1
+				if h.is_empty():
+					holes.append(Vector3(g.x, y, g.y).snappedf(0.1))
+				elif h.position.y - y < 1.2:
+					worst = maxf(worst, absf(h.position.y - y))
+				if s > u.deck.x + 1.0 and s < u.deck.y - 1.0:
+					var c: Dictionary = down.call(Vector3(g.x, y + 0.6, g.y), y + 9.0)
+					room = minf(room, c.position.y - y if not c.is_empty() else 0.0)
+					var top := City.walk_y(g.x, g.y)
+					var b: Dictionary = down.call(Vector3(g.x, top + 1.6, g.y), top - 4.0)
+					up_n += 1
+					if b.is_empty() or b.position.y < top - 1.0:
+						up_holes.append(Vector3(g.x, top, g.y).snappedf(0.1))
+					elif b.position.y - top < 1.2:
+						up_worst = maxf(up_worst, absf(b.position.y - top))
+				o += 1.7
+			s += 2.3
+		print("UNDERTEST ", u.deck, " below: points=", n, " holes=", holes.size(), " ", holes.slice(0, 5), " worst=", snappedf(worst, 0.01), " headroom=", snappedf(room, 0.01),
+			" | bridge: points=", up_n, " holes=", up_holes.size(), " ", up_holes.slice(0, 5), " worst=", snappedf(up_worst, 0.01))
+
+	# nothing solid stands in a lane
+	var net := City.roads
+	var bad := {}
+	var tight := {}
+	var room_at := {}
+	var tried := 0
+	for i in net.edges.size():
+		var e := net.edges[i]
+		if e.dead or e.yard:
+			continue
+		for l: float in e.lanes:
+			var d := 1.0
+			while d < e.length - 1.0:
+				var g := net.at3(i, d, l)
+				var y := City.hy(g.x, g.z, -INF if e.low else INF)
+				var h: Dictionary = down.call(Vector3(g.x, y + 2.0, g.z), y - 1.0)
+				tried += 1
+				if not h.is_empty() and h.position.y - y > 0.22:
+					bad.get_or_add(i, []).append([snappedf(l, 0.1), int(d), snappedf(h.position.y - y, 0.01)])
+				# (and a car has room for its wheels on both sides)
+				for w: float in [-0.95, 0.95]:
+					var gw := net.at3(i, d, l + w)
+					var yw := City.hy(gw.x, gw.z, -INF if e.low else INF)
+					var hw: Dictionary = down.call(Vector3(gw.x, yw + 2.0, gw.z), yw - 1.0)
+					if not hw.is_empty() and hw.position.y - yw > 0.1:
+						tight.get_or_add(i, []).append([snappedf(l, 0.1), w, int(d)])
+						# where that kerb begins, from the street's middle line
+						var o := absf(w)
+						while o > 0.0:
+							var gk := net.at3(i, d, l + signf(w) * o)
+							var hk: Dictionary = down.call(Vector3(gk.x, yw + 2.0, gk.z), yw - 1.0)
+							if hk.is_empty() or hk.position.y - yw < 0.1:
+								break
+							o -= 0.05
+						var free: Vector2 = room_at.get(i, Vector2(-99.0, 99.0))
+						room_at[i] = Vector2(maxf(free.x, l - o), free.y) if w < 0.0 else Vector2(free.x, minf(free.y, l + o))
+				d += 2.0
+	print("LANETEST points=", tried, " streets with something in a lane=", bad.size(), " with a lane too near a kerb=", tight.size())
+	for i in room_at:
+		print("LANEROOM ", i, " ", snappedf(room_at[i].x, 0.01), " ", snappedf(room_at[i].y, 0.01), " ", tight[i].size())
+	for i in tight:
+		var e := net.edges[i]
+		if tight[i].size() > 4:
+			print("LANETIGHT ", i, " ", e.name, " rank=", e.rank, " L=", int(e.length), " w=", e.width, " lanes=", e.lanes, " north=", e.pts[0].y < City.Z0, " n=", tight[i].size(), " ", tight[i].slice(0, 3))
+	for i in bad:
+		print("LANETEST ", i, " ", net.edges[i].name, " rank=", net.edges[i].rank, " L=", int(net.edges[i].length), " w=", net.edges[i].width, " lanes=", net.edges[i].lanes, " from ", net.edges[i].pts[0].round(), " n=", bad[i].size(), " ", bad[i].slice(0, 6))
 
 
 # screenshots for checking the look (godot -- --shots=<dir>)
@@ -3715,8 +3829,14 @@ func _shots(dir: String) -> void:
 			hero.reset_physics_interpolation()]]
 	var only := OS.get_environment("SHOTS_ONLY").split(",", false)
 	# VIEWS="name x z tx ty tz;…": from the ground at x, z towards a point ty above the ground at tx, tz
+	var flies := {}
 	for spec in OS.get_environment("VIEWS").split(";", false):
 		var w := spec.split(" ", false)
+		if w.size() == 7:              # the camera itself at x y z, looking at tx ty tz (heights over the sea)
+			flies[w[0]] = [Vector3(float(w[1]), float(w[2]), float(w[3])), Vector3(float(w[4]), float(w[5]), float(w[6]))]
+			views.append([w[0], func(): pass])
+			only.append(w[0])
+			continue
 		views.append([w[0], func(): _look_from(Vector3(float(w[1]), 0, float(w[2])), Vector3(float(w[3]), float(w[4]), float(w[5])))])
 		only.append(w[0])
 	for v in views:
@@ -3736,6 +3856,21 @@ func _shots(dir: String) -> void:
 				get_viewport().get_texture().get_image().save_jpg(dir + "/run%d.jpg" % f, 0.85)
 			Input.action_release("move_fwd")
 			Input.action_release("sprint")
+			continue
+		if flies.has(v[0]):
+			test_cam = true
+			var eye: Vector3 = flies[v[0]][0]
+			var way: Vector3 = (flies[v[0]][1] - eye).normalized()
+			var foot := eye - Vector3(way.x, 0, way.z) * 3.0
+			hero.global_position = Vector3(foot.x, City.walk_y(foot.x, foot.z, eye.y) + 0.2, foot.z)
+			hero.reset_physics_interpolation()
+			for j in 100:
+				await tree.process_frame
+				cam.global_position = eye
+				cam.look_at(flies[v[0]][1], Vector3.UP)
+			get_viewport().get_texture().get_image().save_jpg(dir + "/%s.jpg" % v[0], 0.88)
+			print("SHOT ", v[0], " tris=", int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)), " draws=", int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+			test_cam = false
 			continue
 		if v[0] in ["pistolshoot", "akshoot"]:
 			# a shot's kick, frame by frame

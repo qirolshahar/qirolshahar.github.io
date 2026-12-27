@@ -827,8 +827,40 @@ func _slide(dt: float, v: float, spd: float, throttle: float, steer_in: float, h
 	return lerpf(lock, max_steer, _hold)
 
 
+## A wheel that runs up on a kerb finds the ground a hand higher from one moment to the next. A tyre gives way and the
+## spring takes it up bit by bit; here the whole spring would push at once and throw the car over. So for the blink of an
+## eye that wheel pushes no harder than a real one. (A landing after a jump is something else: there the car comes down.)
+var _kerb_y: PackedFloat32Array = []
+var _kerb_t: PackedFloat32Array = []
+
+func _over_kerbs(dt: float) -> void:
+	if _kerb_y.size() != _wheels.size():
+		_kerb_y.resize(_wheels.size())
+		_kerb_t.resize(_wheels.size())
+		_kerb_t.fill(0.0)
+		for i in _wheels.size():
+			_kerb_y[i] = _wheels[i].position.y
+			if _wheels[i].has_meta("full_force"):
+				_wheels[i].suspension_max_force = _wheels[i].get_meta("full_force")
+	var sink := minf(linear_velocity.dot(global_basis.y), 0.0) * dt
+	for i in _wheels.size():
+		var w: VehicleWheel3D = _wheels[i]
+		var up := w.position.y - _kerb_y[i] + sink
+		_kerb_y[i] = w.position.y
+		if up > 0.05 and w.is_in_contact():
+			if _kerb_t[i] <= 0.0:
+				w.set_meta("full_force", w.suspension_max_force)
+				w.suspension_max_force = mass * 26.0 / _wheels.size()
+			_kerb_t[i] = 0.25
+		elif _kerb_t[i] > 0.0:
+			_kerb_t[i] -= dt
+			if _kerb_t[i] <= 0.0:
+				w.suspension_max_force = w.get_meta("full_force")
+
+
 ## throttle -1..1 (negative brakes, then reverses), steer -1..1 (positive = left), handbrake
 func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void:
+	_over_kerbs(dt)
 	var fwd := global_basis.z
 	var v := linear_velocity.dot(fwd)
 	var spd := Vector2(linear_velocity.x, linear_velocity.z).length()

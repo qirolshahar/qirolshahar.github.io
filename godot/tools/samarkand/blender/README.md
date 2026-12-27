@@ -50,5 +50,25 @@ Scripts in `south/` replace those of the same name above; everything else is sha
 5. `mapimg.py NETDIR map.webp OLDMAP`: the picture for the small map.
 6. `build.gd -- SOUTH/game models/samarkand2/ city,signs` and `build.gd -- JOINED models/samarkand/ city,props,net,signs`.
 
+## The road to the station (v137): a third sheet, x -3360 to 40, z -3860 to -980
+
+Past the northern end of the boulevard: the crossroads with Rudakiy street, which runs below it, Rudakiy street with its tram line, the second
+underpass at Gagarin street, the station and its square. A sheet of its own again (`models/samarkand3`), but long and slanting: its light is cut
+into pieces of 240 m, laid side by side in one picture (`packw.py`), and `patches.json` says which piece lies where. Scripts in `north/` replace
+those of the same name above.
+
+1. `map_ov.py`, `map_gedtm.py`, `join3.py`, `mapw_bld.py`, `mapw_land.py` (map, heights, houses), `layout.py`, `axes.py` (middle lines of the underpasses).
+2. `chainw.sh`: `sitew.py` (underpasses, tram, station square), `under.py` (tunnels, ramps, bridges, with `own.py`), `city.py`, `fixw.py`, `zebfix.py`,
+   `skirt.py`, `walluv.py`, `signs.py`; and `stationw.py` (the hall and its clock tower).
+3. The hills: `oldland.py`, `newland.py`, `skins.py`, then `../bend.gd -- ORIGINALS BENT` bends the mountain's land down to the street and makes the
+   coarser copies seen from afar.
+4. `bakew.sh` (ground, roofs, walls, lamps), `bake.py ... own` (tunnels and station), `light.py`, `seamn.py OLD NEW` (the town's houses throw
+   their shade over the border), `packw.py plan`, `packw.py cut NEW`.
+5. `placew.sh` (street net, trees, lamps, furniture; `mergew.py` joins them to the town's; `cutover.py GAME/bin` right after `export.py`: ground and paint past the border go, the town has its own), then `netcut.py` (nobody walks along the open cuttings),
+   `stfloor.py` (the station's floor), `ownbin.py`, `mapstrip.py map.webp`.
+   `lanefix.py NET.json LANE.log`: lanes that run too near a kerb move over (measured by the game: `HILL="x,z,x,z" godot --headless -- --hilltest`,
+   which also drives a car along that way and feels for holes in the underpasses).
+6. `build.gd -- NORTH/game models/samarkand3/ city,signs,own` and `build.gd -- JOINED models/samarkand/ props,net`.
+
 Paths inside the scripts are those of the machine they were written on. Textures come from Poly Haven, the scans from
 Sketchfab (see `assets/ASSET-CREDITS.md`).

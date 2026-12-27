@@ -387,18 +387,19 @@ func _apply() -> void:
 
 func _put(pos: Vector3, f: Vector3) -> void:
 	_fwd = f
+	var by := -INF if net.edges[edge].low else INF           # (which of two streets, one above the other)
 	if asleep:
 		_nap += 1
 		if _nap % 4 != 0:
-			where = Vector3(pos.x, City.hy(pos.x, pos.z), pos.z)
+			where = Vector3(pos.x, City.hy(pos.x, pos.z, by), pos.z)
 			return
 	# follow the street's rise and fall: pitch from the ground ahead and behind, roll from either side
 	var sd := Vector3(-f.z, 0.0, f.x)
 	var hl := length * 0.4
-	var yf := City.hy(pos.x + f.x * hl, pos.z + f.z * hl)
-	var yb := City.hy(pos.x - f.x * hl, pos.z - f.z * hl)
-	var yl := City.hy(pos.x + sd.x * 0.8, pos.z + sd.z * 0.8)
-	var yr := City.hy(pos.x - sd.x * 0.8, pos.z - sd.z * 0.8)
+	var yf := City.hy(pos.x + f.x * hl, pos.z + f.z * hl, by)
+	var yb := City.hy(pos.x - f.x * hl, pos.z - f.z * hl, by)
+	var yl := City.hy(pos.x + sd.x * 0.8, pos.z + sd.z * 0.8, by)
+	var yr := City.hy(pos.x - sd.x * 0.8, pos.z - sd.z * 0.8, by)
 	var ahead := (f * (2.0 * hl) + Vector3(0, yf - yb, 0)).normalized()
 	var up := (sd * 1.6 + Vector3(0, yl - yr, 0)).normalized().cross(ahead).normalized()
 	if up.y < 0.0:

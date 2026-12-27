@@ -118,7 +118,7 @@ func _build_lamps() -> void:
 				gy = y
 		# Within the city, slope the light patch with the street instead of
 		# leaving a horizontal rectangle half under the terrain.
-		var slope := City.ground_basis(h.x,h.z) if City.inside(h.x, h.z) else Basis.IDENTITY
+		var slope := City.ground_basis(h.x, h.z, h.y) if City.inside(h.x, h.z) else Basis.IDENTITY
 		pools.set_instance_transform(i, Transform3D(slope * Basis.from_scale(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
 		var tint:=lamp_tint(h)
 		pools.set_instance_color(i, tint * 0.0)          # (the lamps' light on the ground is worked out beforehand)
@@ -154,8 +154,8 @@ static func shop_pool(sx: Transform3D) -> Transform3D:
 	var out := sx.basis.z.normalized()
 	var right := sx.basis.x.normalized()
 	var c := sx.origin + out * 0.8
-	c.y = City.walk_y(c.x,c.z) + 0.05
-	return Transform3D(City.ground_basis(c.x,c.z) * Basis(right * 5.5, Vector3.UP, out * 5.5), c)
+	c.y = City.walk_y(c.x, c.z, c.y + 1.0) + 0.05
+	return Transform3D(City.ground_basis(c.x, c.z, c.y + 1.0) * Basis(right * 5.5, Vector3.UP, out * 5.5), c)
 
 
 func set_night(k: float) -> void:

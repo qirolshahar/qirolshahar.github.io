@@ -141,7 +141,7 @@ var climb: Way                                  ## from the end of Daxbet street
 var join := 0.0                                 ## where on the loop it comes out
 var here: Spot                                  ## the player's place, while they are up here
 var _parts: Array = []                          ## [mesh, the stretches it can be seen from]
-var _cell := -2
+var _cell := -9
 var _posts := PackedFloat32Array()
 var _post_mm: Array = []
 var _post_down := {}
@@ -162,12 +162,12 @@ var best_slide := 0.0
 
 # ---------------------------------------------------------------- building
 static func beyond_city(p: Vector3) -> bool:
-	return _here != null and p.z < City.Z0 and p.x > -1131.0 and p.x < 1669.0
+	return _here != null and p.z < City.Z0 and p.x > -1131.0 and p.x < 1669.0 and not City.north(p.x, p.z)
 
 
 ## how high the ground is under a point north of the city (for people walking and things standing there)
 static func ground(x: float, z: float) -> float:
-	if _here == null or not is_instance_valid(_here) or not _here.is_inside_tree():
+	if _here == null or not is_instance_valid(_here) or not _here.is_inside_tree() or City.north(x, z):
 		return City.hy(x, z)
 	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 150.0, z), Vector3(x, -120.0, z), GROUND_LAYER)
 	var hit := _here.get_world_3d().direct_space_state.intersect_ray(q)
@@ -400,7 +400,7 @@ func _see(c: int) -> void:
 	for p in _parts:
 		var in_: PackedInt32Array = p[1]
 		# (at the last crossing before the gate the first stretch's stones and scrub are there already)
-		(p[0] as Node3D).visible = in_.has(c) or c < 0 and (in_.has(CITY) or in_.has(NL))
+		(p[0] as Node3D).visible = in_.has(c) or c < 0 and (in_.has(CITY) or in_.has(NL)) or c < -1 and (in_.has(9) or in_.has(11) or in_.has(13))
 
 
 # ---------------------------------------------------------------- every tick
@@ -425,7 +425,7 @@ func physics(dt: float) -> void:
 	if c:
 		c.drift_k = 1.0 if up else 0.0
 	if not up:
-		_see(-1 if p.z < City.Z0 + 330.0 else CITY)
+		_see(-2 if p.z < City.Z0 - 1.0 and p.x < 40.0 else -1 if p.z < City.Z0 + 330.0 else CITY)
 		return
 	here = place(p, here)
 	_see(here.way.cell(here.s))

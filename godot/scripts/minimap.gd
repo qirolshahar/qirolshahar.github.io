@@ -16,6 +16,7 @@ var main: Node
 var metres_per_px := 1.6
 var _inner: Control
 var _land: Node2D               ## roads, blocks, water: drawn once in metres
+var _strip: Texture2D
 var _map: Texture2D             ## (held on to: the drawing alone does not keep it)
 var _marks: Control             ## pins, icons, the police, the player
 
@@ -102,6 +103,9 @@ func _draw_land() -> void:
 	_map = load(City.DIR + "map.webp")
 	_land.draw_texture_rect(_map, Rect2(City.X0, City.Z0, City.X1 - City.X0, City.Z1 - City.Z0), false)
 	_draw_hills()
+	# the way to the railway station, a strip through the hills
+	_strip = load(City.NORTH + "map.webp")
+	_land.draw_texture_rect(_strip, Rect2(City.NORTH_X, City.NORTH_Z, _strip.get_width() * 2.0, _strip.get_height() * 2.0), false)
 	for k in main.city.gates:
 		var g: Transform3D = main.city.gates[k]
 		var a := g * Vector3(0, 0, 40.0)
@@ -123,7 +127,7 @@ func _draw_hills() -> void:
 	var m: MountainRoad = main.hills
 	if m == null:
 		return
-	_land.draw_rect(Rect2(City.X0 - 900.0, City.Z0 - 2200.0, City.X1 - City.X0 + 1800.0, 2200.0), Color(0.24, 0.20, 0.155))
+	_land.draw_rect(Rect2(City.NORTH_X - 900.0, City.NORTH_Z - 900.0, City.X1 + 900.0 - City.NORTH_X + 900.0, City.Z0 - City.NORTH_Z + 900.0), Color(0.24, 0.20, 0.155))
 	for w: MountainRoad.Way in [m.climb, m.loop]:
 		var pts := PackedVector2Array()
 		for i in range(0, w.line.size(), 4):

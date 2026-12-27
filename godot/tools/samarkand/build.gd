@@ -83,6 +83,8 @@ func _init() -> void:
 		_mons(src)
 	if "net" in what:
 		_net(src)
+	if "own" in what:
+		_own(src)
 	quit()
 
 
@@ -226,6 +228,24 @@ func _mons(src: String) -> void:
 	print("MONUMENTS ", ResourceSaver.save(out, _out + "mon.res", ResourceSaver.FLAG_COMPRESS), " ", out.meshes.size())
 
 
+## the underpasses and the station: every face with a strip of its own in a picture of light
+func _own(src: String) -> void:
+	var d: Array = JSON.parse_string(FileAccess.get_file_as_string(src + "/bin/own.json"))
+	_f = FileAccess.open(src + "/bin/own.bin", FileAccess.READ)
+	var out := SamData.new()
+	out.more = {"at": []}
+	for r: Dictionary in d:
+		out.meshes.append(_mesh(r))
+		out.origins.append(Vector3(r.o[0], r.o[1], r.o[2]))
+		out.kinds.append(r.name)
+		out.faces.append(_v3(r.solid))
+		var l := PackedVector3Array()
+		for q: Array in r.lamps:
+			l.append(Vector3(q[0], q[1], q[2]))
+		out.more.at.append({"lamps": l, "plinth": r.get("plinth", {})})
+	print("OWN ", ResourceSaver.save(out, _out + "own.res", ResourceSaver.FLAG_COMPRESS), " ", out.meshes.size())
+
+
 ## streets, crossings, pavements, heights
 func _net(src: String) -> void:
 	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src + "/bin/net.json"))
@@ -243,6 +263,11 @@ func _net(src: String) -> void:
 	d["h"] = f.get_buffer(int(d.land.nx * d.land.nz) * 4).to_float32_array()
 	d["kind"] = f.get_buffer(w * h)
 	d["up"] = f.get_buffer(w * h)
+	if d.has("north"):                            # the strip along the station road: its own heights and kinds of ground
+		var q: Dictionary = d.north
+		q["h"] = f.get_buffer(int(q.nx * q.nz) * 4).to_float32_array()
+		q["kind"] = f.get_buffer(int(q.w * q.d))
+		q["up"] = f.get_buffer(int(q.w * q.d))
 	out.more = d
 	var t := FileAccess.get_file_as_bytes(src + "/bin/trees.bin")
 	d["trees"] = t.to_float32_array()

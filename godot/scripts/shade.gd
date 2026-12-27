@@ -54,12 +54,12 @@ static func _under(xf: Transform3D) -> Transform3D:
 	var p := xf.origin
 	var up := Vector3.UP
 	if City.inside(p.x, p.z):
-		var s := City.slope_at(p.x, p.z)
+		var s := City.slope_at(p.x, p.z, p.y + 0.8)
 		up = Vector3(-s.x, 1.0, -s.y).normalized()
 	elif p.z < City.Z0:
 		up = xf.basis.y.normalized() if xf.basis.y.y > 0.7 else Vector3.UP
 	var f := xf.basis.z.slide(up).normalized()
-	return Transform3D(Basis(up.cross(f), up, f), Vector3(p.x, City.walk_y(p.x, p.z), p.z))
+	return Transform3D(Basis(up.cross(f), up, f), Vector3(p.x, City.walk_y(p.x, p.z, p.y + 0.8), p.z))
 
 
 func step() -> void:

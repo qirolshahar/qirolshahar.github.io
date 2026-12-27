@@ -39,7 +39,7 @@ func _begin_drag() -> void:
 	var door := car.door_point()
 	_drag_from = car.global_transform * Vector3(car.half_width * 0.28, 0.0, car.length * 0.04)
 	_drag_from.y = door.y
-	_drag_to = Vector3(door.x, City.walk_y(door.x, door.z), door.z) + out * 0.9
+	_drag_to = Vector3(door.x, City.walk_y(door.x, door.z, door.y), door.z) + out * 0.9
 	_drag_from.y = _drag_to.y
 	_drag_yaw = atan2(out.x, out.z)        # facing out of the car, towards the player pulling
 	position = _drag_from
@@ -62,7 +62,7 @@ func thrown_out() -> void:
 	out.y = 0.0
 	out = out.normalized()
 	visible = true
-	position = Vector3(door.x, City.walk_y(door.x, door.z), door.z) + out * 0.5
+	position = Vector3(door.x, City.walk_y(door.x, door.z, door.y), door.z) + out * 0.5
 	reset_physics_interpolation()
 	state = "knocked"
 	_knock_t = 0.0
@@ -137,7 +137,7 @@ func step(dt: float) -> bool:
 			else:
 				vel = to / maxf(d, 0.001) * RUN
 				position += vel * dt
-				position.y = City.walk_y(position.x, position.z)
+				position.y = City.walk_y(position.x, position.z, position.y + 0.5)
 				# lost the car: it drives away faster than they can run
 				_lost = _lost + dt if (d > 14.0 and sp > 7.0) or d > GIVE_UP_DIST else maxf(_lost - dt, 0.0)
 				if _lost > 3.0:
@@ -171,7 +171,7 @@ func step(dt: float) -> bool:
 		"walk_off":
 			vel = _away * speed
 			position += vel * dt
-			position.y = City.walk_y(position.x, position.z)
+			position.y = City.walk_y(position.x, position.z, position.y + 0.5)
 			if _t > 25.0 or (_t > 8.0 and position.distance_to(main.cam.global_position) > 70.0):
 				return false
 	if vel.length() > 0.2:

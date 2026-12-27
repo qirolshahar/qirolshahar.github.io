@@ -6,6 +6,10 @@ extends Node3D
 
 const DIR := "res://models/samarkand/"
 const SOUTH := "res://models/samarkand2/"      ## the quarter south of SEAM: its own shapes and its own worked-out light
+const NORTH := "res://models/samarkand3/"      ## the way to the railway station: a strip along Boʻstonsaroy and Rudakiy streets
+const PATCH := 240.0                           ## its picture of light is laid out in pieces of this size
+const NORTH_X := -3360.0
+const NORTH_Z := -3860.0
 const SIDEWALK_H := 0.12
 const ROAD_Y := 0.0
 const X0 := -1200.0
@@ -43,6 +47,88 @@ static var _nx := 0.0
 static var _nz := 0.0
 static var _nn := 0
 static var _nm := 0
+static var _rh := PackedFloat32Array()   ## the station road's own land, every 20 m, and what lies where on it (255: beyond its edge)
+static var _rhx := 0.0
+static var _rhz := 0.0
+static var _rhn := 0
+static var _rhm := 0
+static var _rk := PackedByteArray()
+static var _ru := PackedByteArray()
+static var _rx := 0.0
+static var _rz := 0.0
+static var _rw := 0
+static var _rd := 0
+static var _rsun := PackedByteArray()
+static var unders: Array[Under] = []     ## the streets that run below another one
+static var ring := PackedVector2Array()  ## the strip's edge
+
+
+## A street that dips under a crossroads: its floor, metre by metre along its middle line, and which part of it is roofed
+class Under:
+	var pts := PackedVector2Array()
+	var cum := PackedFloat32Array()
+	var y := PackedFloat32Array()
+	var half := PackedFloat32Array()
+	var deck := Vector2.ZERO             ## from .. to, metres along: under the bridge
+	var open := Vector2.ZERO             ## from .. to: below the street's level at all
+	var box := Rect2()
+	const ROOM := 3.9                    ## who is less than this above the lower street's floor is on it, not on the bridge
+	var _way := Vector2.ZERO
+
+	func _init(d: Dictionary) -> void:
+		var p := PackedFloat32Array(d.p)
+		for i in range(0, p.size(), 2):
+			pts.append(Vector2(p[i], p[i + 1]))
+		cum = PackedFloat32Array(d.s)
+		y = PackedFloat32Array(d.y)
+		half = PackedFloat32Array(d.hw)
+		deck = Vector2(d.deck[0], d.deck[1])
+		open = Vector2(d.open[0], d.open[1])
+		_way = (pts[-1] - pts[0]) / pts[0].distance_squared_to(pts[-1])
+		box = Rect2(pts[0], Vector2.ZERO)
+		for i in pts.size():
+			if cum[i] >= open.x and cum[i] <= open.y:
+				box = box.expand(pts[i])
+		box = box.grow(14.0)
+
+	## x: metres along, y: metres to the left; far outside: INF
+	func along(p: Vector2) -> Vector2:
+		var i := clampi(int((p - pts[0]).dot(_way) * (pts.size() - 1)), 1, pts.size() - 2)
+		for k in 8:
+			var a := p.distance_squared_to(pts[i])
+			if i > 1 and p.distance_squared_to(pts[i - 1]) < a:
+				i -= 1
+			elif i < pts.size() - 2 and p.distance_squared_to(pts[i + 1]) < a:
+				i += 1
+			else:
+				break
+		var t := (pts[i + 1] - pts[i - 1]).normalized()
+		var v := p - pts[i]
+		return Vector2(cum[i] + v.dot(t), v.dot(Vector2(-t.y, t.x)))
+
+	func at(a: PackedFloat32Array, s: float) -> float:
+		var k := clampf(s / cum[-1] * (cum.size() - 1), 0.0, cum.size() - 1.001)
+		return lerpf(a[int(k)], a[int(k) + 1], k - int(k))
+
+	## the floor at a point for somebody at the height `near`; INF: the ordinary street
+	func floor_at(p: Vector2, near: float) -> float:
+		if not box.has_point(p):
+			return INF
+		var a := along(p)
+		if a.x < open.x or a.x > open.y or absf(a.y) > at(half, a.x) + 0.45 or (a.x > deck.x and a.x < deck.y and near > at(y, a.x) + ROOM):
+			return INF
+		return at(y, a.x)
+
+	func roofed(p: Vector2, near: float) -> bool:
+		return near < _ceiling(p)
+
+	## under the bridge: how high the lower street's people reach at most; elsewhere -INF
+	func _ceiling(p: Vector2) -> float:
+		if not box.has_point(p):
+			return -INF
+		var a := along(p)
+		return at(y, a.x) + ROOM if a.x > deck.x and a.x < deck.y and absf(a.y) < at(half, a.x) + 0.45 else -INF
+
 
 var light := false
 var net: RoadNet
@@ -94,12 +180,85 @@ static func _load_land(d: Dictionary) -> void:
 	_floors = d.get("floors", [])
 	_w = int(X1 - X0)
 	_d = int(Z1 - Z0)
+	var n: Dictionary = d.get("north", {})
+	unders.clear()
+	ring.clear()
+	_rw = 0
+	if n.is_empty():
+		return
+	_rh = n.h
+	_rhx = n.x0
+	_rhz = n.z0
+	_rhn = int(n.nx)
+	_rhm = int(n.nz)
+	_rk = n.kind
+	_ru = n.up
+	_rx = n.kx
+	_rz = n.kz
+	_rw = int(n.w)
+	_rd = int(n.d)
+	for u: Dictionary in n.unders:
+		unders.append(Under.new(u))
+	for i in range(0, n.ring.size(), 2):
+		ring.append(Vector2(n.ring[i], n.ring[i + 1]))
 
 
-## the street level at a point
-static func hy(x: float, z: float) -> float:
+## is this on the strip along the station road?
+static func north(x: float, z: float) -> bool:
+	if z >= Z0 or _rw == 0:
+		return false
+	var i := int(x - _rx)
+	var j := int(z - _rz)
+	return x >= _rx and z >= _rz and i < _rw and j < _rd and _rk[j * _rw + i] != 255
+
+
+## under a bridge, on the lower street?
+static func roofed(p: Vector3) -> bool:
+	if p.z >= Z0:
+		return false
+	for u in unders:
+		if u.roofed(Vector2(p.x, p.z), p.y):
+			return true
+	return false
+
+
+## on a bridge, with another street below?
+static func over(p: Vector3) -> bool:
+	if p.z >= Z0:
+		return false
+	for u in unders:
+		var c := u._ceiling(Vector2(p.x, p.z))
+		if c > -INF and p.y >= c:
+			return true
+	return false
+
+
+static func _tri(h: PackedFloat32Array, n: int, m: int, u: float, v: float) -> float:
+	u = clampf(u, 0.0, n - 1.001)
+	v = clampf(v, 0.0, m - 1.001)
+	var i := int(u)
+	var j := int(v)
+	u -= i
+	v -= j
+	var k := j * n + i
+	if u + v < 1.0:
+		var a := h[k]
+		return a + (h[k + 1] - a) * u + (h[k + n] - a) * v
+	var b := h[k + n + 1]
+	return b + (h[k + n] - b) * (1.0 - u) + (h[k + 1] - b) * (1.0 - v)
+
+
+## the street level at a point; near: the height of whoever asks (two streets lie one above the other in places, without it
+## the upper one is meant)
+static func hy(x: float, z: float, near := INF) -> float:
 	if _hn == 0:
 		return 0.0
+	if z < Z0 and north(x, z):
+		for u in unders:
+			var y := u.floor_at(Vector2(x, z), near)
+			if y < INF:
+				return y
+		return _tri(_rh, _rhn, _rhm, (x - _rhx) / 20.0, (z - _rhz) / 20.0)
 	if z < Z0 and _nn > 0:
 		var a := (x - _nx) / 10.0
 		var b := (z - _nz) / 10.0
@@ -108,38 +267,37 @@ static func hy(x: float, z: float) -> float:
 			a -= int(a)
 			b -= int(b)
 			return lerpf(lerpf(_nh[n], _nh[n + 1], a), lerpf(_nh[n + _nn], _nh[n + _nn + 1], a), b)
-	var u := clampf((x - _hx) / _hs, 0.0, _hn - 1.001)
-	var v := clampf((z - _hz) / _hs, 0.0, _hm - 1.001)
-	var i := int(u)
-	var j := int(v)
-	u -= i
-	v -= j
-	var k := j * _hn + i
-	if u + v < 1.0:
-		var a := _h[k]
-		return a + (_h[k + 1] - a) * u + (_h[k + _hn] - a) * v
-	var b := _h[k + _hn + 1]
-	return b + (_h[k + _hn] - b) * (1.0 - u) + (_h[k + 1] - b) * (1.0 - v)
+	return _tri(_h, _hn, _hm, (x - _hx) / _hs, (z - _hz) / _hs)
 
 
 static func kind_at(x: float, z: float) -> int:
+	if z < Z0:
+		return _rk[int(z - _rz) * _rw + int(x - _rx)] if north(x, z) else 0
 	var i := int(x - X0)
 	var j := int(z - Z0)
 	return _kind[j * _w + i] if i >= 0 and j >= 0 and i < _w and j < _d and not _kind.is_empty() else 0
 
 
 static func inside(x: float, z: float, m := 0.0) -> bool:
-	return x > X0 + m and x < X1 - m and z > Z0 + m and z < Z1 - m
+	if x > X0 + m and x < X1 - m and z > Z0 + m and z < Z1 - m:
+		return true
+	if z > Z0 + m or _rw == 0:
+		return false
+	return _in(x, z) if m == 0.0 else _in(x - m, z) and _in(x + m, z) and _in(x, z - m) and _in(x, z + m)
+
+
+static func _in(x: float, z: float) -> bool:
+	return north(x, z) if z < Z0 else x > X0 and x < X1 and z < Z1
 
 
 ## the ground's rise per metre along x and along z at a point
-static func slope_at(x: float, z: float) -> Vector2:
-	return Vector2(hy(x + 1.0, z) - hy(x - 1.0, z), hy(x, z + 1.0) - hy(x, z - 1.0)) * 0.5
+static func slope_at(x: float, z: float, near := INF) -> Vector2:
+	return Vector2(hy(x + 1.0, z, near) - hy(x - 1.0, z, near), hy(x, z + 1.0, near) - hy(x, z - 1.0, near)) * 0.5
 
 
 ## a shear that lays anything flat onto the tilted ground at a point (its verticals stay vertical)
-static func ground_basis(x: float, z: float) -> Basis:
-	var s := slope_at(x, z)
+static func ground_basis(x: float, z: float, near := INF) -> Basis:
+	var s := slope_at(x, z, near)
 	return Basis(Vector3(1, s.x, 0), Vector3(0, 1, 0), Vector3(0, s.y, 1))
 
 
@@ -174,9 +332,28 @@ static func on_pavement(x: float, z: float) -> bool:
 
 
 ## the ground a walker stands on: pavement, lawn or street
-static func walk_y(x: float, z: float) -> float:
+static func walk_y(x: float, z: float, near := INF) -> float:
 	if z < Z0:
-		return MountainRoad.ground(x, z)
+		if not north(x, z):
+			return MountainRoad.ground(x, z)
+		var y1 := _on_floor(x, z)
+		if y1 > -900.0:
+			return y1
+		var y0 := hy(x, z, near)
+		return y0 if near < y0 - 3.0 or _below(x, z, near) else y0 + _ru[int(z - _rz) * _rw + int(x - _rx)] * 0.01
+	var y2 := _on_floor(x, z)
+	if y2 > -900.0:
+		return y2
+	var i := int(x - X0)
+	var j := int(z - Z0)
+	var u := 0.0
+	if i >= 0 and j >= 0 and i < _w and j < _d and not _up.is_empty():
+		u = _up[j * _w + i] * 0.01
+	return hy(x, z) + u
+
+
+## the paving of the old monuments and the station's steps; -999: none here
+static func _on_floor(x: float, z: float) -> float:
 	for f: Dictionary in _floors:
 		var fx := x - float(f.x0)
 		var fz := z - float(f.z0)
@@ -184,12 +361,14 @@ static func walk_y(x: float, z: float) -> float:
 			var y: float = f.h[int(fz) * int(f.w) + int(fx)]
 			if y > -900.0:
 				return y
-	var i := int(x - X0)
-	var j := int(z - Z0)
-	var u := 0.0
-	if i >= 0 and j >= 0 and i < _w and j < _d and not _up.is_empty():
-		u = _up[j * _w + i] * 0.01
-	return hy(x, z) + u
+	return -999.0
+
+
+static func _below(x: float, z: float, near: float) -> bool:
+	for u in unders:
+		if u.floor_at(Vector2(x, z), near) < INF:
+			return true
+	return false
 
 
 static func _chunk(pos: Vector3) -> Vector2i:
@@ -234,9 +413,12 @@ func build() -> void:
 	_tick("materials")
 	_build_city(DIR, mats)
 	_build_city(SOUTH, south)
+	_build_city(NORTH, {})
 	_tick("city")
 	_build_solid(DIR)
 	_build_solid(SOUTH)
+	_build_solid(NORTH)
+	_build_own()
 	_tick("solid")
 	_build_trees(nd)
 	_tick("trees")
@@ -245,6 +427,7 @@ func build() -> void:
 	_build_monuments(nd)
 	_build_signs(DIR)
 	_build_signs(SOUTH)
+	_build_signs(NORTH)
 	_tick("monuments")
 	_places(nd)
 	_tick("places")
@@ -266,15 +449,72 @@ func _make_materials() -> void:
 	mats = _sheet(DIR, Vector4(X0, Z0, X1 - X0, SEAM_WAS - Z0))
 	south = _sheet(SOUTH, Vector4(X0, SEAM, X1 - X0, Z1 - SEAM))
 	_grounds = [mats.ground, mats.paint, south.ground, south.paint]
+	_make_patches()
 	mats.jet = _mat("jet", {"noise": _tex("noise")})
 	# cars at the kerb and the shade under everything that moves lie on both sheets
 	var both := {"sun_map": _tex("l_sun"), "amb_map": _tex("l_amb"), "sun_south": _tex("l_sun", SOUTH), "amb_south": _tex("l_amb", SOUTH),
-		"area": Vector4(X0, Z0, X1 - X0, SEAM_WAS - Z0), "area_south": Vector4(X0, SEAM, X1 - X0, Z1 - SEAM)}
+		"area": Vector4(X0, Z0, X1 - X0, SEAM_WAS - Z0), "area_south": Vector4(X0, SEAM, X1 - X0, Z1 - SEAM),
+		"sun_north": _tex("l_sun", NORTH), "amb_north": _tex("l_amb", NORTH), "patches": _patch_table(), "area_north": Vector4(NORTH_X, NORTH_Z, _pn.x, _pn.y)}
+	var line := []
+	var wide := []
+	for u in unders:
+		var a := u.pts[u.pts.size() - 1]
+		var b := a
+		for i in u.pts.size():
+			if u.cum[i] >= u.deck.x and a == b:
+				a = u.pts[i]
+			if u.cum[i] <= u.deck.y:
+				b = u.pts[i]
+			else:
+				break
+		line.append(Vector4(a.x, a.y, b.x, b.y))
+		wide.append(Vector4(u.half[0] + 0.5, u.at(u.y, (u.deck.x + u.deck.y) * 0.5) + Under.ROOM, 0, 0))
+	both.deck_line = line
+	both.deck_size = wide
 	mats.shade = _mat("shade", both)
 	mats.shade.render_priority = 1
 	mats.kerb = _mat("kerb", both)
 	if FileAccess.file_exists(DIR + "sun.dat"):
 		_sun = FileAccess.get_file_as_bytes(DIR + "sun.dat").decompress(int((X1 - X0) * (Z1 - Z0) / 4.0), FileAccess.COMPRESSION_DEFLATE)
+	if _rw > 0 and FileAccess.file_exists(NORTH + "sun.dat"):
+		_rsun = FileAccess.get_file_as_bytes(NORTH + "sun.dat").decompress((_rw / 2) * (_rd / 2), FileAccess.COMPRESSION_DEFLATE)
+
+
+## The station road is a narrow strip across a large piece of map: its pictures of light are cut into pieces of 240 m, each
+## no larger than the strip is there, laid side by side. Every piece has materials of its own.
+var _patches := {}                       ## piece -> its materials
+var _pn := Vector2i(15, 12)
+var _patch_area := {}
+
+func _make_patches() -> void:
+	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(NORTH + "patches.json"))
+	for q: Dictionary in j.pieces:
+		var k := Vector2i(int(q.i), int(q.j))
+		_patch_area[k] = Vector4(q.x, q.z, j.size[0], j.size[1])
+		_pn = Vector2i(maxi(_pn.x, k.x + 1), maxi(_pn.y, k.y + 1))
+		_patches[k] = _sheet(NORTH, _patch_area[k])
+		_grounds.append_array([_patches[k].ground, _patches[k].paint])
+
+
+func _patch_table() -> ImageTexture:
+	var im := Image.create(_pn.x, _pn.y, false, Image.FORMAT_RGBAF)
+	for k: Vector2i in _patch_area:
+		var a: Vector4 = _patch_area[k]
+		im.set_pixelv(k, Color(a.x, a.y, a.z, a.w))
+	return ImageTexture.create_from_image(im)
+
+
+## the materials of the piece at a place (of the nearest one, at the strip's edge)
+func _patch_at(x: float, z: float) -> Dictionary:
+	var k := Vector2i(floori((x - NORTH_X) / PATCH), floori((z - NORTH_Z) / PATCH))
+	if not _patches.has(k):
+		var best := 1e9
+		for q: Vector2i in _patches:
+			var d := Vector2(q).distance_squared_to(Vector2(k))
+			if d < best:
+				best = d
+				k = q
+	return _patches[k]
 
 
 ## the materials of one sheet; area: which piece of the map its pictures of light cover
@@ -299,8 +539,8 @@ func _sheet(dir: String, area: Vector4) -> Dictionary:
 
 
 ## the materials for what stands at z
-func _sheet_at(z: float) -> Dictionary:
-	return south if z > SEAM else mats
+func _sheet_at(x: float, z: float) -> Dictionary:
+	return south if z > SEAM else mats if z > Z0 else _patch_at(x, z)
 
 
 func _mesh(parent: Node3D, m: Mesh, at: Vector3, mat: Material) -> MeshInstance3D:
@@ -344,10 +584,12 @@ func _cell(d: Dictionary, x: float, z: float, size: float) -> Dictionary:
 func _build_city(dir: String, on: Dictionary) -> void:
 	var r := _res("city", dir)
 	var root := Node3D.new()
-	root.name = "Streets" if dir == DIR else "StreetsSouth"
+	root.name = "Streets" if dir == DIR else "StreetsSouth" if dir == SOUTH else "StreetsNorth"
 	add_child(root)
 	for i in r.meshes.size():
 		var k := r.kinds[i]
+		if dir == NORTH:
+			on = _patch_at(r.origins[i].x, r.origins[i].z)
 		var mi := _mesh(root, r.meshes[i], r.origins[i], on.wall if k in ["wall", "street"] else on[k])
 		if k == "street":
 			_cell(_front_cells, r.origins[i].x, r.origins[i].z, FRONT_CELL).far.append(mi)
@@ -361,7 +603,8 @@ func _build_city(dir: String, on: Dictionary) -> void:
 			"wall_lamp": _tex("l_wallamp", dir), "ids": ids, "tile": i, "shop": 0.0 if r.fronts[i].begins_with("shop") else 0.62 if r.fronts[i] == "bb9"
 			else -1.0 if r.fronts[i] in ["glz_a", "caf_a", "mal_a", "neo_g", "arc_a"] else 2.0})
 		fronts.append(m)
-	on.fronts = fronts
+	if dir != NORTH:
+		on.fronts = fronts
 	for i in r.unit_front.size():
 		var f := r.unit_front[i]
 		var o := r.unit_origin[i]
@@ -379,7 +622,7 @@ func _build_solid(dir: String) -> void:
 	var r := _res("solid", dir)
 	for i in r.faces.size():
 		var b := StaticBody3D.new()
-		b.name = "%s%s%d" % ["" if dir == DIR else "s", r.kinds[i], i]
+		b.name = "%s%s%d" % ["" if dir == DIR else "s" if dir == SOUTH else "n", r.kinds[i], i]
 		b.position = r.origins[i]
 		var sh := ConcavePolygonShape3D.new()
 		sh.backface_collision = r.kinds[i] == "walls"
@@ -388,6 +631,31 @@ func _build_solid(dir: String) -> void:
 		cs.shape = sh
 		b.add_child(cs)
 		add_child(b)
+
+
+## the two streets that run below the crossroads, and the railway station
+func _build_own() -> void:
+	var r := _res("own", NORTH)
+	var root := Node3D.new()
+	root.name = "Unders"
+	add_child(root)
+	for i in r.meshes.size():
+		var m := _mat("own", {"tex": _tex("ground"), "size": mats.ground.get_shader_parameter("size"), "noise": _tex("noise"), "light_map": _tex("own_" + r.kinds[i], NORTH), "burns": 0.0 if r.kinds[i] == "station" else 1.0})
+		_grounds.append(m)
+		_mesh(root, r.meshes[i], r.origins[i], m)
+		var b := StaticBody3D.new()
+		b.name = "Own_" + r.kinds[i]
+		b.position = r.origins[i]
+		var sh := ConcavePolygonShape3D.new()
+		sh.backface_collision = true
+		sh.set_faces(r.faces[i])
+		var cs := CollisionShape3D.new()
+		cs.shape = sh
+		b.add_child(cs)
+		root.add_child(b)
+		if r.kinds[i] == "station":
+			for p: Vector3 in r.more.at[i].lamps:
+				lamp_heads.append(p)
 
 
 func _build_trees(nd: Dictionary) -> void:
@@ -400,14 +668,11 @@ func _build_trees(nd: Dictionary) -> void:
 	var wood := {}
 	var wood_s := {}
 	var twigs := _tex("twigs")
-	var bark := _tex("bark")
 	for k: String in TWIGS:
 		leaf[k] = _mat("leaf", {"twigs": twigs, "kind": TWIGS[k]})
 		if BARK.has(k):
-			var c: Color = BARK[k]
-			for side: Array in [[wood, DIR, mats], [wood_s, SOUTH, south]]:
-				side[0][k] = _mat("wood", {"bark": bark, "sun_map": _tex("l_sun", side[1]), "amb_map": _tex("l_amb", side[1]), "area": side[2].prop.get_shader_parameter("area"),
-					"tint": Vector3(c.r, c.g, c.b), "lime": 0.0 if k in ["pine", "jun"] else 1.35})
+			wood[k] = _wood(k, DIR, mats)
+			wood_s[k] = _wood(k, SOUTH, south)
 	mats.leaf = leaf
 	mats.wood = wood
 	south.wood = wood_s
@@ -472,7 +737,7 @@ func _build_trees(nd: Dictionary) -> void:
 			var m: Mesh = r.shapes.get("%s_%s" % [TREES[key.z], w])
 			if m == null:
 				continue
-			var mi := _many(root, m, buf, buf.size() / 20, o, leaf[kind] if w == "leaf" else (wood_s if o.z > SEAM else wood)[kind])
+			var mi := _many(root, m, buf, buf.size() / 20, o, leaf[kind] if w == "leaf" else _wood_at(o.x, o.z)[kind])
 			mi.visible = false
 			c.near.append(mi)
 	_card = ArrayMesh.new()
@@ -486,6 +751,21 @@ func _build_trees(nd: Dictionary) -> void:
 		var buf: PackedFloat32Array = far[fk]
 		var mi := _many(root, _card, buf, buf.size() / 20, Vector3(X0 + (fk.x + 0.5) * 240.0, 0, Z0 + (fk.y + 0.5) * 240.0), mats.far)
 		mi.custom_aabb = AABB(Vector3(-132, -60, -132), Vector3(264, 110, 264))
+
+
+func _wood(k: String, dir: String, on: Dictionary) -> ShaderMaterial:
+	var c: Color = BARK[k]
+	return _mat("wood", {"bark": _tex("bark"), "sun_map": _tex("l_sun", dir), "amb_map": _tex("l_amb", dir), "area": on.prop.get_shader_parameter("area"),
+		"tint": Vector3(c.r, c.g, c.b), "lime": 0.0 if k in ["pine", "jun"] else 1.35})
+
+
+func _wood_at(x: float, z: float) -> Dictionary:
+	var on := _sheet_at(x, z)
+	if not on.has("wood"):
+		on.wood = {}
+		for k: String in BARK:
+			on.wood[k] = _wood(k, NORTH, on)
+	return on.wood
 
 
 ## does a crown that reaches r metres from (x, z) get into one of the houses that can be walked into?
@@ -572,7 +852,7 @@ func _build_props(nd: Dictionary) -> void:
 				var m: Mesh = r.shapes.get("%s_%d" % [n, lod])
 				if m == null:
 					continue
-				var mi := _many(root, m, by[k], by[k].size() / 20, o, _sheet_at(o.z).prop)
+				var mi := _many(root, m, by[k], by[k].size() / 20, o, _sheet_at(o.x, o.z).prop)
 				mi.visible = false
 				if n.begins_with("fl"):
 					c.near.append(mi)
@@ -716,7 +996,7 @@ func _places(nd: Dictionary) -> void:
 		var z := Vector3(to.x, 0, to.y)
 		bus_stops.append(Transform3D(Basis(Vector3.UP.cross(z), Vector3.UP, z), Vector3(q[0], q[1], q[2])))
 	landmarks = [["Amir Temur haykali", Vector3(-94, 0, 281)], ["Registon", Vector3(839, 0, -253)], ["Go‘ri Amir", Vector3(263, 0, 485)],
-		["Bibixonim", Vector3(1152, 0, -851)], ["Ruhobod", Vector3(188, 0, 239)], ["Oqsaroy", Vector3(342, 0, 559)]]
+		["Bibixonim", Vector3(1152, 0, -851)], ["Ruhobod", Vector3(188, 0, 239)], ["Oqsaroy", Vector3(342, 0, 559)], ["Temir yo‘l vokzali", Vector3(-3166, 0, -3560)]]
 	# the player begins by the statue, on the pavement of the square, looking at it
 	spawn_point = Vector3(-116.0, 0, 252.0)
 	var best := 1e9
@@ -775,9 +1055,9 @@ func _build_rim(nd: Dictionary) -> void:
 		var o: Vector2 = e[0]
 		var way: Vector2 = e[1]
 		var kind := ""
-		if String(e[3]).begins_with("Daxbet") and o.y < Z0 + 5.0:
+		if String(e[3]).begins_with("Daxbet") and o.y < Z0 + 5.0 and o.x > 300.0:
 			kind = "mountain"
-		elif String(e[3]).begins_with("Firdavsiy") and o.x < X0 + 5.0:
+		elif String(e[3]).begins_with("Firdavsiy") and o.x < X0 + 5.0 and o.y > Z0:
 			kind = "crash"
 		var at := o + way * (CRASH_OUT if kind == "crash" else -0.5 if kind == "mountain" else -2.5)
 		var xf := Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), Vector3(at.x, hy(at.x, at.y), at.y))
@@ -788,6 +1068,16 @@ func _build_rim(nd: Dictionary) -> void:
 		else:
 			_barrier(root, xf, float(e[2]))
 		stands.append([o, float(e[2]) * 0.5 + (2.6 if kind == "" else 3.2), kind])
+	if not ring.is_empty():
+		# the way to the station leaves the town here: no wall across it
+		var a := INF
+		var b := -INF
+		for p in ring:
+			if p.y > Z0 - 1.5:
+				a = minf(a, p.x)
+				b = maxf(b, p.x)
+		_fence(root, stands)
+		stands.append([Vector2((a + b) * 0.5, Z0), (b - a) * 0.5, "strip"])
 	_wall(root, stands)
 	_country(root, nd)
 
@@ -976,6 +1266,83 @@ func _wall(root: Node3D, stands: Array) -> void:
 			at = c[1]
 
 
+## the same wall along both sides of the station road
+func _fence(root: Node3D, stands: Array) -> void:
+	var body := StaticBody3D.new()
+	root.add_child(body)
+	var turn := 0.0
+	for i in ring.size():
+		turn += ring[i].cross(ring[(i + 1) % ring.size()])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mid := Vector2.ZERO
+	var run := 0.0
+	for i in ring.size():
+		var a := ring[i]
+		var b := ring[(i + 1) % ring.size()]
+		var long := a.distance_to(b)
+		if long < 0.05 or a.y > Z0 - 1.5 and b.y > Z0 - 1.5:
+			continue
+		var way := (b - a) / long
+		var into := Vector2(-way.y, way.x) * signf(turn)
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(long + 0.6, 80.0, 1.0)
+		var cs := CollisionShape3D.new()
+		cs.shape = sh
+		var m := (a + b) * 0.5 - into * 0.1
+		cs.transform = Transform3D(Basis(Vector3.UP, -atan2(way.y, way.x)), Vector3(m.x, hy(m.x + into.x, m.y + into.y) + 30.0, m.y))
+		body.add_child(cs)
+		# (nothing to be seen where a street is closed by its own barrier)
+		var free: Array = [[-0.2, long + 0.2]]
+		for s: Array in stands:
+			var t: float = (s[0] - a).dot(way)
+			if absf((s[0] - a).dot(into)) > 6.0 or t < -s[1] or t > long + s[1]:
+				continue
+			var left: Array = []
+			for f: Array in free:
+				if t - s[1] > f[0]:
+					left.append([f[0], minf(f[1], t - s[1])])
+				if t + s[1] < f[1]:
+					left.append([maxf(f[0], t + s[1]), f[1]])
+			free = left
+		for f: Array in free:
+			var n := ceili((f[1] - f[0]) / 8.0)
+			for k in n:
+				_wall_piece(st, a + way * lerpf(f[0], f[1], float(k) / n), a + way * lerpf(f[0], f[1], float(k + 1) / n), into)
+		if run == 0.0:
+			mid = a
+		run += long
+		if run > 220.0 or i == ring.size() - 1:
+			_mesh(root, st.commit(), Vector3.ZERO, mats.rim).visibility_range_end = 700.0
+			st = SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			run = 0.0
+	if run > 0.0:
+		_mesh(root, st.commit(), Vector3.ZERO, mats.rim).visibility_range_end = 700.0
+
+
+func _wall_piece(st: SurfaceTool, a: Vector2, b: Vector2, into: Vector2) -> void:
+	var p0 := a + into * 0.4
+	var p1 := b + into * 0.4
+	var q0 := Vector3(p0.x, hy(p0.x, p0.y) - 0.5, p0.y)
+	var q1 := Vector3(p1.x, hy(p1.x, p1.y) - 0.5, p1.y)
+	var o := Vector3(into.x, 0, into.y)
+	var up := Vector3(0, 2.8, 0)
+	var front := (q1 - q0).cross(up).dot(o) > 0.0
+	st.set_color(Color(0.50, 0.42, 0.32))
+	for z: float in [1.0, -1.0]:
+		var d := o * 0.13 * z
+		var quad := [q0 + d, q1 + d, q1 + d + up, q0 + d + up]
+		for k: int in ([0, 1, 2, 0, 2, 3] if front != (z > 0.0) else [0, 2, 1, 0, 3, 2]):
+			st.set_normal(o * z)
+			st.add_vertex(quad[k])
+	st.set_color(Color(0.34, 0.31, 0.27))
+	var top := [q0 + up + o * 0.2, q1 + up + o * 0.2, q1 + up - o * 0.2, q0 + up - o * 0.2]
+	for k: int in ([0, 1, 2, 0, 2, 3] if not front else [0, 2, 1, 0, 3, 2]):
+		st.set_normal(Vector3.UP)
+		st.add_vertex(top[k])
+
+
 ## land, houses and trees outside, out to where the air hides them
 func _country(root: Node3D, nd: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -1053,7 +1420,15 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 			if absf(l.x) < 58.0 and l.z < 34.0 and l.z > -90.0:
 				return true
 		return false
-	for n in 2600:
+	var along := 0.0
+	var cum := PackedFloat32Array([0.0])
+	for i in ring.size():
+		along += ring[i].distance_to(ring[(i + 1) % ring.size()])
+		cum.append(along)
+	var turn := 0.0
+	for i in ring.size():
+		turn += ring[i].cross(ring[(i + 1) % ring.size()])
+	for n in 2600 + (3400 if along > 0.0 else 0):
 		var d := 14.0 + pow(rng.randf(), 1.6) * (RIM - 80.0)
 		var p := rng.randf() * (2.0 * (X1 - X0 + Z1 - Z0) + 8.0 * d)
 		var x := 0.0
@@ -1064,7 +1439,20 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 		elif p < 2.0 * w: x = X0 - d + p - w; z = Z1 + d
 		elif p < 2.0 * w + h: x = X0 - d; z = Z0 - d + p - 2.0 * w
 		else: x = X1 + d; z = Z0 - d + minf(p - 2.0 * w - h, h)
+		if n >= 2600:
+			# on both sides of the station road
+			d = 9.0 + pow(rng.randf(), 1.5) * 420.0
+			var s := rng.randf() * along
+			var i := clampi(cum.bsearch(s) - 1, 0, ring.size() - 1)
+			var way := (ring[(i + 1) % ring.size()] - ring[i]).normalized()
+			var q := ring[i] + way * (s - cum[i]) + Vector2(way.y, -way.x) * signf(turn) * d
+			x = q.x
+			z = q.y
+			if z > Z0 - 12.0 or x > 14.0:
+				continue
 		if keep_off.call(x, z):
+			continue
+		if z < Z0 and (north(x, z) or north(x - 8.0, z) or north(x + 8.0, z) or north(x, z - 8.0) or north(x, z + 8.0)):
 			continue
 		if z < Z0 and (slope_at(x, z).length() > 0.30 or _by_hill_road(x, z) < 75.0):
 			continue
@@ -1114,31 +1502,39 @@ func set_landscape_quality(level: int) -> void:
 	_at = Vector2(1e9, 1e9)
 
 
+var _below_deck := false
+
 func _process(dt: float) -> void:
 	_t -= dt
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or not is_visible_in_tree():
 		return
 	var p := Vector2(cam.global_position.x, cam.global_position.z)
-	if p.distance_squared_to(_at) > 9.0:
+	var below := roofed(cam.global_position)
+	if p.distance_squared_to(_at) > 9.0 or below != _below_deck:
+		_below_deck = below
 		show_from(p)
 
 
 ## which cells show their real shapes and which their pictures, seen from a point
 func show_from(p: Vector2) -> void:
 	_at = p
+	# (under a bridge nothing of what stands close by up there can be seen)
+	var near_f := 0.0 if _below_deck else near_fronts
+	var near_t := 0.0 if _below_deck else near_trees
+	var near_p := 0.0 if _below_deck else near_props
 	for k in _front_cells:
 		var c: Dictionary = _front_cells[k]
 		var d := p.distance_to(c.c)
-		_set_cell(c, 0 if d < near_fronts else 1 if d < mid_fronts else 2)
+		_set_cell(c, 0 if d < near_f else 1 if d < mid_fronts else 2)
 	for k in _tree_cells:
 		var c: Dictionary = _tree_cells[k]
-		_set_cell(c, 0 if p.distance_to(c.c) < near_trees else 2)
-	mats.far.set_shader_parameter("near_at", Vector3(p.x, p.y, near_trees))
+		_set_cell(c, 0 if p.distance_to(c.c) < near_t else 2)
+	mats.far.set_shader_parameter("near_at", Vector3(p.x, p.y, near_t))
 	for k in _prop_cells:
 		var c: Dictionary = _prop_cells[k]
 		var d := p.distance_to(c.c)
-		_set_cell(c, 0 if d < near_props else 1 if d < far_props else 2)
+		_set_cell(c, 0 if d < near_p else 1 if d < far_props else 2)
 
 
 func _set_cell(c: Dictionary, to: int) -> void:
@@ -1196,14 +1592,28 @@ static func _trunk_sun(x: float, z: float) -> float:
 		for s in [-1.6, 1.6]:
 			var px: float = x - TO_SUN.x / TO_SUN.y * h - 0.4695 * s
 			var pz: float = z - TO_SUN.z / TO_SUN.y * h + 0.8829 * s
-			sum += _sun[int((pz - Z0) * 0.5) * 1270 + int((px - X0) * 0.5)]
+			if pz >= Z0:
+				sum += _sun[int((pz - Z0) * 0.5) * 1270 + int((px - X0) * 0.5)]
+			elif _rsun.is_empty() or not north(px, pz):
+				sum += 230.0
+			else:
+				sum += _rsun[mini(int((pz - _rz) * 0.5) * (_rw / 2) + int((px - _rx) * 0.5), _rsun.size() - 1)]
 	return sum / 1530.0
 
 
-static func sunlit(x: float, z: float) -> float:
+static func sunlit(x: float, z: float, near := INF) -> float:
+	if z < Z0 and roofed(Vector3(x, near, z)):
+		return 0.0
 	if _sun.is_empty() or not inside(x, z, 4.0):
 		return 1.0
 	var sum := 0
+	if z < Z0:
+		if _rsun.is_empty():
+			return 1.0
+		var n := _rw / 2
+		for d: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+			sum += _rsun[clampi((int((z - _rz) * 0.5) + d.y) * n + int((x - _rx) * 0.5) + d.x, 0, _rsun.size() - 1)]
+		return sum / 1275.0
 	for d: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
 		sum += _sun[(int((z - Z0) * 0.5) + d.y) * 1270 + int((x - X0) * 0.5) + d.x]
 	return sum / 1275.0

@@ -725,7 +725,7 @@ func _officer_out(u: Dictionary) -> void:
 				from_l = Vector3(-(c.half_width + 0.45), 0, 0.2)
 				cover_l = Vector3(-(c.half_width + 0.55), 0, -c.length * 0.32)
 		var at := c.global_transform * from_l
-		at.y = City.walk_y(at.x, at.z)
+		at.y = City.walk_y(at.x, at.z, at.y)
 		var o := _spawn_cop(at, false)
 		if o.is_empty():
 			return
@@ -780,7 +780,7 @@ func _tick_officer(o: Dictionary, dt: float) -> void:
 	if moving:
 		var v := to.normalized() * (4.4 if dist > 6.0 else 2.0)
 		n.global_position += v * dt
-		n.global_position.y = City.walk_y(n.global_position.x, n.global_position.z)
+		n.global_position.y = City.walk_y(n.global_position.x, n.global_position.z, n.global_position.y + 0.5)
 		if o.get("posted", false):
 			o.posted = false
 	if dist > 0.2:
@@ -1008,7 +1008,7 @@ func _walk_to(n: Node3D, goal: Vector3, spd: float, stop_at: float, dt: float) -
 		return 0.0
 	var step := minf(spd * dt, dl - stop_at)
 	n.global_position += d / dl * step
-	n.global_position.y = City.walk_y(n.global_position.x, n.global_position.z)
+	n.global_position.y = City.walk_y(n.global_position.x, n.global_position.z, n.global_position.y + 0.5)
 	return step / maxf(dt, 0.0001)
 
 
@@ -1837,7 +1837,7 @@ func _dress_block(bk: Dictionary, center: Vector3, gy: float, fwd: Vector3, side
 			main.traffic.cars.erase(t)
 			main.traffic._park_car(t)
 	var sy := _ground_y(sp)
-	var est := gy + City.rise(sp) - City.rise(center)
+	var est := gy + City.hy(sp.x, sp.z, gy + 1.0) - City.hy(center.x, center.z, gy + 1.0)
 	if is_nan(sy) or absf(sy - est) > 0.8:
 		sy = est
 	for s: float in [-1.0, 1.0]:
@@ -1887,7 +1887,7 @@ func spike_car(c: Car) -> void:
 ## the height of whatever is under a point (street, bridge deck or hill); NAN if nothing is there
 func _ground_y(at: Vector3) -> float:
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(Vector3(at.x, City.rise(at) + 30.0, at.z), Vector3(at.x, City.rise(at) - 30.0, at.z))
+	var q := PhysicsRayQueryParameters3D.create(Vector3(at.x, City.rise(at) + 30.0 if at.y == 0.0 or not City.roofed(at) else at.y + 1.5, at.z), Vector3(at.x, City.rise(at) - 30.0, at.z))
 	q.collision_mask = 1
 	var skip: Array[RID] = []
 	for i in 6:
