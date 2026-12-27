@@ -737,6 +737,16 @@ func _prewarm() -> void:
 	fwd.y = 0.0
 	fwd = fwd.normalized()
 	var right := Vector3(-fwd.z, 0, fwd.x)
+	# (seen, not felt: they stand where the player's own car and those along the kerb are, and would throw them about)
+	var solid := {}
+	for n: Node3D in items:
+		for b in [n] + n.find_children("*", "CollisionObject3D", true, false):
+			if b is CollisionObject3D:
+				solid[b] = [b.collision_layer, b.collision_mask]
+				b.collision_layer = 0
+				b.collision_mask = 0
+	for i in 2:
+		await get_tree().physics_frame
 	for k in items.size():
 		var n: Node3D = items[k]
 		spots.append(n.global_position)
@@ -751,6 +761,8 @@ func _prewarm() -> void:
 	if pc:
 		add_child(pc)
 		pc.freeze = true
+		pc.collision_layer = 0
+		pc.collision_mask = 0
 		pc.global_position = xf.origin + fwd * 7.0 - right * 5.0
 		pc.reset_physics_interpolation()
 		police._dress(pc)
@@ -796,6 +808,12 @@ func _prewarm() -> void:
 		n.global_position = spots[k]
 		n.reset_physics_interpolation()
 		n.visible = false
+	for i in 3:
+		await get_tree().physics_frame
+	for b in solid:
+		if is_instance_valid(b):
+			b.collision_layer = solid[b][0]
+			b.collision_mask = solid[b][1]
 	# turn the camera round where the player stands: every material in view compiles its shaders (for the sun's
 	# shadow pass too) now, behind the loading screen, not later when the player first moves the mouse
 	await _spin_warm()
@@ -827,6 +845,9 @@ func _prewarm() -> void:
 				break
 	_warming = false
 	_played = true
+	if _test_mode and cars.size() > 0:
+		# (the pooled cars drawn behind the loading screen once wrecked it)
+		print("OWNCAR ok=", cars[0].engine_wear == 0.0 and cars[0].damage == 0.0 and cars[0].global_basis.y.y > 0.9)
 	if adaptive_graphics and _light() and not _test_mode and (_plain or _rough > 0 or not shadows):
 		_picture_notice()
 	get_tree().create_timer(20.0, true, false, true).timeout.connect(_boot_done)

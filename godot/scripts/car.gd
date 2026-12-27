@@ -829,25 +829,40 @@ func _slide(dt: float, v: float, spd: float, throttle: float, steer_in: float, h
 
 ## A wheel that runs up on a kerb finds the ground a hand higher from one moment to the next. A tyre gives way and the
 ## spring takes it up bit by bit; here the whole spring would push at once and throw the car over. So for the blink of an
-## eye that wheel pushes no harder than a real one. (A landing after a jump is something else: there the car comes down.)
+## eye that wheel pushes no harder than a real one. Only for a wheel that was rolling on the ground just before: a car
+## that comes down from a jump, or is set down somewhere, needs all four springs, or it goes over its nose.
 var _kerb_y: PackedFloat32Array = []
+var _kerb_on: PackedByteArray = []
+var _kerb_at := Vector3.INF
+var _kerb_f := -9
 var _kerb_t: PackedFloat32Array = []
 
 func _over_kerbs(dt: float) -> void:
 	if _kerb_y.size() != _wheels.size():
 		_kerb_y.resize(_wheels.size())
 		_kerb_t.resize(_wheels.size())
+		_kerb_on.resize(_wheels.size())
+		_kerb_on.fill(0)
 		_kerb_t.fill(0.0)
 		for i in _wheels.size():
 			_kerb_y[i] = _wheels[i].position.y
 			if _wheels[i].has_meta("full_force"):
 				_wheels[i].suspension_max_force = _wheels[i].get_meta("full_force")
 	var sink := minf(linear_velocity.dot(global_basis.y), 0.0) * dt
+	var now := Engine.get_physics_frames()
+	var set_down := now - _kerb_f > 2 or global_position.distance_to(_kerb_at) > linear_velocity.length() * dt * 2.0 + 0.3
+	_kerb_f = now
+	_kerb_at = global_position
 	for i in _wheels.size():
 		var w: VehicleWheel3D = _wheels[i]
 		var up := w.position.y - _kerb_y[i] + sink
+		var rolling := _kerb_on[i] == 1 and not set_down
 		_kerb_y[i] = w.position.y
-		if up > 0.05 and w.is_in_contact():
+		_kerb_on[i] = int(w.is_in_contact())
+		if set_down and _kerb_t[i] > 0.0:
+			_kerb_t[i] = 0.0
+			w.suspension_max_force = w.get_meta("full_force")
+		elif up > 0.05 and rolling and _kerb_on[i] == 1:
 			if _kerb_t[i] <= 0.0:
 				w.set_meta("full_force", w.suspension_max_force)
 				w.suspension_max_force = mass * 26.0 / _wheels.size()

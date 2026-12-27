@@ -48,6 +48,8 @@ func _mid(a: Array, b: Array, t := 0.5) -> Array:
 func _fine(a: Vector3, b: Vector3) -> float:
 	var m := (a + b) * 0.5
 	var w := maxf(bend(m.x, m.z).y, maxf(bend(a.x, a.z).y, bend(b.x, b.z).y))
+	if maxf(a.z, b.z) > -1000.0 and minf(a.z, b.z) > -1030.0 and w > 0.3:
+		return 10.0                             # (along the town's border it follows the town's ground)
 	return 26.0 if w > 0.93 else 44.0 if w > 0.02 else 1e9
 
 

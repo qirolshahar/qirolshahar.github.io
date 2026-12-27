@@ -61,7 +61,8 @@ those of the same name above.
 2. `chainw.sh`: `sitew.py` (underpasses, tram, station square), `under.py` (tunnels, ramps, bridges, with `own.py`), `city.py`, `fixw.py`, `zebfix.py`,
    `skirt.py`, `walluv.py`, `signs.py`; and `stationw.py` (the hall and its clock tower).
 3. The hills: `oldland.py`, `newland.py`, `skins.py`, then `../bend.gd -- ORIGINALS BENT` bends the mountain's land down to the street and makes the
-   coarser copies seen from afar.
+   coarser copies seen from afar. `townedge.py` between `newland.py` and `bend.gd`: along the town's border (z -980) the hills come down to the
+   town's own height, or one sees through under them.
 4. `bakew.sh` (ground, roofs, walls, lamps), `bake.py ... own` (tunnels and station), `light.py`, `seamn.py OLD NEW` (the town's houses throw
    their shade over the border), `packw.py plan`, `packw.py cut NEW`.
 5. `placew.sh` (street net, trees, lamps, furniture; `mergew.py` joins them to the town's; `cutover.py GAME/bin` right after `export.py`: ground and paint past the border go, the town has its own), then `netcut.py` (nobody walks along the open cuttings),
