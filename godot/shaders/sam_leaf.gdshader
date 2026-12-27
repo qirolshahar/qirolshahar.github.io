@@ -6,6 +6,8 @@ render_mode unshaded, shadows_disabled, cull_disabled;
 uniform sampler2DArray twigs : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform int kind = 0;
 uniform float wind = 1.0;
+uniform vec3 near_at = vec3(1e9, 1e9, 1e9);           // from where the real trees are shown, and how far (city.gd)
+const float FADE = 18.0;                               // metres in which a tree goes over into its picture
 varying vec3 wp;
 varying vec4 haze;
 varying flat float pic;
@@ -28,6 +30,9 @@ void vertex() {
 	at += vec3(sin(w), 0.35 * sin(w * 1.7), cos(w * 0.8)) * (0.05 + 0.09 * COLOR.a) * wind;
 	wp = at;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
+	// further off a twig at a time goes over into the tree's picture, the crown only seems to thin a little
+	float gone = smoothstep(near_at.z - FADE, near_at.z, distance(MODEL_MATRIX[3].xz, near_at.xy));
+	if (gone >= 1.0 || fract(r * 61.7 + 0.31) < gone) VERTEX = vec3(0.0);
 	lit = INSTANCE_CUSTOM.w * clamp(1.15 - COLOR.a * 2.6, 0.0, 1.0);
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }

@@ -7,6 +7,8 @@ uniform vec3 tint = vec3(1.0);
 uniform float lime = 1.3;
 uniform sampler2D sun_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D amb_map : filter_linear_mipmap, repeat_disable;
+uniform vec3 near_at = vec3(1e9, 1e9, 1e9);           // from where the real trees are shown, and how far (city.gd)
+const float FADE = 18.0;
 uniform vec4 area = vec4(-1200.0, -980.0, 2540.0, 2180.0);
 varying vec3 wp;
 varying vec4 haze;
@@ -33,6 +35,8 @@ void vertex() {
 	float a = textureLod(amb_map, (wp.xz - area.xy) / area.zw, 2.0).r;
 	sk *= mix(1.0, min(a * a * 2.0 + 0.24, 1.0), low);
 	haze = air(wp, CAMERA_POSITION_WORLD);
+	// half way over into the picture the picture's trunk stands there
+	if (distance(MODEL_MATRIX[3].xz, near_at.xy) > near_at.z - FADE * 0.5) VERTEX = vec3(0.0);
 }
 void fragment() {
 	vec3 t = dec(texture(bark, vec2(UV.x, UV.y * 0.4)).rgb) * tint;

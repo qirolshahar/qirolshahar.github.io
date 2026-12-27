@@ -15,6 +15,9 @@ varying vec3 light;                                                       // sun
 varying float hy;
 varying float foot;                                                       // the sun that gets to the trunk under the crowns
 varying float up;                                                         // metres above the ground
+varying vec2 twig;                                                        // the picture in squares as big as a twig
+varying float come;                                                       // 0 where the real tree stands, 1 where only the picture
+const float FADE = 18.0;
 void vertex() {
 	// INSTANCE_CUSTOM: row, turn of the tree in radians, how much of the sun it gets, lamps
 	vec3 o = MODEL_MATRIX[3].xyz;
@@ -25,8 +28,8 @@ void vertex() {
 	vec3 side = vec3(to.z, 0.0, -to.x);
 	float big = COLOR.a * 32.0;
 	vec3 p = o + side * (VERTEX.x * s * big) + vec3(0.0, VERTEX.y * length(MODEL_MATRIX[1].xyz) * big, 0.0);
-	vec2 mid = (floor((o.xz - vec2(-1200.0, -980.0)) / cell) + 0.5) * cell + vec2(-1200.0, -980.0);
-	if (distance(mid, near_at.xy) < near_at.z) p = o - vec3(0.0, 200.0, 0.0);
+	come = smoothstep(near_at.z - FADE, near_at.z, distance(o.xz, near_at.xy));
+	if (come <= 0.0) p = o - vec3(0.0, 200.0, 0.0);
 	float b = (atan(-to.z, to.x) - INSTANCE_CUSTOM.y) / 6.2831853 * 8.0;
 	b = mod(b + 16.0, 8.0);
 	float v = floor(b);
@@ -34,6 +37,7 @@ void vertex() {
 	float row = floor(INSTANCE_CUSTOM.x);
 	foot = clamp((INSTANCE_CUSTOM.x - row - 0.1) / 0.8, 0.0, 1.0);
 	up = (1.0 - UV.y) * big * s;
+	twig = UV * big * s / 0.45;
 	uv0 = vec2((v + UV.x) / 8.0, (row + UV.y) / rows);
 	uv1 = vec2((mod(v + 1.0, 8.0) + UV.x) / 8.0, uv0.y);
 	leaf = COLOR.rgb;
@@ -44,6 +48,12 @@ void vertex() {
 }
 void fragment() {
 	vec4 t = mix(texture(views, uv0), texture(views, uv1), mixv);
+	if (come < 1.0) {
+		// twig by twig as the real tree's twigs go, the trunk half way
+		vec2 q = floor(twig + 0.3 * sin(twig.yx * 2.3));
+		float h = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453);
+		if (t.b > 0.5 ? h >= come : come < 0.5) discard;
+	}
 	if (t.a < 0.38) discard;
 	vec3 base = mix(mix(vec3(0.58, 0.57, 0.53), vec3(0.24, 0.215, 0.17), smoothstep(1.2, 1.7, up)), leaf, t.b);
 	// under the crowns the trunks stand in the shade of the whole row

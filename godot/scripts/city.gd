@@ -161,6 +161,7 @@ var far_props := 190.0
 
 var _front_cells := {}                   ## cell -> {c: Vector2, near: [], mid: [], far: []}
 var _tree_cells := {}
+var _tree_mats: Array[ShaderMaterial] = []  ## the real trees' leaves and trunks: they fade over into the pictures
 var _prop_cells := {}
 var _card: ArrayMesh                      ## the sheet a far tree is drawn on
 var _at := Vector2(1e9, 1e9)
@@ -670,6 +671,7 @@ func _build_trees(nd: Dictionary) -> void:
 	var twigs := _tex("twigs")
 	for k: String in TWIGS:
 		leaf[k] = _mat("leaf", {"twigs": twigs, "kind": TWIGS[k]})
+		_tree_mats.append(leaf[k])
 		if BARK.has(k):
 			wood[k] = _wood(k, DIR, mats)
 			wood_s[k] = _wood(k, SOUTH, south)
@@ -755,8 +757,10 @@ func _build_trees(nd: Dictionary) -> void:
 
 func _wood(k: String, dir: String, on: Dictionary) -> ShaderMaterial:
 	var c: Color = BARK[k]
-	return _mat("wood", {"bark": _tex("bark"), "sun_map": _tex("l_sun", dir), "amb_map": _tex("l_amb", dir), "area": on.prop.get_shader_parameter("area"),
+	var m := _mat("wood", {"bark": _tex("bark"), "sun_map": _tex("l_sun", dir), "amb_map": _tex("l_amb", dir), "area": on.prop.get_shader_parameter("area"),
 		"tint": Vector3(c.r, c.g, c.b), "lime": 0.0 if k in ["pine", "jun"] else 1.35})
+	_tree_mats.append(m)
+	return m
 
 
 func _wood_at(x: float, z: float) -> Dictionary:
@@ -1050,6 +1054,7 @@ func _build_rim(nd: Dictionary) -> void:
 	root.name = "Rim"
 	add_child(root)
 	mats.rim = _mat("rim", {"noise": _tex("noise")})
+	mats.wall = _mat("bwall", {"noise": _tex("noise")})
 	var stands: Array = []                  # open strips of the border: [x or z range on a side]
 	for e: Array in ends:
 		var o: Vector2 = e[0]
@@ -1228,31 +1233,12 @@ func _wall(root: Node3D, stands: Array) -> void:
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			var len_: float = c[0] - at
 			if len_ > 0.5:
-				var n := ceili(len_ / 6.0)
+				var n := ceili(len_ / 3.2)
 				for i in n:
 					var p0 := a + way * (at + len_ * i / n) + into * 0.4
 					var p1 := a + way * (at + len_ * (i + 1) / n) + into * 0.4
-					var y0 := hy(p0.x, p0.y)
-					var y1 := hy(p1.x, p1.y)
-					var h := 2.3
-					var q0 := Vector3(p0.x, y0 - 0.5, p0.y)
-					var q1 := Vector3(p1.x, y1 - 0.5, p1.y)
-					var o := Vector3(into.x, 0, into.y)
-					st.set_color(Color(0.50, 0.42, 0.32))
-					for z in [1.0, -1.0]:
-						var d: Vector3 = o * 0.13 * z
-						var quad := [q0 + d, q1 + d, q1 + d + Vector3(0, h + 0.5, 0), q0 + d + Vector3(0, h + 0.5, 0)]
-						for k in ([0, 1, 2, 0, 2, 3] if z > 0.0 else [0, 2, 1, 0, 3, 2]):
-							st.set_normal(o * z)
-							st.add_vertex(quad[k])
-					st.set_color(Color(0.34, 0.31, 0.27))
-					var c0 := q0 + Vector3(0, h + 0.5, 0)
-					var c1 := q1 + Vector3(0, h + 0.5, 0)
-					var top := [c0 + o * 0.2, c1 + o * 0.2, c1 - o * 0.2, c0 - o * 0.2]
-					for k in [0, 1, 2, 0, 2, 3]:
-						st.set_normal(Vector3.UP)
-						st.add_vertex(top[k])
-				_mesh(root, st.commit(), Vector3.ZERO, mats.rim).visibility_range_end = 900.0
+					_border(st, p0, p1, Vector3(into.x, 0, into.y), at + len_ * i / n, i == n - 1)
+				_mesh(root, st.commit(), Vector3.ZERO, mats.wall).visibility_range_end = 900.0
 			if c[2] == "" or len_ > 0.5:
 				var to: float = c[1] if c[2] == "" else c[0]       # (closed streets keep the unseen wall, gates do not)
 				if to - at > 0.2:
@@ -1277,6 +1263,7 @@ func _fence(root: Node3D, stands: Array) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var mid := Vector2.ZERO
 	var run := 0.0
+	var along := 0.0
 	for i in ring.size():
 		var a := ring[i]
 		var b := ring[(i + 1) % ring.size()]
@@ -1306,47 +1293,88 @@ func _fence(root: Node3D, stands: Array) -> void:
 					left.append([maxf(f[0], t + s[1]), f[1]])
 			free = left
 		for f: Array in free:
-			var n := ceili((f[1] - f[0]) / 8.0)
+			var n := ceili((f[1] - f[0]) / 3.2)
 			for k in n:
-				_wall_piece(st, a + way * lerpf(f[0], f[1], float(k) / n), a + way * lerpf(f[0], f[1], float(k + 1) / n), into)
+				var w0 := lerpf(f[0], f[1], float(k) / n)
+				_border(st, a + way * w0 + into * 0.4, a + way * lerpf(f[0], f[1], float(k + 1) / n) + into * 0.4, Vector3(into.x, 0, into.y), along + w0, k == n - 1)
 		if run == 0.0:
 			mid = a
 		run += long
+		along += long
 		if run > 220.0 or i == ring.size() - 1:
-			_mesh(root, st.commit(), Vector3.ZERO, mats.rim).visibility_range_end = 700.0
+			_mesh(root, st.commit(), Vector3.ZERO, mats.wall).visibility_range_end = 700.0
 			st = SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			run = 0.0
 	if run > 0.0:
-		_mesh(root, st.commit(), Vector3.ZERO, mats.rim).visibility_range_end = 700.0
+		_mesh(root, st.commit(), Vector3.ZERO, mats.wall).visibility_range_end = 700.0
 
 
-func _wall_piece(st: SurfaceTool, a: Vector2, b: Vector2, into: Vector2) -> void:
-	var p0 := a + into * 0.4
-	var p1 := b + into * 0.4
-	var q0 := Vector3(p0.x, hy(p0.x, p0.y) - 0.5, p0.y)
-	var q1 := Vector3(p1.x, hy(p1.x, p1.y) - 0.5, p1.y)
-	var o := Vector3(into.x, 0, into.y)
-	var up := Vector3(0, 2.8, 0)
-	var front := (q1 - q0).cross(up).dot(o) > 0.0
-	st.set_color(Color(0.50, 0.42, 0.32))
+## one length of the border wall, a..b on the ground (o: its side towards the city): brick piers, plastered panels
+## between them on a concrete footing, a coping on top. UV: metres along the wall and above the ground; UV2.x what it is
+## (0 panel, 1 coping, 2 pier, 3 the coping's edge, 4 the pier's cap), UV2.y the length's own number
+func _border(st: SurfaceTool, a: Vector2, b: Vector2, o: Vector3, along: float, last: bool) -> void:
+	var ya := hy(a.x, a.y)
+	var yb := hy(b.x, b.y)
+	var q0 := Vector3(a.x, ya, a.y)
+	var q1 := Vector3(b.x, yb, b.y)
+	var l := a.distance_to(b)
+	var r := 0.27
+	var way := (q1 - q0) * Vector3(1, 0, 1)
+	way = way.normalized() if way.length() > 0.01 else Vector3.RIGHT
+	var me := fposmod(floorf(along / 3.0) * 0.618, 1.0)
+	var h := 2.3
+	var quad := func(p: Array, n: Vector3, uv: Array, kind: float) -> void:
+		for k: int in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(n)
+			st.set_uv(uv[k])
+			st.set_uv2(Vector2(kind, me))
+			st.add_vertex(p[k])
 	for z: float in [1.0, -1.0]:
-		var d := o * 0.13 * z
-		var quad := [q0 + d, q1 + d, q1 + d + up, q0 + d + up]
-		for k: int in ([0, 1, 2, 0, 2, 3] if front != (z > 0.0) else [0, 2, 1, 0, 3, 2]):
-			st.set_normal(o * z)
-			st.add_vertex(quad[k])
-	st.set_color(Color(0.34, 0.31, 0.27))
-	var top := [q0 + up + o * 0.2, q1 + up + o * 0.2, q1 + up - o * 0.2, q0 + up - o * 0.2]
-	for k: int in ([0, 1, 2, 0, 2, 3] if not front else [0, 2, 1, 0, 3, 2]):
-		st.set_normal(Vector3.UP)
-		st.add_vertex(top[k])
+		var d: Vector3 = o * 0.12 * z
+		quad.call([q0 + d - Vector3(0, 0.5, 0), q1 + d - Vector3(0, 0.5, 0), q1 + d + Vector3(0, h, 0), q0 + d + Vector3(0, h, 0)], o * z,
+			[Vector2(along, -0.5), Vector2(along + l, -0.5), Vector2(along + l, h), Vector2(along, h)], 0.0)
+		# the coping's edge
+		var e: Vector3 = o * 0.21 * z
+		quad.call([q0 + e + Vector3(0, h - 0.07, 0), q1 + e + Vector3(0, h - 0.07, 0), q1 + e + Vector3(0, h + 0.06, 0), q0 + e + Vector3(0, h + 0.06, 0)], o * z,
+			[Vector2(along, h - 0.07), Vector2(along + l, h - 0.07), Vector2(along + l, h + 0.06), Vector2(along, h + 0.06)], 3.0)
+		# its underside, where it stands out over the panel
+		quad.call([q0 + d + Vector3(0, h - 0.07, 0), q1 + d + Vector3(0, h - 0.07, 0), q1 + e + Vector3(0, h - 0.07, 0), q0 + e + Vector3(0, h - 0.07, 0)], Vector3.DOWN,
+			[Vector2(along, 0.0), Vector2(along + l, 0.0), Vector2(along + l, 0.09), Vector2(along, 0.09)], 3.0)
+	var top := Vector3(0, h + 0.06, 0)
+	quad.call([q0 + o * 0.21 + top, q1 + o * 0.21 + top, q1 - o * 0.21 + top, q0 - o * 0.21 + top], Vector3.UP,
+		[Vector2(along, 0.0), Vector2(along + l, 0.0), Vector2(along + l, 0.42), Vector2(along, 0.42)], 1.0)
+	# a brick pier where the length begins (and where the last one ends)
+	for f: Vector3 in ([q0, q1] if last else [q0]):
+		var c := [f + (-way + o) * r, f + (way + o) * r, f + (way - o) * r, f + (-way - o) * r]
+		var tall := h + 0.22
+		for t in 4:
+			var p: Vector3 = c[t]
+			var q: Vector3 = c[(t + 1) % 4]
+			var n := ((p + q) * 0.5 - f).normalized()
+			quad.call([p - Vector3(0, 0.5, 0), q - Vector3(0, 0.5, 0), q + Vector3(0, tall, 0), p + Vector3(0, tall, 0)], n,
+				[Vector2(along + t * 0.54, -0.5), Vector2(along + t * 0.54 + 0.54, -0.5), Vector2(along + t * 0.54 + 0.54, tall), Vector2(along + t * 0.54, tall)], 2.0)
+		var cap := [f + (-way + o) * (r + 0.05), f + (way + o) * (r + 0.05), f + (way - o) * (r + 0.05), f + (-way - o) * (r + 0.05)]
+		for t in 4:
+			var p: Vector3 = cap[t]
+			var q: Vector3 = cap[(t + 1) % 4]
+			var n := ((p + q) * 0.5 - f).normalized()
+			quad.call([p + Vector3(0, tall, 0), q + Vector3(0, tall, 0), q + Vector3(0, tall + 0.1, 0), p + Vector3(0, tall + 0.1, 0)], n,
+				[Vector2(0, tall), Vector2(0.64, tall), Vector2(0.64, tall + 0.1), Vector2(0, tall + 0.1)], 4.0)
+		var peak := f + Vector3(0, tall + 0.24, 0)
+		for t in 4:
+			var p: Vector3 = cap[t] + Vector3(0, tall + 0.1, 0)
+			var q: Vector3 = cap[(t + 1) % 4] + Vector3(0, tall + 0.1, 0)
+			var n := (((p + q) * 0.5 - f) * Vector3(1, 0, 1)).normalized() * 0.5 + Vector3.UP * 0.86
+			for k in 3:
+				st.set_normal(n)
+				st.set_uv([Vector2(0, 0), Vector2(0.64, 0), Vector2(0.32, 0.3)][k])
+				st.set_uv2(Vector2(4.0, me))
+				st.add_vertex([p, q, peak][k])
 
 
 ## land, houses and trees outside, out to where the air hides them
 func _country(root: Node3D, nd: Dictionary) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 91
 	var flat: Array = []
 	if gates.has("crash"):
 		flat.append([gates.crash as Transform3D, Rect2(-46.0, -72.0, 92.0, 72.5), -0.35])
@@ -1409,84 +1437,27 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 	var land := ArrayMesh.new()
 	land.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	_mesh(root, land, Vector3.ZERO, mats.rim)
-	# houses in loose rows, thinner the further out; and trees among them
-	var trees: PackedFloat32Array = nd.trees
-	var parts := {}
-	var far := {}
-	var roofs := [Color(0.36, 0.35, 0.33), Color(0.30, 0.29, 0.28), Color(0.36, 0.09, 0.06), Color(0.26, 0.24, 0.21), Color(0.40, 0.38, 0.34)]
-	var keep_off := func(x: float, z: float) -> bool:
-		for k in gates:
-			var l: Vector3 = (gates[k] as Transform3D).affine_inverse() * Vector3(x, 0, z)
-			if absf(l.x) < 58.0 and l.z < 34.0 and l.z > -90.0:
-				return true
-		return false
-	var along := 0.0
-	var cum := PackedFloat32Array([0.0])
-	for i in ring.size():
-		along += ring[i].distance_to(ring[(i + 1) % ring.size()])
-		cum.append(along)
-	var turn := 0.0
-	for i in ring.size():
-		turn += ring[i].cross(ring[(i + 1) % ring.size()])
-	for n in 2600 + (3400 if along > 0.0 else 0):
-		var d := 14.0 + pow(rng.randf(), 1.6) * (RIM - 80.0)
-		var p := rng.randf() * (2.0 * (X1 - X0 + Z1 - Z0) + 8.0 * d)
-		var x := 0.0
-		var z := 0.0
-		var w := X1 - X0 + 2.0 * d
-		var h := Z1 - Z0 + 2.0 * d
-		if p < w: x = X0 - d + p; z = Z0 - d
-		elif p < 2.0 * w: x = X0 - d + p - w; z = Z1 + d
-		elif p < 2.0 * w + h: x = X0 - d; z = Z0 - d + p - 2.0 * w
-		else: x = X1 + d; z = Z0 - d + minf(p - 2.0 * w - h, h)
-		if n >= 2600:
-			# on both sides of the station road
-			d = 9.0 + pow(rng.randf(), 1.5) * 420.0
-			var s := rng.randf() * along
-			var i := clampi(cum.bsearch(s) - 1, 0, ring.size() - 1)
-			var way := (ring[(i + 1) % ring.size()] - ring[i]).normalized()
-			var q := ring[i] + way * (s - cum[i]) + Vector2(way.y, -way.x) * signf(turn) * d
-			x = q.x
-			z = q.y
-			if z > Z0 - 12.0 or x > 14.0:
-				continue
-		if keep_off.call(x, z):
-			continue
-		if z < Z0 and (north(x, z) or north(x - 8.0, z) or north(x + 8.0, z) or north(x, z - 8.0) or north(x, z + 8.0)):
-			continue
-		if z < Z0 and (slope_at(x, z).length() > 0.30 or _by_hill_road(x, z) < 75.0):
-			continue
-		var y := hy(x, z)
-		var key := Vector2i(floori(x / 800.0), floori(z / 800.0))
-		if n % 5 < 2:
-			if not parts.has(key):
-				parts[key] = SurfaceTool.new()
-				parts[key].begin(Mesh.PRIMITIVE_TRIANGLES)
-			var tall := 3.4 + rng.randf() * 1.4 if rng.randf() < 0.93 else 13.0
-			var a := rng.randf_range(8.0, 17.0)
-			var b := rng.randf_range(6.0, 10.0)
-			if rng.randf() < 0.5:
-				var t := a
-				a = b
-				b = t
-			var g := rng.randf_range(0.36, 0.54)
-			var st: SurfaceTool = parts[key]
-			_block(st, Vector3(x, y + tall * 0.5 - 0.5, z), Vector3(a, tall + 1.0, b), Color(g, g * 0.94, g * 0.84, 0.35))
-			_block(st, Vector3(x, y + tall + 0.12, z), Vector3(a + 0.8, 0.24, b + 0.8), roofs[rng.randi() % roofs.size()] * Color(1, 1, 1, 0.0))
-		else:
-			var k := (rng.randi() % (trees.size() / 13)) * 13
-			if int(trees[k]) == 14 or int(trees[k + 11]) >= nd.far_size.size():
-				continue
-			if not far.has(key):
-				far[key] = PackedFloat32Array()
-			var s := trees[k + 5]
-			var hue := Color(0.095, 0.150, 0.028) * rng.randf_range(0.7, 1.25)
-			far[key].append_array([s, 0.0, 0.0, x - (key.x + 0.5) * 800.0, 0.0, trees[k + 6], 0.0, y - 0.1, 0.0, 0.0, s, z - (key.y + 0.5) * 800.0,
-				hue.r, hue.g, hue.b, float(nd.far_size[int(trees[k + 11])]) / 32.0, trees[k + 11] + 0.8, rng.randf() * TAU, 0.8, 0.0])
-	for key: Vector2i in parts:
-		_mesh(root, parts[key].commit(), Vector3.ZERO, mats.rim)
-	for key: Vector2i in far:
-		var buf: PackedFloat32Array = far[key]
+	# the quarters outside, with their yards, streets and trees (Outskirts)
+	if not ResourceLoader.exists(Outskirts.FILE):
+		return
+	var r := load(Outskirts.FILE) as SamData
+	var house := _mat("out", {"noise": _tex("noise")})
+	var shadow := _mat("outshade")
+	for i in r.meshes.size():
+		# (a square of 400 m measured from its middle; past this the air has all but hidden it)
+		_mesh(root, r.meshes[i], r.origins[i], house if r.kinds[i] == "house" else shadow).visibility_range_end = 1700.0 if r.kinds[i] == "house" else 800.0
+	# (fruit trees, elms and poplars: what grows in a yard)
+	var rows := [9, 10, 11, 12, 11, 12, 9, 13]
+	var all: Dictionary = r.more.trees
+	for key: Vector2i in all:
+		var t: PackedFloat32Array = all[key]
+		var buf := PackedFloat32Array()
+		for i in range(0, t.size(), 5):
+			var row: int = rows[int(t[i + 4] * 7.99)]
+			var tall := t[i + 3]
+			var hue := Color(0.095, 0.150, 0.028) * lerpf(0.7, 1.25, fposmod(t[i + 4] * 77.7, 1.0))
+			buf.append_array([tall, 0.0, 0.0, t[i] - (key.x + 0.5) * 800.0, 0.0, tall, 0.0, t[i + 1], 0.0, 0.0, tall, t[i + 2] - (key.y + 0.5) * 800.0,
+				hue.r, hue.g, hue.b, float(nd.far_size[row]) / 32.0, row + 0.8, fposmod(t[i + 4] * 313.0, 1.0) * TAU, 0.8, 0.0])
 		var mi := _many(root, _card, buf, buf.size() / 20, Vector3((key.x + 0.5) * 800.0, 0, (key.y + 0.5) * 800.0), mats.far)
 		mi.custom_aabb = AABB(Vector3(-412, -80, -412), Vector3(824, 160, 824))
 
@@ -1527,10 +1498,15 @@ func show_from(p: Vector2) -> void:
 		var c: Dictionary = _front_cells[k]
 		var d := p.distance_to(c.c)
 		_set_cell(c, 0 if d < near_f else 1 if d < mid_fronts else 2)
+	# (a cell's real trees are there as long as any of them is nearer than near_t: the shaders fade each tree over into its
+	# picture twig by twig, by its own distance, so no cell's edge is ever seen)
 	for k in _tree_cells:
 		var c: Dictionary = _tree_cells[k]
-		_set_cell(c, 0 if p.distance_to(c.c) < near_t else 2)
-	mats.far.set_shader_parameter("near_at", Vector3(p.x, p.y, near_t))
+		_set_cell(c, 0 if near_t > 0.0 and p.distance_to(c.c) < near_t + TREE_CELL * 0.71 else 2)
+	var at := Vector3(p.x, p.y, near_t)
+	mats.far.set_shader_parameter("near_at", at)
+	for m in _tree_mats:
+		m.set_shader_parameter("near_at", at)
 	for k in _prop_cells:
 		var c: Dictionary = _prop_cells[k]
 		var d := p.distance_to(c.c)
