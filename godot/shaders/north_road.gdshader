@@ -1,0 +1,43 @@
+shader_type spatial;
+render_mode unshaded, shadows_disabled;
+// The road to Shirin: grey asphalt with its lines (UV: metres along, metres to the right of the middle; UV2.x: half the
+// width), under the city's sun and air, with the shade and headlights of the nearest cars.
+#include "res://shaders/sam_air.gdshaderinc"
+#include "res://shaders/sam_cars.gdshaderinc"
+uniform sampler2D asphalt : filter_linear_mipmap_anisotropic, repeat_enable;
+varying vec3 wp;
+varying vec3 wn;
+varying vec4 haze;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = NORMAL;
+	haze = air(wp, CAMERA_POSITION_WORLD);
+}
+void fragment() {
+	float half_w = UV2.x;
+	float o = UV.y;
+	vec3 d = texture(asphalt, vec2(UV.x, o) / 6.0).rgb;
+	vec3 base = vec3(0.30, 0.30, 0.31) * (0.72 + 0.56 * d.r);
+	// the shoulder past the edge line is dust
+	float shoulder = smoothstep(half_w - 0.4, half_w + 0.1, abs(o));
+	base = mix(base, vec3(0.43, 0.39, 0.32) * (0.8 + 0.4 * d.r), shoulder);
+	float px = max(fwidth(o), 0.01);
+	float paint = 0.0;
+	paint = max(paint, clamp((0.08 - abs(abs(o) - (half_w - 0.55))) / px, 0.0, 1.0));              // edge lines
+	paint = max(paint, clamp((0.06 - abs(abs(o) - 0.14)) / px, 0.0, 1.0));                          // the double middle line
+	float dash = step(fract(UV.x / 12.0), 0.5);
+	for (float k = 3.6; k < 12.0; k += 3.6) {
+		if (k < half_w - 1.4) {
+			paint = max(paint, clamp((0.06 - abs(abs(o) - k)) / px, 0.0, 1.0) * dash);
+		}
+	}
+	base = mix(base, vec3(0.80, 0.79, 0.74), paint * (1.0 - shoulder) * 0.9);
+	base = base * base;
+	vec3 cs = car_shade(wp);
+	float lit = max(dot(normalize(wn), to_sun), 0.0) * cs.x;
+	vec3 col = base * mix(1.0, 0.55, wet) * (sun_c / to_sun.y * lit + sky_c * 1.15 * cs.y + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps));
+	vec3 look = normalize(CAMERA_POSITION_WORLD - wp);
+	float fr = max(0.03, wet * 0.18) * (0.1 + 0.9 * pow(1.0 - max(dot(look, wn), 0.0), 4.0));
+	col = mix(col, sky_of(reflect(-look, wn)), min(fr, 0.8));
+	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
+}

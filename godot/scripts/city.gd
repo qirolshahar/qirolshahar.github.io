@@ -42,7 +42,7 @@ static var _floors: Array = []           ## the floors of the scanned places: {x
 static var _w := 0
 static var _d := 0
 static var roads: RoadNet = null       ## the streets, for whoever needs them
-static var _nh := PackedFloat32Array()   ## the hills north of the border, up to the mountain: every 10 m
+static var _nh := PackedFloat32Array()   ## the land north of the border, down to the Qoradaryo: every 10 m
 static var _nx := 0.0
 static var _nz := 0.0
 static var _nn := 0
@@ -1019,8 +1019,9 @@ const RIM := 760.0
 const CRASH_OUT := 26.0        ## the test ground's gate stands this far out from the city's edge
 
 
-## Every street that leaves is closed by a wall or by barriers, but for two: Daxbet street to the north climbs into the
-## hills (MountainRoad), Firdavsiy street to the west goes to the test ground. Beyond lies plain country for the eye.
+## Every street that leaves is closed by a wall or by barriers, but for two: Daxbet street to the north goes on to the
+## ring road and Shirin massivi (MountainRoad), Firdavsiy street to the west goes to the test ground. Beyond lies plain
+## country for the eye.
 func _build_rim(nd: Dictionary) -> void:
 	var ends: Array = []                    # [place on the border, way out, width, name]
 	for r: Dictionary in nd.edges:
@@ -1087,7 +1088,7 @@ func _build_rim(nd: Dictionary) -> void:
 	_country(root, nd)
 
 
-## the land north of the border as it was made in Blender, and the line of the road up through it
+## the land north of the border (tools/shirin/gen_north.py), and the line of the road through it
 var _hill_line := PackedVector2Array()
 func _load_north() -> void:
 	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MountainRoad.DIR + "road.json"))
@@ -1424,8 +1425,8 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 		for i in nx - 1:
 			var mx := (xs[i] + xs[i + 1]) * 0.5
 			var mz := (zs[j] + zs[j + 1]) * 0.5
-			if not out.call(mx, mz) or mz < Z0 and mx > X0 + 69.0 and mx < X1 + 310.0:
-				continue                                # (the north is the mountain's own land)
+			if not out.call(mx, mz) or mz < Z0:
+				continue                                # (the north is the land of the road to Shirin, MountainRoad's own)
 			var k := j * nx + i
 			idx.append_array([k, k + 1, k + nx + 1, k, k + nx + 1, k + nx])
 	var arr := []
