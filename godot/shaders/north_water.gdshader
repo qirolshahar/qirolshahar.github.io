@@ -25,7 +25,7 @@ void fragment() {
 	r.y = abs(r.y);
 	float f = 0.03 + 0.97 * pow(1.0 - max(dot(-eye, n), 0.0), 5.0);
 	vec3 body = deep * (sun_c * to_sun.y * 0.9 + sky_c * 1.2);
-	vec3 col = mix(body, sky_of(r) * (1.0 - night * 0.85) + lamp_c * 0.25, clamp(f, 0.0, 0.85));
+	vec3 col = mix(body, mix(sky_of(r), sky_c * vec3(0.5, 0.6, 0.9), night * 0.9) + lamp_c * 0.06, clamp(f, 0.0, 0.85));
 	float g = pow(max(dot(r, to_sun), 0.0), 380.0) * (1.0 - night);
 	col += sun_c * g * 6.0;
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
