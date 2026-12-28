@@ -1,0 +1,6 @@
+Qirol Shahar V21 dan V22 ga
+O‘yinni yoping. V21 papkasidan nusxa oling. Kichik yangilanish arxivini
+nusxadagi project.godot yoniga chiqaring, papkalarni birlashtiring va
+nomlari mos fayllarni yangilang. START.bat orqali ishga tushiring.
+To‘liq V22 arxiviga yangilanishni qayta qo‘llash kerak emas.
+Yo‘l tavsifi OQING.txt ichida.

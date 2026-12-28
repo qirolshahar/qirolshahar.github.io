@@ -1,0 +1,25 @@
+QIROL SHAHAR V22  |  Shirin massivi
+
+Windows uchun Godot 4.8 Standard x64 kerak. Arxivni oching.
+Godot_v4.8-stable_win64.exe faylini START.bat yoniga qo‘ying va START.bat ni bosing.
+Yoki Godot 4.8 da project.godot ni oching va import tugagach F5 ni bosing.
+Birinchi import bir necha daqiqa olishi mumkin. Ikkala hudud o‘yin
+boshlanishida tayyorlanadi. Bu ko‘proq xotira va boshlash uchun vaqt talab qiladi.
+
+SHIRINGA BORISH
+
+F bilan mashinaga mining. Kichik xaritadagi havorang S tomon yuring.
+Shaharning shimoli-g‘arbiy qismida x = −270 m bo‘ylab shimolga haydang.
+Halqa yo‘lidagi chorrahada atrofni tekshiring va to‘g‘ri davom eting.
+Ko‘prikdan o‘tib Shirin ko‘chalariga chiqasiz. Qaytishda shu yo‘ldagi
+MARKAZ belgilariga qarab yuring. F8 kerak emas.
+S belgisi yo‘nalishni ko‘rsatadi. U burilishlarni hisoblaydigan navigator emas.
+T belgisi avtopoligonni bildiradi.
+
+WASD yoki strelkalar — harakat. F yoki Enter — mashinaga chiqish va tushish.
+Space — qo‘l tormozi. H — signal. Esc — menyu.
+
+O‘yin xaritasi shartli. Yangi yo‘l o‘yindagi ikki hududni birlashtiradi.
+Asosiy shahar GPS bo‘yicha qurilmagan. Ko‘prik ustidagi avtomobil yo‘li
+modelga moslashtirilgan. Shahar missiyalari uchun yangi vazifalar qo‘shilmagan.
+V21 dagi alohida sayr rejimi va F8 almashtirgichi o‘yinda ishlatilmaydi.
