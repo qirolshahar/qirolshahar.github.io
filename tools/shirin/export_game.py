@@ -14,7 +14,7 @@ from scipy.spatial import cKDTree
 RT = cKDTree(RLB)
 _RS_ = np.array(road['spur']['line']).reshape(-1, 3)[road['ground_end']:, [0, 2]]
 RS = cKDTree(np.c_[_RS_[:, 0] - OX, OZ - _RS_[:, 1]][::2])       # the road on from the cloverleaf: no wall stands on it
-bpy.ops.wm.open_mainfile(filepath='/home/user/sc/shirin_v3.blend')
+bpy.ops.wm.open_mainfile(filepath='/home/user/sc/shirin_v4.blend')
 sc = bpy.context.scene
 m37_px = [(410, -100), (410, 55), (560, 175), (625, 250), (640, 300), (645, 400), (660, 548), (668, 640), (700, 760), (760, 950)]
 M37 = np.array([px(*p) for p in m37_px])
@@ -82,7 +82,7 @@ for o in tiles_:
     M = o.matrix_world.copy()
     inst[key].append([round(v, 4) for row in (M.to_3x3()) for v in row] + [round(M.translation.x, 2), round(M.translation.y, 2), round(M.translation.z, 2)])
 for o in tiles_: bpy.data.objects.remove(o)
-shared = [o for o in bpy.data.objects if o.type == 'MESH' and o.data.users > 1 and o.users_collection and o.users_collection[0].name in ('chatgpt_v14', 'tiles')]
+shared = [o for o in bpy.data.objects if o.type == 'MESH' and o.data.users > 1 and o.users_collection and o.users_collection[0].name in ('chatgpt_v14', 'tiles', 'plinth', 'skyline')]
 for o in shared:
     add_inst('v14_' + o.data.name, None, o.matrix_world.copy())
 mesh_by_key = {}
@@ -151,7 +151,7 @@ for o in built:
         c = t.center
         if c.z < 1.0 and RT.query([c.x, c.y])[0] < 16 and RT.query([c.x, c.y])[1] < len(RLB) - 12:
             continue                                   # (my road is there: no kerb of the model's own under it)
-        if n.z > 0.55 and (c.z < Z + 3.5 or mname in ('yol4', 'yol2', 'trotuar', 'beton_och', 'Paving', 'Asphalt')):
+        if n.z > 0.55 and (c.z < Z + 3.5 or mname in ('yol4', 'yol2', 'yol6', 'trotuar', 'trotuar_qizil', 'beton_och', 'Paving', 'Asphalt')):
             soup.append([tuple(me.vertices[i].co) for i in t.vertices])
         elif abs(n.z) < 0.3 and c.z < Z + 6 and t.area > 2.0 and min(me.vertices[i].co.z for i in t.vertices) < Z + 1.5 and RS.query([c.x, c.y])[0] > 8.0 and (mname.startswith(('fasad', 'Housing', 'Smoke', 'Ice', 'Navy', 'Champagne', 'Porcelain', 'qirgoq', 'Limestone', 'Warm', 'Pearl')) ):
             soup.append([tuple(me.vertices[i].co) for i in t.vertices])

@@ -21,7 +21,7 @@ const RADARS := [300.0, 1010.0]                 ## the speed cameras on Shirin's
 const RADAR_KMH := 70.0
 const PUFFS := 44
 const WEST := -4300.0                           ## the land of this road: x from, x to, z from (north)
-const EAST := 3700.0
+const EAST := 6300.0
 const NORTH := -9000.0
 
 static var _here: MountainRoad = null

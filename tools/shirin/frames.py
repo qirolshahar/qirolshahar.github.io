@@ -1,5 +1,5 @@
 import json, math, numpy as np
-R = json.load(open('/home/user/sh/river.json'))
+R = json.load(open('/home/user/sc/river2.json'))
 ANG = math.radians(R['ang'])
 CA, SA = math.cos(ANG), math.sin(ANG)
 ST = np.array(R['stations'])
