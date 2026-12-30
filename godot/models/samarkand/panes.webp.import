@@ -1,0 +1,26 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://ddaoykk20jfs3"
+path="res://.godot/imported/panes.webp-7f98567b783ee20a62d89f4f05277baa.ctexarray"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://models/samarkand/panes.webp"
+dest_files=["res://.godot/imported/panes.webp-7f98567b783ee20a62d89f4f05277baa.ctexarray"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=false
+mipmaps/limit=-1
+slices/horizontal=8
+slices/vertical=8

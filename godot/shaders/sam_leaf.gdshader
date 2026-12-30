@@ -3,11 +3,10 @@ render_mode unshaded, shadows_disabled, cull_disabled;
 // The crowns of Samarkand's trees near by: bent cards with photographed twigs. How much sun reaches every card
 // is known for sixteen turns of the tree; the light that comes through the leaves glows when you look towards the sun.
 #include "res://shaders/sam_air.gdshaderinc"
+#include "res://shaders/sam_weave.gdshaderinc"
 uniform sampler2DArray twigs : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform int kind = 0;
 uniform float wind = 1.0;
-uniform vec3 near_at = vec3(1e9, 1e9, 1e9);           // from where the real trees are shown, and how far (city.gd)
-const float FADE = 18.0;                               // metres in which a tree goes over into its picture
 varying vec3 wp;
 varying vec4 haze;
 varying flat float pic;
@@ -15,7 +14,9 @@ varying float sun;
 varying float sk;
 varying vec3 tone;
 varying float lit;
+varying flat float gone;
 void vertex() {
+	gone = smoothstep(near_r * 0.86, near_r, distance(CAMERA_POSITION_WORLD.xz, MODEL_MATRIX[3].xz));
 	int k = int(INSTANCE_CUSTOM.x + 0.5);
 	vec4 s = k < 4 ? CUSTOM0 : k < 8 ? CUSTOM1 : k < 12 ? CUSTOM2 : CUSTOM3;
 	int c = k - (k / 4) * 4;
@@ -30,13 +31,15 @@ void vertex() {
 	at += vec3(sin(w), 0.35 * sin(w * 1.7), cos(w * 0.8)) * (0.05 + 0.09 * COLOR.a) * wind;
 	wp = at;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
-	// further off a twig at a time goes over into the tree's picture, the crown only seems to thin a little
-	float gone = smoothstep(near_at.z - FADE, near_at.z, distance(MODEL_MATRIX[3].xz, near_at.xy));
-	if (gone >= 1.0 || fract(r * 61.7 + 0.31) < gone) VERTEX = vec3(0.0);
 	lit = INSTANCE_CUSTOM.w * clamp(1.15 - COLOR.a * 2.6, 0.0, 1.0);
 	haze = air(wp, CAMERA_POSITION_WORLD);
+	// a twig at a time goes over into the tree's picture, the crown only seems to thin a little
+	if (gone >= 1.0 || fract(r * 61.7 + 0.31) < gone) VERTEX = vec3(0.0);
 }
 void fragment() {
+	// leaves right before the eye would hide the car or the one who walks: they make way
+	float away = 1.0 - smoothstep(2.2, 6.0, distance(wp, CAMERA_POSITION_WORLD));
+	if (away > 0.0 && woven(FRAGCOORD.xy) < away) discard;
 	vec4 t = texture(twigs, vec3(UV, pic), -0.6);
 	// from further off the leaves run together in the picture and a twig would look like one big leaf:
 	// its edge is broken up again, leaf by leaf, as long as a leaf is a pixel or more

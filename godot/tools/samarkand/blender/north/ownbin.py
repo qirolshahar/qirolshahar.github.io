@@ -1,6 +1,6 @@
 # the underpasses and the station -> bin/own.json, own.bin
 import pickle,json,numpy as np
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; UJ={u['name']:u for u in json.load(open(S+'out/under.json'))}; O=S+'game/bin/'; B=open(O+'own.bin','wb'); T=[]
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; UJ={u['name']:u for u in json.load(open(S+'out/under.json'))}; O=S+'game/bin/'; B=open(O+'own.bin','wb'); T=[]
 def put(a): b=np.ascontiguousarray(a).tobytes(); o=B.tell(); B.write(b); return [o,len(b)]
 for f in('under','station'):
     d=pickle.load(open(S+f'out/{f}.pkl','rb'))

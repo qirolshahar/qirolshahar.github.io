@@ -48,6 +48,23 @@ for i,e in enumerate(E[:ne]):
             z0=l.project(Point(q[0])); l2=substring(l,z0,l.length); e['zb']=[v for t in sorted([(round(e['zb'][j]-z0,1),e['zb'][j+1]) for j in range(0,len(e['zb']),2) if l.interpolate(e['zb'][j]).y>Z]+[(a,b) for a,b in zz if m.interpolate(a).y<Z]) for v in t]; e['p']=flat(l2); e['a']=f['a']; e['out']=0
             for g in E: g['nx']=[(i if (j%2==0 and v==k) else v) for j,v in enumerate(g['nx'])]
         print('tied',i,k,'north' if north else 'south',[round(v) for v in e['p'][:2]+e['p'][-2:]],'lanes',e['lo'],f['lo'])
+# Kurchatov street: its crossing just past the border stands in both nets; the town's own short pieces stay and lead on into the north's
+at=lambda e,k:np.array(pts(e)[k]); K0=np.array([-1139.2,-1004.2]); near=lambda p,d=16:np.hypot(*(np.array(p)-K0))<d
+tin=[i for i in range(ne) if near(at(E[i],-1))]; tout=[i for i in range(ne) if near(at(E[i],0))]
+fin=[k for k in range(ne,len(E)) if near(at(E[k],-1))]; fout=[k for k in range(ne,len(E)) if near(at(E[k],0))]
+twin={}                                                                  # north's piece -> the town's piece that is the same street
+for F,T,k0 in((fin,tin,-1),(fout,tout,0)):
+    for k in F:
+        l=LineString(pts(E[k]))
+        for i in T:
+            m=LineString(pts(E[i])).interpolate(.5,True)
+            if l.distance(m)<4: twin[k]=i
+if twin:
+    node=next(E[k]['b'] for k in fin if k not in twin)
+    for k in fin:                                                        # who arrives goes on as the north's plan says, on the town's pieces where they are the same
+        i=twin.get(k,k); E[i]['nx']=[(twin.get(v,v) if j%2==0 else v) for j,v in enumerate(E[k]['nx'])]; E[i]['b']=node; E[i]['out']=0
+    for k in fout: E[twin.get(k,k)]['a']=node
+    gone|=set(twin); ties+=len(twin); print('Kurchatov street: the same',twin,'arriving',[(twin.get(k,k),E[twin.get(k,k)]['nx']) for k in fin])
 for k in gone: f=E[k]; f.update(nx=[],dead=1,out=0,zb=[],s=1,rev=-1)
 # what became alive again: a street of the north that led only over the border
 ch=True
@@ -62,10 +79,10 @@ for p in P: q=[p['l'][j:j+6] for j in range(0,len(p['l']),6)]; p['l']=[v for t i
 N['edges']=E; N['paths']=P; N['cross']+=C['cross']; N['zebras']+=C['zebras']; N['sig']+=C['sig']; N['park']+=C['park']; N['stops']+=C['stops']; N['names']+=[n for n in C['names'] if n[1]<Z]
 K=np.fromfile(B+'/bin/net.bin',np.uint8); ln=C['land']; a=C['area']; w,h=int(a[2]-a[0]),int(a[3]-a[1]); m=ln['nx']*ln['nz']*4; KD=K[m:m+w*h].reshape(h,w).copy(); UP=K[m+w*h:].reshape(h,w)
 from PIL import Image,ImageDraw
-im=Image.new('L',(w,h),0); AR=json.load(open(PLAN+'/area.json'))['area']; ImageDraw.Draw(im).polygon([(x-a[0]-.5,z-a[1]-.5) for x,z in AR],fill=1); KD[np.asarray(im)==0]=255; U=json.load(open(PLAN+'/under.json'))
+im=Image.new('L',(w,h),0); AJ=json.load(open(PLAN+'/area.json')); AR=AJ['area']; HO=AJ.get('holes',[]); dr_=ImageDraw.Draw(im); [dr_.polygon([(x-a[0]-.5,z-a[1]-.5) for x,z in r],fill=1-min(i,1)) for i,r in enumerate([AR]+HO)]; KD[np.asarray(im)==0]=255; U=json.load(open(PLAN+'/under.json'))
 from shapely.geometry import Polygon
 for f in json.load(open(PLAN+'/fit.json')).items():
     if f[0]=='station': continue
     q=Image.new('L',(w,h),0); ImageDraw.Draw(q).polygon([(x-a[0]-.5,z-a[1]-.5) for x,z in f[1]['cut']],fill=1); KD[np.asarray(q)>0]=1
-N['north']=dict(x0=ln['x0'],z0=ln['z0'],step=ln['step'],nx=ln['nx'],nz=ln['nz'],kx=a[0],kz=a[1],w=w,d=h,ring=[v for q in AR for v in q],unders=[dict(s=u['s'],p=[v for q in u['p'] for v in q],y=u['y'],hw=u['hw'],deck=u['deck'],open=u['open']) for u in U])
+N['north']=dict(x0=ln['x0'],z0=ln['z0'],step=ln['step'],nx=ln['nx'],nz=ln['nz'],kx=a[0],kz=a[1],w=w,d=h,ring=[v for q in AR for v in q],pockets=[[v for q in r for v in q] for r in HO],unders=[dict(s=u['s'],p=[v for q in u['p'] for v in q],y=u['y'],hw=u['hw'],deck=u['deck'],open=u['open']) for u in U])
 json.dump(N,open(O+'/bin/net.json','w'),separators=(',',':')); open(O+'/bin/net.bin','wb').write(open(A+'/bin/net.bin','rb').read()+K[:m].tobytes()+KD.tobytes()+UP.tobytes()); print('ties',ties,'pavements joined',j_,'edges',len(E),'crossings',len(N['cross']))

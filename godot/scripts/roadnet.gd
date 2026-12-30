@@ -23,6 +23,7 @@ class Edge:
 	var name := ""
 	var one := false
 	var yard := false              ## a yard road: only the police and the map use it
+	var wall := false              ## leads through a house's gateway that is shut: no way through
 	var phase := -1                ## 0/1: which half of the lights; -1 drives on; -2 gives way
 	var next: Array = []           ## [edge, how far it turns (+ right, radians)]
 	var dead := false              ## leads nowhere, or only out of the city
@@ -97,6 +98,7 @@ func setup(d: Dictionary) -> void:
 		e.out = int(r.out) == 1
 		e.rev = int(r.rev)
 		e.low = int(r.get("u", 0)) == 1
+		e.wall = int(r.get("wall", 0)) == 1
 		for i in range(0, r.nx.size(), 2):
 			e.next.append([int(r.nx[i]), float(r.nx[i + 1])])
 		for i in range(0, r.zb.size(), 2):
@@ -114,6 +116,22 @@ func setup(d: Dictionary) -> void:
 		for z: Array in e.zebras:
 			if z[0] > e.length - 14.0 and e.phase >= 0 and z[0] > 8.0:
 				e.stop = minf(e.stop, z[0] - 2.8)
+		if e.phase < 0 or e.length < 6.0:
+			continue
+		# v139: at many crossings the street's piece ends right on the zebra; one waits before that one too, not on its stripes
+		var end := e.pts[-1]
+		var on := _way(e.pts, e.cum, e.length)
+		for q: Dictionary in zebras:
+			var m: Vector2 = ((q.a as Vector2) + (q.b as Vector2)) * 0.5
+			var w := ((q.b as Vector2) - (q.a as Vector2)).normalized()
+			if m.distance_to(end) > 14.0 or absf(w.dot(on)) > 0.75:
+				continue
+			var hit: Variant = Geometry2D.line_intersects_line(end, on, m, w)
+			if hit == null or (hit as Vector2).distance_to(m) > (q.a as Vector2).distance_to(q.b) * 0.5 + 1.0:
+				continue
+			var t := ((hit as Vector2) - end).dot(on)
+			if t > -14.0 and t < 2.5 and e.length + t > 6.0:
+				e.stop = minf(e.stop, e.length + t - 2.8)
 	for r: Dictionary in d.paths:
 		var p := Path.new()
 		p.pts = _points(r.p)
@@ -340,11 +358,16 @@ func walk_ok(z: int, time: float) -> bool:
 
 # ---------------------------------------------------------------- the way from one place to another
 ## the pieces of street to drive, first to last (A*); `strict` keeps one-way streets one way
-func route(from: Vector3, to: Vector3, heading := Vector3.ZERO, strict := true, start: Array = []) -> PackedInt32Array:
+func route(from: Vector3, to: Vector3, heading := Vector3.ZERO, strict := true, start: Array = [], easy := false) -> PackedInt32Array:
 	var a := start if not start.is_empty() else nearest_edge(from, 90.0, heading, not strict, strict)
 	var b := nearest_edge(to, 90.0, Vector3.ZERO, not strict, strict)
 	if a.is_empty() or b.is_empty():
 		return PackedInt32Array()
+	return _search(a, b, to, heading, strict, easy)
+
+
+## `easy`: the way one would be told: along the main streets rather than through the lanes
+func _search(a: Array, b: Array, to: Vector3, heading: Vector3, strict: bool, easy: bool) -> PackedInt32Array:
 	var goal := {int(b[0]): true}
 	if edges[b[0]].rev >= 0:
 		goal[edges[b[0]].rev] = true
@@ -381,15 +404,33 @@ func route(from: Vector3, to: Vector3, heading := Vector3.ZERO, strict := true, 
 		else:
 			ways = _out(edges[i].b)
 		for j: int in ways:
-			if shut.has(j):
+			if shut.has(j) or edges[j].wall and not goal.has(j):
 				continue
 			var e := edges[j]
-			var n := c + e.length * (2.2 if e.yard else 2.0 if e.width < 5.0 else 1.0 if e.rank >= 2 else 1.15) + edges[i].pts[-1].distance_to(e.pts[0]) + 6.0 + (90.0 if not strict and bend(i, j) > 2.1 else 0.0)
+			var n: float = c + e.length * ((3.5 if e.yard else 2.6 if e.width < 5.0 else [1.9, 1.9, 1.5, 1.2, 1.0, 1.0][clampi(e.rank, 0, 5)]) if easy else 2.2 if e.yard else 2.0 if e.width < 5.0 else 1.0 if e.rank >= 2 else 1.15) + edges[i].pts[-1].distance_to(e.pts[0]) + 6.0 + (90.0 if not strict and bend(i, j) > 2.1 else 0.0)
 			if n < float(cost.get(j, 1e18)):
 				cost[j] = n
 				came[j] = i
 				_push(open, n + e.pts[-1].distance_to(aim), j)
 	return PackedInt32Array()
+
+
+## the street nearest to a place however far off (for a mark in the middle of a park or a field)
+func any_edge(p: Vector3, yards := true) -> Array:
+	var near := nearest_edge(p, 90.0, Vector3.ZERO, yards)
+	if not near.is_empty():
+		return near
+	var bd := 1e18
+	var q := Vector2(p.x, p.z)
+	for i in edges.size():
+		var e := edges[i]
+		if e.dead and e.next.is_empty() or e.pts.size() < 2 or minf(e.pts[0].distance_to(q), e.pts[-1].distance_to(q)) - e.length > bd:
+			continue
+		var c := _closest(e.pts, e.cum, q)
+		if c.y < bd:
+			bd = c.y
+			near = [i, c.x, 0.0]
+	return near
 
 
 ## how sharply one turns from the end of street i into street j (radians): over 2 is as good as turning back

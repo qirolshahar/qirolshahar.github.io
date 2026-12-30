@@ -71,5 +71,35 @@ those of the same name above.
    which also drives a car along that way and feels for holes in the underpasses).
 6. `build.gd -- NORTH/game models/samarkand3/ city,signs,own` and `build.gd -- JOINED models/samarkand/ props,net`.
 
+### The streets that join it (v139)
+
+Kurchatov, Alisher Navoiy, Gagarin, Shota Rustaveli, Laxutiy and Ogahiy streets lie on the same sheet; the sheet is a street wide along each of them, with
+the blocks between left out as "pockets" (holes of the outline). The station road itself is kept to the centimetre:
+
+- `areaw.py` widens the outline (`out/area.json`: `area`, `holes`), `splice.py layout|bld|land` puts the old houses, trees and heights back unchanged after
+  each of `layout.py`, `mapw_bld.py`, `mapw_land.py`.
+- Every house along these streets and along the station road got the look it has in street photographs (reference only, none is in the game):
+  `sheet.py` puts numbers over the fronts, a person writes `number look storeys colour kind` into `labels.txt`, `looks.py` reads it. `cmp.py` shows
+  photograph and game from the same spot. The middle of Navoiy, Laxutiy and Ogahiy have no photographs: map data and the neighbours decide there.
+- Kurchatov street leaves the town at x -1199 to -1059: `mergew.py` ties it to the town's own edges, `seamn.py` and `bendin.py` know both openings,
+  and `bendin.py` hands `bend.gd` the outline with its pockets as one ring.
+
+### Houses one could live in, trees that are there (v139, all sheets)
+
+What the open map lacks is put in by rule, and the rules come from street photographs and views from above (looked at, never copied):
+
+- `infill.py`, `infcity.py`: in the old quarters wall stands by wall along every lane. Every street of such a quarter is closed with houses, each with its gate
+  and a court behind; the added ones are raised by the same rules as the mapped ones. `planmap.py` draws the plan to check it. `parks.py`: what is open ground.
+- `chm.py`, `treesat.py`: trees stand where the measured map of canopy heights has one, no others (about 7 600 in place of 28 000), never before a front or over
+  the lanes; the boulevard keeps its planes. The same script fences parks and schools. `gtwig.py`: twigs with small leaves; `gprune.py`: crowns begin over people and cars.
+- `facades.py`, `gtex.py`: 64 fronts, their glass and a mask of what is glass; `panes.py`: which window a point of a front belongs to, the finished rooms of the
+  game (`--panes=DIR` takes their pictures) and what glass mirrors. `shaders/sam_house.gdshaderinc` puts curtains, rooms, goods, dust and rain marks on them.
+- `small.py`: water tanks, dishes, aerials, chimneys on roofs, park fences, the stalls of Siyob bazaar (`bazaar.py` where, `bazpave.py` its paving, `bazget.py` and
+  `bazpic.py` its fruit). `thingshade.py`: their shade on the ground, once after `bake.py`.
+- `drive.py`: a driver's views for `--shots`.
+
+Order for all three sheets: `bakeall.sh` (light, about 3 hours), `thingshade.py`, `light.py` for each, `seam.py`, `seamn.py`, `packw.py cut`; `placeall.sh` (trees, things),
+`placetown.sh` (houses, street net, building of all `.res`), last `mapimg.py`.
+
 Paths inside the scripts are those of the machine they were written on. Textures come from Poly Haven, the scans from
 Sketchfab (see `assets/ASSET-CREDITS.md`).

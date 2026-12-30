@@ -1,7 +1,7 @@
 # how high the mountain's own land lies round the station road: mt/old.npz (grid 10 m)
 import glob,numpy as np,embreex.rtcore_scene as rs
 from embreex.mesh_construction import TriangleMesh
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; V=[];F=[];n=0; K={}
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; V=[];F=[];n=0; K={}
 for f in sorted(glob.glob(S+'mt/*.v')):
     k=f.split('/')[-1][:-2]
     if any(q in k for q in('plant','bush','boulder','sign','Post')): continue

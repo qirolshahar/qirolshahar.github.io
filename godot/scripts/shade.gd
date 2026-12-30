@@ -13,6 +13,8 @@ var _mm: MultiMesh
 var _mi: MultiMeshInstance3D
 var _still := {}              ## a resting car -> its sheet's place
 var shown := 0
+var _on := {}                 ## a car -> how much of its shade the ground itself draws (0..1); the rest is its sheet's
+var _was := 0
 
 
 func setup(m: Node) -> void:
@@ -77,27 +79,42 @@ func step() -> void:
 				continue
 			var to: Vector3 = c.global_position - eye
 			var d := to.length_squared()
-			if d < CAR_FAR * CAR_FAR and (d < 100.0 or to.dot(fwd) > -4.0) and absf(to.y) < 60.0:
-				near.append([d if c != main.car else -1.0, c])
+			if d < CAR_FAR * CAR_FAR and (d < 400.0 or to.dot(fwd) > -4.0) and absf(to.y) < 60.0:
+				# (whoever has the exact shade keeps it until another is clearly nearer: no handing to and fro)
+				near.append([d * (0.6 if _on.has(c.get_instance_id()) else 1.0) if c != main.car else -1.0, c])
 	near.sort_custom(func(a, b): return a[0] < b[0])
 	var inv: Array = []
 	var box: Array = []
 	var n := 0
 	var exact: int = 0 if main.quality == 0 else 3
+	var now := Time.get_ticks_msec()
+	var pace := clampf((now - _was) * 0.001, 0.0, 0.1) / 0.35
+	_was = now
+	var first := 0
+	var on := {}
 	for e in near:
 		var c: Node3D = e[1]
 		var xf := c.get_global_transform_interpolated()
 		var hw: float = c.half_width * 0.97
 		var hl: float = c.length * 0.49
 		var h := tall(c)
-		if inv.size() < exact and e[0] < 1600.0 and (City.inside(xf.origin.x, xf.origin.z) or xf.origin.z < City.Z0):
+		var id := c.get_instance_id()
+		var want: bool = first < exact and e[0] < 1600.0 and (City.inside(xf.origin.x, xf.origin.z) or xf.origin.z < City.Z0)
+		if want:
+			first += 1
+		var k: float = _on.get(id, 1.0 if e[0] < 0.0 else 0.0)
+		k = move_toward(k, 1.0 if want else 0.0, pace)
+		if k > 0.0 and inv.size() < 4:
+			on[id] = k
 			inv.append(Projection(xf.affine_inverse()))
-			box.append(Vector4(hw, hl, h, 0.17))
-			continue
+			box.append(Vector4(hw, hl, h, k))
+			if k >= 1.0:
+				continue
+		else:
+			k = 0.0
 		if n >= MOST - 40:
 			break
 		var at: Transform3D
-		var id := c.get_instance_id()
 		var rest: bool = c is Car and c.freeze
 		if rest and _still.has(id) and (_still[id][1] as Vector3).distance_squared_to(xf.origin) < 0.0004:
 			at = _still[id][0]
@@ -106,18 +123,19 @@ func step() -> void:
 			if rest:
 				_still[id] = [at, xf.origin]
 		_mm.set_instance_transform(n, at)
-		_mm.set_instance_custom_data(n, Color(hw, hl, h, 0.0))
+		_mm.set_instance_custom_data(n, Color(hw, hl, h, 0.4 * (1.0 - k)))
 		n += 1
 	for pd: Ped in main.traffic.peds:
 		if n >= MOST - 1:
 			break
 		var to := pd.global_position - eye
 		if pd.visible and to.length_squared() < FOLK_FAR * FOLK_FAR and to.dot(fwd) > -3.0:
-			_folk(n, pd.global_position)
+			_folk(n, pd.get_global_transform_interpolated().origin)
 			n += 1
 	if main.car == null and main.hero and main.hero.is_visible_in_tree() and not main.hero.hold:
 		_folk(n, main.hero.get_global_transform_interpolated().origin)
 		n += 1
+	_on = on
 	_mm.visible_instance_count = n
 	shown = n + inv.size()
 	var cars_in := inv.size()

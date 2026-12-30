@@ -6,6 +6,7 @@ render_mode unshaded, shadows_disabled;
 uniform sampler2D sun_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D amb_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D signs : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D goods : filter_linear_mipmap_anisotropic, repeat_disable;       // what lies on the stalls of the bazaar
 uniform vec4 area = vec4(-1200.0, -980.0, 2540.0, 2180.0);
 uniform float clock = 0.0;                            // the signals' own time, the same as the cars go by
 varying vec3 wp;
@@ -18,12 +19,17 @@ void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	nw = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	code = COLOR.a * 255.0;
-	own = INSTANCE_CUSTOM;                             // ground height, group (-1: none), time offset, own number
+	own = INSTANCE_CUSTOM;                             // ground height, group (-1: none), time offset (things: 1 = on a roof), own number
 	float h = clamp(wp.y - own.x, 0.0, 12.0);
 	vec2 m = (wp.xz - to_sun.xz / to_sun.y * h - area.xy) / area.zw;
 	float sun = textureLod(sun_map, m, 1.0).r;
 	vec2 a = textureLod(amb_map, (wp.xz - area.xy) / area.zw, 1.0).rg;
 	a *= a * 2.0;
+	if (own.z > 0.5) {                                 // on a roof: the open sky, and nothing in the sun's way
+		sun = 1.0;
+		a = vec2(0.9, 0.0);
+		h = 0.0;
+	}
 	float up = 0.5 + 0.5 * nw.y;
 	li = sun_c * (sun * max(dot(nw, to_sun), 0.0) / to_sun.y) + sky_c * (a.r * (0.35 + 0.65 * up)) + lamp_c * (a.g * mix(0.5, 1.0, up) * smoothstep(9.0, 4.0, h));
 	haze = air(wp, CAMERA_POSITION_WORLD);
@@ -37,6 +43,8 @@ void fragment() {
 		vec4 t = texture(signs, vec2(UV.x, 1.0 - UV.y));
 		if (t.a < 0.5) discard;
 		base = FRONT_FACING ? dec(t.rgb) : vec3(0.20, 0.205, 0.21);        // the back of a sign is bare tin
+	} else if (c == 17) {
+		base = dec(texture(goods, vec2(UV.x, 1.0 - UV.y)).rgb) * 1.08;
 	} else if (c == 240) {
 		base *= 0.95;
 	} else if (c == 230) {

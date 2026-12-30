@@ -1,5 +1,5 @@
 import duckdb,sys,json
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/hs/'
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/hs/'
 W,E=66.9660-3750/85707.86,66.9660+250/85707.86; Sx,N=39.6530+900/110990,39.6530+4150/110990
 c=duckdb.connect(); c.execute("set memory_limit='1500MB'; set threads=2"); c.execute('install httpfs;load httpfs;install spatial;load spatial')
 k=sys.argv[1]

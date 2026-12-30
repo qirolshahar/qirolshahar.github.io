@@ -1,7 +1,7 @@
 # the station: a hall under a wide roof on flared columns, a clock tower with a turquoise panel (after photographs of the real one, looked at only)
 # stationw.py -> out/station.pkl      layers: 101 concrete, 104 stone cladding, 105 turquoise mosaic, 106 glass, 107 the clock, 108 fluted concrete, 109 blue letters, 110 white metal
 import sys,json,math,pickle,numpy as np,bpy
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; sys.path.insert(0,S+'py'); from own import Own
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; sys.path.insert(0,S+'py'); from own import Own
 G=json.load(open(S+'out/layout2.json'))['land']; H=np.array(G['h'])
 def hg(x,z): u=(x-G['x0'])/G['step']; v=(z-G['z0'])/G['step']; i,j=int(u),int(v); p,q=u-i,v-j; h=H; return float(h[j,i]+(h[j,i+1]-h[j,i])*p+(h[j+1,i]-h[j,i])*q) if p+q<1 else float(h[j+1,i+1]+(h[j+1,i]-h[j+1,i+1])*(1-p)+(h[j,i+1]-h[j+1,i+1])*(1-q))
 O0=np.array([-3195.5,-3576.7]); A=np.array([.99,.141]); A/=np.hypot(*A); N=np.array([-A[1],A[0]]); F0=-44.95

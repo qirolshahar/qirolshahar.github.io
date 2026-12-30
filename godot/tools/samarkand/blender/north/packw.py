@@ -2,12 +2,12 @@
 # packw.py plan            -> $S/next/C/patches.json from what is drawn in each piece
 # packw.py cut FULLDIR     -> l_sun, l_amb, l_rsun, l_ramb of FULLDIR in that order
 import sys,json,os,numpy as np
-S='/tmp/claude-0/s/512271166213/scratchpad/'; W=S+'sam3/'; C=S+'next/C/'; os.makedirs(C,exist_ok=True)
+S='/tmp/claude-0/s/512271166213/scratchpad/'; W=S+'sam4/'; C=S+'sam4/C/'; os.makedirs(C,exist_ok=True)
 a=json.load(open(W+'out/layout2.json'))['area']; X0,Z0,X1,Z1=a; BIG=240.
 if sys.argv[1]=='plan':
     T=json.load(open(W+'game/bin/city.json')); B=open(W+'game/bin/city.bin','rb').read(); R={}
     for r in T['parts']:
-        if r['kind'] not in('ground','paint','roof','street','wall'): continue
+        if r['kind'] not in('ground','edge','paint','roof','street','wall'): continue
         p=np.frombuffer(B[r['p'][0]:sum(r['p'])],'<f4').reshape(-1,3)+np.array(r['o'],np.float32); k=(int((r['o'][0]-X0)//BIG),int((r['o'][2]-Z0)//BIG)); q=R.setdefault(k,[1e9,1e9,-1e9,-1e9])
         q[0]=min(q[0],p[:,0].min()); q[1]=min(q[1],p[:,2].min()); q[2]=max(q[2],p[:,0].max()); q[3]=max(q[3],p[:,2].max())
     P=[]

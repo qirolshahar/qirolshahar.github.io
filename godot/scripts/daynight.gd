@@ -83,8 +83,18 @@ func step(dt: float) -> void:
 		_indoor = it != null and (it.inside_any(hp) or (not it._home.is_empty() and it.inside(it._home, hp)))
 	# houses and trees keep the sun off whoever stands in their shade
 	var p: Vector3 = main.car.global_position if main.car else main.hero.global_position if main.hero else Vector3.ZERO
-	_sun_k = move_toward(_sun_k, 1.0 if _indoor else City.sunlit(p.x, p.z, p.y), dt * 3.0)
-	main.sun.light_energy = _sun_e * lerpf(0.10, 1.0, _sun_k)
+	# (at speed the shade of a row of trees is one even half-light, not a flicker over every car and person in sight)
+	var sun_at := 1.0
+	if not _indoor:
+		var way: Vector3 = main.car.linear_velocity * 0.35 if main.car is RigidBody3D else main.hero.velocity * 0.25 if main.hero else Vector3.ZERO
+		way = way.limit_length(16.0)
+		sun_at = 0.0
+		for i: int in [-1, 0, 1]:
+			for side: float in [-1.2, 1.2]:
+				var q := p + way * i + Vector3(side, 0, side * 0.6)
+				sun_at += City.sunlit(q.x, q.z, p.y) / 6.0
+	_sun_k += (sun_at - _sun_k) * (1.0 - exp(-dt * 2.6))
+	main.sun.light_energy = _sun_e * lerpf(0.16, 1.0, _sun_k)
 	main.shade.step()
 	_eye = move_toward(_eye, 1.0 if _indoor else 0.0, dt * 1.6)
 	main.env.tonemap_exposure = _expo * lerpf(1.0, 0.84, _eye)

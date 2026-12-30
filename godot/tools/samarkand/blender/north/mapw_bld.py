@@ -3,7 +3,7 @@ import json,numpy as np,shapely
 from shapely.geometry import Polygon,Point
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; L=json.load(open(S+'out/layout.json')); A=Polygon(json.load(open(S+'out/area.json'))['area']); I=A.buffer(-1.2); shapely.prepare(I)
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; L=json.load(open(S+'out/layout.json')); A=(lambda _q:Polygon(_q['area'],_q.get('holes',[])))(json.load(open(S+'out/area.json'))); I=A.buffer(-1.2); shapely.prepare(I)
 B=[dict(id=b['id'],p=b['p'],lv=b['lv'],st=b['st'],n=b['name'],new=0) for b in L['buildings'] if I.contains(Polygon(b['p'][0]).buffer(0))]
 Q=[Polygon(b['p'][0]).buffer(0) for b in B]; T=STRtree(Q); car=unary_union([Polygon(q[0],q[1:]).buffer(0) for q in L['carriage']]).buffer(.6); shapely.prepare(car); acc=[]; n=0
 for o in json.load(open(S+'hs/ov_buildings.json')):

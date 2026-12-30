@@ -1,0 +1,27 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://bv4mpo26l7ag6"
+path.s3tc="res://.godot/imported/behind.webp-b51bc7c0e009fcc590aebc2ceba63e68.s3tc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://models/samarkand/behind.webp"
+dest_files=["res://.godot/imported/behind.webp-b51bc7c0e009fcc590aebc2ceba63e68.s3tc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=4
+slices/vertical=3

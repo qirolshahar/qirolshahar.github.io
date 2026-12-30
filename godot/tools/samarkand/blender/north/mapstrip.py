@@ -1,7 +1,7 @@
 # the small map's picture of the station road's strip (two metres a pixel, clear outside it)
 import json,sys,numpy as np
 from PIL import Image,ImageDraw
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; j=json.load(open(S+'gameD/bin/net.json')); a=j['area']; w,h=int(a[2]-a[0]),int(a[3]-a[1]); N=j['north']; o=j['land']['nx']*j['land']['nz']*4; raw=open(S+'gameD/bin/net.bin','rb').read()
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; j=json.load(open(S+'gameD/bin/net.json')); a=j['area']; w,h=int(a[2]-a[0]),int(a[3]-a[1]); N=j['north']; o=j['land']['nx']*j['land']['nz']*4; raw=open(S+'gameD/bin/net.bin','rb').read()
 KC=np.frombuffer(raw,np.uint8,w*h,o).reshape(h,w); K=np.frombuffer(raw,np.uint8,int(N['w']*N['d']),o+2*w*h+int(N['nx']*N['nz'])*4).reshape(int(N['d']),int(N['w']))
 C=np.array([[52,50,47],[118,121,126],[70,69,66],[52,78,46],[88,84,78],[78,77,75]],np.uint8); old=np.asarray(Image.open('/home/user/oyin/godot/models/samarkand/map.webp').convert('RGB')).astype(int); k=KC[::2,::2][:old.shape[0],:old.shape[1]]
 T=np.zeros((256,4),np.uint8)

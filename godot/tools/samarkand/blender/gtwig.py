@@ -5,10 +5,10 @@ import numpy as np
 from mathutils import Vector
 a=sys.argv[sys.argv.index('--')+1:]; D,OUT,KS=a[:3]; PX=int(a[3]) if len(a)>3 else 1024; t0=time.time(); T=json.load(open(D+'/cut/t.json'))
 # kind: card in metres, leaf length, sets, colour of a leaf (linear), shoots, gap between leaves (in leaf lengths), how far they stand off
-K={'plane':dict(S=3.0,l=.185,sets=['LeafSet010'],c=(.088,.118,.034),n=12,gap=.42,old='LeafSet021'),
- 'elm':dict(S=1.9,l=.075,sets=['LeafSet001','LeafSet014','LeafSet005'],c=(.060,.088,.027),n=17,gap=.36,old='LeafSet006'),
- 'mul':dict(S=1.7,l=.120,sets=['LeafSet009','LeafSet023'],c=(.063,.095,.027),n=11,gap=.46,old='LeafSet006'),
- 'pop':dict(S=1.45,l=.078,sets=['LeafSet004','LeafSet023'],c=(.072,.100,.037),n=13,gap=.42,old='LeafSet006'),
+K={'plane':dict(S=3.0,l=.150,sets=['LeafSet010'],c=(.088,.118,.034),n=14,gap=.39,sg=.86,old='LeafSet021'),
+ 'elm':dict(S=1.9,l=.052,sets=['LeafSet001','LeafSet014','LeafSet005'],c=(.060,.088,.027),n=21,gap=.32,sg=.74,old='LeafSet006'),
+ 'mul':dict(S=1.7,l=.078,sets=['LeafSet009','LeafSet023'],c=(.063,.095,.027),n=15,gap=.40,sg=.72,old='LeafSet006'),
+ 'pop':dict(S=1.45,l=.058,sets=['LeafSet004','LeafSet023'],c=(.072,.100,.037),n=16,gap=.37,sg=.76,old='LeafSet006'),
  'jun':dict(S=.95,l=.170,sets=['LeafSet019'],c=(.036,.054,.024),n=9,gap=.30,old=None),
  'pine':dict(S=1.7,l=.125,sets=[],c=(.044,.064,.028),n=15,gap=.3,old=None)}
 TURN={'LeafSet019':1,'LeafSet023':-1,'LeafSet006':-1}      # stems to the right, to the left: turned so that they point down
@@ -69,7 +69,7 @@ for kd in KS.split(','):
             if len(P)<2: return
             tube(P,r,r*.35); P=np.array(P); cum=np.concatenate([[0],np.cumsum(np.linalg.norm(np.diff(P,axis=0),axis=1))]); LL=cum[-1]; at=lambda s_:np.array([np.interp(s_,cum,P[:,j]) for j in range(3)]); dr=lambda s_:nrm(at(min(s_+.02,LL))-at(max(s_-.02,0)))
             if lev<2:      # side shoots, longer near the foot
-                s_=LL*(.10 if lev else .16); k=rs.integers(2); gap=S*(.060 if lev==0 else .050)
+                s_=LL*(.10 if lev else .16); k=rs.integers(2); gap=S*(.060 if lev==0 else .050)*q.get('sg',1.)
                 while s_<LL*.93:
                     t=dr(s_); an=(1 if k%2 else -1)*rs.uniform(.6,1.1); c,s=math.cos(an),math.sin(an); shoot(at(s_),nrm(np.array([t[0]*c-t[1]*s,t[0]*s+t[1]*c,t[2]*.5+rs.normal(0,.28)])),(LL-s_)*rs.uniform(.45,.75)+l*(1.0 if lev==0 else .6),lev+1,r*.5); s_+=gap*rs.uniform(.7,1.4); k+=1
             if kd=='pine':

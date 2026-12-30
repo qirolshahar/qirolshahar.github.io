@@ -35,7 +35,7 @@ func setup(m: Node) -> void:
 	add_child(_inner)
 	_land = Node2D.new()
 	_land.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF      # moved every drawn frame, not every tick
-	_land.draw.connect(_draw_land)
+	_land.draw.connect(func(): draw_land(_land))
 	_inner.add_child(_land)
 	_marks = Control.new()
 	_marks.size = size
@@ -98,19 +98,21 @@ func _to_screen(p: Vector3, c: Vector3) -> Vector2:
 
 
 ## the land, once, in metres: _land's own transform puts the player in the middle and turns it with the camera
-func _draw_land() -> void:
-	_land.draw_rect(Rect2(City.X0 - 900.0, City.Z0 - 900.0, City.X1 - City.X0 + 1800.0, City.Z1 - City.Z0 + 1800.0), LAND)
+## `bare`: without the plain ground around the city (the big map has its own)
+func draw_land(on: Node2D, bare := false) -> void:
+	if not bare:
+		on.draw_rect(Rect2(City.X0 - 900.0, City.Z0 - 900.0, City.X1 - City.X0 + 1800.0, City.Z1 - City.Z0 + 1800.0), LAND)
 	_map = load(City.DIR + "map.webp")
-	_land.draw_texture_rect(_map, Rect2(City.X0, City.Z0, City.X1 - City.X0, City.Z1 - City.Z0), false)
-	_draw_hills()
+	on.draw_texture_rect(_map, Rect2(City.X0, City.Z0, City.X1 - City.X0, City.Z1 - City.Z0), false)
+	_draw_hills(on, bare)
 	# the way to the railway station, a strip through the hills
 	_strip = load(City.NORTH + "map.webp")
-	_land.draw_texture_rect(_strip, Rect2(City.NORTH_X, City.NORTH_Z, _strip.get_width() * 2.0, _strip.get_height() * 2.0), false)
+	on.draw_texture_rect(_strip, Rect2(City.NORTH_X, City.NORTH_Z, _strip.get_width() * 2.0, _strip.get_height() * 2.0), false)
 	for k in main.city.gates:
 		var g: Transform3D = main.city.gates[k]
 		var a := g * Vector3(0, 0, 40.0)
 		var b := g * Vector3(0, 0, -6.0 if k == "mountain" else -60.0)
-		_land.draw_line(Vector2(a.x, a.z), Vector2(b.x, b.z), ROAD, 13.0)
+		on.draw_line(Vector2(a.x, a.z), Vector2(b.x, b.z), ROAD, 13.0)
 
 
 ## Keep the actual draw list testable; mission availability is owned by Missions.
@@ -123,32 +125,53 @@ func _places_for_map() -> Array:
 
 
 ## the mountain north of the city: its land, the road up to it and the loop
-func _draw_hills() -> void:
+func _draw_hills(on: Node2D, bare := false) -> void:
 	var m: MountainRoad = main.hills
 	if m == null:
 		return
-	_land.draw_rect(Rect2(City.NORTH_X - 900.0, City.NORTH_Z - 900.0, City.X1 + 900.0 - City.NORTH_X + 900.0, City.Z0 - City.NORTH_Z + 900.0), Color(0.24, 0.20, 0.155))
+	if not bare:
+		on.draw_rect(Rect2(City.NORTH_X - 900.0, City.NORTH_Z - 900.0, City.X1 + 900.0 - City.NORTH_X + 900.0, City.Z0 - City.NORTH_Z + 900.0), Color(0.24, 0.20, 0.155))
 	for w: MountainRoad.Way in [m.climb, m.loop]:
 		var pts := PackedVector2Array()
 		for i in range(0, w.line.size(), 4):
 			pts.append(Vector2(w.line[i].x, w.line[i].z))
 		pts.append(pts[0] if w.closed else Vector2(w.line[-1].x, w.line[-1].z))
-		_land.draw_polyline(pts, Color(0.16, 0.13, 0.10), 16.0)
+		on.draw_polyline(pts, Color(0.16, 0.13, 0.10), 16.0)
 	for w: MountainRoad.Way in [m.climb, m.loop]:
 		var pts := PackedVector2Array()
 		for i in range(0, w.line.size(), 4):
 			pts.append(Vector2(w.line[i].x, w.line[i].z))
 		pts.append(pts[0] if w.closed else Vector2(w.line[-1].x, w.line[-1].z))
-		_land.draw_polyline(pts, ROAD, 9.0)
+		on.draw_polyline(pts, ROAD, 9.0)
 
 
 func _draw_marks() -> void:
 	var c := _centre
+	_draw_way(c)
 	if main.mountain:
 		for r in MountainRoad.RADARS:
 			_icon(_to_screen(main.mountain.loop.at(r, 6.0), c), Color(0.95, 0.35, 0.3), "!")
 	_draw_city_marks(c)
 	_draw_movers(c)
+
+
+## v139: the way to the mark the player set, or to a job's goal
+func _draw_way(c: Vector3) -> void:
+	var g: Guide = main.guide
+	if g == null or g.pts.size() < 2:
+		return
+	var line := PackedVector2Array([_to_screen(c, c)])
+	var last := Vector2.INF
+	for i in range(maxi(g._i, 0), g.pts.size()):
+		var p := _to_screen(g.pts[i], c)
+		if p.distance_to(last) > 4.0:
+			line.append(p)
+			last = p
+			if p.distance_to(Vector2(R, R)) > R * 1.5:
+				break
+	if line.size() > 1:
+		_marks.draw_polyline(line, Color(1, 1, 1, 0.9), 7.0)
+		_marks.draw_polyline(line, g.colour(), 4.6)
 
 
 func _draw_city_marks(c: Vector3) -> void:
@@ -169,6 +192,8 @@ func _draw_city_marks(c: Vector3) -> void:
 	var g: Variant = main.missions.goal_for_map()
 	if g != null:
 		_pin(_to_screen(g, c), Color(0.3, 0.75, 1.0), true)
+	if main.guide and main.guide.own != null:
+		_pin(_to_screen(main.guide.own, c), Guide.COL.lightened(0.15), true)
 	# The testing gate is a persistent marker, kept on the rim off-screen.
 	if is_instance_valid(main.crash_gate):
 		var gate := _to_screen(main.crash_gate.global_position, c)

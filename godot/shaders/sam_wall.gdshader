@@ -2,13 +2,16 @@ shader_type spatial;
 render_mode unshaded, shadows_disabled;
 // Walls of houses as pictures: every wall that is not on a street, and the street fronts from afar.
 #include "res://shaders/sam_air.gdshaderinc"
+#include "res://shaders/sam_house.gdshaderinc"
+uniform vec2 tile_m[64];                               // how large every picture is, metres
+uniform vec2 tile_room[64];                            // which rooms may be behind its shop windows
 uniform sampler2DArray front : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wall_light : filter_linear_mipmap, repeat_disable;       // r: sun, g: open sky, b: lamps
 uniform sampler2D wall_lamp : filter_linear_mipmap, repeat_disable;
 varying vec3 wp;
 varying vec4 haze;
 varying vec3 nw;
-float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float rnd(vec2 p) { return dice(p); }
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	nw = NORMAL;
@@ -22,6 +25,10 @@ void fragment() {
 	li.gb *= li.gb * 2.0;
 	li.g = 0.20 + 0.80 * li.g;
 	vec3 base = dec(t.rgb) * mix(COLOR.rgb, vec3(1.0), smoothstep(0.02, 0.30, t.a));      // the paint of the house, not of its windows
+	vec3 side = normalize(vec3(nw.z, 0.0, -nw.x) + vec3(1e-5, 0.0, 0.0));
+	vec2 at_ = vec2(UV.x, UV.y) * tile_m[l];
+	float house = floor(fract(dot(floor(COLOR.rgb * 255.0 + 0.5) / 255.0, vec3(17.3, 41.7, 29.1))) * 64.0 + 0.5) / 64.0;      // (whole steps: a number that shivers from point to point makes the glass grainy)
+	base = mix(weather(base, dot(wp.xz, side.xz), at_.y, house, 1.0, 1.0), base, smoothstep(0.02, 0.30, t.a));
 	if (UV.y < -0.002) {                             // the footing of a house on a slope: courses of cut stone
 		vec2 q = vec2(UV.x * 6.0, UV.y * 6.0) / vec2(0.62, 0.31);
 		q.x += 0.5 * mod(floor(q.y), 2.0);
@@ -43,19 +50,32 @@ void fragment() {
 	if (night > 0.0 && sign && t.a < 0.02) col += base * night * 0.9 * step(0.115, row) * step(row, 0.27);
 	if (t.a > 0.02) {
 		vec3 look = normalize(CAMERA_POSITION_WORLD - wp);
-		vec3 rd = reflect(-look, nw);
-		float fr = 0.10 + 0.55 * pow(1.0 - max(dot(look, nw), 0.0), 4.0);
-		// from the street a window shows the houses and trees across: dark below, sky above
-		vec3 seen_ = mix(sky_c * vec3(0.10, 0.10, 0.085), sky_of(rd), smoothstep(0.02, 0.30, rd.y)) * (0.35 + 0.65 * min(li.g * 1.6, 1.0));
-		vec3 gl = base * 0.45 * sky_c * li.g + seen_ * fr;
-		shop = shop || (l == 8 && row > 0.62);
-		if (shop) gl += base * vec3(0.34, 0.31, 0.25) * (0.75 + 0.5 * night);
-		if (night > 0.0 && !shop) {
-			vec2 c = floor(wp.xz * 0.31 + nw.zx * 3.1) + floor(wp.y * 0.31) * 7.3;
-			float r = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
-			gl += step(0.62, r) * night * mix(vec3(0.86, 0.53, 0.24), vec3(0.30, 0.33, 0.35), step(0.93, r)) * (0.78 + 0.22 * sin((wp.x + wp.z) * 21.0)) * (0.25 + 0.5 * fract(r * 17.0));
+		vec3 into = vec3(dot(-look, side), -look.y, max(dot(look, nw), 0.0));
+		vec2 no = floor(vec2(UV.x, UV.y));
+		vec2 in_ = vec2(UV.x, UV.y) - no;
+		vec4 w = textureLod(panes, vec3(in_.x, 1.0 - in_.y, float(l)), 0.0);
+		bool one = w.y > w.x;
+		vec2 lo = one ? w.xz : vec2(0.0);
+		vec2 hi = one ? w.yw : vec2(1.0);
+		float seed = dice(floor(vec2(lo.x * 91.0 + float(l), lo.y * 53.0) + 0.5) + no * 3.0 + floor(house * 64.0 + 0.5));
+		float fr = 0.085 + 0.62 * pow(1.0 - into.z, 4.0);
+		vec3 across = mirrored_street(look, nw, side, at_, seed, li.g);
+		vec3 gl;
+		shop = (shop && l != 11) || (l == 8 && row > 0.62) || (l == 11 && row > 0.5);
+		if (shop) {
+			gl = shop_behind(vec2((in_.x - (lo.x + hi.x) * 0.5) * tile_m[l].x, in_.y * tile_m[l].y - 1.65), into, tile_room[l].x + floor(fract(house * 7.7 + lo.x * 3.1 + no.x * 0.37) * tile_room[l].y));
+			gl *= vec3(0.40, 0.385, 0.35) * (1.0 + 1.1 * night);
+		} else {
+			vec2 q = (in_ - lo) / max(hi - lo, vec2(0.01));
+			vec2 m = (hi - lo) * tile_m[l];
+			gl = room_behind(q, m, into, seed, sky_c * li.g * 1.15) + base * 0.10 * sky_c * li.g;
+			if (night > 0.0) {
+				float r = fract(seed * 43.7);
+				vec3 lamp = mix(vec3(0.86, 0.53, 0.24), vec3(0.34, 0.37, 0.39), step(0.93, r)) * (0.30 + 0.5 * fract(r * 17.0));
+				gl += step(0.62, r) * night * lamp * (0.25 + room_behind(q, m, into, seed, vec3(1.0)) * 2.6);
+			}
 		}
-		col = mix(col, gl, t.a);
+		col = mix(col, gl * (1.0 - fr) + across * fr * 1.6, shop ? smoothstep(0.15, 0.32, t.a) : t.a);
 	}
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

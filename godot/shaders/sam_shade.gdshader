@@ -6,7 +6,7 @@ render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, fog_disable
 #include "res://shaders/sam_sheets.gdshaderinc"
 varying vec3 wp;
 varying vec2 q;
-varying flat vec4 box;       // half width, half length, height; 0 a car, 1 a person
+varying flat vec4 box;       // half width, half length, height; to 0.4 a car, from 0.6 a person: the way between is how strong its shade is
 varying flat vec2 lean;      // where the shade of a point one metre up falls
 varying flat float pale;
 
@@ -24,6 +24,7 @@ void vertex() {
 	pale = 1.0 - smoothstep(box.w > 0.5 ? 40.0 : 75.0, box.w > 0.5 ? 60.0 : 110.0, length((VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).xyz));
 	// a little nearer to the eye along the same line, so that it lies on kerbs and slopes
 	POSITION = PROJECTION_MATRIX * vec4(v * (1.0 - min(0.16, l * 0.04) / l), 1.0);
+	pale *= clamp(box.w > 0.5 ? (box.w - 0.6) * 2.5 : box.w * 2.5, 0.0, 1.0);
 	if (pale <= 0.0) POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 }
 

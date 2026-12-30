@@ -20,6 +20,8 @@ const SEAM := 1120.0
 const SEAM_WAS := 1200.0       ## the old sheet's pictures of light reach a little further than it does
 const TO_SUN := Vector3(0.6862, 0.6293, 0.3649)
 const FRONT_CELL := 80.0
+const EDGES := 560.0          ## kerb stones are drawn to here (from the middle of a piece of 240 m)
+const WIDE := 460.0           ## from here on the fronts come in large pieces
 const TREE_CELL := 60.0
 const TREES := ["plane0", "plane1", "plane2", "arch0", "arch1", "arch2", "elm0", "elm1", "mul0", "mul1", "pop0", "jun0", "pine0", "pine1", "hedge"]
 ## the houses that can be walked into, in their lots' own frame (x, z)
@@ -61,6 +63,7 @@ static var _rd := 0
 static var _rsun := PackedByteArray()
 static var unders: Array[Under] = []     ## the streets that run below another one
 static var ring := PackedVector2Array()  ## the strip's edge
+static var pockets: Array = []           ## and the edges of the quarters its streets go round
 
 
 ## A street that dips under a crossroads: its floor, metre by metre along its middle line, and which part of it is roofed
@@ -145,6 +148,7 @@ var shop_fronts: Array = []              ## Transform3D of lit shop windows (+Z 
 var gates := {}                          ## "mountain", "crash": where the ways out begin, their -Z leads out
 var relief = null                        ## (the old city's hills)
 var mats := {}                           ## every material that shows worked-out light
+var signals: Signals
 var south := {}                          ## the same for the southern sheet
 var _all: Array[ShaderMaterial] = []
 var _night := 0.0
@@ -161,8 +165,10 @@ var far_props := 190.0
 
 var _front_cells := {}                   ## cell -> {c: Vector2, near: [], mid: [], far: []}
 var _tree_cells := {}
-var _tree_mats: Array[ShaderMaterial] = []  ## the real trees' leaves and trunks: they fade over into the pictures
 var _prop_cells := {}
+var _roof_cells := {}
+static var _eaves: Shader
+var _wide: Array = []
 var _card: ArrayMesh                      ## the sheet a far tree is drawn on
 var _at := Vector2(1e9, 1e9)
 var _t := 0.0
@@ -184,6 +190,7 @@ static func _load_land(d: Dictionary) -> void:
 	var n: Dictionary = d.get("north", {})
 	unders.clear()
 	ring.clear()
+	pockets.clear()
 	_rw = 0
 	if n.is_empty():
 		return
@@ -202,6 +209,11 @@ static func _load_land(d: Dictionary) -> void:
 		unders.append(Under.new(u))
 	for i in range(0, n.ring.size(), 2):
 		ring.append(Vector2(n.ring[i], n.ring[i + 1]))
+	for q in n.get("pockets", []):
+		var h := PackedVector2Array()
+		for i in range(0, q.size(), 2):
+			h.append(Vector2(q[i], q[i + 1]))
+		pockets.append(h)
 
 
 ## is this on the strip along the station road?
@@ -402,6 +414,14 @@ func _mat(shader: String, args := {}) -> ShaderMaterial:
 	return m
 
 
+## The same shader, drawn from below too: the eaves of a roof have boards underneath, not sky.
+func _both_sides(from: Shader) -> Shader:
+	if _eaves == null:
+		_eaves = Shader.new()
+		_eaves.code = from.code.replace("render_mode unshaded, shadows_disabled;", "render_mode unshaded, shadows_disabled, cull_disabled;")
+	return _eaves
+
+
 func build() -> void:
 	name = "City"
 	var nd := _res("net").more
@@ -534,8 +554,17 @@ func _sheet(dir: String, area: Vector4) -> Dictionary:
 	g.sun_map = _tex("l_rsun", dir)
 	g.amb_map = _tex("l_ramb", dir)
 	o.roof = _mat("ground", g)
+	o.roof.shader = _both_sides(o.roof.shader)
 	o.wall = _mat("wall", {"front": _tex("front"), "wall_light": _tex("l_wall", dir), "wall_lamp": _tex("l_wallamp", dir)})
-	o.prop = _mat("prop", {"sun_map": sun, "amb_map": amb, "signs": _tex("signs"), "area": area})
+	_glaze(o.wall)
+	var sizes := PackedVector2Array()
+	var behind := PackedVector2Array()
+	for front: Dictionary in _glass().values():        # (in the order of the pictures)
+		sizes.append(Vector2(front.size[0], front.size[1]))
+		behind.append(Vector2(front.room[0], front.room[1]))
+	o.wall.set_shader_parameter("tile_m", sizes)
+	o.wall.set_shader_parameter("tile_room", behind)
+	o.prop = _mat("prop", {"sun_map": sun, "amb_map": amb, "signs": _tex("signs"), "goods": _tex("goods"), "area": area})
 	return o
 
 
@@ -587,22 +616,43 @@ func _build_city(dir: String, on: Dictionary) -> void:
 	var root := Node3D.new()
 	root.name = "Streets" if dir == DIR else "StreetsSouth" if dir == SOUTH else "StreetsNorth"
 	add_child(root)
+	var pieces: Array = []                    # the fronts as pictures, in cells of 80 m
+	var wide: Array = []                      # and in pieces of 240 m, for the distance
 	for i in r.meshes.size():
 		var k := r.kinds[i]
 		if dir == NORTH:
 			on = _patch_at(r.origins[i].x, r.origins[i].z)
-		var mi := _mesh(root, r.meshes[i], r.origins[i], on.wall if k in ["wall", "street"] else on[k])
+		var mi := _mesh(root, r.meshes[i], r.origins[i], on.wall if k in ["wall", "street", "streets"] else on.ground if k == "edge" else on[k])
 		if k == "street":
-			_cell(_front_cells, r.origins[i].x, r.origins[i].z, FRONT_CELL).far.append(mi)
+			var c := _cell(_front_cells, r.origins[i].x, r.origins[i].z, FRONT_CELL)
+			c.far.append(mi)
+			pieces.append([mi, c])
 			mi.visible = false
+		elif k == "streets":
+			mi.visible = false
+			wide.append({"c": Vector2(r.origins[i].x, r.origins[i].z), "mi": mi, "of": [], "away": false})
+		elif k == "edge":
+			mi.visibility_range_end = EDGES
 		elif k == "paint":
 			mi.visibility_range_end = 300.0      # (from the middle of a piece of 240 m: the paint itself fades at 170)
+	for q: Dictionary in wide:
+		for f: Array in pieces:
+			var o: Vector3 = (f[0] as Node3D).position
+			if absf(o.x - q.c.x) < 120.0 and absf(o.z - q.c.y) < 120.0:
+				q.of.append(f)
+	_wide.append_array(wide)
 	var fronts: Array = []
 	var ids := ImageTexture.create_from_image(r.ids)
+	var glass := _glass()
 	for i in r.fronts.size():
 		var m := _mat("front", {"front": _tex("front"), "frontn": _tex("frontn"), "mask": _tex("mask"), "wall_light": _tex("l_wall", dir),
-			"wall_lamp": _tex("l_wallamp", dir), "ids": ids, "tile": i, "shop": 0.0 if r.fronts[i].begins_with("shop") else 0.62 if r.fronts[i] == "bb9"
-			else -1.0 if r.fronts[i] in ["glz_a", "caf_a", "mal_a", "neo_g", "arc_a"] else 2.0})
+			"wall_lamp": _tex("l_wallamp", dir), "ids": ids, "tile": i})
+		_glaze(m)
+		var g: Dictionary = glass.get(r.fronts[i], {"size": [8.0, 3.6], "foot": 0, "room": [0, 3], "shop": 2.0})
+		m.set_shader_parameter("metres", Vector2(g.size[0], g.size[1]))
+		m.set_shader_parameter("foot", float(g.foot))
+		m.set_shader_parameter("room", Vector2(g.room[0], g.room[1]))
+		m.set_shader_parameter("shop", float(g.shop))
 		fronts.append(m)
 	if dir != NORTH:
 		on.fronts = fronts
@@ -617,6 +667,17 @@ func _build_city(dir: String, on: Dictionary) -> void:
 			var mi := _many(root, m, r.unit_buffer[i], r.unit_count[i], o, fronts[f])
 			mi.visible = false
 			(c.near if lod == 0 else c.mid).append(mi)
+
+
+## what stands in every front: its size in metres, whether it stands on the ground, which rooms lie behind its shop windows
+static func _glass() -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(DIR + "panes.json"))
+
+
+## the windows' own pictures: where they are, the rooms behind them, the street that they mirror
+func _glaze(m: ShaderMaterial) -> void:
+	for k in ["noise", "panes", "behind", "ring"]:
+		m.set_shader_parameter(k, _tex(k))
 
 
 func _build_solid(dir: String) -> void:
@@ -671,14 +732,13 @@ func _build_trees(nd: Dictionary) -> void:
 	var twigs := _tex("twigs")
 	for k: String in TWIGS:
 		leaf[k] = _mat("leaf", {"twigs": twigs, "kind": TWIGS[k]})
-		_tree_mats.append(leaf[k])
 		if BARK.has(k):
 			wood[k] = _wood(k, DIR, mats)
 			wood_s[k] = _wood(k, SOUTH, south)
 	mats.leaf = leaf
 	mats.wood = wood
 	south.wood = wood_s
-	mats.far = _mat("far", {"views": _tex("far"), "rows": float(nd.far_n), "cell": TREE_CELL})
+	mats.far = _mat("far", {"views": _tex("far"), "rows": float(nd.far_n)})
 	var near := {}
 	var far := {}
 	var bodies := {}
@@ -759,7 +819,6 @@ func _wood(k: String, dir: String, on: Dictionary) -> ShaderMaterial:
 	var c: Color = BARK[k]
 	var m := _mat("wood", {"bark": _tex("bark"), "sun_map": _tex("l_sun", dir), "amb_map": _tex("l_amb", dir), "area": on.prop.get_shader_parameter("area"),
 		"tint": Vector3(c.r, c.g, c.b), "lime": 0.0 if k in ["pine", "jun"] else 1.35})
-	_tree_mats.append(m)
 	return m
 
 
@@ -783,12 +842,12 @@ static func _in_house(houses: Array, x: float, z: float, r: float) -> bool:
 
 
 ## solid things by cells of 90 m, one still body each (a body with thousands of shapes takes long to make)
-static func _solid_at(bodies: Dictionary, sh: Shape3D, at: Vector3) -> void:
+static func _solid_at(bodies: Dictionary, sh: Shape3D, at: Vector3, turn := Basis()) -> void:
 	var k := _chunk(at)
 	if not bodies.has(k):
 		var b := StaticBody3D.new()
 		bodies[k] = [b, []]
-	bodies[k][1].append([sh, at])
+	bodies[k][1].append([sh, at, turn])
 
 
 func _stand(bodies: Dictionary, what: String) -> void:
@@ -798,7 +857,7 @@ func _stand(bodies: Dictionary, what: String) -> void:
 		var b: StaticBody3D = bodies[k][0]
 		for q: Array in bodies[k][1]:
 			var o := b.create_shape_owner(b)
-			b.shape_owner_set_transform(o, Transform3D(Basis(), q[1]))
+			b.shape_owner_set_transform(o, Transform3D(q[2], q[1]))
 			b.shape_owner_add_shape(o, q[0])
 		root.add_child(b)
 	add_child(root)
@@ -813,16 +872,23 @@ func _build_props(nd: Dictionary) -> void:
 	var thin := CylinderShape3D.new()
 	thin.radius = 0.11
 	thin.height = 3.0
-	var sig := {}
-	for q: Array in nd.sig:
-		sig[Vector2i(roundi(q[2] * 10.0), roundi(q[3] * 10.0))] = q
-	var cell := 60.0
+	signals = Signals.new()
+	root.add_child(signals)
+	print("SIGNALS ", signals.setup(self, net, func(at: Vector3): _solid_at(poles, thin, at)))
+	# (a park's iron fence in pieces of two metres, a stall of the bazaar)
+	var fence := BoxShape3D.new()
+	fence.size = Vector3(2.0, 1.7, 0.24)
+	var stall := BoxShape3D.new()
+	stall.size = Vector3(2.9, 2.2, 1.9)
 	for n: String in r.more:
-		if n in ["wires", "jets"]:
-			continue
+		if n in ["wires", "jets"] or n.begins_with("sg") and not n.begins_with("sg_"):
+			continue                                # (v139: the traffic lights are made from the streets' own plan, see Signals)
 		var a: PackedFloat32Array = r.more[n]
+		var on_roof := n.begins_with("rt")
+		var cell := 120.0 if on_roof else 60.0
+		if n.begins_with("sg_"):
+			a = signals.clear_signs(a)
 		var by := {}
-		var signal_ := n.begins_with("sg") and not n.begins_with("sg_")
 		for i in range(0, a.size(), 5):
 			var x := a[i]
 			var z := a[i + 2]
@@ -833,25 +899,18 @@ func _build_props(nd: Dictionary) -> void:
 			var c := cos(a[i + 3])
 			var s := sin(a[i + 3])
 			var sc := a[i + 4]
-			var grp := -1.0
-			var off := 0.0
-			if signal_:
-				var hit = null
-				for dx in [0, -1, 1]:
-					for dz in [0, -1, 1]:
-						if hit == null:
-							hit = sig.get(Vector2i(roundi(x * 10.0) + dx, roundi(z * 10.0) + dz))
-				if hit != null and int(hit[0]) >= 0:
-					grp = float(hit[1])
-					off = net.cross_off[int(hit[0])]
 			# (the shapes were made with x to the front, turned by the yaw of the map: x east, z south)
 			by[k].append_array([c * sc, 0.0, -s * sc, x - o.x, 0.0, sc, 0.0, a[i + 1], s * sc, 0.0, c * sc, z - o.z,
-				1.0, 1.0, 1.0, 1.0, a[i + 1], grp, off, fposmod(x * 7.3 + z, 1.0)])
-			if signal_ or n in ["lr", "ls", "lp", "mu"] or n.begins_with("bd"):
+				1.0, 1.0, 1.0, 1.0, a[i + 1], -1.0, 1.0 if on_roof else 0.0, fposmod(x * 7.3 + z, 1.0)])
+			if n in ["lr", "ls", "lp", "mu"] or n.begins_with("bd"):
 				_solid_at(poles, thin, Vector3(x, a[i + 1] + 1.5, z))
+			elif n == "pf":
+				_solid_at(poles, fence, Vector3(x, a[i + 1] + 0.75, z), Basis(Vector3.UP, -a[i + 3]))
+			elif n in ["bz", "bc"]:
+				_solid_at(poles, stall, Vector3(x, a[i + 1] + 1.1, z), Basis(Vector3.UP, -a[i + 3]))
 		for k: Vector2i in by:
 			var o := Vector3(X0 + (k.x + 0.5) * cell, 0, Z0 + (k.y + 0.5) * cell)
-			var c := _cell(_prop_cells, o.x, o.z, cell)
+			var c := _cell(_roof_cells if on_roof else _prop_cells, o.x, o.z, cell)
 			for lod in 2:
 				var m: Mesh = r.shapes.get("%s_%d" % [n, lod])
 				if m == null:
@@ -1000,7 +1059,7 @@ func _places(nd: Dictionary) -> void:
 		var z := Vector3(to.x, 0, to.y)
 		bus_stops.append(Transform3D(Basis(Vector3.UP.cross(z), Vector3.UP, z), Vector3(q[0], q[1], q[2])))
 	landmarks = [["Amir Temur haykali", Vector3(-94, 0, 281)], ["Registon", Vector3(839, 0, -253)], ["Go‘ri Amir", Vector3(263, 0, 485)],
-		["Bibixonim", Vector3(1152, 0, -851)], ["Ruhobod", Vector3(188, 0, 239)], ["Oqsaroy", Vector3(342, 0, 559)], ["Temir yo‘l vokzali", Vector3(-3166, 0, -3560)]]
+		["Bibixonim", Vector3(1152, 0, -851)], ["Siyob bozori", Vector3(1206, 0, -921)], ["Ruhobod", Vector3(188, 0, 239)], ["Oqsaroy", Vector3(342, 0, 559)], ["Temir yo‘l vokzali", Vector3(-3166, 0, -3560)]]
 	# the player begins by the statue, on the pavement of the square, looking at it
 	spawn_point = Vector3(-116.0, 0, 252.0)
 	var best := 1e9
@@ -1075,15 +1134,13 @@ func _build_rim(nd: Dictionary) -> void:
 			_barrier(root, xf, float(e[2]))
 		stands.append([o, float(e[2]) * 0.5 + (2.6 if kind == "" else 3.2), kind])
 	if not ring.is_empty():
-		# the way to the station leaves the town here: no wall across it
-		var a := INF
-		var b := -INF
-		for p in ring:
-			if p.y > Z0 - 1.5:
-				a = minf(a, p.x)
-				b = maxf(b, p.x)
+		# the streets to the station leave the town here: no wall across them
 		_fence(root, stands)
-		stands.append([Vector2((a + b) * 0.5, Z0), (b - a) * 0.5, "strip"])
+		for k in ring.size():
+			var a := ring[k]
+			var b := ring[(k + 1) % ring.size()]
+			if a.y > Z0 - 1.5 and b.y > Z0 - 1.5 and absf(a.x - b.x) > 0.5:
+				stands.append([Vector2((a.x + b.x) * 0.5, Z0), absf(b.x - a.x) * 0.5, "strip"])
 	_wall(root, stands)
 	_country(root, nd)
 
@@ -1257,6 +1314,13 @@ func _wall(root: Node3D, stands: Array) -> void:
 func _fence(root: Node3D, stands: Array) -> void:
 	var body := StaticBody3D.new()
 	root.add_child(body)
+	_fence_round(root, body, ring, 1.0, stands)
+	for h: PackedVector2Array in pockets:
+		_fence_round(root, body, h, -1.0, stands)
+
+
+## side: 1 where the streets lie within, -1 where they lie round it
+func _fence_round(root: Node3D, body: StaticBody3D, ring: PackedVector2Array, side: float, stands: Array) -> void:
 	var turn := 0.0
 	for i in ring.size():
 		turn += ring[i].cross(ring[(i + 1) % ring.size()])
@@ -1272,7 +1336,7 @@ func _fence(root: Node3D, stands: Array) -> void:
 		if long < 0.05 or a.y > Z0 - 1.5 and b.y > Z0 - 1.5:
 			continue
 		var way := (b - a) / long
-		var into := Vector2(-way.y, way.x) * signf(turn)
+		var into := Vector2(-way.y, way.x) * signf(turn) * side
 		var sh := BoxShape3D.new()
 		sh.size = Vector3(long + 0.6, 80.0, 1.0)
 		var cs := CollisionShape3D.new()
@@ -1475,6 +1539,7 @@ func set_landscape_quality(level: int) -> void:
 
 
 var _below_deck := false
+var _near_r := -1.0
 
 func _process(dt: float) -> void:
 	_t -= dt
@@ -1499,19 +1564,33 @@ func show_from(p: Vector2) -> void:
 		var c: Dictionary = _front_cells[k]
 		var d := p.distance_to(c.c)
 		_set_cell(c, 0 if d < near_f else 1 if d < mid_fronts else 2)
-	# (a cell's real trees are there as long as any of them is nearer than near_t: the shaders fade each tree over into its
-	# picture twig by twig, by its own distance, so no cell's edge is ever seen)
+	for q: Dictionary in _wide:
+		var away := p.distance_to(q.c) > WIDE
+		if away == q.away:
+			continue
+		q.away = away
+		q.mi.visible = away
+		for f: Array in q.of:
+			if away:
+				f[0].set_meta("away", true)
+			else:
+				f[0].remove_meta("away")
+			f[0].visible = not away and f[1].is == 2
 	for k in _tree_cells:
 		var c: Dictionary = _tree_cells[k]
-		_set_cell(c, 0 if near_t > 0.0 and p.distance_to(c.c) < near_t + TREE_CELL * 0.71 else 2)
-	var at := Vector3(p.x, p.y, near_t)
-	mats.far.set_shader_parameter("near_at", at)
-	for m in _tree_mats:
-		m.set_shader_parameter("near_at", at)
+		# (each tree fades by its own distance in the shader: a piece wakes as soon as one of its trees may show)
+		_set_cell(c, 0 if near_t > 0.0 and p.distance_to(c.c) < near_t + TREE_CELL * 0.71 + 4.0 else 2)
+	if near_t != _near_r:
+		_near_r = near_t
+		tell("near_r", near_t)
 	for k in _prop_cells:
 		var c: Dictionary = _prop_cells[k]
 		var d := p.distance_to(c.c)
 		_set_cell(c, 0 if d < near_p else 1 if d < far_props else 2)
+	for k in _roof_cells:
+		var c: Dictionary = _roof_cells[k]
+		var d := p.distance_to(c.c)
+		_set_cell(c, 0 if d < near_p else 1 if d < far_props - 10.0 else 2)
 
 
 func _set_cell(c: Dictionary, to: int) -> void:
@@ -1523,7 +1602,7 @@ func _set_cell(c: Dictionary, to: int) -> void:
 	for n: GeometryInstance3D in c.mid:
 		n.visible = to == 1
 	for n: GeometryInstance3D in c.far:
-		n.visible = to == 2
+		n.visible = to == 2 and not n.has_meta("away")
 
 
 ## a material from outside that shall live in the city's light; `under_cars`: it shows the shade and lamps of the nearest cars
@@ -1591,14 +1670,22 @@ static func sunlit(x: float, z: float, near := INF) -> float:
 		for d: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
 			sum += _rsun[clampi((int((z - _rz) * 0.5) + d.y) * n + int((x - _rx) * 0.5) + d.x, 0, _rsun.size() - 1)]
 		return sum / 1275.0
-	for d: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
-		sum += _sun[(int((z - Z0) * 0.5) + d.y) * 1270 + int((x - X0) * 0.5) + d.x]
-	return sum / 1275.0
+	var u := (x - X0) * 0.5 - 0.5
+	var v := (z - Z0) * 0.5 - 0.5
+	var i := int(u)
+	var j := int(v)
+	var fx := u - i
+	var fz := v - j
+	var last := _sun.size() - 1
+	var k := j * 1270 + i
+	return lerpf(lerpf(_sun[clampi(k, 0, last)], _sun[clampi(k + 1, 0, last)], fx), lerpf(_sun[clampi(k + 1270, 0, last)], _sun[clampi(k + 1271, 0, last)], fx), fz) / 255.0
 
 
 func set_clock(t: float) -> void:
 	mats.prop.set_shader_parameter("clock", fposmod(t, 36000.0))
 	south.prop.set_shader_parameter("clock", fposmod(t, 36000.0))
+	if signals:
+		signals.clock(t)
 
 
 func set_wet(w: float) -> void:

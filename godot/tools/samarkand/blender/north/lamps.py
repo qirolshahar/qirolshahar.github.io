@@ -3,7 +3,7 @@ import numpy as np,json,pickle,sys,os,time,math
 from multiprocessing import Pool
 import embreex.rtcore_scene as rs;from embreex.mesh_construction import TriangleMesh
 sys.path.insert(0,'/tmp/claude-0/s/512271166213/scratchpad/bl/game2');import rk_raster as RR
-W=os.environ.get('SAMW','/tmp/claude-0/s/512271166213/scratchpad/sam3');OUT=sys.argv[1];T0=time.time();D=pickle.load(open(W+'/out/full.pkl','rb'));X0,Z0,X1,Z1=json.load(open(W+'/out/layout2.json'))['area'];NP=int(os.environ.get('NP','3'))
+W=os.environ.get('SAMW','/tmp/claude-0/s/512271166213/scratchpad/sam4');OUT=sys.argv[1];T0=time.time();D=pickle.load(open(W+'/out/full.pkl','rb'));X0,Z0,X1,Z1=json.load(open(W+'/out/layout2.json'))['area'];NP=int(os.environ.get('NP','3'))
 def say(*a):print(round(time.time()-T0,1),*a,flush=True)
 L=json.load(open(W+'/out/layout2.json'))['land'];LH=np.array(L['h'],float);L.update(nx=LH.shape[1],nz=LH.shape[0])
 def hy(x,z):

@@ -12,7 +12,7 @@ def hgt(x,z):
     h00,h10,h01,h11=H[j,i],H[j,i+1],H[j+1,i],H[j+1,i+1]
     return np.where(a+b<1,h00+(h10-h00)*a+(h01-h00)*b,h11+(h01-h11)*(1-a)+(h10-h11)*(1-b))      # two flat triangles a cell
 def hg(x,z): return float(hgt(np.array([x]),np.array([z]))[0])
-x0,z0,x1,z1=CUT; REG=Polygon(json.load(open('/tmp/claude-0/s/512271166213/scratchpad/sam3/out/area.json'))['area']); shapely.prepare(REG); FIT=json.load(open(sys.argv[4])) if len(sys.argv)>4 else {}; FIT=FIT or {}; TMC=(-94.0,281.0); TMF=(.60,-.80); TMR=21.6; TIS=Point(TMC).buffer(TMR,quad_segs=24)      # the island of the statue
+x0,z0,x1,z1=CUT; REG=(lambda _q:Polygon(_q['area'],_q.get('holes',[])))(json.load(open('/tmp/claude-0/s/512271166213/scratchpad/sam4/out/area.json'))); shapely.prepare(REG); FIT=json.load(open(sys.argv[4])) if len(sys.argv)>4 else {}; FIT=FIT or {}; TMC=(-94.0,281.0); TMF=(.60,-.80); TMR=21.6; TIS=Point(TMC).buffer(TMR,quad_segs=24)      # the island of the statue
 sk=[Polygon(f['cut']).buffer(0) if k!='temur' else TIS for k,f in FIT.items()]; GONE={i for f in FIT.values() for i in f['gone']}; sk+=[Polygon(b[0],b[1:]).buffer(0) if isinstance(b[0][0],list) else Polygon(b).buffer(0) for f in FIT.values() for b in f.get('block',[])]; SK=unary_union(sk) if sk else Polygon()
 skg=[Polygon(f['cut']).buffer(0) for k,f in FIT.items() if k!='temur']; SKG=unary_union(skg) if skg else Polygon()      # the statue stands on the city's own ground
 LOTS=json.load(open(sys.argv[1].replace('layout2','lots'))); LP=[Polygon(l['p']) for l in LOTS]; GONE|={i for l in LOTS for i in l['gone']}; sk+=[q.buffer(1.2,join_style=2) for q in LP]; SK=unary_union([SK]+LP); SKG=unary_union([SKG]+LP)
@@ -391,7 +391,7 @@ STY={ # style: walls below, walls above, blank wall, storey heights, roof kinds,
  'modern':(['mod_a','mod_a','mod_b'],['mod_up'],'pub_plain',(3.7,3.2),['flat','flat','flat','zinc'],['ffffff','fbf4e6','f4ead8','f7f3ec','efe4d0']),
  'shed':(['mah_plain'],['mah_plain'],'mah_plain',(4.5,3.5),['zinc','slate'],['e6e0d4'])}
 TILE={**{f'shop{k}':(4.5,3.9) for k in range(9)},'mah_a':(8,3.6),'mah_b':(8,3.6),'mah_c':(8,3.6),'mah_d':(8,3.6),'mah_e':(8,3.6),'mah_f':(8,3.6),'mah_up':(6,3.1),'mah_plain':(6,6),'rus_a':(9,4.6),'rus_b':(9,4.6),'rus_plain':(6,6),'pub_a':(9,3.8),'pub_b':(9,9.0),'pub_plain':(6,6),'shop':(4.5,3.9),'dom_a':(13.2,8.4),'dom_b':(13.2,8.4),'sac_a':(8,5),'mod_a':(9,3.8),'mod_b':(9,3.6),'mod_up':(9,3.2),'mod_dom':(13.2,8.4)}
-TILE.update({'shop9':(4.5,3.9),'kv_a':(9,3.8),'kv_up':(9,3.3),'bb9':(9,9.0),'yb_a':(8,3.6),'yb_up':(8,3.1),'kb_a':(8,3.6),'kb_up':(8,3.1),'so_a':(8,3.6),'rc_a':(9,4.6),'rc_b':(9,4.6),'gl9':(9,9.0),'par_a':(9,1.5),'par_b':(9,1.4),'arc_a':(9,4.4),'arc_u':(9,3.9),'neo_g':(9,4.2),'neo_m':(9,3.6),'neo_t':(9,4.3),'glz_a':(9,3.9),'caf_a':(9,3.9),'khr_u':(9,6.2),'sov_u':(9,7.2),'col_a':(9,9.0),'bnk_a':(9,10.0),'rib_u':(9,7.2),'bay_u':(9,7.2),'mal_a':(9,9.0),'htl_u':(9,3.3),'fen_a':(9,2.8),'twr_u':(13.2,9.0),'dom_2':(13.2,5.6),'dom_k':(13.2,5.6),'mad_a':(9,4.8),'wst_plain':(6,6),'wbr_plain':(6,6),'wpl_plain':(6,6)})
+TILE.update({'gat_a':(4.2,3.3),'gat_b':(4.2,3.3),'gat_c':(4.2,3.4),'grg_a':(8,3.6),'yw_a':(8,3.6),'yw_u':(8,3.1),'hov_a':(8,2.6),'hov_b':(8,2.6),'nbk_u':(9,6.2),'shop9':(4.5,3.9),'kv_a':(9,3.8),'kv_up':(9,3.3),'bb9':(9,9.0),'yb_a':(8,3.6),'yb_up':(8,3.1),'kb_a':(8,3.6),'kb_up':(8,3.1),'so_a':(8,3.6),'rc_a':(9,4.6),'rc_b':(9,4.6),'gl9':(9,9.0),'par_a':(9,1.5),'par_b':(9,1.4),'arc_a':(9,4.4),'arc_u':(9,3.9),'neo_g':(9,4.2),'neo_m':(9,3.6),'neo_t':(9,4.3),'glz_a':(9,3.9),'caf_a':(9,3.9),'khr_u':(9,6.2),'sov_u':(9,7.2),'col_a':(9,9.0),'bnk_a':(9,10.0),'rib_u':(9,7.2),'bay_u':(9,7.2),'mal_a':(9,9.0),'htl_u':(9,3.3),'fen_a':(9,2.8),'twr_u':(13.2,9.0),'dom_2':(13.2,5.6),'dom_k':(13.2,5.6),'mad_a':(9,4.8),'wst_plain':(6,6),'wbr_plain':(6,6),'wpl_plain':(6,6)})
 TMED=json.load(open(sys.argv[1].rsplit('/',1)[0]+'/tmed.json')) if '/' in sys.argv[1] else json.load(open('tmed.json'))
 REL={'mah_a':[(1.2,3.0,2.62,2.72,.55,'FTBLR'),(5.0,6.4,1.24,1.34,.10,'FTB')],'mah_b':[(4.53,5.37,2.0,2.58,.36,'FTBLR'),(5.6,7.2,1.18,1.3,.12,'FTB')],'mah_c':[(4.45,7.55,2.62,2.74,.38,'FTBLR'),(2.35,3.85,1.28,1.39,.10,'FTB')],'mah_d':[(5.65,7.15,1.18,1.30,.11,'FTB')],'mah_e':[(3.4,7.2,2.93,3.0,.48,'FTBLR')],'mah_f':[(2.2,3.8,2.42,2.50,.42,'FTBLR'),(5.7,6.7,1.66,1.75,.07,'FTB')],
  'mah_up':[(2.58,3.42,.5,1.08,.36,'FTBLR')],'rus_a':[(x-.25 if x else 0,x+.25,.5,3.98,.10,'FLR') for x in(0,3,6)]+[(x-.85,x+.85,1.0,1.14,.15,'FTB') for x in(1.5,4.5,7.5)],'rus_b':[(x-.25 if x else 0,x+.25,.5,3.98,.10,'FLR') for x in(0,3,6)]+[(x-.85,x+.85,1.0,1.14,.15,'FTB') for x in(1.5,7.5)],
@@ -510,6 +510,7 @@ for b in L['buildings']:
     p=Polygon(b['p'][0],b['p'][1:]).buffer(0)
     if p.geom_type!='Polygon' or not REG.contains(p.centroid) or b['id'] in GONE: continue
     for b,p in (parts(b,p) if b.get('look') else [(b,p)]): HOUSES.append((b,p))
+LOWER=[]
 for b,p in HOUSES:
     par=None; pt_=None; lk=b.get('look')
     p=shapely.geometry.polygon.orient(p,1.0); u_=random.Random(b['id']*7+1).random(); dr_=p.distance(MAINR); old_=min(math.hypot(p.centroid.x-a_,p.centroid.y-b_)-c_ for a_,b_,c_ in OLDT)
@@ -527,6 +528,14 @@ for b,p in HOUSES:
     if roof not in('flat','dome') and (fill<.86 or len(p.interiors) or min(np.hypot(*np.diff(np.array(mrr.exterior.coords),axis=0).T))>26): roof='flat' if b['st'] in('public','shop','hotel','modern') else 'low_'+roof
     if lk:
         if g.max()-g.min()<=1.2: base=float(g.mean())+.35*float(g.max()-g.min())
+        if g.max()-g.min()>.7 and 'base' not in b and lk.get('src')!='landmark':      # on a slope the door is where the street is, the back stands in the hill
+            sf=[]
+            for a_,e_ in zip(c[:-1],c[1:]):
+                l_=float(np.hypot(*(e_-a_)))
+                if l_>2.2:
+                    nx_,nz_=(e_[1]-a_[1])/l_,-(e_[0]-a_[0])/l_; fl_=p.contains(Point((a_[0]+e_[0])/2+nx_*.06,(a_[1]+e_[1])/2+nz_*.06))
+                    if not fl_ and street(e_,a_,nx_,nz_): d_=Point((a_+e_)/2).distance(MAINR); sf.append((d_,[float(v) for v in hgt(np.array([a_[0],(a_[0]+e_[0])/2,e_[0]])+nx_*1.2,np.array([a_[1],(a_[1]+e_[1])/2,e_[1]])+nz_*1.2)]))
+            if sf: q_=min(sf)[1]; w_=max(q_)-min(q_); base=max(float(g.max())-2.4,(sum(q_)/3+.35*w_ if w_<1.0 else max(q_)-.45)+.06); LOWER.append(float(g.max())-.4-base)
         top,FRO=housewalls(b,lk,p,y0,base,R_); roof=lk['roof']; plain=lk['plain']; CAPS.extend(dict(q,y=top+q['dy']) for q in lk.get('caps',[])); tint=tf(plain,lk['tint'][0]); par=lk['par']; pt_=lk['pt']
         if roof not in('flat','dome','none') and not roof.startswith('low_') and (fill<.86 or len(p.interiors) or min(np.hypot(*np.diff(np.array(mrr.exterior.coords),axis=0).T))>26): roof='low_'+roof
     else:
@@ -737,4 +746,4 @@ if REG.contains(Point(TMC)):
     for a_,r_ in((40,32),(-40,32),(84,32.5),(-84,32.5)): t=A0+math.radians(a_); x,z=cx_+math.cos(t)*r_,cz_+math.sin(t)*r_; lamps.append((x,hg(x,z)+.08,z,t,'multi'))
 res['sig']=SIG; print('signals',len(SIG)); res['lots']=[dict(l_,y=y) for l_,y in zip(LOTS,LOTY)]; res['lamps']=lamps; res['wires']=wires; res['bench']=bench; res['cars']=[(x,hg(x,z),z,y,m_) for x,z,y,m_ in ([c_ for c_ in cars if RGL.distance(Point(c_[0],c_[1]))>RGW]+XC if REG.contains(Point(TMC)) else cars) if REG.contains(Point(x,z))]
 print('modern',nmod); print('lamps',collections.Counter(a[4] for a in lamps),'bench',len(bench),'cars',len(res['cars']))
-pickle.dump(res,open(OUT,'wb')); print('tris',{k:len(m[2]) for g in('flat','roof','wall') for k,m in res[g].items()},'relief',{k:len(m[2]) for k,m in res['rel'].items()},'trees',len(T))
+print('houses let down to the street',len(LOWER),'by',np.percentile(LOWER,[10,50,90,100]).round(2) if LOWER else ''); pickle.dump(res,open(OUT,'wb')); print('tris',{k:len(m[2]) for g in('flat','roof','wall') for k,m in res[g].items()},'relief',{k:len(m[2]) for k,m in res['rel'].items()},'trees',len(T))

@@ -3,7 +3,7 @@ import json,numpy as np,os,shutil,sys
 B=sys.argv[1]
 if not os.path.exists(B+'/trees_raw.bin'): shutil.copy(B+'/trees.bin',B+'/trees_raw.bin')
 T=json.load(open(B+'/trees.json')); f=bytearray(open(B+'/trees_raw.bin','rb').read())
-HI={'plane':5.2,'elm':3.7,'mul':3.1,'pine':3.0}
+HI={'plane':5.2,'elm':4.5,'mul':4.3,'pine':3.8}
 for n,t in T.items():
     H=HI.get(t['kind'])
     if not H: continue

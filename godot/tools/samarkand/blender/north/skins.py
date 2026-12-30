@@ -1,7 +1,7 @@
 # the light painted on the hills by the station road: where they are flat now they lie in the open sun
 import numpy as np,sys
 from PIL import Image
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; O=sys.argv[1]
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; O=sys.argv[1]
 q=np.load(S+'mt/new.npz'); xs,zs,W,old,new=q['xs'],q['zs'],q['W'],q['old'],q['new']
 def samp(g,x,z):
     u=np.clip((x-xs[0])/10,0,g.shape[1]-1.001); v=np.clip((z-zs[0])/10,0,g.shape[0]-1.001); i=u.astype(int); j=v.astype(int); u=u-i; v=v-j; return (g[j,i]*(1-u)+g[j,i+1]*u)*(1-v)+(g[j+1,i]*(1-u)+g[j+1,i+1]*u)*v

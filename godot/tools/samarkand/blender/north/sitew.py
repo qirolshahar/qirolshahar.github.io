@@ -4,7 +4,7 @@ import json,math,random,numpy as np,shapely
 from shapely.geometry import Polygon,Point,LineString,box
 from shapely.ops import unary_union,substring
 from scipy.ndimage import gaussian_filter1d
-W='/tmp/claude-0/s/512271166213/scratchpad/sam3/out/'; L=json.load(open(W+'layout2a.json')); M=json.load(open(W+'map.json')); R=random.Random(7)
+W='/tmp/claude-0/s/512271166213/scratchpad/sam4/out/'; L=json.load(open(W+'layout2a.json')); M=json.load(open(W+'map.json')); R=random.Random(7)
 pl=lambda g:[q for q in (g.geoms if hasattr(g,'geoms') else [g]) if q.geom_type=='Polygon' and q.area>.6]
 rg=lambda k:[Polygon(r[0],r[1:]).buffer(0) for r in L[k]]
 tol=lambda g:[[[[round(a,2),round(b,2)] for a,b in r.coords[:-1]] for r in [q.exterior]+list(q.interiors)] for q in pl(g)]
@@ -52,7 +52,7 @@ for r in L['roads']:                                     # on the ramps the stre
     if q.intersection(a1).length>.35*q.length and r['name'].startswith('Rudakiy'): r['w']=min(r['w'],8.4); r['lanes']=2
     if q.intersection(a2).length>.35*q.length and r['name'].startswith('Gagarin'): r['w']=min(r['w'],7.4); r['lanes']=2
 # ---- the tram: two tracks in the middle of Rudakiy street, on slabs
-A=Polygon(json.load(open(W+'area.json'))['area']); TR=[]
+A=(lambda _q:Polygon(_q['area'],_q.get('holes',[])))(json.load(open(W+'area.json'))); TR=[]
 for k,(r,t) in M['ways'].items():
     if t.get('railway')!='tram' or t.get('tunnel')=='yes': continue
     p=[ND[str(i)] for i in r if str(i) in ND]

@@ -2,7 +2,7 @@
 import json,numpy as np
 from scipy.spatial import cKDTree
 import shapely
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; R='/home/user/oyin/godot/models/mountain/'
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; R='/home/user/oyin/godot/models/mountain/'
 o=np.load(S+'mt/old.npz'); y=o['y'].copy()
 n=json.load(open(S+'gameD/bin/net.json')); N=n['north']; L=n['land']; raw=open(S+'gameD/bin/net.bin','rb').read()
 a=n['area']; w,d=int(a[2]-a[0]),int(a[3]-a[1]); c=L['nx']*L['nz']; city=np.frombuffer(raw,'<f4',c).reshape(L['nz'],L['nx']); nh=np.frombuffer(raw,'<f4',N['nx']*N['nz'],c*4+2*w*d).reshape(N['nz'],N['nx'])
@@ -14,7 +14,7 @@ xs=np.arange(-4600,1751,10.); zs=np.arange(-5200,-959,10.); X,Z=np.meshgrid(xs,z
 j=json.load(open(R+'road.json')); q=j['north']; P=np.fromfile(R+'north.dat','<f4').reshape(int(q['h']),int(q['w']))
 gx=((X-q['x'])/10).round().astype(int); gz=((Z-q['z'])/10).round().astype(int); ok=(gx>=0)&(gz>=0)&(gx<P.shape[1])&(gz<P.shape[0]); h=np.isnan(old)&ok; old[h]=P[gz[h],gx[h]]
 h=np.isnan(old); old[h]=samp(city,L.get('x0',-2600),L.get('z0',-1600),L.get('step',20),X[h],np.maximum(Z[h],-980.) if False else Z[h])
-ring=np.array(N['ring']).reshape(-1,2); poly=shapely.Polygon(ring); line=poly.exterior; rp=np.array([line.interpolate(s).coords[0] for s in np.arange(0,line.length,4.)]); rh=samp(nh,N['x0'],N['z0'],N['step'],rp[:,0],rp[:,1])
+ring=np.array(N['ring']).reshape(-1,2); poly=shapely.Polygon(ring,[np.array(h).reshape(-1,2) for h in N.get('pockets',[])]); line=poly.boundary; rp=np.concatenate([[l_.interpolate(s).coords[0] for s in np.arange(0,l_.length,4.)] for l_ in (line.geoms if hasattr(line,'geoms') else [line])]); rh=samp(nh,N['x0'],N['z0'],N['step'],rp[:,0],rp[:,1])
 k=cKDTree(rp); pts=np.c_[X.ravel(),Z.ravel()]; dr,qi=k.query(pts,k=24); ww=1/(dr+3)**2; E=(rh[qi]*ww).sum(1)/ww.sum(1); dr=dr[:,0]; E=np.where(dr<8,rh[qi[:,0]],E)
 ins=shapely.contains_xy(poly,pts[:,0],pts[:,1])
 road=[]

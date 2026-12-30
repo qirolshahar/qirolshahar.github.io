@@ -142,6 +142,9 @@ func _touch_down(i: int, p: Vector2) -> void:
 		_held[i] = best[0]
 		_press(best, true)
 		return
+	if main.minimap and main.minimap.is_visible_in_tree() and Rect2(main.minimap.global_position, Vector2.ONE * Minimap.R * 1.52).has_point(p):
+		main.citymap.open.call_deferred()             # v139: a tap on the small map opens the big one
+		return
 	if p.x < _size().x * 0.45:
 		if _stick_id < 0:
 			_stick_id = i

@@ -3,7 +3,7 @@ import sys,os,json,glob,numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 Image.MAX_IMAGE_PIXELS=None
-I,O=sys.argv[1:3]; R_=os.environ.get('SAMW','/tmp/claude-0/s/512271166213/scratchpad/sam3'); X0,Z0,X1,Z1=json.load(open(R_+'/out/layout2.json'))['area']; WX,WZ=X1-X0,Z1-Z0; W=(sys.argv[3] if len(sys.argv)>3 else 'ground,roof,wall,scan').split(','); ld=lambda n:np.load(f'{I}/{n}.npy').astype(np.float32); has=lambda n:os.path.exists(f'{I}/{n}.npy')
+I,O=sys.argv[1:3]; R_=os.environ.get('SAMW','/tmp/claude-0/s/512271166213/scratchpad/sam4'); X0,Z0,X1,Z1=json.load(open(R_+'/out/layout2.json'))['area']; WX,WZ=X1-X0,Z1-Z0; W=(sys.argv[3] if len(sys.argv)>3 else 'ground,roof,wall,scan').split(','); ld=lambda n:np.load(f'{I}/{n}.npy').astype(np.float32); has=lambda n:os.path.exists(f'{I}/{n}.npy')
 enc=lambda v:np.clip(np.sqrt(np.clip(v,0,None)/2),0,1); b8=lambda v:(np.clip(v,0,1)*255).round().astype(np.uint8)
 def fill(v,a,r=14):      # under the houses the light of the nearest open ground
     m=a>0; m=nd.binary_erosion(m,iterations=1,border_value=1)

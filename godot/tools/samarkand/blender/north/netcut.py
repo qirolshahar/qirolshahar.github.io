@@ -1,6 +1,6 @@
 # footpaths that would lead along the bottom of an open cut are taken out of the net (after mergew.py)
 import json,math
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; n=json.load(open(S+'gameD/bin/net.json')); P=n['paths']; bad=set()
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; n=json.load(open(S+'gameD/bin/net.json')); P=n['paths']; bad=set()
 for k,p in enumerate(P):
     q=p['p']; hit=0
     for a in range(0,len(q)-2,2):

@@ -4,7 +4,7 @@ import json,sys,numpy as np
 B=sys.argv[1]+'/'; d=json.load(open(B+'city.json')); f=np.fromfile(B+'city.bin',np.uint8); Z=-979.9; n={}; P=[]
 get=lambda r,t,w:np.frombuffer(f[r[0]:r[0]+r[1]].tobytes(),t).reshape(-1,w)
 for p in d['parts']:
-    if p['kind'] in('ground','paint'):
+    if p['kind'] in('ground','edge','paint'):
         v=get(p['p'],'<f4',3); i=get(p['i'],'<u4',3); keep=v[i][:,:,2].mean(1)+p['o'][2]<Z
         if not keep.all():
             n[p['kind']]=n.get(p['kind'],0)+int((~keep).sum()); q=i[keep]; f[p['i'][0]:p['i'][0]+q.nbytes]=np.frombuffer(q.tobytes(),np.uint8); p['i'][1]=q.nbytes; p['nt']=len(q)

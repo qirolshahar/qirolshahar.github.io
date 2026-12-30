@@ -11,4 +11,4 @@ for f in('n1','n2','n3','n4','n5'):
             if tg: d['ntags'][i]=tg
         elif el.tag=='way': d['ways'][i]=[[int(c.get('ref')) for c in el.findall('nd')],tg]
         else: d['rels'][i]=[[[c.get('type'),int(c.get('ref')),c.get('role')] for c in el.findall('member')],tg]
-json.dump(d,open(S+'sam3/out/map_w.json','w')); print('nodes',n0,len(d['nodes']),'ways',w0,len(d['ways']))
+json.dump(d,open(S+'sam4/out/map_w.json','w')); print('nodes',n0,len(d['nodes']),'ways',w0,len(d['ways']))

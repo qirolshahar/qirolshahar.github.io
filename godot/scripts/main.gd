@@ -96,6 +96,8 @@ var hud_ammo: Label
 var hud_cross: Control
 var hud_layer: CanvasLayer
 var minimap: Minimap
+var guide: Guide                        ## v139: shows the way to the mark on the big map
+var citymap: CityMap
 var show_fps := false
 var _p_mission: Control
 var _p_msg: Control
@@ -473,6 +475,14 @@ func _ready() -> void:
 		_measure()
 	elif OS.get_cmdline_user_args().has("--selftest"):
 		_selftest()
+	elif Array(OS.get_cmdline_user_args()).any(func(a: String): return a.begins_with("--panes=")):
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--panes="):
+				_pane_shots.call_deferred(a.substr(8))
+	elif Array(OS.get_cmdline_user_args()).any(func(a: String): return a.begins_with("--maptest")):
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--maptest"):
+				_map_test.call_deferred(a.get_slice("=", 1) if "=" in a else "")
 	elif OS.get_cmdline_user_args().has("--hilltest"):
 		_test_mode = true
 		_hilltest()
@@ -2677,6 +2687,17 @@ func _hud() -> void:
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	minimap.position = Vector2(22, -51 - Minimap.R * 1.52)
 	layer.add_child(minimap)
+	var mk := Hud.label(13, Hud.MUTED, 4)
+	mk.text = "XARITA" if Phone.on() else "M — xarita"
+	mk.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	mk.position = Vector2(24 + Minimap.R * 1.52 + 4, -72)
+	layer.add_child(mk)
+	guide = Guide.new()
+	add_child(guide)
+	guide.setup(self, layer)
+	citymap = CityMap.new()
+	add_child(citymap)
+	citymap.setup(self)
 	var hp := Hud.panel(8, 8)
 	hp.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hp.position = Vector2(24, -46)
@@ -3891,6 +3912,8 @@ func _shots(dir: String) -> void:
 				cam.look_at(flies[v[0]][1], Vector3.UP)
 			get_viewport().get_texture().get_image().save_jpg(dir + "/%s.jpg" % v[0], 0.88)
 			print("SHOT ", v[0], " tris=", int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)), " draws=", int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+			if OS.has_environment("WHO"):
+				_who_draws()
 			test_cam = false
 			continue
 		if v[0] in ["pistolshoot", "akshoot"]:
@@ -8155,3 +8178,154 @@ func _mountain_drive() -> void:
 		and t < 105.0 and res.down[1] < 4.5 and res.down[2] and absf(res.down[3]) < 0.4 and res.down[4] == 0.0
 	print("MOUNTAINTEST ", res, " ok=", ok)
 	tree.quit(0 if ok else 1)
+
+
+## v139: pictures of the big map and of the way it shows (godot -- --maptest=DIR), and checks that a way is found to every
+## place on its list
+func _map_test(dir: String) -> void:
+	while _boot_building or _warming or is_instance_valid(_boot_cover):
+		await get_tree().process_frame
+	for i in 40:
+		await get_tree().physics_frame
+	var ok := true
+	var here := hero.global_position
+	for q: Array in [["Registon", Vector3(839, 0, -253)], ["vokzal", Vector3(-3166, 0, -3560)], ["tog", hills.loop.at(hills.join + 900.0)], ["bulvar oxiri", Vector3(-616, 0, 1100)],
+			["krash", city.gates.crash.origin]]:
+		guide.mark(q[1], q[0])
+		var gap := guide.pts[-1].distance_to(Vector3(q[1].x, guide.pts[-1].y, q[1].z)) if guide.pts.size() > 1 else -1.0
+		var jump := 0.0
+		for i in range(1, guide.pts.size()):
+			jump = maxf(jump, guide.pts[i].distance_to(guide.pts[i - 1]))
+		var good := guide.pts.size() > 1 and gap < 120.0 and jump < 25.0
+		ok = ok and good
+		print("MAPWAY %s metres=%d turns=%d gap=%.0f jump=%.1f ok=%s" % [q[0], guide.cum[-1] if guide.pts.size() > 1 else -1, guide.turns.size(), gap, jump, good])
+	guide.mark(null)
+	print("MAPTEST ok=", ok)
+	if dir != "":
+		var shot := func(n: String):
+			for i in 12:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_jpg(dir + "/%s.jpg" % n, 0.9)
+			print("SHOT ", n)
+		citymap.open()
+		await shot.call("map0")
+		citymap._tap(citymap._screen(Vector2(842, -200)))
+		await shot.call("map1")
+		citymap._go(citymap._me(), 1.6)
+		await shot.call("map2")
+		citymap._mark_at(Vector3(-3166, 0, -3560), "Temir yoʻl vokzali")
+		await shot.call("map3")
+		guide.mark(Vector3(839, 0, -253), "Registon")
+		citymap.close()
+		var at := guide.pts[6]
+		var to := guide.pts[16]
+		hero.global_position = at + Vector3(0, 0.3, 0)
+		hero.reset_physics_interpolation()
+		cam_yaw = atan2(-(to.x - at.x), -(to.z - at.z))
+		for i in 60:
+			await get_tree().physics_frame
+		await shot.call("way1")
+		guide.mark(null)
+		await _signal_shots(dir, shot)
+	get_tree().quit()
+
+
+## the traffic lights from the driver's seat: far off, near, a zebra's own
+func _signal_shots(_dir: String, shot: Callable) -> void:
+	var net: RoadNet = city.net
+	var seen := {}
+	for i in net.edges.size():
+		var e := net.edges[i]
+		if e.phase < 0 or e.length < 110.0 or not net.cross_lit[e.b] or seen.has(e.rank) or seen.size() >= 3:
+			continue
+		seen[e.rank] = true
+		for back: float in [100.0, 45.0, 16.0]:
+			var p := net.at3(i, e.stop - back, e.lanes[-1])
+			var q := net.at3(i, e.stop, e.lanes[-1])
+			_look_from(p, q + Vector3(0, 3.0, 0))
+			for k in 40:
+				await get_tree().physics_frame
+			await shot.call("sg_%d_%d" % [e.rank, back])
+
+
+## for whoever looks for what is heavy: the triangles in sight, by the branch of the scene they hang on
+func _who_draws() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var planes := cam.get_frustum()
+	var sum := {}
+	for n: Node in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		if not g.is_visible_in_tree() or not (g is MeshInstance3D or g is MultiMeshInstance3D):
+			continue
+		var box := g.global_transform * g.get_aabb()
+		var seen := true
+		for q: Plane in planes:
+			seen = seen and q.distance_to(box.get_support(-q.normal)) < 0.0
+		var far := cam.global_position.distance_to(box.get_center())
+		if not seen or g.visibility_range_end > 0.0 and far > g.visibility_range_end or g.visibility_range_begin > far:
+			continue
+		var m: Mesh = (g as MeshInstance3D).mesh if g is MeshInstance3D else (g as MultiMeshInstance3D).multimesh.mesh
+		if m == null:
+			continue
+		var t := 0
+		for i in m.get_surface_count():
+			var a: int = m.surface_get_array_index_len(i) if m is ArrayMesh else 0
+			t += (a if a > 0 else int(m.surface_get_array_len(i)) if m is ArrayMesh else 36) / 3
+		var c := (g as MultiMeshInstance3D).multimesh.instance_count if g is MultiMeshInstance3D else 1
+		var path := String(g.get_path()).split("/")
+		var key := "/".join(path.slice(3, 5)) + (" M" if g is MultiMeshInstance3D else "")
+		if not sum.has(key):
+			sum[key] = [0, 0, 0]
+		sum[key][0] += t * c
+		sum[key][1] += m.get_surface_count()
+		sum[key][2] += c
+	var keys := sum.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return sum[a][0] > sum[b][0])
+	for k: String in keys.slice(0, 14):
+		print("WHO ", k, " tris=", sum[k][0], " draws=", sum[k][1], " things=", sum[k][2])
+
+
+## v139: pictures for the city's windows (godot -- --panes=DIR): the finished rooms as one sees them through their own
+## window, nobody in them, and the street all round for what the glass mirrors. tools/samarkand/blender/panes.py packs them.
+func _pane_shots(dir: String) -> void:
+	while _boot_building or _warming or is_instance_valid(_boot_cover):
+		await get_tree().process_frame
+	hud_layer.visible = false
+	var eye := Camera3D.new()
+	add_child(eye)
+	eye.near = 0.05
+	eye.far = 1500.0
+	var take := func(n: String, at: Vector3, to: Vector3, fov: float):
+		hero.global_position = at + Vector3(0, -1.0, 0)
+		hero.velocity = Vector3.ZERO
+		hero.visible = false
+		eye.global_position = at
+		eye.look_at(to)
+		eye.fov = fov
+		eye.current = true
+		for i in 25:
+			await get_tree().process_frame
+			hero.global_position = at + Vector3(0, -1.0, 0)
+			eye.current = true
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(dir + "/%s.png" % n)
+		print("PANE ", n)
+	var done := {}
+	for pl: Dictionary in interiors.places:
+		if done.has(pl.kind) or not pl.kind in ["shop", "cafe", "restaurant", "clothes", "showroom"]:
+			continue
+		done[pl.kind] = true
+		var root: Node3D = pl.root
+		var half: Vector3 = pl.half
+		interiors.wake(pl) if interiors.has_method("wake") else null
+		for x: float in [-0.5, 0.0, 0.5]:
+			for npc in pl.get("people", []) + pl.get("staff", []):
+				if npc is Node3D:
+					npc.visible = false
+			await take.call("%s_%d" % [pl.kind, roundi(x * 10.0)], root.to_global(Vector3(half.x * x, 1.75, half.z - 0.35)), root.to_global(Vector3(half.x * x * 0.9, 1.45, 0.0)), 62.0)
+	var o := Vector3(-641.5, 0, -436.0)
+	o.y = City.hy(o.x, o.z) + 2.0
+	for k in 8:
+		await take.call("ring_%d" % k, o, o + Vector3(sin(k * TAU / 8.0), 0.18, -cos(k * TAU / 8.0)), 52.0)
+	get_tree().quit()

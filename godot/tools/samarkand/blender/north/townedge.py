@@ -2,7 +2,7 @@
 # (they stood up to 16 m above it, and one saw through under them); near the mountain road the land stays as it is
 import json,numpy as np
 from scipy.spatial import cKDTree
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'
 X0,X1,Z0=-1200.,1340.,-980.; o=np.load(S+'mt/new.npz'); xs,zs,old,W,E,ins=(o[k] for k in('xs','zs','old','W','E','ins')); X,Z=np.meshgrid(xs,zs)
 n=json.load(open(S+'gameD/bin/net.json')); L=n['land']; raw=open(S+'gameD/bin/net.bin','rb').read(); city=np.frombuffer(raw,'<f4',L['nx']*L['nz']).reshape(L['nz'],L['nx'])
 def town(x,z):

@@ -230,6 +230,15 @@ func land_y(x: float, z: float) -> float:
 	return h00 + (h11 - h01) * a + (h01 - h00) * b if b > a else h00 + (h10 - h00) * a + (h11 - h10) * b
 
 
+## whether a square of the net lies wholly on the strip along the station road
+func _in_strip(x: float, z: float) -> bool:
+	for a in 5:
+		for b in 5:
+			if not City.north(x + a * _ls * 0.25, z + b * _ls * 0.25):
+				return false
+	return true
+
+
 ## the fields: a 40 m net from the city's edge to past the river, in squares of a kilometre
 func _build_land(floor_: StaticBody3D) -> void:
 	var mat := _shader("north_land", {"noise": load("res://models/samarkand/noise.webp")})
@@ -251,6 +260,8 @@ func _build_land(floor_: StaticBody3D) -> void:
 					st.add_vertex(p)
 			for k in j1 - cj:
 				for i in i1 - ci:
+					if _in_strip(_lx + (ci + i) * _ls, _lz + (cj + k) * _ls):
+						continue                                 # (the streets to the station have ground of their own)
 					var a := k * w + i
 					# (the diagonal runs from (i, k) to (i + 1, k + 1), as land_y reads it)
 					st.add_index(a)

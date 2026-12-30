@@ -7,7 +7,7 @@ from shapely.strtree import STRtree
 from shapely import affinity,make_valid
 M,DEM,OUT=sys.argv[1:4]
 d=json.load(open(M)); N={int(k):v for k,v in d['nodes'].items()}; W={int(k):v for k,v in d['ways'].items()}; R=d['rels']; NT={int(k):v for k,v in d['ntags'].items()}
-_a=json.load(open('/tmp/claude-0/s/512271166213/scratchpad/sam3/out/area.json')); AREA=Polygon(_a['area']); shapely.prepare(AREA)
+_a=json.load(open('/tmp/claude-0/s/512271166213/scratchpad/sam4/out/area.json')); AREA=Polygon(_a['area'],_a.get('holes',[])); shapely.prepare(AREA)
 X0,Z0,X1,Z1=-3360,-3760,40,-980
 def pts(w): return [tuple(N[i]) for i in w if i in N]
 def polys(g):

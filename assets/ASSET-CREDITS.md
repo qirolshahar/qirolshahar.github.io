@@ -297,6 +297,10 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
     pictures supplied by the owner of this project, for firms that do not exist.
   - Leaves on the city's trees (v128, `twigs.webp`): put together by us from ambientCG LeafSet001, 004, 005, 009, 010, 014, 019 and 023 (https://ambientcg.com), CC0.
   - Surfaces (ground, walls, bark): Poly Haven (https://polyhaven.com), CC0 1.0: asbestos_sheet_02, asphalt_02, asphalt_04, bark_platanus, beige_wall_002, bitumen, blue_painted_planks, blue_plaster_weathered, box_profile_metal_sheet, brick_wall_003, brick_wall_09, brick_wall_11, brown_planks_03, clay_plaster, concrete_pavement, concrete_pavers_03, corrugated_iron, dry_decay_leaves, floor_pavement, granite_tile_03, granite_tile_04, grass_ground, gravel_concrete_03, green_rough_planks, grey_plaster_02, grey_plaster_03, herringbone_pavement_02, japanese_sycamore, leafy_grass, marble_01, park_dirt, wood_planks, white_stucco, plastered_wall_03, painted_metal_shutter, dark_paneled_wood.
+  - Where the trees stand (v139): Meta and World Resources Institute, "High Resolution Canopy Height Maps" (2023), CC BY 4.0
+    (https://registry.opendata.aws/dataforgood-fb-forests/). Only the places and heights of trees are taken from it.
+  - The bazaar's crates (`models/samarkand/goods.webp`, v139): pictures of the Poly Haven models food_apple_01, food_pomegranate_01, lemon, food_lime_01,
+    food_pears_asian_01, sweet_potato, yellow_onion and food_avocado_01, CC0 1.0; crates and silk cloth drawn by us.
   - House fronts, road signs, lamps, benches, fences and trees were made by us in Blender.
 - The crash-test zone and the machines of its test 20 (v133, `godot/models/zone/`, built by `godot/tools/crash_zone/`): laid out, modelled, textured and lit by us in
   Blender and Python. Made from Poly Haven pictures, all CC0 1.0 (https://polyhaven.com): surfaces aerial_asphalt_01, asphalt_02, concrete_floor_02,

@@ -2,10 +2,9 @@ shader_type spatial;
 render_mode unshaded, shadows_disabled, cull_disabled;
 // A tree from afar: one of eight views of it, sunlight and skylight photographed apart.
 #include "res://shaders/sam_air.gdshaderinc"
+#include "res://shaders/sam_weave.gdshaderinc"
 uniform sampler2D views : filter_linear_mipmap, repeat_disable;            // 8 across, one row a tree
 uniform float rows = 1.0;
-uniform float cell = 60.0;
-uniform vec3 near_at = vec3(1e9, 1e9, 0.0);             // from where the real trees are shown, and how far
 varying vec4 haze;
 varying vec2 uv0;
 varying vec2 uv1;
@@ -14,10 +13,9 @@ varying vec3 leaf;
 varying vec3 light;                                                       // sun, sky, lamps for this tree
 varying float hy;
 varying float foot;                                                       // the sun that gets to the trunk under the crowns
+varying flat float come;                                                  // 0 the real tree stands here, 1 its picture
 varying float up;                                                         // metres above the ground
 varying vec2 twig;                                                        // the picture in squares as big as a twig
-varying float come;                                                       // 0 where the real tree stands, 1 where only the picture
-const float FADE = 18.0;
 void vertex() {
 	// INSTANCE_CUSTOM: row, turn of the tree in radians, how much of the sun it gets, lamps
 	vec3 o = MODEL_MATRIX[3].xyz;
@@ -28,7 +26,7 @@ void vertex() {
 	vec3 side = vec3(to.z, 0.0, -to.x);
 	float big = COLOR.a * 32.0;
 	vec3 p = o + side * (VERTEX.x * s * big) + vec3(0.0, VERTEX.y * length(MODEL_MATRIX[1].xyz) * big, 0.0);
-	come = smoothstep(near_at.z - FADE, near_at.z, distance(o.xz, near_at.xy));
+	come = near_r > 0.0 ? smoothstep(near_r * 0.86, near_r, distance(CAMERA_POSITION_WORLD.xz, o.xz)) : 1.0;
 	if (come <= 0.0) p = o - vec3(0.0, 200.0, 0.0);
 	float b = (atan(-to.z, to.x) - INSTANCE_CUSTOM.y) / 6.2831853 * 8.0;
 	b = mod(b + 16.0, 8.0);
@@ -49,7 +47,7 @@ void vertex() {
 void fragment() {
 	vec4 t = mix(texture(views, uv0), texture(views, uv1), mixv);
 	if (come < 1.0) {
-		// twig by twig as the real tree's twigs go, the trunk half way
+		// twig by twig, the trunk at once
 		vec2 q = floor(twig + 0.3 * sin(twig.yx * 2.3));
 		float h = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453);
 		if (t.b > 0.5 ? h >= come : come < 0.5) discard;

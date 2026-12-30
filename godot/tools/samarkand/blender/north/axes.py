@@ -1,7 +1,7 @@
 # the middle lines of the two underpasses, and how the lanes lie beside them -> out/ax1.json, out/ax2.json
 import json,numpy as np
 from shapely.geometry import LineString,Point
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/'; d=json.load(open(S+'out/map.json')); N=d['nodes']; ln=lambda k:LineString([N[str(i)] for i in d['ways'][k][0] if str(i) in N])
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/'; d=json.load(open(S+'out/map.json')); N=d['nodes']; ln=lambda k:LineString([N[str(i)] for i in d['ways'][k][0] if str(i) in N])
 def prof(ax,ks,s0,s1,step):
     for s in np.arange(s0,s1,step):
         q=ax.interpolate(s); r=ax.interpolate(s+1); o=np.array([q.x,q.y]); t=np.array([r.x-q.x,r.y-q.y]); n=np.array([-t[1],t[0]]); cut=LineString([o-n*40,o+n*40]); row=[]

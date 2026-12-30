@@ -37,7 +37,12 @@ G_=[k for k in LAY[:18] if k not in('paint',)]+['rbrick']
 for kind,names in(('ground',G_),('paint',['track','patch','patch2','paint','yellow','hole'])):
     if kind=='paint': LI.update(track=128,yellow=0,patch=64,patch2=190,hole=32); LI['paint']=255
     V,N,U,C,F=flatset(names,D['flat'],True); C[:,1]=(np.abs(N[:,1])>.5)      # 1: lies flat
-    for cx,cz,q in group(V,F,BIG): (p,n,u,c),i=compact([V,N,U,C],F[q]); mesh(kind,cx,cz,p,n,u,c,i)
+    # (kerb stones and the like are a hand wide: a piece of its own, not drawn from afar)
+    thin=np.zeros(len(F),bool)
+    if kind=='ground':
+        P_3=V[F]; e_=np.stack([np.linalg.norm(P_3[:,i]-P_3[:,(i+1)%3],axis=1) for i in range(3)],1).max(1); thin=np.isin((C[F[:,0],0]*255).round().astype(int),[LI[k] for k in('kerb','stone','ariq','granite','gdark','gred')])&(np.linalg.norm(np.cross(P_3[:,1]-P_3[:,0],P_3[:,2]-P_3[:,0]),axis=1)/np.maximum(e_,1e-6)<.46); print('kerbs and other edges',int(thin.sum()),'of',len(F))
+    for kd,ff in((kind,F[~thin]),('edge',F[thin])):
+        for cx,cz,q in (group(V,ff,BIG) if len(ff) else ()): (p,n,u,c),i=compact([V,N,U,C],ff[q]); mesh(kd,cx,cz,p,n,u,c,i)
 # the same triangles are what cars drive on
 LI['cap']=0; V,N,U,C,F=flatset([k for k in G_ if k not in('ariq','water')]+['cap'],D['flat'],True)
 SOL=collections.defaultdict(list)
@@ -61,7 +66,7 @@ q=np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]); w=(q*N[F[:,0]]).sum(1)<0; F
 for cx,cz,q in group(V,F,BIG): (p,n,u,c),i=compact([V,N,U,C],F[q]); mesh('roof',cx,cz,p,n,u,c,i)
 # ---- the walls: pictures far away, real shapes near
 A=np.load(LT+'/walls_uv.npz'); P_,AW,AH=A['P'],int(A['AW']),int(A['AH']); WA=D['walls']
-FR=['shop0','shop1','shop2','shop3','shop4','shop5','shop7','shop8','bb9','glz_a','caf_a','mal_a','neo_g','arc_a','bnk_a','col_a','mah_a','mah_b','mah_c','mah_e','mah_plain','rus_plain','pub_plain','wst_plain','wbr_plain','wpl_plain','pub_a','pub_b','sac_a','mod_dom','kv_a','kv_up','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','par_a','par_b','sov_u','htl_u','arc_u','neo_m','neo_t','khr_u','twr_u','rib_u','bay_u','dom_2','dom_k','mad_a','fen_a']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
+FR=['shop0','shop1','shop2','shop3','shop4','shop5','shop7','shop8','bb9','glz_a','caf_a','mal_a','neo_g','arc_a','bnk_a','col_a','mah_a','mah_b','mah_c','mah_e','mah_plain','rus_plain','pub_plain','wst_plain','wbr_plain','wpl_plain','pub_a','pub_b','sac_a','mod_dom','kv_a','kv_up','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','par_a','par_b','sov_u','htl_u','arc_u','neo_m','neo_t','khr_u','twr_u','rib_u','bay_u','dom_2','dom_k','mad_a','fen_a','nbk_u','gat_a','gat_b','gat_c','grg_a','yw_a','yw_u','hov_a','hov_b']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
 def light_uv(p,w):
     a=WA[w]; d=a[:,2:4]-a[:,0:2]; l2=np.maximum((d**2).sum(1),1e-9); t=((p[:,[0,2]]-a[:,0:2])*d).sum(1)/l2; h=(p[:,1]-a[:,4])/np.maximum(a[:,5]-a[:,4],1e-6); q=P_[w]; return np.stack([(q[:,0]+.5+np.clip(t,0,1)*(q[:,2]-1))/AW,(q[:,1]+q[:,3]-.5-np.clip(h,0,1)*(q[:,3]-1))/AH],1)
 V=[];N=[];U=[];C=[];F=[];U2=[];SW=[];m=0
@@ -71,7 +76,7 @@ for k,(v,uv,f,c) in D['wall'].items():
     p=v[f].astype(float); fn=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]); fl=(fn*n[f[:,0]]).sum(1)<0; f=f.copy(); f[fl]=f[fl][:,::-1]
     cc=np.ones((len(v),4)); cc[:,:3]=c; cc[:,3]=t/255.; st=D['wst'].get(k,np.zeros(nq,np.int8)); V.append(v); N.append(n); U.append(uv); U2.append(light_uv(v.astype(float),wd)); C.append(cc); F.append(f+m); m+=len(v); s=st[(f[:,0]//4)]; SW.append(s)
 V,N,U,U2,C,F,SW=[np.concatenate(q) for q in(V,N,U,U2,C,F,SW)]; V=V.astype(float)
-for kind,sel,cell in(('wall',SW==0,BIG),('street',SW>0,CELL)):
+for kind,sel,cell in(('wall',SW==0,BIG),('street',SW>0,CELL),('streets',SW>0,BIG)):      # (the fronts once more in large pieces: for the distance)
     f=F[sel]
     for cx,cz,q in group(V,f,cell): (p,n,u,u2,c),i=compact([V,N,U,U2,C],f[q]); mesh(kind,cx,cz,p,n,u,c,i,u2,cell=cell)
 # ---- the shapes of the fronts and where each one stands
@@ -91,7 +96,7 @@ idt=put(ID.astype('<f4'))
 # ---- what stops a car: the walls of the houses
 for w in WA:
     pass
-wm=(WA[:,0:2]+WA[:,2:4])/2; y=WA[:,4]; low=(WA[:,5]-WA[:,4]>1.0)&(np.hypot(WA[:,2]-WA[:,0],WA[:,3]-WA[:,1])>.25); B=WA[low]; top=np.minimum(B[:,5],B[:,4]+14)
+wm=(WA[:,0:2]+WA[:,2:4])/2; y=WA[:,4]; low=(WA[:,5]-WA[:,4]>1.0)&(np.hypot(WA[:,2]-WA[:,0],WA[:,3]-WA[:,1])>.25); low[D.get('nosolid',np.zeros(0,int)).astype(int)]=False; B=WA[low]; top=np.minimum(B[:,5],B[:,4]+14)
 Q=np.stack([np.stack([B[:,0],B[:,4],B[:,1]],1),np.stack([B[:,2],B[:,4],B[:,3]],1),np.stack([B[:,2],top,B[:,3]],1),np.stack([B[:,0],B[:,4],B[:,1]],1),np.stack([B[:,2],top,B[:,3]],1),np.stack([B[:,0],top,B[:,1]],1)],1); cx=np.clip((wm[low,0]-X0)//BIG,0,(X1-X0)//BIG).astype(int); cz=np.clip((wm[low,1]-Z0)//BIG,0,(Z1-Z0)//BIG).astype(int)
 WS=collections.defaultdict(list)
 for i,(a,b) in enumerate(zip(cx,cz)): WS[(int(a),int(b))].append(Q[i])

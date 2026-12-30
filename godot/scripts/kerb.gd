@@ -17,6 +17,9 @@ const OFTEN := {"chevrolet_cobalt_2014": 7, "chevrolet_gentra": 7, "daewoo_nexia
 const RARE := ["nissan_350z_2003", "mini_countryman_2017", "audi_tt_2014_roadster", "mercedes_sl65amg_2008_black", "volvo_v60_polestar_2013",
 	"nissan_skyline_gtr_1989", "honda_prelude_1983", "gmc_hummer_2021", "generic_suv_1965", "iveco_daily_2019", "fiat_ducato_2014",
 	"mitsubishi_delica_1986", "mercedes_g_class_2008", "tesla_model3_2017", "volvo_ex30_2024", "generic_wagon_1980"]
+## race cars and show cars: hardly ever at a kerb (and a painted car's light copy, coloured corner by corner, is a blur)
+const WILD := ["audi_q7_2015", "generic_sedan_1998", "generic_compact_2007", "generic_sedan_1991", "fiat_ducato_2014", "volvo_ex30_2024",
+	"nissan_skyline_gtr_1989", "nissan_350z_2003", "mazda_titan_1992", "shacman_x6000_2019"]
 ## what colours cars have here: mostly white, then silver, black, grey
 const COLOURS := [Color(0.80, 0.81, 0.82), Color(0.80, 0.81, 0.82), Color(0.76, 0.77, 0.78), Color(0.79, 0.80, 0.79),
 	Color(0.52, 0.54, 0.56), Color(0.38, 0.40, 0.43), Color(0.03, 0.03, 0.035), Color(0.045, 0.05, 0.06),
@@ -77,7 +80,7 @@ func setup(m: Node, models: Array) -> void:
 		var i := _xf.size()
 		if deck.is_empty():
 			for k in kinds.size():
-				if not kinds[k] in RARE or rng.randf() < 0.3:
+				if rng.randf() < (0.08 if kinds[k] in WILD else 0.3 if kinds[k] in RARE else 1.0):
 					for t in OFTEN.get(kinds[k], 1):
 						deck.append(k)
 			for k in range(deck.size() - 1, 0, -1):

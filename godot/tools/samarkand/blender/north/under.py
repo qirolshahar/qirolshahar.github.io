@@ -1,8 +1,8 @@
 # the shapes of the two underpasses: floors, walls, columns, parapets, lamps; each face has its own strip of the picture of light.
 # under.py -> out/under.pkl   layers: numbers of the ground pictures (export.py LAY); 100 the clad wall, 101 bare concrete, 102 a lamp, 103 painted steel
 import json,pickle,math,sys,numpy as np
-sys.path.insert(0,'/tmp/claude-0/s/512271166213/scratchpad/sam3/py'); from own import Own
-S='/tmp/claude-0/s/512271166213/scratchpad/sam3/out/'; U=json.load(open(S+'under.json')); G=json.load(open(S+'layout2.json'))['land']; H=np.array(G['h']); GX,GZ,ST=G['x0'],G['z0'],G['step']
+sys.path.insert(0,'/tmp/claude-0/s/512271166213/scratchpad/sam4/py'); from own import Own
+S='/tmp/claude-0/s/512271166213/scratchpad/sam4/out/'; U=json.load(open(S+'under.json')); G=json.load(open(S+'layout2.json'))['land']; H=np.array(G['h']); GX,GZ,ST=G['x0'],G['z0'],G['step']
 def hgt(x,z):
     u=(np.asarray(x)-GX)/ST; v=(np.asarray(z)-GZ)/ST; i=np.clip(u.astype(int),0,H.shape[1]-2); j=np.clip(v.astype(int),0,H.shape[0]-2); a=u-i; b=v-j; h00,h10,h01,h11=H[j,i],H[j,i+1],H[j+1,i],H[j+1,i+1]; return np.where(a+b<1,h00+(h10-h00)*a+(h01-h00)*b,h11+(h01-h11)*(1-a)+(h10-h11)*(1-b))
 D=5.0; PAD=2; OUT=[]; ASPH,SLAB,STONE,KERB,GDARK,PAINT=0,3,9,10,14,12

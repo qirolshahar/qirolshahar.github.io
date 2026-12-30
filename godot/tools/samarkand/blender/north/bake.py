@@ -111,7 +111,7 @@ def top(name,p,step,spp,roof):
     for o in other+flats+roofs+ms: o.visible_camera=False
     for o in flats+ms+(roofs if roof else []): twins[o.name].visible_camera=True
     for o in ([] if roof else roofs): twins[o.name].visible_camera=False
-    import shapely; AP=shapely.Polygon(json.load(open(W+'/out/area.json'))['area']).buffer(30)
+    import shapely; AP=(lambda _q:shapely.Polygon(_q['area'],_q.get('holes',[])))(json.load(open(W+'/out/area.json'))).buffer(30)
     for j in range(0,NH,T_):
         for i in range(0,NW,T_):
             w,h=min(T_,NW-i),min(T_,NH-j)
@@ -120,7 +120,10 @@ def top(name,p,step,spp,roof):
             R[j:j+h,i:i+w]=q[...,1]; A_[j:j+h,i:i+w]=q[...,3]>.5; print('TILE',name,j//T_,i//T_,round(time.time()-t0),flush=True)
     np.save(f'{OUT}/{name}.npy',R); np.save(f'{OUT}/{name}_a.npy',A_)
 def walls_mesh(tex=.5):
-    w=D['walls']; l=np.hypot(w[:,2]-w[:,0],w[:,3]-w[:,1]); h=w[:,5]-w[:,4]; nw=np.ceil(l/tex).astype(int)+1; nh=np.ceil(h/tex).astype(int)+1; AW=4096; od=np.lexsort((-nw,-nh)); x=y=rh=0; P=np.zeros((len(w),4),np.int32)
+    w=D['walls']; l=np.hypot(w[:,2]-w[:,0],w[:,3]-w[:,1]); h=w[:,5]-w[:,4]; tx_=np.full(len(w),tex)
+    if 'inf' in D:      # walls of the added houses that no street sees: half as fine
+        st_=np.zeros(len(w),bool); [st_.__setitem__(D['wid'][k_][:len(D['wst'][k_])][D['wst'][k_]>0][:,0],True) for k_ in D['wst'] if k_ in D['wid']]; tx_[(np.arange(len(w))>=D['inf'][0])&~st_]=1.25
+    nw=np.ceil(l/tx_).astype(int)+1; nh=np.ceil(h/tx_).astype(int)+1; AW=4096; od=np.lexsort((-nw,-nh)); x=y=rh=0; P=np.zeros((len(w),4),np.int32)
     for i in od:
         if x+nw[i]>AW: x=0; y+=rh; rh=0
         P[i]=(x,y,nw[i],nh[i]); x+=nw[i]; rh=max(rh,nh[i])
