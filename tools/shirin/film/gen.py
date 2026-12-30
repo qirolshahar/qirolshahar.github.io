@@ -144,10 +144,11 @@ if __name__ == '__main__':
     fill(unary_union([land, isl, lagoon, road, built]), (50, 62, 42)); fill(unary_union([rpark, isl, promI]), (52, 82, 46)); fill(unary_union([grey, allw]), (78, 76, 70)); fill(water, (38, 76, 90)); fill(road, (120, 116, 108)); fill(paving, (128, 122, 110)); fill(built, (92, 90, 88)); fill(ofoot, (206, 98, 44)); fill(box(-560, VY - 4, 530, VY + 4), (170, 168, 165))
     cv2.imwrite(D + '/map.png', im); sp = []
     def spot(u, v, du, dv, gap=1.):
-        if R.random() < gap and not corr.buffer(2).contains(Point(u, v)) and not any(abs(u - x) < 9 and dv == 0 for x in (-352, 352, 0)): a = world([(u, v), (u + du, v + dv)]); d = a[1] - a[0]; sp.append([round(a[0, 0], 2), round(a[0, 1], 2), round(math.atan2(d[0], d[1]), 4)])
+        if R.random() < gap and not corr.buffer(2).contains(Point(u, v)) and not in_junction(u, v, 13.) and u < 470: a = world([(u, v), (u + du, v + dv)]); d = a[1] - a[0]; sp.append([round(a[0, 0], 2), round(a[0, 1], 2), round(math.atan2(d[0], d[1]), 4)])
     for u in np.arange(-528, 508, 6.6):
         for v, d, k in ((385.4, 1, .55), (420.6, -1, .55), (665.2, 1, .4), (742.8, -1, .4), (1051.4, 1, .6), (1069.6, -1, .6), (1207.4, 1, .5)): spot(u, v, d, 0, k)
     for v in np.r_[np.arange(436, 652, 6.6), np.arange(760, 1040, 6.6)]:
         for u, d in ((-360.6, -1), (-343.4, 1), (343.4, -1), (360.6, 1)): spot(u, v, 0, d, .5)
     json.dump(dict(y=H0 - 66., spots=sp), open(D + '/spots.json', 'w')); print('spots', len(sp))
+    exec(open(__file__.replace('gen.py', 'things.py')).read())
     np.savez(D + '/geo.npz', **res); json.dump(dict(trees=TREES, lamps=LAMPS, solid=[(list(map(list, np.array(p.exterior.coords).round(2))), a, b) for p, a, b in SOLID]), open(D + '/plan.json', 'w'), default=float); print('trees', len(TREES), 'lamps', len(LAMPS), 'solids', len(SOLID))

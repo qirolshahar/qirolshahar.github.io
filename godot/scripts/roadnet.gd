@@ -33,6 +33,7 @@ class Edge:
 	var zebras: Array = []         ## [metres along, zebra]
 	var stop := 0.0                ## where the front bumper waits
 	var low := false               ## runs below a crossroads
+	var away := false              ## belongs to Shirin, over the river: not on the city's own plan, no way there by streets
 
 
 class Path:
@@ -40,6 +41,7 @@ class Path:
 	var cum := PackedFloat32Array()
 	var length := 0.0
 	var rank := 1
+	var high := PackedFloat32Array()       ## Shirin's walks know their own height (the coral walk runs on legs)
 	var links: Array = []          ## [metres along, path, metres along that one, zebra or -1, from its first end?]
 
 
@@ -142,6 +144,68 @@ func setup(d: Dictionary) -> void:
 			p.links.append([float(r.l[i]), int(r.l[i + 1]), float(r.l[i + 2]), int(r.l[i + 4]), int(r.l[i + 5]) == 0])
 		_spread(_pgrid, p.pts, paths.size())
 		paths.append(p)
+
+
+## Shirin's streets and walks come to the city's own once its ground is there. They hang together among themselves; `main`
+## stays false, so errands, buses and long ways of the city never lead here. Gives back [first street, first zebra].
+func join(d: Dictionary) -> Array:
+	var c0 := cross_at.size()
+	var e0 := edges.size()
+	var z0 := zebras.size()
+	var p0 := paths.size()
+	for k in d.cross.size():
+		var c: Array = d.cross[k]
+		cross_at.append(Vector2(c[0], c[1]))
+		cross_lit.append(int(c[2]))
+		cross_n.append(int(c[3]))
+		cross_rank.append(int(c[4]))
+		cross_off.append(fposmod(float(k) * 7.3, CYCLE))
+		into.append([])
+	for z: Array in d.zebras:
+		zebras.append({"a": Vector2(z[0], z[1]), "b": Vector2(z[2], z[3]), "lit": int(z[4]) + c0 if int(z[4]) >= 0 else -1, "phase": int(z[5]), "cross": int(z[6]) + c0})
+	for r: Dictionary in d.edges:
+		var e := Edge.new()
+		e.away = true
+		e.a = int(r.a) + c0
+		e.b = int(r.b) + c0
+		e.pts = _points(PackedFloat32Array(r.p))
+		e.cum = _measure(e.pts)
+		e.length = e.cum[-1]
+		e.lanes = PackedFloat32Array(r.lo)
+		e.width = r.w
+		e.rank = int(r.k)
+		e.speed = r.v
+		e.name = r.n
+		e.phase = int(r.ph)
+		e.rev = int(r.rev) + e0
+		for i in range(0, r.nx.size(), 2):
+			e.next.append([int(r.nx[i]) + e0, float(r.nx[i + 1])])
+		for i in range(0, r.zb.size(), 2):
+			e.zebras.append([float(r.zb[i]), int(r.zb[i + 1]) + z0])
+		e.stop = e.length - 0.3
+		var i := edges.size()
+		edges.append(e)
+		into[e.b].append(i)
+		_spread(_grid, e.pts, i)
+	for r: Dictionary in d.paths:
+		var p := Path.new()
+		p.pts = _points(PackedFloat32Array(r.p))
+		p.cum = _measure(p.pts)
+		p.length = p.cum[-1]
+		p.rank = int(r.k)
+		p.high = PackedFloat32Array(r.h)
+		for i in range(0, r.l.size(), 6):
+			p.links.append([float(r.l[i]), int(r.l[i + 1]) + p0, float(r.l[i + 2]), int(r.l[i + 4]) + z0 if int(r.l[i + 4]) >= 0 else -1, int(r.l[i + 5]) == 0])
+		_spread(_pgrid, p.pts, paths.size())
+		paths.append(p)
+	return [e0, z0]
+
+
+## how high a walk runs at a place along it
+func path_y(k: int, s: float) -> float:
+	var q := paths[k]
+	var i := clampi(q.cum.bsearch(s) - 1, 0, q.high.size() - 2)
+	return lerpf(q.high[i], q.high[i + 1], clampf((s - q.cum[i]) / maxf(q.cum[i + 1] - q.cum[i], 0.01), 0.0, 1.0))
 
 
 ## The streets that leave the city are closed where it ends (City builds the barriers): no car of the town turns into a
@@ -424,7 +488,7 @@ func any_edge(p: Vector3, yards := true) -> Array:
 	var q := Vector2(p.x, p.z)
 	for i in edges.size():
 		var e := edges[i]
-		if e.dead and e.next.is_empty() or e.pts.size() < 2 or minf(e.pts[0].distance_to(q), e.pts[-1].distance_to(q)) - e.length > bd:
+		if e.away or e.dead and e.next.is_empty() or e.pts.size() < 2 or minf(e.pts[0].distance_to(q), e.pts[-1].distance_to(q)) - e.length > bd:
 			continue
 		var c := _closest(e.pts, e.cum, q)
 		if c.y < bd:

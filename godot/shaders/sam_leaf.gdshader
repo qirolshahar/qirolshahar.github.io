@@ -21,18 +21,20 @@ void vertex() {
 	vec4 s = k < 4 ? CUSTOM0 : k < 8 ? CUSTOM1 : k < 12 ? CUSTOM2 : CUSTOM3;
 	int c = k - (k / 4) * 4;
 	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * INSTANCE_CUSTOM.z;
-	sk = 0.11 + 0.89 * COLOR.r;                        // (some light always gets in from the sunny ground)
+	float wide = step(1.5, INSTANCE_CUSTOM.w);         // out on Shirin's lawns the light comes in from all round
+	sun = max(sun, wide * (0.10 + 0.22 * COLOR.r));
+	sk = mix(0.11, 0.42, wide) + mix(0.89, 0.72, wide) * COLOR.r;                        // (some light always gets in from the sunny ground)
 	pic = floor(COLOR.g * 4.0 + 0.5) + float(kind * 4);
 	float r = COLOR.b;
 	float q = fract(INSTANCE_CUSTOM.y * 7.13 + r * 0.35);
 	tone = mix(vec3(0.88, 0.96, 0.92), vec3(1.16, 1.05, 0.84), q);
-	if (INSTANCE_CUSTOM.y > 1.5) tone = mix(vec3(5.2, 1.15, 0.45), vec3(5.4, 0.50, 0.45), fract(INSTANCE_CUSTOM.y) * 0.7 + r * 0.3);     // autumn
+	if (INSTANCE_CUSTOM.y > 1.5) tone = mix(vec3(3.1, 0.92, 0.34), vec3(3.3, 0.46, 0.36), fract(INSTANCE_CUSTOM.y) * 0.7 + r * 0.3);     // autumn
 	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float w = TIME * 1.7 + at.x * 0.23 + at.z * 0.19 + r * 6.28;
 	at += vec3(sin(w), 0.35 * sin(w * 1.7), cos(w * 0.8)) * (0.05 + 0.09 * COLOR.a) * wind;
 	wp = at;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
-	lit = INSTANCE_CUSTOM.w * clamp(1.15 - COLOR.a * 2.6, 0.0, 1.0);
+	lit = (INSTANCE_CUSTOM.w - 2.0 * wide) * clamp(1.15 - COLOR.a * 2.6, 0.0, 1.0);
 	haze = air(wp, CAMERA_POSITION_WORLD);
 	// a twig at a time goes over into the tree's picture, the crown only seems to thin a little
 	if (gone >= 1.0 || fract(r * 61.7 + 0.31) < gone) VERTEX = vec3(0.0);

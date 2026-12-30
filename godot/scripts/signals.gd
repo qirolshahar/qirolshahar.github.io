@@ -15,7 +15,8 @@ var _halo: ShaderMaterial
 
 
 ## net: the streets; sheet_at: the light of the ground at a place; solid: puts something hard there
-func setup(city: Node, net: RoadNet, solid: Callable) -> int:
+## from: the first street and the first zebra to look at, plain: the light things stand in where the city has no picture of it
+func setup(city: Node, net: RoadNet, solid: Callable, from := [0, 0], plain: ShaderMaterial = null) -> int:
 	name = "Signals"
 	var heads := {"post": _post(false), "arm": _post(true), "walk": _walk()}
 	var far := {"post": _post(false, true), "arm": _post(true, true)}
@@ -26,7 +27,7 @@ func setup(city: Node, net: RoadNet, solid: Callable) -> int:
 	city.adopt(_halo)
 	var put := {}                            # [kind, cell] -> rows
 	var n := 0
-	for i in net.edges.size():
+	for i in range(int(from[0]), net.edges.size()):
 		var e := net.edges[i]
 		if e.phase < 0 or e.length < 6.0 or net.cross_lit[e.b] == 0:
 			continue
@@ -45,7 +46,8 @@ func setup(city: Node, net: RoadNet, solid: Callable) -> int:
 		solid.call(Vector3(p.x, City.hy(p.x, p.y) + 1.5, p.y))
 		posts.append([p, d, false])
 		n += 1
-	for z: Dictionary in net.zebras:
+	for zi in range(int(from[1]), net.zebras.size()):
+		var z: Dictionary = net.zebras[zi]
 		if int(z.lit) < 0:
 			continue
 		var a: Vector2 = z.a
@@ -59,7 +61,7 @@ func setup(city: Node, net: RoadNet, solid: Callable) -> int:
 	for k: Array in put:
 		var kind: String = k[0]
 		var o := Vector3((k[1] + 0.5) * CELL, 0, (k[2] + 0.5) * CELL)
-		var light: ShaderMaterial = city._sheet_at(o.x, o.z).prop
+		var light: ShaderMaterial = plain if plain else city._sheet_at(o.x, o.z).prop
 		if not sheets.has(light):
 			var m := ShaderMaterial.new()
 			m.shader = load("res://shaders/sam_signal.gdshader")

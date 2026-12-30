@@ -263,9 +263,24 @@ static func _tri(h: PackedFloat32Array, n: int, m: int, u: float, v: float) -> f
 
 ## the street level at a point; near: the height of whoever asks (two streets lie one above the other in places, without it
 ## the upper one is meant)
+## Shirin's plateau: its streets lie level (u and v of its plan from x and z, and how high), once it is built
+static var shirin := PackedFloat32Array()
+
+
+## on Shirin's streets and walks
+static func in_shirin(x: float, z: float) -> bool:
+	if z > -4800.0 or shirin.is_empty():
+		return false
+	var u := shirin[0] * x + shirin[1] * z + shirin[2]
+	var v := shirin[3] * x + shirin[4] * z + shirin[5]
+	return u > -558.0 and u < 1702.0 and v > 340.0 and v < 1222.0
+
+
 static func hy(x: float, z: float, near := INF) -> float:
 	if _hn == 0:
 		return 0.0
+	if z < -4800.0 and in_shirin(x, z):
+		return shirin[6]
 	if z < Z0 and north(x, z):
 		for u in unders:
 			var y := u.floor_at(Vector2(x, z), near)
@@ -347,6 +362,8 @@ static func on_pavement(x: float, z: float) -> bool:
 ## the ground a walker stands on: pavement, lawn or street
 static func walk_y(x: float, z: float, near := INF) -> float:
 	if z < Z0:
+		if in_shirin(x, z):
+			return shirin[6] + 0.14
 		if not north(x, z):
 			return MountainRoad.ground(x, z)
 		var y1 := _on_floor(x, z)
@@ -1681,7 +1698,11 @@ static func sunlit(x: float, z: float, near := INF) -> float:
 	return lerpf(lerpf(_sun[clampi(k, 0, last)], _sun[clampi(k + 1, 0, last)], fx), lerpf(_sun[clampi(k + 1270, 0, last)], _sun[clampi(k + 1271, 0, last)], fx), fz) / 255.0
 
 
+var clock := 0.0                    ## the time the lights go by
+
+
 func set_clock(t: float) -> void:
+	clock = t
 	mats.prop.set_shader_parameter("clock", fposmod(t, 36000.0))
 	south.prop.set_shader_parameter("clock", fposmod(t, 36000.0))
 	if signals:

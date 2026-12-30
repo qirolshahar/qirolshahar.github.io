@@ -345,7 +345,7 @@ func _street_mesh() -> ArrayMesh:
 	for lay in 4:
 		for i in net.edges.size():
 			var e := net.edges[i]
-			if e.rev > i or e.pts.size() < 2:
+			if e.rev > i or e.pts.size() < 2 or e.away:
 				continue
 			var k := 0 if e.yard or e.rank <= 1 else 2 if e.rank >= 4 else 1
 			if lay == 0 or lay == k + 1:
@@ -360,6 +360,8 @@ func _street_mesh() -> ArrayMesh:
 		var k := 0
 		for i: int in net.into[j]:
 			var e := net.edges[i]
+			if e.away:
+				continue
 			r = maxf(r, e.width * 0.5)
 			k = maxi(k, 0 if e.yard or e.rank <= 1 else 2 if e.rank >= 4 else 1)
 		if r > 0.0:
@@ -398,7 +400,7 @@ func _name_streets() -> void:
 	var order: Array = []
 	for i in net.edges.size():
 		var e := net.edges[i]
-		if e.name != "" and e.rev < i and e.length > 25.0:
+		if e.name != "" and e.rev < i and e.length > 25.0 and not e.away:
 			order.append([e.length * (3.0 if e.rank >= 4 else 1.0), i])
 	order.sort_custom(func(a, b): return a[0] > b[0])
 	for q: Array in order:

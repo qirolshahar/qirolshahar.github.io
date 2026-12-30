@@ -5,6 +5,7 @@ render_mode unshaded, shadows_disabled;
 #include "res://shaders/sam_air.gdshaderinc"
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform vec3 deep = vec3(0.05, 0.16, 0.16);
+uniform float rough = 0.0;                       // small ripples and glitter near by (the lagoon)
 uniform float flow = 0.35;                       // how fast the ripples drift (m/s)
 varying vec3 wp;
 varying vec4 haze;
@@ -14,7 +15,7 @@ void vertex() {
 }
 float hgt(vec2 p) {
 	vec2 d = vec2(0.6, 0.8) * TIME * flow;
-	return texture(noise, (p + d) / 23.0).r * 0.6 + texture(noise, (p * 1.7 - d * 1.3) / 9.0).r * 0.4;
+	return texture(noise, (p + d) / 23.0).r * 0.6 + texture(noise, (p * 1.7 - d * 1.3) / 9.0).r * 0.4 + rough * 0.20 * texture(noise, (p * 1.3 + d.yx * 2.1) / 3.4).g;
 }
 void fragment() {
 	float e = 0.35;
@@ -26,7 +27,13 @@ void fragment() {
 	float f = 0.03 + 0.97 * pow(1.0 - max(dot(-eye, n), 0.0), 5.0);
 	vec3 body = deep * (sun_c * to_sun.y * 0.9 + sky_c * 1.2);
 	vec3 col = mix(body, mix(sky_of(r), sky_c * vec3(0.5, 0.6, 0.9), night * 0.9) + lamp_c * 0.06, clamp(f, 0.0, 0.85));
+	// darker and lighter lanes the wind draws over the lagoon
+	col *= 1.0 + rough * 1.1 * (texture(noise, wp.xz * vec2(0.0042, 0.0105) + TIME * 0.002).b - 0.5);
 	float g = pow(max(dot(r, to_sun), 0.0), 380.0) * (1.0 - night);
+	if (rough > 0.0) {
+		float tw = texture(noise, wp.xz * 0.55 + TIME * vec2(0.09, 0.05)).r * texture(noise, wp.xz * 0.37 - TIME * vec2(0.05, 0.08)).g;
+		g += rough * smoothstep(0.36, 0.52, tw) * pow(max(dot(normalize(r * vec3(1.0, 0.55, 1.0)), normalize(to_sun * vec3(1.0, 0.55, 1.0))), 0.0), 14.0) * 0.30 * (1.0 - night);
+	}
 	col += sun_c * g * 6.0;
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

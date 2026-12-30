@@ -10,7 +10,7 @@ SUN = np.array([.6862, .6293, .3649]); SUN /= np.linalg.norm(SUN)
 rng = np.random.default_rng(3); T_ = np.array(plan['trees'], float)
 def crowns(n=150, big=1.):
     """leaves of the crowns as loose cards, enough for a dappled shade"""
-    tall = {0: 13, 1: 13, 2: 13, 6: 11, 7: 11, 8: 7, 9: 7, 10: 15, 11: 6, 12: 10, 13: 10}; out = []
+    tall = {14: 7, 0: 13, 1: 13, 2: 13, 6: 11, 7: 11, 8: 7, 9: 7, 10: 15, 11: 6, 12: 10, 13: 10}; out = []
     for u, v, h, k, s, a in T_:
         H = tall.get(int(k), 10) * s; r = H * (.36 if k != 10 else .14); q = rng.normal(size=(n, 3)); q /= np.linalg.norm(q, axis=1)[:, None]; q *= rng.uniform(.55, 1, (n, 1)) * [r, r, H * .36]; c = q + [u, v, h + H * .62]
         a_, b_ = rng.normal(size=(2, n, 3)); a_ *= .42 * big / np.linalg.norm(a_, axis=1)[:, None] * (H / 9); b_ *= .42 * big / np.linalg.norm(b_, axis=1)[:, None] * (H / 9); out.append(np.stack([c - a_ - b_, c + a_ - b_, c + b_ * 1.2], 1))
@@ -29,7 +29,7 @@ def raster(P, T, W, H, Z):
                 if w1 >= -1e-6 and w2 >= -1e-6 and w1 + w2 <= 1 + 1e-6:
                     z = a[2] + (b[2] - a[2]) * w1 + (c[2] - a[2]) * w2
                     if z > Z[y, x]: Z[y, x] = z
-NAMES = ['mass', 'mid', 'near', 'deck', 'ground', 'water']
+NAMES = ['mass', 'mid', 'near', 'deck', 'ground', 'water', 'train0', 'train1', 'wheel']
 # ---- from the sun
 W = 4096; rt = np.cross([0, 1., 0], SUN); rt /= np.linalg.norm(rt); up = np.cross(SUN, rt)
 allp = np.concatenate([G(g[n + '_p']) for n in ('mass', 'deck', 'ground')]); sx = allp @ rt; sy = allp @ up; sz = allp @ SUN; lo = np.array([sx.min(), sy.min(), sz.min()]) - 4; hi = np.array([sx.max(), sy.max(), sz.max()]) + 4; Z = np.zeros((W, W), 'f4')
@@ -79,7 +79,7 @@ def add(a):
 for n in NAMES:
     P, N, U, K, Cc, T = (g[n + '_' + x] for x in 'pnukct'); a = sky(P.astype('f8'), N.astype('f8'), top, dirs) if n in ('mass', 'mid', 'near', 'deck') else np.ones(len(P), 'f4')
     if n in ('mass', 'mid'): a = a * (1 - .35 * np.exp(-np.maximum(P[:, 2] - H0, 0) / 2.5))
-    m = P[T].mean(1); key = np.floor(m[:, :2] / C).astype(int) if n not in ('water',) else np.zeros((len(T), 2), int); q = G(P); nn = GN(N); col = np.c_[np.clip(Cc, 0, 1), a]
+    m = P[T].mean(1); key = np.floor(m[:, :2] / C).astype(int) if n not in ('water', 'train0', 'train1', 'wheel') else np.zeros((len(T), 2), int); q = G(P); nn = GN(N); col = np.c_[np.clip(Cc, 0, 1), a]
     for kk in np.unique(key, axis=0):
         t = T[(key == kk).all(1)]; ids, inv = np.unique(t, return_inverse=True); pieces.append(dict(n=n, c=kk.tolist(), p=add(q[ids].astype('<f4')), nn=add(nn[ids].astype('<f4')), u=add(U[ids].astype('<f4')), k=add(K[ids].astype('<f4')), col=add((col[ids] * 255).round().astype(np.uint8)), t=add(inv.reshape(-1, 3)[:, ::-1].astype('<i4'))))
 open(D + '/geo.bin', 'wb').write(b''.join(blob)); tq = G(T_[:, :3]); tall = np.c_[T_[:, 3], tq, rng.integers(0, 16, len(T_)), T_[:, 4], T_[:, 4] * rng.uniform(.92, 1.1, len(T_)), T_[:, 5] * 2 + rng.random(len(T_))]; lit = sunward(np.c_[T_[:, :2], T_[:, 2] + 7 * T_[:, 4]]); i = np.clip(lit[:, :2].astype(int), 0, W - 1); Z2 = np.zeros((W, W), 'f4')

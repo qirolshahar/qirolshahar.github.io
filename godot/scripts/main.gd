@@ -7944,6 +7944,13 @@ func _mtn_pilot(top: float, goal: MountainRoad.Spot = null, off := MountainRoad.
 		want = minf(want, sqrt(6.0 / maxf(absf((q[0] as MountainRoad.Way).turn(q[1])), 0.001) + 2.0 * 5.0 * k * 7.0) * 0.9)
 	if goal and goal.way != me.way:             # the turn at the junction
 		want = minf(want, sqrt(25.0 + 2.0 * 4.0 * maxf(absf(me.way.gap(me.s, hills.join if me.way == hills.loop else me.way.length)) - 10.0, 0.0)))
+	# behind whoever stands or drives in front (Shirin's streets have lights, and queues before them)
+	var mine := car.global_transform.affine_inverse()
+	for o: Node3D in traffic.cars + traffic.peds:
+		var r: Vector3 = mine * o.global_position
+		if r.z > 0.5 and r.z < 60.0 and absf(r.x) < 1.9 + r.z * 0.02 and absf(r.y) < 3.0:
+			var on: float = maxf(o.speed * o.global_transform.basis.z.dot(car.global_transform.basis.z), 0.0) if o is TrafficCar else 0.0
+			want = minf(want, on + sqrt(2.0 * 4.0 * maxf(r.z - 8.5, 0.0)))
 	_mtn_keys(clampf((want - speed) * 0.5, -1.0, 1.0), clampf(atan2(l.x, l.z) * 2.0, -1.0, 1.0), false)
 
 
@@ -8026,7 +8033,7 @@ func _mountain_drive() -> void:
 	low = 9.0
 	t = 0.0
 	var fast := 0.0
-	while gone < m.loop.length - 20.0 and t < m.loop.length / 15.0 + 30.0:
+	while gone < m.loop.length - 20.0 and t < m.loop.length / 15.0 + 150.0:         # (with time to wait at the lights)
 		_mtn_pilot(18.0)
 		await tree.physics_frame
 		t += 1.0 / hz

@@ -86,6 +86,8 @@ var speaking := 0.0       ## seconds of the line this person is saying now (the 
 ## a place on the pavement it walks, metres along it
 func spot(pp: float) -> Vector3:
 	var q := net.path_at(path, clampf(pp, 0.0, net.paths[path].length), _lane)
+	if not net.paths[path].high.is_empty():
+		return Vector3(q.x, net.path_y(path, clampf(pp, 0.0, net.paths[path].length)), q.y)
 	return Vector3(q.x, City.walk_y(q.x, q.y), q.y)
 
 

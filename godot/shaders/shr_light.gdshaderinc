@@ -30,12 +30,12 @@ vec3 around(vec3 r, float seed) {
 	vec3 sky = sky_of(vec3(r.x, abs(r.y), r.z));
 	vec2 c = r.xz / (abs(r.y) + 0.22);
 	float cl = texture(noise, c * 0.045 + 0.2).r * 0.62 + texture(noise, c * 0.13).g * 0.38;
-	sky = mix(sky, (sun_c * 0.62 + sky_c * 0.75), smoothstep(0.50, 0.72, cl) * smoothstep(0.02, 0.20, r.y) * 0.75);
+	sky = mix(sky, (sun_c * 0.62 + sky_c * 0.75), smoothstep(0.52, 0.76, cl) * smoothstep(0.02, 0.20, r.y) * 0.62);
 	float az = atan(r.z, r.x) * 9.0;
 	float cell = floor(az * 2.3);
 	float tall = 0.05 + 0.20 * dice(vec2(cell, 3.0)) * dice(vec2(cell, 9.0));
-	vec3 town = (sun_c * 0.20 + sky_c * 0.42) * (0.55 + 0.5 * dice(vec2(cell, 5.0))) * (0.72 + 0.28 * step(0.5, fract(r.y * 90.0)));
-	town += vec3(1.0, 0.66, 0.32) * 0.22 * night * step(0.6, dice(vec2(cell * 7.0, floor(r.y * 120.0))));
+	vec3 town = (sun_c * 0.20 + sky_c * 0.42) * (0.55 + 0.5 * dice(vec2(cell, 5.0))) * 0.86;
+	town += vec3(1.0, 0.66, 0.32) * 0.22 * night * step(0.6, dice(vec2(cell * 7.0, 4.0)));
 	sky = mix(town, sky, smoothstep(tall - 0.004, tall + 0.004, r.y));
 	vec3 low = vec3(0.075, 0.095, 0.045) * (sun_c * 0.5 + sky_c);
 	low = mix(low, vec3(0.30, 0.29, 0.27) * (sun_c * 0.6 + sky_c), step(0.55, dice(vec2(floor(az * 1.3), 2.0))) * 0.6);
