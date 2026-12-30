@@ -13,7 +13,7 @@ uniform float wet = 0.0;
 vec4 air(vec3 at, vec3 eye) {                         // rgb: what the air adds, a: what it lets through
 	vec3 v = at - eye;
 	float d = length(v);
-	float k = exp(-d / haze_far);
+	float k = exp(-pow(d / haze_far, 1.42));          // (clear near by, thick on the horizon)
 	float x = max(dot(v / max(d, 0.001), to_sun), 0.0);
 	x *= x; x *= x;
 	return vec4((haze_c + haze_s * x) * (1.0 - k), k);
@@ -22,6 +22,15 @@ vec3 dec(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878
 // the light renderer takes a shader's colour as a screen colour and squares it up itself, the full one takes light as it is
 vec3 seen(vec3 c, bool screen) {
 	return screen ? max(1.055 * pow(max(c, vec3(0.0)), vec3(0.416666667)) - 0.055, vec3(0.0)) : c;
+}
+// a painted roof after some years in this sun: the paint pales, rust and dust come through; grain: 0..1, its blotches
+vec3 rusted(vec3 c, float grain) {
+	float g = dot(c, vec3(0.30, 0.59, 0.11));
+	float red = clamp((c.r - max(c.g, c.b) * 1.25) / max(c.r, 0.02), 0.0, 1.0);
+	c = mix(c, vec3(g) * vec3(1.10, 1.02, 0.90), 0.22);
+	// red tin and tiles: terracotta, brick and rust by turns, never the red of a toy
+	vec3 old = mix(vec3(0.340, 0.128, 0.068), vec3(0.262, 0.138, 0.090), smoothstep(0.35, 0.65, grain)) * (0.42 + 3.0 * g);
+	return mix(c, old, smoothstep(0.12, 0.55, red) * 0.85) * vec3(0.97, 0.94, 0.89);
 }
 vec3 sky_of(vec3 d) {                                 // a plain sky for windows, water and wet streets
 	float u = max(d.y, 0.0);

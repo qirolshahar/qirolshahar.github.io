@@ -101,7 +101,17 @@ func step(dt: float) -> void:
 	BakedRoom.expo = main.env.tonemap_exposure
 	# (the rooms carry Blender's own film; the street's grade would only make their shade black)
 	var lens: Camera3D = main.get_viewport().get_camera_3d()
-	var indoors := BakedRoom.within(lens.global_position) if lens else 0.0
+	if lens:
+		# two places a frame out of a ring round what the lens looks at, let in slowly: the lens opens in the shade within a second or two
+		var sum := 0.0
+		for k in 2:
+			_look = (_look + 1) % 24
+			var r: float = 6.0 + 7.0 * (_look % 3)
+			var at := lens.global_position - lens.global_basis.z * 14.0 + Vector3(cos(_look * 2.4), 0.0, sin(_look * 2.4)) * r
+			sum += City.sunlit(at.x, at.z, at.y) * 0.5
+		sum = maxf(sum, smoothstep(9.0, 22.0, lens.global_position.y - City.hy(lens.global_position.x, lens.global_position.z)))      # high up: the open city
+		open += (smoothstep(0.10, 0.55, sum) - open) * (1.0 - exp(-dt * 1.1))
+	indoors = BakedRoom.within(lens.global_position) if lens else 0.0
 	main.env.adjustment_saturation = lerpf(lerpf(0.87, 0.90, night), 1.0, indoors)
 	main.env.adjustment_contrast = lerpf(lerpf(1.08, 1.0, night), 1.0, indoors)
 	# the cars' glows ride with the cars every frame (the real lights above move only four times a second)
@@ -113,6 +123,9 @@ func step(dt: float) -> void:
 		CarGloss.set_viewer(h.global_position if on_foot else Vector3(0, -1000, 0), not _indoor)
 
 
+var open := 1.0     ## how much of the ground round the lens lies in the sun: 0 in a street roofed by its trees (v145)
+var _look := 0
+var indoors := 0.0  ## 1 where the camera is in a room
 var _sun_e := 2.35
 var _sun_k := 1.0
 var _clear := 0.0   ## 1 up on the mountain
@@ -124,10 +137,10 @@ func _city_light(gold: float, wx: Node) -> void:
 	var fog: float = wx.fog if wx else 0.0
 	var storm: float = wx.storm_q if wx else 0.0
 	var sc: Color = main.sun.light_color.srgb_to_linear() * (_sun_e * City.TO_SUN.y)
-	var sky := Color(0.31, 0.37, 0.47).lerp(Color(0.30, 0.27, 0.31), gold)
+	var sky := Color(0.315, 0.355, 0.445).lerp(Color(0.30, 0.27, 0.31), gold)
 	sky = sky.lerp(Color(0.40, 0.43, 0.47), clampf(cloud + fog * 0.7, 0.0, 1.0)) * lerpf(1.0, 0.62, storm)
 	sky = sky.lerp(Color(0.021, 0.027, 0.043), night)
-	var air := Color(0.36, 0.44, 0.56).lerp(Color(0.60, 0.39, 0.26), gold)
+	var air := Color(0.520, 0.565, 0.625).lerp(Color(0.60, 0.39, 0.26), gold)
 	air = air.lerp(Color(0.38, 0.41, 0.45), clampf(cloud * 0.9 + fog, 0.0, 1.0)) * lerpf(1.0, 0.7, storm)
 	air = air.lerp(Color(0.012, 0.018, 0.032), night)
 	var glow_ := Color(0.32, 0.23, 0.13).lerp(Color(0.62, 0.30, 0.12), gold) * ((1.0 - cloud) * (1.0 - fog) * (1.0 - night))
@@ -135,11 +148,11 @@ func _city_light(gold: float, wx: Node) -> void:
 		sky = sky + Color(0.5, 0.55, 0.7) * lerpf(0.3, 1.0, night)
 	# up on the mountain the air is clearer: one looks far over the plain
 	_clear = move_toward(_clear, 1.0 if main.mountain else 0.0, 0.06)
-	var reach: float = 1.0 / (main.fog_base * (wx.fog_k() if wx else 1.0)) * lerpf(1.0, 2.2, _clear * _clear * (3.0 - 2.0 * _clear))
+	var reach: float = 1.0 / (main.fog_base * (wx.fog_k() if wx else 1.0)) * lerpf(1.35, 2.1, _clear * _clear * (3.0 - 2.0 * _clear))
 	BakedRoom.hour(sc, sky)
 	main.city.set_light(sc, sky, Color(1.0, 0.72, 0.42) * night, air, glow_, night, reach)
 	main.env.fog_light_color = air.linear_to_srgb()
-	main.env.fog_density = 1.0 / reach
+	main.env.fog_density = 0.62 / reach
 
 
 ## sun height in degrees: up at 6:00, highest at 12:30, down at 19:00; below the horizon at night
@@ -235,8 +248,8 @@ func apply(force: bool) -> void:
 			sm.set_shader_parameter("sun_angle_max", lerpf(20.0, 3.0, night))
 			sm.set_shader_parameter("sun_curve", lerpf(0.15, 0.05, night))
 			sm.set_shader_parameter("night", night)
-			sm.set_shader_parameter("cloud_color", Color(1, 1, 1).lerp(Color(1.0, 0.78, 0.6), gold))
-			sm.set_shader_parameter("cloud_shade", Color(0.72, 0.78, 0.88).lerp(Color(0.62, 0.48, 0.5), gold).lerp(Color(0.45, 0.47, 0.5), cq))
+			sm.set_shader_parameter("cloud_color", Color(0.90, 0.875, 0.84).lerp(Color(1.0, 0.66, 0.42), gold))
+			sm.set_shader_parameter("cloud_shade", Color(0.555, 0.585, 0.64).lerp(Color(0.50, 0.40, 0.46), gold).lerp(Color(0.45, 0.47, 0.5), cq))
 			sm.set_shader_parameter("cloud_cover", lerpf(0.55, 0.97, cq))
 	main.city.set_night(night)
 	Car.night_k = night

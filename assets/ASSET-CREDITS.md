@@ -349,3 +349,10 @@ signs were made by us, for firms that do not exist. The furniture and things bel
   - "Bm7 C1" by KRONZI: https://sketchfab.com/3d-models/12b9545d618d4d02ad38e0262fba0cf8
   - "Woodcote54 SHWR K2 V1" by KRONZI: https://sketchfab.com/3d-models/d9c061979e9048dab4f780ff70337d9d
   - "Washing machine" by RMrando: https://sketchfab.com/3d-models/a7fc42a0751c4be6a4cc22775b9b2cc5
+
+## The river bridge, its banks and the overpasses' concrete (v145)
+
+- `godot/models/shirin/stuff.webp`, `stuffn.webp`: Poly Haven textures (https://polyhaven.com), all CC0 1.0, toned for the game's light:
+  Concrete Wall 008, Wood Textured Concrete, Concrete Floor Worn 001, Rectangular Paving, Japanese Cedar Planks, Wood Planks Grey,
+  Dry River Pebbles, Rock Wall 10, Gravelly Sand, Asphalt 02, Asphalt 04.
+- `godot/models/samarkand/clouds.webp`: made by us (`tools/sky/bake_clouds.py`).

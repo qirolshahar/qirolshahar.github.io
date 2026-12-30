@@ -16,6 +16,17 @@ uniform bool soft_lights;
 uniform bool smooth_edges = false;
 // v119, the mountain road: the film's own tone curve and grade, and the glare round the low sun
 uniform bool film = false;
+// v145: the city's film: deep shade, bright lights, measured against the project's own film (0 indoors, where the rooms carry their own)
+uniform float curve = 0.0;
+// how far the lens has opened: in the shade of a street of trees one sees into the shade, and the light outside goes white
+uniform float opened = 0.0;
+vec3 filmed(vec3 v){
+	vec3 x=clamp(v*(0.95+0.52*opened),vec3(0.001),vec3(0.999));
+	vec3 a=pow(x,vec3(1.50)), b=pow(1.0-x,vec3(1.50))*1.48;
+	float l=dot(x,vec3(0.2126,0.7152,0.0722)), c=pow(l,1.50);
+	// half by the brightness alone: the contrast rises, the colours do not turn gaudy
+	return mix(v*(0.95+0.52*opened),mix(x*(c/(c+pow(1.0-l,1.50)*1.48))/l,a/(a+b),0.42),curve*(1.0-0.45*opened));
+}
 uniform vec2 sun_at = vec2(-9.0);
 uniform float sun_up = 0.0;
 
@@ -124,6 +135,14 @@ void fragment() {
 	res=mix(vec3(dot(res,vec3(0.2126,0.7152,0.0722))),res,chroma);
 	res+=vec3(-0.008,0.009,0.024)*shade*dusk;      // by day black stays black: a lifted shade reads as haze
 	res+=vec3(0.018,0.006,-0.009)*smoothstep(0.35,0.82,y);
+	if(curve>0.0){
+		res=filmed(res);
+		// what is muted gains some life, what is bright already stays as it is
+		float mx=max(res.r,max(res.g,res.b)), mn=min(res.r,min(res.g,res.b));
+		res=mix(vec3(dot(res,vec3(0.2126,0.7152,0.0722))),res,1.0+0.34*curve*(1.0-smoothstep(0.05,0.75,(mx-mn)/max(mx,0.02))));
+		// the shade a breath cooler, as under an open sky
+		res+=vec3(-0.004,0.0,0.007)*(1.0-smoothstep(0.02,0.30,y))*curve;
+	}
 	if(soft_lights && dusk>0.01){
 		vec3 bloom=vec3(0.0);
 		for(int j=0;j<6;j++){
@@ -140,8 +159,9 @@ void fragment() {
 	}
 	// Roll the brightest channel off smoothly while preserving hue.
 	float peak=max(0.0001,max(res.r,max(res.g,res.b)));
-	float excess=max(peak-0.84,0.0);
-	res*=(min(peak,0.84)+0.16*(1.0-exp(-excess/0.16)))/peak;
+	float knee=mix(0.84,0.90,curve);
+	float excess=max(peak-knee,0.0);
+	res*=(min(peak,knee)+(1.0-knee)*(1.0-exp(-excess/(1.0-knee))))/peak;
 	res*=1.0-0.14*dot(delta,delta);
 	COLOR = vec4(clamp(res, 0.0, 1.0), 1.0);
 	}

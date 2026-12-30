@@ -1043,11 +1043,12 @@ func _environment() -> void:
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/sky.gdshader")
 	# a clear, sunny sky: deep blue overhead, paling towards a bright horizon, with fair-weather clouds
-	sm.set_shader_parameter("sky_top_color", Color(0.19, 0.46, 0.80))
-	sm.set_shader_parameter("sky_horizon_color", Color(0.70, 0.84, 0.95))
+	sm.set_shader_parameter("sky_top_color", Color(0.235, 0.385, 0.620))
+	sm.set_shader_parameter("clouds", load("res://models/samarkand/clouds.webp"))
+	sm.set_shader_parameter("sky_horizon_color", Color(0.845, 0.875, 0.905))
 	sm.set_shader_parameter("ground_horizon_color", Color(0.62, 0.66, 0.7))
 	sm.set_shader_parameter("ground_bottom_color", Color(0.2, 0.2, 0.22))
-	sm.set_shader_parameter("sky_curve", 0.22)
+	sm.set_shader_parameter("sky_curve", 0.30)
 	sky.sky_material = sm
 	if _light():
 		# the light renderer rebuilds the sky's lighting in one frame: a smaller map makes that quick
@@ -2476,6 +2477,8 @@ func _process(dt: float) -> void:
 	if photo_lens==0 and _sharpen:
 		var grade:=_sharpen.material as ShaderMaterial
 		grade.set_shader_parameter("dusk",daynight.night)
+		grade.set_shader_parameter("curve",0.80*(1.0-0.62*daynight.night)*(1.0-daynight.indoors))
+		grade.set_shader_parameter("opened",(1.0-daynight.open)*(1.0-daynight.night)*(1.0-daynight.indoors))
 		grade.set_shader_parameter("rain",weather.wet)
 		grade.set_shader_parameter("moving",smoothstep(12.0,46.0,car.linear_velocity.length()) if car else 0.0)
 		grade.set_shader_parameter("soft_lights",quality>=1)
@@ -6807,7 +6810,8 @@ func _measure_parts() -> void:
 
 ## replace a traffic car by a physical one in the same place, moving at the same speed
 func _to_physical(t: TrafficCar) -> Car:
-	if t.has_meta("bus"):
+	# (a car sent away this very tick is still in the list of what was touched: it is not on the road any more)
+	if t.has_meta("bus") or not t in traffic.cars:
 		return null
 	var c := Car.create(t.model_id, -1, t.paint, t.livery)
 	var xf := t.global_transform

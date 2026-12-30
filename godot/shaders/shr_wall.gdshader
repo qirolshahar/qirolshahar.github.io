@@ -56,6 +56,7 @@ float home(vec2 a) {
 	return step(0.60, r) * (0.30 + 1.15 * fract(r * 57.0));
 }
 void fragment() {
+	float wood = 0.0;
 	vec3 look = normalize(wp - CAMERA_POSITION_WORLD);
 	float dist = distance(wp, CAMERA_POSITION_WORLD);
 	vec3 n = normalize(wn);
@@ -264,11 +265,18 @@ void fragment() {
 		if (tint.b > tint.r * 1.05 && abs(n.y) < 0.5) {
 			// a rail: posts and a hand rail, light between
 			float top_ = clamp((p.y - 1.0) / w.y + 0.5, 0.0, 1.0);
-			float post = bar(mod(p.x, 1.6) - 0.8, 0.03, w.x);
-			if (max(top_, post) < 0.5 && dist < 220.0) { if (fract(p.y * 7.0) > 0.16 || w.y > 0.05) discard; }
+			float post = w.x > 0.35 ? 0.0 : bar(mod(p.x, 1.6) - 0.8, 0.03, w.x);
+			if (max(top_, post) < 0.5 && dist < 220.0) { if (fract(p.y * 7.0) > 0.11 || w.y > 0.05) discard; }
+			wood = top_;
 		}
 		base = vec3(0.42, 0.44, 0.46) * tint;
 		shine = 0.35;
+		if (wood > 0.5) {
+			// the hand rail: an oiled larch board, its grain along it, a butt joint every three metres
+			float g = texture(noise, vec2(p.x * 0.11 + seed, p.y * 1.9)).r * 0.6 + texture(noise, vec2(p.x * 0.9, p.y * 5.3)).g * 0.4;
+			base = mix(vec3(0.185, 0.090, 0.040), vec3(0.42, 0.235, 0.115), smoothstep(0.30, 0.70, g)) * (1.0 - 0.6 * bar(mod(p.x, 3.2) - 1.6, 0.006, w.x));
+			shine = 0.05;
+		}
 	} else if (kind == 15.0) {
 		float win = bar(p.y - 2.05, 0.62, w.y) * (1.0 - bar(mod(p.x, 2.9), 0.16, w.x));
 		glass = win;

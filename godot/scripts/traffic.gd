@@ -702,6 +702,7 @@ func panic(pos: Vector3, radius := 40.0) -> void:
 
 func take(t: TrafficCar) -> void:
 	cars.erase(t)
+	_car_pool.erase(t)
 
 
 ## a traffic car the player is near enough to take over (or null)

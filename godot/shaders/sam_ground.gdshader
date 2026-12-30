@@ -33,9 +33,13 @@ void fragment() {
 		// weeds and dry grass on the bare ground of yards and lots
 		float w = smoothstep(0.44, 0.62, v * 0.55 + v2 * 0.30 + texture(noise, wp.xz * 0.031 + 0.21).r * 0.30 - 0.02);
 		vec3 gr = dec(texture(tex, vec3(UV / size[7] * 1.13, 7.0)).rgb);
-		base = mix(base, mix(gr * vec3(0.95, 0.80, 0.85), base * vec3(0.95, 1.02, 0.80), 0.35), w * 0.85);
+		gr = mix(gr, vec3(dot(gr, vec3(0.30, 0.59, 0.11))) * vec3(0.84, 1.02, 0.62), 0.74) * 0.80;
+		base = mix(base * vec3(0.96, 0.97, 1.0), mix(gr * 0.80, base * vec3(0.92, 0.98, 0.80), 0.40), w * 0.85);
 	} else if (l == 7) {
-		base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(1.02, 1.05, 0.72), 0.38) * vec3(0.80, 0.80, 0.86);
+		base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.08, 0.58), 0.38) * vec3(0.66, 0.78, 0.68);
+	}
+	if (roof) {
+		base = rusted(base, v);
 	}
 	// asphalt is an even grey; earth, grass and paving are blotched
 	base *= l < 2 && !roof ? (0.93 + 0.14 * v) * (0.95 + 0.10 * v2) : (0.80 + 0.40 * v) * (0.88 + 0.24 * v2);

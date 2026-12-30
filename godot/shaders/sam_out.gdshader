@@ -60,6 +60,7 @@ void fragment() {
 		float low = 1.0 - smoothstep(0.35, 0.55, up + 0.2 * mid);
 		base = mix(base, vec3(0.20, 0.19, 0.175), low * 0.7);
 	} else if (kind == 1.0) {
+		base = rusted(base, 0.5 + big);
 		// slate in sheets, or tin in strips: ribs down the slope, a step where one sheet lies on the next
 		float w = fwidth(UV.x);
 		float rib = 0.5 + 0.5 * sin(UV.x * 6.2831853 / 0.36);

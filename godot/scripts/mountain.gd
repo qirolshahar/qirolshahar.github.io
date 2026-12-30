@@ -242,7 +242,8 @@ func _in_strip(x: float, z: float) -> bool:
 
 ## the fields: a 40 m net from the city's edge to past the river, in squares of a kilometre
 func _build_land(floor_: StaticBody3D) -> void:
-	var mat := _shader("north_land", {"noise": load("res://models/samarkand/noise.webp")})
+	var mat := _shader("north_land", {"noise": load("res://models/samarkand/noise.webp"), "stuff": load(DIR + "stuff.webp")})
+	_beside_bridge(mat)
 	var faces := PackedVector3Array()
 	var per := 25
 	for cj in range(0, _lm - 1, per):
@@ -427,7 +428,11 @@ func _relight(mesh: Mesh) -> void:
 			if nm in ["suv_qoradaryo", "Water", "Lagoon", "Laguna", "Pool mosaic"]:
 				_lit[m] = _water
 			elif nm == "yol6":
-				_lit[m] = _shader("north_deck", {"asphalt": load(DIR + "asphalt.webp")})
+				_lit[m] = _shader("north_deck", {"stuff": load(DIR + "stuff.webp"), "noise": load("res://models/samarkand/noise.webp")}, true)
+				_beside_bridge(_lit[m])
+			elif nm in ["qum", "shagal"]:
+				_lit[m] = _shader("north_shore", {"stuff": load(DIR + "stuff.webp"), "noise": load("res://models/samarkand/noise.webp"), "sandy": 1.0 if nm == "qum" else 0.0})
+				_beside_bridge(_lit[m])
 			else:
 				var leaf := m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
 				_lit[m] = _shader("north_model_leaf" if leaf else "north_model", {"base": m.albedo_color,
@@ -435,6 +440,53 @@ func _relight(mesh: Mesh) -> void:
 					"glassy": 1.0 if nm in ["Navy", "Ice", "Smoke", "Champagne", "Housing", "poyezd_oyna"] else 0.0,
 					"glow": 1.0 if nm in ["chiroq", "Lamp"] else 0.0})
 		mesh.surface_set_material(k, _lit[m])
+
+
+## the shade the bridge throws, for whatever lies on it, under it and beside it
+func _beside_bridge(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("br_under", load(DIR + "bridge_under.webp"))
+	m.set_shader_parameter("br_deck", load(DIR + "bridge_deck.webp"))
+	m.set_shader_parameter("river", load(DIR + "river.webp"))
+
+
+## The bridge over the river (tools/shirin/film/bridge.py): near by with its ropes, posts and bolts, from further off a plain copy; the
+## cables are the same from everywhere.
+func _build_bridge(root: Node3D, phone: bool) -> void:
+	var lib := load(DIR + "bridge.res") as MeshLibrary
+	var skin := _shader("shr_bridge", {"stuff": load(DIR + "stuff.webp"), "stuffn": load(DIR + "stuffn.webp"), "noise": load("res://models/samarkand/noise.webp")}, true)
+	var rope := _shader("shr_rope", {})
+	var way := _shader("north_deck", {"stuff": load(DIR + "stuff.webp"), "noise": load("res://models/samarkand/noise.webp")}, true)
+	_beside_bridge(way)
+	_beside_bridge(skin)
+	_beside_bridge(rope)
+	for i in lib.get_item_list():
+		var part := lib.get_item_name(i)
+		var mi := MeshInstance3D.new()
+		mi.name = "Bridge_" + part
+		mi.mesh = lib.get_item_mesh(i)
+		mi.material_override = rope if part in ["wire", "cable"] else way if part == "road" else skin
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+		_bridge[part] = mi
+
+
+var _bridge := {}      ## its pieces by name
+
+
+## near the bridge its fine pieces are drawn, further off the plain copy (its middle is far from its ends: the distance is to its line)
+func _step_bridge(eye: Vector3) -> void:
+	if _bridge.is_empty():
+		return
+	var e := Vector2(eye.x - 3809.71, -(eye.z + 5362.09))
+	var x := e.x * 0.96849 - e.y * 0.24904
+	var y := e.x * 0.24904 + e.y * 0.96849
+	var d := Vector3(maxf(absf(x + 60.0) - 90.0, 0.0), y - clampf(y, -332.0, 500.0), maxf(eye.y + 52.0, 0.0)).length()
+	var near := d < (160.0 if Phone.on() else 320.0)
+	_bridge.main.visible = near
+	_bridge.small.visible = d < (90.0 if Phone.on() else 170.0)
+	_bridge.wire.visible = d < (70.0 if Phone.on() else 150.0)
+	_bridge.far.visible = not near and d < 3200.0
+	_bridge.cable.visible = d < 3200.0
 
 
 ## Shirin itself: its quarters, river and bridge (shirin.glb, in pieces of 400 m), its trees and cars (protos.glb, many
@@ -461,6 +513,7 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 	# the model's materials lit as the city is lit (dark at night, windows alight), and the river, the lagoon and the
 	# pools as live water of the city's own sky
 	_water = _shader("north_water", {"noise": load("res://models/samarkand/noise.webp")})
+	_beside_bridge(_water)
 	for sc in [scene, far_scene]:
 		for mi: MeshInstance3D in sc.find_children("*", "MeshInstance3D", true, false):
 			_relight(mi.mesh)
@@ -470,6 +523,7 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 		mi.visibility_range_end = reach
 		mi.visibility_range_end_margin = 200.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_build_bridge(root, phone)
 	# the district as the project's film shows it
 	shirin = Shirin.new()
 	shirin.name = "Core"
@@ -631,6 +685,9 @@ func _flee(dt: float, c: Car) -> void:
 
 ## every drawn frame: the dust off the shoulder
 func draw(dt: float) -> void:
+	var lens := get_viewport().get_camera_3d()
+	if lens:
+		_step_bridge(lens.global_position)
 	var up: bool = here != null
 	if up or _dust_on:
 		_tick_dust(dt, main.car if up else null)

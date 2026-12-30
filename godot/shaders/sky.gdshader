@@ -13,6 +13,7 @@ uniform float sun_curve = 0.15;
 uniform vec3 cloud_color : source_color = vec3(1.0, 1.0, 1.0);
 uniform vec3 cloud_shade : source_color = vec3(0.72, 0.78, 0.88);
 uniform float cloud_cover = 0.55;
+uniform sampler2D clouds : filter_linear, repeat_enable;
 uniform float night = 0.0;
 uniform float storm = 0.0;   // v75: 0..1 heavy rain clouds: a low, dark, ragged deck instead of fair-weather clouds
 
@@ -38,11 +39,12 @@ void sky() {
 	vec3 d = EYEDIR;
 	vec3 col;
 	if (d.y >= 0.0) {
+		// the air over the plain is thick and bright: the blue begins some way above the roofs
 		float c = clamp(1.0 - pow(1.0 - d.y, 1.0 / max(sky_curve, 0.01)), 0.0, 1.0);
 		col = mix(sky_horizon_color, sky_top_color, c);
 	} else {
-		float c = clamp(-d.y * 6.0, 0.0, 1.0);
-		col = mix(ground_horizon_color, ground_bottom_color, c);
+		float c = clamp(-d.y * 3.0 - 0.06, 0.0, 1.0);
+		col = mix(sky_horizon_color * 0.94, ground_bottom_color, c);
 	}
 	// the sun
 	if (LIGHT0_ENABLED) {
@@ -51,24 +53,17 @@ void sky() {
 		float glow = pow(clamp(1.0 - a / radians(sun_angle_max), 0.0, 1.0), 1.0 / max(sun_curve, 0.01) * 0.25);
 		col += LIGHT0_COLOR * LIGHT0_ENERGY * (disc * 12.0 + glow * 0.25) * step(0.0, d.y + 0.02);
 	}
-	// clouds: a layer seen on a plane overhead, thinning towards the horizon so it doesn't band
-	if (d.y > 0.02 && !AT_CUBEMAP_PASS) {
-		vec2 uv = d.xz / (d.y + 0.08) * 0.9;
-		float n = fbm(uv * 1.6 + vec2(3.1, 7.4));
-		float cov = smoothstep(1.0 - cloud_cover, 1.0 - cloud_cover + 0.18, n);
-		float thick = fbm(uv * 3.2 + vec2(8.0, 2.0));
-		vec3 cc = mix(cloud_shade, cloud_color, smoothstep(0.35, 0.8, thick));
-		// the sun's side of each cloud is brighter
-		if (LIGHT0_ENABLED) {
-			// Forward scattering through thin edges, softer under a thick cloud deck.
-			float sunward=clamp(dot(d,LIGHT0_DIRECTION),0.0,1.0);
-			float silver=(1.0-cov)*pow(sunward,12.0);
-			float low_sun=1.0-smoothstep(0.04,0.48,LIGHT0_DIRECTION.y);
-			cc*=1.0-0.17*cov*(1.0-thick);
-			cc+=LIGHT0_COLOR*(0.16*pow(sunward,6.0)+0.78*silver)*(1.0-night);
-			cc=mix(cc,cc*LIGHT0_COLOR,low_sun*(0.32+0.42*sunward)*(1.0-night));
-		}
-		cc = mix(cc, col * 0.6, night * 0.85);
+	// clouds: worked out beforehand under this very sun (tools/sky/bake_clouds.py); the hour gives them their colours
+	if (d.y > 0.004 && !AT_CUBEMAP_PASS) {
+		float el = asin(clamp(d.y, 0.0, 1.0));
+		vec2 at_ = vec2(atan(d.x, -d.z) / TAU + 0.5, 1.0 - sqrt(el / (PI * 0.5)));
+		vec3 c3 = textureLod(clouds, at_, 0.0).rgb;
+		// their ragged edges are finer than the picture
+		vec2 q = d.xz / (d.y + 0.12);
+		float rag = noise(q * 31.0) * 0.6 + noise(q * 67.0 + 5.3) * 0.4 - 0.5;
+		float cov = clamp(c3.b + rag * 0.30 * c3.b * (1.0 - c3.b) * 2.0, 0.0, 1.0);
+		vec3 cc = cloud_shade * c3.g + cloud_color * c3.r * 1.5 * (1.0 + rag * 0.05);
+		cc = mix(cc, col * 1.35, night * 0.92);
 		if (storm > 0.0) {
 			// rain clouds: one heavy deck with darker bellies and lighter, torn edges, seen low over the roofs
 			vec2 su = d.xz / (d.y + 0.03) * 0.55;
@@ -84,8 +79,10 @@ void sky() {
 			cc = mix(cc, sc, storm);
 			cov = mix(cov, 1.0, storm * 0.92);
 		}
-		float fade = smoothstep(0.02, 0.25, d.y);
-		col = mix(col, cc, cov * fade * 0.92);
+		// a grey day: the open blue closes too
+		float shut = clamp((cloud_cover - 0.55) / 0.42, 0.0, 1.0);
+		cov = mix(cov, 1.0, shut * 0.55);
+		col = mix(col, cc, cov * mix(1.0, smoothstep(0.02, 0.25, d.y), storm));
 		// the horizon under a storm: grey murk where the rain hides the distance
 		col = mix(col, mix(vec3(0.3, 0.32, 0.35), col, smoothstep(0.0, 0.3, d.y)) * mix(1.0, 0.25, night), storm * 0.7 * (1.0 - smoothstep(0.0, 0.3, d.y)));
 	} else if (d.y > 0.02) {
@@ -102,7 +99,7 @@ void sky() {
 		float r2 = (0.008 + 0.016 * north) * (0.5 + 0.7 * fbm(vec2(az * 5.3 + 3.0, 4.2)));
 		vec3 haze = mix(sky_horizon_color, ground_horizon_color, 0.25);
 		if (d.y < r1) {
-			vec3 far_col = mix(vec3(0.33, 0.41, 0.55), haze, 0.3 + 0.28 * smoothstep(0.0, 0.06, r1 - d.y) + 0.23 * storm);
+			vec3 far_col = mix(vec3(0.33, 0.41, 0.55), haze, 0.80 - 0.50 * north + 0.28 * north * smoothstep(0.0, 0.06, r1 - d.y) + 0.23 * storm);
 			// snow on the high peaks, lit on the sun's side
 			float snowline = r1 - (0.012 + 0.007 * noise(vec2(az * 60.0, 1.0))) * north;
 			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.034, 0.055, r1) * smoothstep(0.5, 0.9, north);
@@ -114,7 +111,8 @@ void sky() {
 			col = mix(far_col, col * 0.45, night * 0.96);
 		}
 		if (d.y < r2) {
-			vec3 near_col = mix(vec3(0.33, 0.37, 0.40), haze, 0.55);
+			// the far plain melts into the air: no edge between it and the last houses
+			vec3 near_col = mix(mix(vec3(0.33, 0.37, 0.40), haze, 0.62), sky_horizon_color * 0.90, 1.0 - smoothstep(-0.004, r2, d.y));
 			col = mix(near_col, col * 0.25, night * 0.85);
 		}
 	}

@@ -6,6 +6,7 @@ render_mode unshaded, shadows_disabled;
 #include "res://shaders/sam_cars.gdshaderinc"
 uniform sampler2DArray tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D light_map : filter_linear_mipmap, repeat_disable;
+uniform sampler2DArray stuff : filter_linear_mipmap_anisotropic, repeat_enable;      // the photographed concrete of the river bridge
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float size[26];
 uniform float burns = 1.0;                             // 1: its lamps burn day and night
@@ -56,7 +57,7 @@ void fragment() {
 	} else if (l == 100) {
 		// polished slabs, a dark plinth, a band of blue and turquoise tiles at the height of the eye
 		vec3 s = slabs(UV + vec2(0.0, 0.06), vec2(1.2, 0.72), 0.004, 0.0);
-		base = mix(vec3(0.55, 0.50, 0.41), vec3(0.63, 0.59, 0.50), s.y) * (0.88 + 0.24 * v2) * mix(1.0, mix(0.45, 1.0, s.x), s.z);
+		base = mix(vec3(0.55, 0.50, 0.41), vec3(0.63, 0.59, 0.50), s.y) * (0.88 + 0.24 * v2) * mix(1.0, mix(0.45, 1.0, s.x), s.z) * 0.74;
 		gl = 0.09;
 		if (UV.y < 0.60) {
 			base = vec3(0.115, 0.105, 0.10) * (0.8 + 0.4 * v2);
@@ -72,7 +73,9 @@ void fragment() {
 			gl = 0.14;
 		}
 	} else if (l == 101 || l == 108) {
-		base = vec3(0.45, 0.44, 0.41) * COLOR.gba * (0.80 + 0.40 * v) * (0.90 + 0.20 * v2);
+		// poured concrete as it was photographed, with the runs of old rain
+		base = dec(texture(stuff, vec3(UV / 3.0, 0.0)).rgb) * 1.06 * COLOR.gba * (0.80 + 0.40 * v) * (0.90 + 0.20 * v2);
+		if (abs(nw.y) < 0.5) base *= 1.0 - 0.34 * smoothstep(0.46, 0.72, texture(noise, vec2(UV.x * 0.21, UV.y * 0.02)).r);
 		if (l == 108) {
 			float r = abs(fract(UV.x / 0.42) - 0.5) * 2.0;      // the flutes of the columns
 			base *= mix(1.0, 0.72 + 0.36 * smoothstep(0.0, 0.75, r), 1.0 - smoothstep(0.1, 0.5, fwidth(UV.x) / 0.42)) * 1.25;

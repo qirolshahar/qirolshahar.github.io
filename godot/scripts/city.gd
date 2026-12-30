@@ -719,7 +719,7 @@ func _build_own() -> void:
 	root.name = "Unders"
 	add_child(root)
 	for i in r.meshes.size():
-		var m := _mat("own", {"tex": _tex("ground"), "size": mats.ground.get_shader_parameter("size"), "noise": _tex("noise"), "light_map": _tex("own_" + r.kinds[i], NORTH), "burns": 0.0 if r.kinds[i] == "station" else 1.0})
+		var m := _mat("own", {"stuff": load("res://models/shirin/stuff.webp"), "tex": _tex("ground"), "size": mats.ground.get_shader_parameter("size"), "noise": _tex("noise"), "light_map": _tex("own_" + r.kinds[i], NORTH), "burns": 0.0 if r.kinds[i] == "station" else 1.0})
 		_grounds.append(m)
 		_mesh(root, r.meshes[i], r.origins[i], m)
 		var b := StaticBody3D.new()

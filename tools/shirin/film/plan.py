@@ -248,10 +248,13 @@ for cx, cy, r, col, z in ((-74, 78, 7, (.78, .10, .10), 11), (-64, 90, 5.5, (.10
 for w, b in orange:
     c = cat(w, 12); d = np.gradient(c[:, :2], axis=0); d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]; m = np.c_[-d[:, 1], d[:, 0]]; z = H0 + c[:, 2] + .12; l_ = np.c_[c[:, :2] + m * b / 2, z]; r_ = np.c_[c[:, :2] - m * b / 2, z]; lo = np.minimum(.75, c[:, 2] + .3)[:, None] * [0, 0, 1.]
     loft('deck', [r_, l_], 10, (.86, .24, .07), .3, closed=False, flip=False); loft('deck', [l_, l_ - lo], 0, WH, .3, closed=False); loft('deck', [r_ - lo, r_], 0, WH, .3, closed=False); loft('deck', [l_ - lo, r_ - lo], 0, (.9, .9, .9), .3, closed=False)
-    hi = c[:, 2] > .9
+    hi = c[:, 2] > .9; over = unary_union([way([p_[:2] for p_ in w2], b2) for w2, b2 in orange if w2 is not w])        # (no rail where another walk joins)
     for sd in (l_, r_):
-        s_ = [i for i in range(len(c)) if hi[i]]
-        if len(s_) > 2: loft('near', [sd[s_[0]:s_[-1] + 1], sd[s_[0]:s_[-1] + 1] + [0, 0, 1.15]], 14, (.75, .85, .9), .3, closed=False)
+        ok_ = [bool(hi[i]) and not over.contains(Point(sd[i, :2])) for i in range(len(c))]; runs = [list(g) for k_, g in __import__('itertools').groupby(range(len(c)), key=lambda i: ok_[i]) if k_]
+        for s_ in runs:
+            if len(s_) < 3: continue      # seen from both sides, measured from the deck up wherever it climbs
+            q_ = sd[s_[0]:s_[-1] + 1]; n_ = len(q_); t_ = np.gradient(q_[:, :2], axis=0); t_ /= np.maximum(np.hypot(*t_.T), 1e-6)[:, None]; x_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q_, axis=0), axis=1))]; i_ = np.arange(n_ - 1); f_ = np.concatenate([np.c_[i_, i_ + 1, i_ + n_ + 1], np.c_[i_, i_ + n_ + 1, i_ + n_]])
+            for g_ in (1, -1): put('near', np.concatenate([q_, q_ + [0, 0, 1.15]]), np.tile(np.c_[t_[:, 1], -t_[:, 0], t_[:, 0] * 0] * g_, (2, 1)), np.c_[np.r_[x_, x_], np.r_[x_ * 0, x_ * 0 + 1.15]], 14, f_ if g_ > 0 else f_[:, ::-1], (.75, .85, .9), .3)
     D_ = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]
     for q in np.arange(9, D_[-1], 17):
         i = int(np.searchsorted(D_, q)); p = Point(c[i, :2])
