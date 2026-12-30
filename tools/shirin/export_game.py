@@ -74,20 +74,21 @@ for o in list(bpy.data.objects):
         c = o.instance_collection
         add_inst('v2_' + c.name, [(x.data, x.matrix_world.copy(), list(x.data.materials)) for x in c.all_objects if x.type == 'MESH'], o.matrix_world.copy())
         bpy.data.objects.remove(o)
-tiles_ = [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith('tile_')]
+tiles_ = [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith(('tile_', 'tsm_'))]
 tile_mesh_by_key = {}
 for o in tiles_:
-    key = 'tile_' + o.data.name.replace('tile_', '')
+    key = o.data.name.split('.')[0]
     tile_mesh_by_key[key] = o.data
     M = o.matrix_world.copy()
     inst[key].append([round(v, 4) for row in (M.to_3x3()) for v in row] + [round(M.translation.x, 2), round(M.translation.y, 2), round(M.translation.z, 2)])
 for o in tiles_: bpy.data.objects.remove(o)
 shared = [o for o in bpy.data.objects if o.type == 'MESH' and o.data.users > 1 and o.users_collection and o.users_collection[0].name in ('chatgpt_v14', 'tiles', 'plinth', 'skyline')]
+def skey(o): return ('tsm_' if o.data.name.startswith('pcar') else 'v14_') + o.data.name
 for o in shared:
-    add_inst('v14_' + o.data.name, None, o.matrix_world.copy())
+    add_inst(skey(o), None, o.matrix_world.copy())
 mesh_by_key = {}
 for o in shared:
-    mesh_by_key.setdefault('v14_' + o.data.name, o.data)
+    mesh_by_key.setdefault(skey(o), o.data)
 for o in shared: bpy.data.objects.remove(o)
 print('instances', {k: len(v) for k, v in inst.items()})
 # ---------------- static: trim, then sort into chunks and into big/small
@@ -161,7 +162,7 @@ SOLID_G = g
 for ob in built:
     bpy.context.view_layer.objects.active = ob
     if ob.name.startswith('small'):
-        d = ob.modifiers.new('d', 'DECIMATE'); d.ratio = 0.22
+        d = ob.modifiers.new('d', 'DECIMATE'); d.ratio = 0.5
     else:
         d = ob.modifiers.new('p', 'DECIMATE'); d.decimate_type = 'DISSOLVE'; d.angle_limit = math.radians(1.0); d.delimit = {'MATERIAL', 'UV'}
         d2 = ob.modifiers.new('d', 'DECIMATE'); d2.ratio = 0.7
@@ -171,9 +172,13 @@ print('chunks', len(built), 'tris', sum(sum(len(p.vertices) - 2 for p in o.data.
 
 json.dump({'inst': inst}, open(OUT + '/inst.json', 'w'), separators=(',', ':'))
 # ---------------- glTF of the chunks
-for o in built: o.select_set(True)
-bpy.ops.export_scene.gltf(filepath=OUT + '/shirin.glb', export_format='GLB', use_selection=True, export_apply=False, export_yup=True,
-                          export_image_format='JPEG', export_jpeg_quality=85, export_cameras=False, export_lights=False)
+# in two files (the big pieces, the small things), each under GitHub's 100 MB a file
+for part, pick in (('shirin.glb', lambda o: not o.name.startswith('small')), ('shirin_small.glb', lambda o: o.name.startswith('small'))):
+    for o in list(bpy.data.objects): o.select_set(False)
+    for o in built:
+        if pick(o): o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=OUT + '/' + part, export_format='GLB', use_selection=True, export_apply=False, export_yup=True,
+                              export_image_format='JPEG', export_jpeg_quality=85, export_cameras=False, export_lights=False)
 # ---------------- far copies of the big chunks (seen past 450 m): a tenth of the triangles
 for o in list(bpy.data.objects): o.select_set(False)
 far = []
@@ -196,7 +201,7 @@ for key, me0 in tile_mesh_by_key.items():
 for key, objs in protos.items():
     if objs == 'TILE':
         me = tile_mesh_by_key[key].copy()
-    elif key.startswith('v14_'):
+    elif objs is None:
         me = mesh_by_key[key].copy()
     else:
         bm = bmesh.new()
@@ -213,7 +218,12 @@ for key, objs in protos.items():
         for m in mats: me.materials.append(m)
     ob = bpy.data.objects.new(key, me); sc.collection.objects.link(ob)
     nt = sum(len(p.vertices) - 2 for p in me.polygons)
-    if objs == 'TILE':
+    if objs == 'TILE' and key.startswith('tsm_'):
+        # the quarter's own small things (playgrounds, benches, lamps, slides): kept fine, seen near only
+        bpy.context.view_layer.objects.active = ob
+        d = ob.modifiers.new('d', 'DECIMATE'); d.ratio = 0.55
+        ob.select_set(True); bpy.ops.object.modifier_apply(modifier='d'); ob.select_set(False)
+    elif objs == 'TILE':
         bpy.context.view_layer.objects.active = ob
         d = ob.modifiers.new('p', 'DECIMATE'); d.decimate_type = 'DISSOLVE'; d.angle_limit = math.radians(1.0); d.delimit = {'MATERIAL', 'UV'}
         ob.select_set(True); bpy.ops.object.modifier_apply(modifier='p')
@@ -233,8 +243,8 @@ for key, objs in protos.items():
             Mx = np.array(tr[:9], np.float32).reshape(3, 3); T_ = np.array(tr[9:12], np.float32)
             wv = loc @ Mx.T + T_
             extra_soup.append(np.stack([wv[..., 0], wv[..., 2], -wv[..., 1]], -1))
-    elif nt > 300:
-        d = ob.modifiers.new('d', 'DECIMATE'); d.ratio = max(220.0 / nt, 0.02)
+    elif nt > 300 and 'pcar' not in key:
+        d = ob.modifiers.new('d', 'DECIMATE'); d.ratio = max((560.0 if key.startswith('v14_Chinor') else 220.0) / nt, 0.02)
         bpy.context.view_layer.objects.active = ob; ob.select_set(True)
         bpy.ops.object.modifier_apply(modifier='d'); ob.select_set(False)
     print('proto', key, nt, '->', sum(len(p.vertices) - 2 for p in ob.data.polygons), len(inst[key]))

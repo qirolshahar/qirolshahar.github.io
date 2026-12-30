@@ -23,7 +23,7 @@ def ring_pts(kind, u, a, b, rot):
     return pts
 def tower(s, t, kind, a, b, H, glass, taper=0.0, curve=0.0, twist=0.0, podium=True):
     c = cw(s, t); ang = C.ANGC
-    bm = B(glass); rows = []
+    bm = B(GL[glass]); rows = []
     nz = max(8, int(H / 12))
     for i in range(nz + 1):
         u = i / nz

@@ -19,6 +19,8 @@ const LANE := 1.9
 const ROAM := 900.0                             ## how far from the road one may stray over the fields
 const RADARS := [300.0, 1010.0]                 ## the speed cameras on Shirin's ring of streets
 const RADAR_KMH := 70.0
+const TREE_NEAR := 150.0                        ## a tree is drawn whole to here, past it as a light crown
+const TREE_NEAR_PHONE := 90.0
 const PUFFS := 44
 const WEST := -4300.0                           ## the land of this road: x from, x to, z from (north)
 const EAST := 6300.0
@@ -402,6 +404,15 @@ func _build_road(floor_: StaticBody3D, deck: Array) -> void:
 
 var _water: ShaderMaterial
 var _lit := {}
+## V14's materials that came out of its model all white (their colours were never set there): the colours they stand
+## for, as Shirin's renders show them; and the river's bars, as reeds and silt rather than white sand
+const REAL_COL := {"Porcelain": Color(0.9, 0.9, 0.87), "Limestone": Color(0.8, 0.76, 0.68), "Warm limestone": Color(0.79, 0.7, 0.57),
+	"Zinc": Color(0.36, 0.38, 0.4), "Basalt": Color(0.2, 0.2, 0.21), "Steel": Color(0.55, 0.57, 0.6),
+	"Pearl aluminium": Color(0.74, 0.75, 0.77), "Graphite": Color(0.1, 0.1, 0.11), "Anodized bronze": Color(0.34, 0.24, 0.15),
+	"Larch": Color(0.6, 0.42, 0.25), "EPDM": Color(0.62, 0.17, 0.11), "Dala": Color(0.42, 0.5, 0.26),
+	"qum": Color(0.33, 0.37, 0.21), "shagal": Color(0.4, 0.38, 0.33)}
+const GLASS_COL := {"Navy": Color(0.04, 0.08, 0.12), "Ice": Color(0.09, 0.16, 0.2), "Smoke": Color(0.07, 0.08, 0.09),
+	"Champagne": Color(0.2, 0.17, 0.12)}
 
 
 ## a mesh of the model: each of its materials swapped once for the city-lit one of the same look
@@ -416,11 +427,47 @@ func _relight(mesh: Mesh) -> void:
 				_lit[m] = _water
 			else:
 				var leaf := m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
-				_lit[m] = _shader("north_model_leaf" if leaf else "north_model", {"base": m.albedo_color,
+				# the lawns as lush as in Shirin's renders: a deeper, livelier green than the model's pale picture
+				var bc := m.albedo_color * (Color(0.6, 0.86, 0.42) if nm in ["Lawn", "Pitch"] else Color(1, 1, 1))
+				if REAL_COL.has(nm):
+					bc = REAL_COL[nm]
+				elif nm in ["Navy", "Ice", "Smoke", "Champagne"]:
+					# glass: deep tinted panes (the towers' own curtain walls, and V14's glass pictures darkened)
+					bc = GLASS_COL[nm] if m.albedo_texture == null else m.albedo_color * Color(0.55, 0.6, 0.62)
+				_lit[m] = _shader("north_model_leaf" if leaf else "north_model", {"base": bc,
 					"tex": m.albedo_texture, "has_tex": m.albedo_texture != null, "metal": m.metallic, "rough": m.roughness,
 					"glassy": 1.0 if nm in ["Navy", "Ice", "Smoke", "Champagne", "Housing", "poyezd_oyna"] else 0.0,
 					"glow": 1.0 if nm in ["chiroq", "Lamp"] else 0.0})
 		mesh.surface_set_material(k, _lit[m])
+
+
+var _crowns := {}
+## a tree's light stand-in for far away: a low dome as big as its crown, of its leaves' colour, on a stem
+func _far_crown(tree: Mesh) -> Mesh:
+	if _crowns.has(tree):
+		return _crowns[tree]
+	var bb := tree.get_aabb()
+	var h := float(_crowns.size() % 5) / 5.0
+	var leaf := Color(0.17 + 0.05 * h, 0.28 + 0.04 * h, 0.11)
+	var crown := SphereMesh.new()
+	crown.radial_segments = 7
+	crown.rings = 3
+	crown.radius = maxf(bb.size.x, bb.size.z) * 0.52
+	crown.height = bb.size.y * 0.62
+	var st := SurfaceTool.new()
+	st.create_from(crown, 0)
+	var arr := st.commit_to_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var off := Vector3(bb.get_center().x, bb.position.y + bb.size.y * 0.62, bb.get_center().z)
+	for i in v.size():
+		v[i] += off
+	arr[Mesh.ARRAY_VERTEX] = v
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.surface_set_material(0, _shader("north_model", {"base": leaf, "has_tex": false, "metal": 0.0, "rough": 0.9, "glassy": 0.0, "glow": 0.0,
+		"lod_near": (TREE_NEAR_PHONE if Phone.on() else TREE_NEAR) - 8.0}))
+	_crowns[tree] = am
+	return am
 
 
 ## Shirin itself: its quarters, river and bridge (shirin.glb, in pieces of 400 m), its trees and cars (protos.glb, many
@@ -434,8 +481,14 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 	# near: the pieces as they are, to NEAR; past it a copy with a tenth of the triangles (shirin_far.glb)
 	var near := 300.0 if phone else 450.0
 	var reach := 1800.0 if phone else 3000.0
+	# its pieces in two files (each under GitHub's 100 MB): the big ones and the small things
 	var scene := (load(DIR + "shirin.glb") as PackedScene).instantiate()
 	root.add_child(scene)
+	if ResourceLoader.exists(DIR + "shirin_small.glb"):
+		var small_scene := (load(DIR + "shirin_small.glb") as PackedScene).instantiate()
+		for c in small_scene.get_children():
+			c.reparent(scene)
+		small_scene.free()
 	for mi in scene.find_children("*", "MeshInstance3D", true, false):
 		var small := String(mi.name).begins_with("small")
 		mi.visibility_range_end = (220.0 if phone else 380.0) if small else near
@@ -463,7 +516,7 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 		_relight(mi.mesh)
 		protos[String(mi.name)] = mi.mesh
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "inst.json")).inst
-	var keep := 0.35 if phone else 0.5
+	var keep := 0.45 if phone else 0.7
 	for key: String in all:
 		var mesh: Mesh = protos.get(key.replace(" ", "_"), protos.get(key))
 		if mesh == null:
@@ -495,7 +548,18 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 					root.add_child(mi)
 			continue
 		var heavy := key.begins_with("v14_")
+		if heavy:
+			# the tree itself near, its light crown past it: each tree changes over at its own distance
+			mesh = mesh.duplicate()
+			for k in mesh.get_surface_count():
+				var tm := mesh.surface_get_material(k)
+				if tm is ShaderMaterial:
+					tm = tm.duplicate()
+					(tm as ShaderMaterial).set_shader_parameter("lod_far", TREE_NEAR_PHONE if phone else TREE_NEAR)
+					main.city.adopt(tm, false)
+					mesh.surface_set_material(k, tm)
 		var cells := {}
+		var fcells := {}
 		for k in list.size():
 			if heavy and fposmod(k * 0.618034, 1.0) > keep:
 				continue
@@ -503,10 +567,16 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 			# Blender (east, north, up) -> the game (x, y, z) = (east, up, -north)
 			var b := Basis(Vector3(t[0], t[6], -t[3]), Vector3(t[2], t[8], -t[5]), Vector3(-t[1], -t[7], t[4]))
 			var p := Vector3(t[9], t[11], -t[10])
-			var c := Vector2i(floori(p.x / 300.0), floori(p.z / 300.0))
+			var cs := 100.0 if heavy else 300.0         # (trees in small squares, so the far ones are not sent at all)
+			var c := Vector2i(floori(p.x / cs), floori(p.z / cs))
 			if not cells.has(c):
 				cells[c] = []
 			cells[c].append(Transform3D(b, p))
+			if heavy:
+				var cf := Vector2i(floori(p.x / 300.0), floori(p.z / 300.0))
+				if not fcells.has(cf):
+					fcells[cf] = []
+				fcells[cf].append(Transform3D(b, p))
 		for c: Vector2i in cells:
 			var xs: Array = cells[c]
 			var mm := MultiMesh.new()
@@ -517,11 +587,27 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 				mm.set_instance_transform(i, xs[i])
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
-			mmi.visibility_range_end = (150.0 if phone else 230.0) if heavy else (420.0 if phone else 700.0)
+			var little := key.begins_with("tsm_")       # a quarter's playgrounds, benches, lamps: near only
+			mmi.visibility_range_end = ((TREE_NEAR_PHONE if phone else TREE_NEAR) + 75.0) if heavy else ((220.0 if phone else 380.0) if little else (420.0 if phone else 700.0))
 			mmi.visibility_range_end_margin = 30.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(mmi)
+		for c: Vector2i in fcells:
+				var xs: Array = fcells[c]
+				# past the trees' own reach a crown of a few faces each, so the quarters stay green from afar
+				var fm := MultiMesh.new()
+				fm.transform_format = MultiMesh.TRANSFORM_3D
+				fm.mesh = _far_crown(mesh)
+				fm.instance_count = xs.size()
+				for i in xs.size():
+					fm.set_instance_transform(i, xs[i])
+				var fmi := MultiMeshInstance3D.new()
+				fmi.multimesh = fm
+				fmi.visibility_range_end = 600.0 if phone else 1100.0
+				fmi.visibility_range_end_margin = 60.0
+				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				root.add_child(fmi)
 	pscene.free()
 	# what can be stood on and run into
 	var raw := FileAccess.get_file_as_bytes(DIR + "solid.dat").to_float32_array()

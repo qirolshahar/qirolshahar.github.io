@@ -4,7 +4,7 @@ render_mode unshaded, shadows_disabled;
 // with the sun's glitter on it, under the city's own sun, sky and air.
 #include "res://shaders/sam_air.gdshaderinc"
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
-uniform vec3 deep = vec3(0.05, 0.16, 0.16);
+uniform vec3 deep = vec3(0.03, 0.17, 0.25);
 uniform float flow = 0.35;                       // how fast the ripples drift (m/s)
 varying vec3 wp;
 varying vec4 haze;
@@ -28,5 +28,5 @@ void fragment() {
 	vec3 col = mix(body, mix(sky_of(r), sky_c * vec3(0.5, 0.6, 0.9), night * 0.9) + lamp_c * 0.06, clamp(f, 0.0, 0.85));
 	float g = pow(max(dot(r, to_sun), 0.0), 380.0) * (1.0 - night);
 	col += sun_c * g * 6.0;
-	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
+	ALBEDO = seen(mix(col, col * haze.a + haze.rgb, 0.5), OUTPUT_IS_SRGB);
 }

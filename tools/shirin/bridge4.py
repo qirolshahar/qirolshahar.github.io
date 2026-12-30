@@ -11,14 +11,18 @@ def under(e, n):
     """what a pier stands on: the river bed in the water, else the land"""
     rs, rt = RF.to_st(e, n)
     if RF.bank_lo(rs) - 2 < rt < RF.bank_hi(rs) + 2: return -1.2
+    cs_, ct_ = cst(e, n)
+    if in_lake(cs_, ct_, 1.0): return LAKE_Z - 0.4
     return land_b(e, n) - 0.3
 HW, FW = 11.5, 14.3                 # carriageway half width, footway's outer edge; parapet to BW/2
 RAMP_GAP = (118.0, 206.0)           # the west footway and parapet open where the ramp comes in
+RAMP_GAP_E = (100.0, 182.0)         # and the east ones where the right ramp leaves, down to the M37 east
 ts = np.arange(BT0, BT1 + 0.01, 3.0)
 def P3(s, t, dz=0.0): e, n = cw(s, t); return (e, n, bridge_z(t) + dz)
 strip(asph, [(P3(-HW, t), P3(HW, t)) for t in ts])
 for sg in (-1, 1):
-    for seg in ([ts] if sg > 0 else [ts[ts <= RAMP_GAP[0]], ts[ts >= RAMP_GAP[1]]]):
+    gp = RAMP_GAP if sg < 0 else RAMP_GAP_E
+    for seg in [ts[ts <= gp[0]], ts[ts >= gp[1]]]:
         if len(seg) < 2: continue
         strip(red, [(P3(sg * HW, t, 0.18), P3(sg * FW, t, 0.18)) for t in seg] if sg > 0 else [(P3(sg * FW, t, 0.18), P3(sg * HW, t, 0.18)) for t in seg])
         strip(conc, [(P3(sg * HW, t, 0.0), P3(sg * HW, t, 0.18)) for t in seg] if sg < 0 else [(P3(sg * HW, t, 0.18), P3(sg * HW, t, 0.0)) for t in seg])
@@ -34,14 +38,15 @@ for t in np.arange(BT0 + 20, BT1 - 5, 3.0):           # median barrier
     box(conc, cw(0.0, t + 1.5), 0.3, 1.5, bridge_z(t), bridge_z(t) + 0.85, C.ANGC)
 for sg in (-1, 1):                                       # guardrails along the kerbs
     for t in np.arange(BT0 + 5, BT1 - 2, 4.0):
-        if sg < 0 and RAMP_GAP[0] - 10 < t < RAMP_GAP[1]: continue
+        if (RAMP_GAP if sg < 0 else RAMP_GAP_E)[0] - 10 < t < (RAMP_GAP if sg < 0 else RAMP_GAP_E)[1]: continue
         box(steel, cw(sg * 11.1, t), 0.06, 0.06, bridge_z(t), bridge_z(t) + 0.75)
-    strip(steel, [(P3(sg * 11.1, t, 0.55), P3(sg * 11.1, t, 0.8)) for t in ts if not (sg < 0 and RAMP_GAP[0] - 10 < t < RAMP_GAP[1])])
+    for seg in [ts[ts <= (RAMP_GAP if sg < 0 else RAMP_GAP_E)[0] - 10], ts[ts >= (RAMP_GAP if sg < 0 else RAMP_GAP_E)[1]]]:
+        strip(steel, [(P3(sg * 11.1, t, 0.55), P3(sg * 11.1, t, 0.8)) for t in seg])
 # lamp posts every 36 m, both edges
 lampm = mat('chiroq')
 for sg in (-1, 1):
     for t in np.arange(BT0 + 18, BT1 - 10, 36.0):
-        if sg < 0 and RAMP_GAP[0] - 5 < t < RAMP_GAP[1] + 5: continue
+        if (RAMP_GAP if sg < 0 else RAMP_GAP_E)[0] - 5 < t < (RAMP_GAP if sg < 0 else RAMP_GAP_E)[1] + 5: continue
         e, n = cw(sg * (FW - 0.4), t); z = bridge_z(t) + 0.18
         cyl(steel, (e, n), 0.12, z, z + 10.0, 6, 0.08)
         e2, n2 = cw(sg * (FW - 2.2), t); box(lampm, (e2, n2), 0.9, 0.25, z + 9.8, z + 10.1, C.ANGC)
@@ -103,6 +108,39 @@ for i in range(0, len(seg_), 15):
     p = seg_[i]; zb = land_b(p[0], p[1]) - 0.3
     if p[2] - 1.5 - zb > 3.0 and cst(p[0], p[1])[1] < 120: cyl(conc, (p[0], p[1]), 1.0, zb, p[2] - 1.5, 12)
 strip(conc, [((a[0], a[1], max(a[2] - 1.5, land_b(a[0], a[1]))), (b[0], b[1], max(b[2] - 1.5, land_b(b[0], b[1])))) for a, b in zip(lr, ll)])
+# ---------------- the right ramp (as built): off the deck's east lanes, down to the M37's lanes east
+def right_ramp():
+    m_end = m37_t(240.0) + 6.0
+    p0, p1, p2, p3 = np.array([8.0, 180.0]), np.array([10.0, 95.0]), np.array([55.0, m_end]), np.array([230.0, m_end])
+    us = np.linspace(0, 1, 140)
+    Q = [(1 - u) ** 3 * p0 + 3 * (1 - u) ** 2 * u * p1 + 3 * (1 - u) * u * u * p2 + u ** 3 * p3 for u in us]
+    L_ = np.r_[0, np.cumsum([np.linalg.norm(b - a) for a, b in zip(Q[:-1], Q[1:])])]
+    pts = []
+    u_off = next(l / L_[-1] for q, l in zip(Q, L_) if q[0] > 18.0)       # where it is clear of the deck
+    for q, l in zip(Q, L_):
+        e, n = cw(*q); u = l / L_[-1]
+        z0 = bridge_z(q[1]) - 0.02; zl = land_b(e, n) + 0.36
+        k = float(np.clip((u - u_off) / (0.92 - u_off), 0, 1)); k = k * k * (3 - 2 * k)
+        pts.append((e, n, z0 + (zl - z0) * k, q))
+    lr, ll = [], []
+    for i in range(len(pts)):
+        a, b = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]
+        d = np.array([b[0] - a[0], b[1] - a[1]]); d /= np.linalg.norm(d); nn = np.array([-d[1], d[0]])
+        e, n, z, q = pts[i]
+        ll.append((e + nn[0] * HR, n + nn[1] * HR, z)); lr.append((e - nn[0] * HR, n - nn[1] * HR, z))
+    strip(asph, list(zip(ll, lr)))
+    for side, pp in ((1, ll), (-1, lr)):
+        for i in range(len(pp) - 1):
+            a, b = pp[i], pp[i + 1]
+            q = pts[i][3]
+            if abs(q[0]) < BW / 2 + 0.5 and q[1] > 100: continue          # (still on the deck)
+            za, zb_ = land_b(a[0], a[1]) - 0.3, land_b(b[0], b[1]) - 0.3
+            qd = [(a[0], a[1], max(za, a[2] - 1.5)), (b[0], b[1], max(zb_, b[2] - 1.5)), (b[0], b[1], b[2] + 1.0), (a[0], a[1], a[2] + 1.0)]
+            quad(white if a[2] - za > 2.5 else quay, qd)
+    for i in range(0, len(pts), 14):
+        e, n, z, q = pts[i]; zb = land_b(e, n) - 0.3
+        if z - 1.5 - zb > 3.0 and not (abs(q[0]) < BW / 2 + 1 and q[1] > 100): cyl(conc, (e, n), 1.0, zb, z - 1.5, 12)
+right_ramp()
 # ---------------- the M37 on east of the ramp's foot (the game draws it up to there), six lanes and their lines
 mline = [p for p in _m37st if p[0] > -330 and p[0] < 690]
 mline = np.array([C.st2g(*q) for q in mline])
@@ -144,7 +182,7 @@ def walkway(pts_st, z0, z1, zmid, width=6.5):
         u = L[i] / L[-1]; z = z0 + (z1 - z0) * u + (zmid - (z0 + z1) / 2) * math.sin(math.pi * u); zs.append(z)
         rows.append([(p[0] + nx_ * width / 2 * sg, p[1] + ny_ * width / 2 * sg, z + dz) for sg, dz in ((-1, 0), (1, 0), (1, -0.9), (-1, -0.9))])
     for a_, b_ in zip(rows[:-1], rows[1:]):
-        for q in range(4): quad(orange if q else porc, [a_[q], a_[(q + 1) % 4], b_[(q + 1) % 4], b_[q]])
+        for q in range(4): quad(orange if q in (0, 2) else porc, [a_[q], a_[(q + 1) % 4], b_[(q + 1) % 4], b_[q]])
         for sg_i in (0, 1):
             quad(porc, [a_[sg_i], b_[sg_i], (b_[sg_i][0], b_[sg_i][1], b_[sg_i][2] + 1.1), (a_[sg_i][0], a_[sg_i][1], a_[sg_i][2] + 1.1)])
     for i in range(0, n, 12):
@@ -163,9 +201,14 @@ def ring_deck(s_, t_, z, R=20.0, r=14.0, N=48):
         a = 2 * math.pi * k / N; cyl(porc, (c[0] + (R + r) / 2 * math.cos(a), c[1] + (R + r) / 2 * math.sin(a)), 0.7, -1.2, z - 1.0, 10)
 TBX = C.bank_t(SC_X, 'hi') or 290.0
 TLO = C.bank_t(SC_X, 'lo') or 150.0
+# the X from the quarters' shore over the lake to the island, and on from the island to two ring decks on the water
 for sg in (-1, 1):
-    a = (SC_X + sg * 95.0, PARK_T1 - 40.0); b = (SC_X - sg * 150.0, (TBX + TLO) / 2 + 12.0)
-    walkway([(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u) for u in np.linspace(0, 1, 60)], Z + 0.2, 6.6, Z + 8.0)
-    ring_deck(b[0] - sg * 2.0, b[1] - 20.0, 6.6)
+    a = (ISL_C + sg * 110.0, lake_span(ISL_C + sg * 110.0)[1] + 4.0); b = (ISL_C - sg * 55.0, isl_span(ISL_C - sg * 55.0)[1] - 6.0)
+    walkway([(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u) for u in np.linspace(0, 1, 50)], Z + 0.2, Z + 0.2, Z + 6.5)
+    rs_ = ISL_C + sg * 150.0; Lr, Ir = lake_span(rs_), isl_span(rs_)
+    rc = (rs_, (Lr[0] + Ir[0]) / 2)
+    i0 = (ISL_C + sg * 70.0, isl_span(ISL_C + sg * 70.0)[0] + 6.0)
+    walkway([(i0[0] + (rc[0] - i0[0]) * u, i0[1] + (rc[1] + 10.0 - i0[1]) * u) for u in np.linspace(0, 1, 30)], Z + 0.2, Z + 3.4, Z + 4.4, 5.0)
+    ring_deck(rc[0], rc[1], Z + 3.4, R=13.0, r=8.5)
 flush('walk_', bc)
 print('bridge, ramp, M37, walkway built')
