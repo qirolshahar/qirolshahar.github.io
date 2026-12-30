@@ -1214,6 +1214,7 @@ func _spawn_cars() -> void:
 	# along the kerbs all over the city: a few real cars where the player is, light copies everywhere else (KerbCars)
 	kerb = KerbCars.new()
 	add_child(kerb)
+	city.parking_spots.append_array(Shirin.spots())
 	kerb.setup(self, Car.todays(CAR_IDS, _light(), _test_mode))
 	var first := kerb.fill(city.spawn_point)
 	if first >= 0:

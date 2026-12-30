@@ -143,6 +143,7 @@ var loop: Way                                   ## Shirin's ring of streets
 var climb: Way                                  ## from the end of Daxbet street (0) to Shirin's ring
 var join := 0.0                                 ## where on the ring it comes out
 var here: Spot                                  ## the player's place, while they are up here
+var shirin: Shirin                              ## the district itself
 var origin := Vector3.ZERO                      ## where Shirin's own zero stands in the city's world
 var _land := PackedFloat32Array()
 var _lx := 0.0
@@ -290,7 +291,7 @@ func _build_land(floor_: StaticBody3D) -> void:
 func _build_road(floor_: StaticBody3D, deck: Array) -> void:
 	var mat := _shader("north_road", {"asphalt": load(DIR + "asphalt.webp")}, true)
 	var faces := PackedVector3Array()
-	for part in [[0, mini(_ground_end, climb.line.size()) - 1, true], [int(deck[0]), mini(int(deck[1]), climb.line.size() - 1), false]]:
+	for part in [[0, mini(_ground_end, climb.line.size()) - 1, true], [int(deck[0]), climb.line.size() - 1, false]]:
 		var n: int = part[1]
 		var land: bool = part[2]
 		var piece := 400
@@ -425,6 +426,8 @@ func _relight(mesh: Mesh) -> void:
 			var nm := String(m.resource_name).get_slice(".", 0)
 			if nm in ["suv_qoradaryo", "Water", "Lagoon", "Laguna", "Pool mosaic"]:
 				_lit[m] = _water
+			elif nm == "yol6":
+				_lit[m] = _shader("north_deck", {"asphalt": load(DIR + "asphalt.webp")})
 			else:
 				var leaf := m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
 				_lit[m] = _shader("north_model_leaf" if leaf else "north_model", {"base": m.albedo_color,
@@ -467,73 +470,12 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 		mi.visibility_range_end = reach
 		mi.visibility_range_end_margin = 200.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# the trees, cars and village houses: one many-mesh per kind and square of 300 m
-	var protos := {}
-	var pscene := (load(DIR + "protos.glb") as PackedScene).instantiate()
-	for mi: MeshInstance3D in pscene.find_children("*", "MeshInstance3D", true, false):
-		_relight(mi.mesh)
-		protos[String(mi.name)] = mi.mesh
-	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "inst.json")).inst
-	var keep := 0.35 if phone else 0.5
-	for key: String in all:
-		var mesh: Mesh = protos.get(key.replace(" ", "_"), protos.get(key))
-		if mesh == null:
-			continue
-		var list: Array = all[key]
-		if key.begins_with("tile_"):
-			# (ChatGPT's quarters, the same one again and again along the bank: one mesh, many places; and far away
-			# its light copy)
-			var far_mesh: Mesh = protos.get(key + "_far")
-			for t: Array in list:
-				var tb := Basis(Vector3(t[0], t[6], -t[3]), Vector3(t[2], t[8], -t[5]), Vector3(-t[1], -t[7], t[4]))
-				var xf := Transform3D(tb, Vector3(t[9], t[11], -t[10]))
-				for k in 2:
-					var m2: Mesh = mesh if k == 0 else far_mesh
-					if m2 == null:
-						continue
-					var mi := MeshInstance3D.new()
-					mi.mesh = m2
-					mi.transform = xf
-					if k == 0:
-						mi.visibility_range_end = near
-						mi.visibility_range_end_margin = 40.0
-					else:
-						mi.visibility_range_begin = near
-						mi.visibility_range_begin_margin = 40.0
-						mi.visibility_range_end = 1300.0 if phone else 2200.0
-						mi.visibility_range_end_margin = 200.0
-					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					root.add_child(mi)
-			continue
-		var heavy := key.begins_with("v14_")
-		var cells := {}
-		for k in list.size():
-			if heavy and fposmod(k * 0.618034, 1.0) > keep:
-				continue
-			var t: Array = list[k]
-			# Blender (east, north, up) -> the game (x, y, z) = (east, up, -north)
-			var b := Basis(Vector3(t[0], t[6], -t[3]), Vector3(t[2], t[8], -t[5]), Vector3(-t[1], -t[7], t[4]))
-			var p := Vector3(t[9], t[11], -t[10])
-			var c := Vector2i(floori(p.x / 300.0), floori(p.z / 300.0))
-			if not cells.has(c):
-				cells[c] = []
-			cells[c].append(Transform3D(b, p))
-		for c: Vector2i in cells:
-			var xs: Array = cells[c]
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = mesh
-			mm.instance_count = xs.size()
-			for i in xs.size():
-				mm.set_instance_transform(i, xs[i])
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			mmi.visibility_range_end = (150.0 if phone else 230.0) if heavy else (420.0 if phone else 700.0)
-			mmi.visibility_range_end_margin = 30.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			root.add_child(mmi)
-	pscene.free()
+	# the district as the project's film shows it
+	shirin = Shirin.new()
+	shirin.name = "Core"
+	root.add_child(shirin)
+	shirin.build(load(Shirin.FILE), main.city, phone)
+	shirin.solids(floor_)
 	# what can be stood on and run into
 	var raw := FileAccess.get_file_as_bytes(DIR + "solid.dat").to_float32_array()
 	var tris := PackedVector3Array()
@@ -638,8 +580,8 @@ func physics(dt: float) -> void:
 		else:
 			_flip_t = 0.0
 	# in the river, under the land, or far out over the fields
-	var wet := p.y < origin.y - 1.2 and p.z < origin.z + 900.0
-	if wet or p.y < land_y(p.x, p.z) - 6.0 or here.d > ROAM:
+	var wet := p.y < origin.y - 1.2 and p.z < origin.z + 900.0 or shirin.in_water(p)
+	if wet or p.y < land_y(p.x, p.z) - 6.0 or (here.d > ROAM and not shirin.inside(p.x, p.z)):
 		_lost_t += dt
 		if _lost_t > 2.2:
 			_back_on_road(wet)

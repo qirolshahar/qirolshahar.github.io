@@ -26,6 +26,7 @@ void vertex() {
 	float r = COLOR.b;
 	float q = fract(INSTANCE_CUSTOM.y * 7.13 + r * 0.35);
 	tone = mix(vec3(0.88, 0.96, 0.92), vec3(1.16, 1.05, 0.84), q);
+	if (INSTANCE_CUSTOM.y > 1.5) tone = mix(vec3(5.2, 1.15, 0.45), vec3(5.4, 0.50, 0.45), fract(INSTANCE_CUSTOM.y) * 0.7 + r * 0.3);     // autumn
 	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float w = TIME * 1.7 + at.x * 0.23 + at.z * 0.19 + r * 6.28;
 	at += vec3(sin(w), 0.35 * sin(w * 1.7), cos(w * 0.8)) * (0.05 + 0.09 * COLOR.a) * wind;

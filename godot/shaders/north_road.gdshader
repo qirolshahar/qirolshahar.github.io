@@ -5,6 +5,11 @@ render_mode unshaded, shadows_disabled;
 #include "res://shaders/sam_air.gdshaderinc"
 #include "res://shaders/sam_cars.gdshaderinc"
 uniform sampler2D asphalt : filter_linear_mipmap_anisotropic, repeat_enable;
+// metres across (to the right) and along the bridge to Shirin, from the middle of its span over the M37
+vec2 on_bridge(vec3 w) {
+	vec2 e = vec2(w.x - 3809.71, -(w.z + 5362.09));
+	return vec2(e.x * 0.96849 - e.y * 0.24904, e.x * 0.24904 + e.y * 0.96849);
+}
 varying vec3 wp;
 varying vec3 wn;
 varying vec4 haze;
@@ -14,6 +19,10 @@ void vertex() {
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
 void fragment() {
+	vec2 br = on_bridge(wp);
+	if (abs(br.x) < 12.05 && br.y > -329.0 && br.y < 534.0 && wp.y > -65.6) {
+		discard;                                          // the bridge has a deck of its own (north_deck)
+	}
 	float half_w = UV2.x;
 	float o = UV.y;
 	vec3 d = texture(asphalt, vec2(UV.x, o) / 6.0).rgb;

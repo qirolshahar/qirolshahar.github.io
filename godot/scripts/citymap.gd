@@ -103,6 +103,7 @@ func _build() -> void:
 		for w: MountainRoad.Way in [main.hills.climb, main.hills.loop]:
 			for i in range(0, w.line.size(), 20):
 				_bounds = _bounds.expand(Vector2(w.line[i].x, w.line[i].z))
+	_bounds = _bounds.merge(Rect2(2400.0, -7250.0, 2500.0, 1700.0))
 	_bounds = _bounds.grow(150.0)
 	_name_streets()
 
@@ -175,7 +176,7 @@ func _fill_list() -> void:
 	for lm in main.city.landmarks:
 		_place(lm[0], lm[1], Color(0.25, 0.72, 0.85))
 	if main.hills:
-		_place("Togʻ yoʻli", main.hills.loop.at(main.hills.join), Color("ff8a3c"))
+		_place("Shirin shaharchasi", main.hills.loop.at(main.hills.join), Color("ff8a3c"))
 	if main.city.gates.has("crash"):
 		_place("Krash-test", main.city.gates.crash.origin, Color("f0a73d"))
 

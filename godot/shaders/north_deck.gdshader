@@ -1,0 +1,49 @@
+shader_type spatial;
+render_mode unshaded, shadows_disabled;
+// The deck of the bridge to Shirin: six lanes of the same asphalt with their lines, laid by the place itself, under the city's sun and air, with the shade and headlights of the nearest cars.
+#include "res://shaders/sam_air.gdshaderinc"
+#include "res://shaders/sam_cars.gdshaderinc"
+uniform sampler2D asphalt : filter_linear_mipmap_anisotropic, repeat_enable;
+// metres across (to the right) and along the bridge to Shirin, from the middle of its span over the M37
+vec2 on_bridge(vec3 w) {
+	vec2 e = vec2(w.x - 3809.71, -(w.z + 5362.09));
+	return vec2(e.x * 0.96849 - e.y * 0.24904, e.x * 0.24904 + e.y * 0.96849);
+}
+varying vec3 wp;
+varying vec3 wn;
+varying vec4 haze;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = NORMAL;
+	haze = air(wp, CAMERA_POSITION_WORLD);
+}
+void fragment() {
+	vec2 br = on_bridge(wp);
+	float deck = step(abs(br.x), 12.4) * step(-332.0, br.y) * step(br.y, 536.0) * step(-65.6, wp.y);
+	float half_w = deck > 0.5 ? 12.4 : 1000.0;
+	float o = br.x;
+	vec3 d = texture(asphalt, br / 6.0).rgb;
+	vec3 base = vec3(0.30, 0.30, 0.31) * (0.72 + 0.56 * d.r);
+	// the shoulder past the edge line is dust
+	float shoulder = 0.0;
+	base = mix(base, vec3(0.43, 0.39, 0.32) * (0.8 + 0.4 * d.r), shoulder);
+	float px = max(fwidth(o), 0.01);
+	float paint = 0.0;
+	paint = max(paint, clamp((0.08 - abs(abs(o) - (half_w - 0.55))) / px, 0.0, 1.0));              // edge lines
+	paint = max(paint, clamp((0.06 - abs(abs(o) - 0.14)) / px, 0.0, 1.0));                          // the double middle line
+	float dash = step(fract(br.y / 12.0), 0.5);
+	for (float k = 3.6; k < 12.0; k += 3.6) {
+		if (k < half_w - 1.4) {
+			paint = max(paint, clamp((0.06 - abs(abs(o) - k)) / px, 0.0, 1.0) * dash);
+		}
+	}
+	base = mix(base, vec3(0.80, 0.79, 0.74), paint * deck * (1.0 - shoulder) * 0.9);
+	base = base * base;
+	vec3 cs = car_shade(wp);
+	float lit = max(dot(normalize(wn), to_sun), 0.0) * cs.x;
+	vec3 col = base * mix(1.0, 0.55, wet) * (sun_c / to_sun.y * lit + sky_c * 1.15 * cs.y + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps));
+	vec3 look = normalize(CAMERA_POSITION_WORLD - wp);
+	float fr = max(0.03, wet * 0.18) * (0.1 + 0.9 * pow(1.0 - max(dot(look, wn), 0.0), 4.0));
+	col = mix(col, sky_of(reflect(-look, wn)), min(fr, 0.8));
+	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
+}

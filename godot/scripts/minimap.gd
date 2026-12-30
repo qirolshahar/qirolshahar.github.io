@@ -17,6 +17,7 @@ var metres_per_px := 1.6
 var _inner: Control
 var _land: Node2D               ## roads, blocks, water: drawn once in metres
 var _strip: Texture2D
+var _shirin: Texture2D
 var _map: Texture2D             ## (held on to: the drawing alone does not keep it)
 var _marks: Control             ## pins, icons, the police, the player
 
@@ -108,6 +109,8 @@ func draw_land(on: Node2D, bare := false) -> void:
 	# the way to the railway station, a strip through the hills
 	_strip = load(City.NORTH + "map.webp")
 	on.draw_texture_rect(_strip, Rect2(City.NORTH_X, City.NORTH_Z, _strip.get_width() * 2.0, _strip.get_height() * 2.0), false)
+	_shirin = load("res://models/shirin/map.webp")
+	on.draw_texture_rect(_shirin, Rect2(2300.0, -7300.0, _shirin.get_width() * 2.0, _shirin.get_height() * 2.0), false)
 	for k in main.city.gates:
 		var g: Transform3D = main.city.gates[k]
 		var a := g * Vector3(0, 0, 40.0)
