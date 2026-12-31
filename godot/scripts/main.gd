@@ -162,7 +162,7 @@ func _ready() -> void:
 	_test_mode = OS.get_cmdline_user_args().has("--selftest") or OS.get_cmdline_user_args().has("--measure") \
 		or OS.get_cmdline_user_args().has("--hitch") or OS.get_cmdline_user_args().has("--tracker-test")
 	for a in OS.get_cmdline_user_args():
-		_test_mode = _test_mode or a.begins_with("--shots=") or a.begins_with("--mountain=")
+		_test_mode = _test_mode or a.begins_with("--shots=") or a.begins_with("--mountain=") or a.begins_with("--tour=")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_inputs()
 	if Phone.on():
@@ -372,6 +372,11 @@ func _ready() -> void:
 		if a.begins_with("--shots="):
 			_test_mode = true
 			_shots(a.substr(8))
+		if a.begins_with("--tour="):                  # (a film of the city, tools/film_tour.gd: not in the shipped game)
+			_test_mode = true
+			var tour: RefCounted = load("res://tools/film_tour.gd").new()
+			set_meta("tour", tour)                    # (kept, or it is gone before its first picture)
+			tour.go(self, a.substr(7))
 	if OS.get_cmdline_user_args().has("--tracker-test"):
 		_tracker_test()
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--mountain=")):
