@@ -8002,7 +8002,17 @@ func _mtn_pilot(top: float, goal: MountainRoad.Spot = null, off := MountainRoad.
 		if r.z > 0.5 and r.z < 60.0 and absf(r.x) < 1.9 + r.z * 0.02 and absf(r.y) < 3.0:
 			var on: float = maxf(o.speed * o.global_transform.basis.z.dot(car.global_transform.basis.z), 0.0) if o is TrafficCar else 0.0
 			want = minf(want, on + sqrt(2.0 * 4.0 * maxf(r.z - 8.5, 0.0)))
+	# caught against a car it has run into: back a little, then on, as anybody would
+	_mtn_stood = _mtn_stood + get_physics_process_delta_time() if speed < 0.7 and want > 1.0 or _mtn_stood > 3.0 else 0.0
+	if _mtn_stood > 3.0:
+		if _mtn_stood > 5.0:
+			_mtn_stood = 0.0
+		_mtn_keys(-0.7, clampf(-l.x * 0.5, -1.0, 1.0), false)
+		return
 	_mtn_keys(clampf((want - speed) * 0.5, -1.0, 1.0), clampf(atan2(l.x, l.z) * 2.0, -1.0, 1.0), false)
+
+
+var _mtn_stood := 0.0
 
 
 func _mtn_keys(th: float, st: float, hb: bool) -> void:

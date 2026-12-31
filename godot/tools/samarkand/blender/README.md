@@ -133,6 +133,19 @@ roof. It was read house by house from street photographs (looked at, never copie
 
 `-- --tour=` (see `tools/film_tour.gd`) drives and walks the game's own camera along a list of shots for films about the city.
 
+## Nothing passes through anything (v147)
+
+Posts, barriers, rails, the bridge railings, signs, benches, people and parked cars are solid for the hero and for every
+car. Signs, railings and benches give way to a fast car and fly (`City.FURNITURE`); lamp posts and concrete stop it.
+People who are bumped stumble or fall and get up again (`scripts/jostle.gd`). The checks are in `tools/bumptest.gd`:
+
+- `godot --headless --path godot -- --bumptest`: cars and the hero run into one of each kind of thing
+- with `LANES=all`: a car's body along every lane of every street
+- with `TURNS=1`: a car's body round every corner the traffic may take
+- with `FLOW=1`: the real traffic watched at eight places
+
+The streets are put right from the results by `laneclear.py`, `bridgeside.py`, `turnclear.py` and `postcut.py`.
+
 ## Colours of their own (v147)
 
 - `hues.py W FULL.PKL AERIAL`: every pitched and flat roof takes the colour which a picture from above shows at that very place (only the number is taken;
