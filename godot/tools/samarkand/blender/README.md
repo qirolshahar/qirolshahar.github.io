@@ -161,3 +161,17 @@ The streets are put right from the results by `laneclear.py`, `bridgeside.py`, `
 `front.webp` and `mask.webp` keep glass and shadow bearings in their fourth channel, not transparency. Saved without
 `exact=True` WebP throws away the colour wherever that channel is 0: v147 went out with blurred, streaky walls.
 Every such picture goes through `towebp.py`, which reads its own result back and fails when it differs.
+
+## Inner streets, small things, trodden ground (v149)
+Order: `mahalla.py` → `bare.py … fix` → `placetown.sh` → `edgein.sh` and `lifein.sh` → `--import`. `lifein.sh` reads the ids of `city.bin`, so it is
+run again whenever the fronts change.
+
+- `mahalla.py FULL.PKL`: houses which no street photograph shows get the fronts of a mahalla (long walls, one gate, a door, few windows); every front that
+  somebody can see from near gets its real depth; bare walls that look at a park or an open place get windows. Heights, walls and roofs stay, so the
+  baked light stays right. A plan carries `D['mahalla']` = 2 when it has been through it: start from the plan before it to run it anew.
+- `bare.py FULL.PKL [fix]`: fronts marked "near as a shape" which have none would be holes; `fix` gives them their picture back.
+- `edges.py` → `l_edge.png`: how far it is to the edge of the concrete strip along walls and gates (64 steps a metre, 128 = the edge), and how trodden
+  the verge is. Lossless on purpose: packed in blocks, the edges turn into waves.
+- `life.py` → `life.res` (`build.gd life`): yellow gas pipes on their posts, gutters and downpipes, number plates, benches, vine trellises, ditches with
+  their slabs, wires from the poles to the houses; its light is worked out from the baked maps beside it. Drawn by `sam_life.gdshader`, near by only.
+- the quarters outside (`outskirts.gd`) wear the town's own fronts (`sam_out.gdshader`: `WEAR`, `MEAN`).

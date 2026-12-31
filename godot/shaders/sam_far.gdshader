@@ -59,6 +59,6 @@ void fragment() {
 	float low = 1.0 - smoothstep(5.0, 10.0, up);
 	t.r *= mix(1.0, foot, low);
 	t.g *= mix(1.0, 0.35 + 0.65 * foot, low);
-	vec3 col = base * (sun_c * (t.r * light.x * 1.6) + sky_c * (t.g * 1.15 + 0.31) + sun_c * 0.036 + lamp_c * (light.z * 0.4 * smoothstep(0.3, 1.0, hy)));
+	vec3 col = base * (sun_c * (t.r * light.x * mix(1.6, 2.15, t.b)) + sky_c * (t.g * 1.20 + 0.24) + sun_c * 0.036 + lamp_c * (light.z * 0.4 * smoothstep(0.3, 1.0, hy)));
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

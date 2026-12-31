@@ -171,11 +171,13 @@ var near_fronts := 95.0
 var mid_fronts := 230.0
 var near_trees := 62.0
 var near_props := 55.0
+var near_life := 107.0
 var far_props := 190.0
 
 var _front_cells := {}                   ## cell -> {c: Vector2, near: [], mid: [], far: []}
 var _tree_cells := {}
 var _prop_cells := {}
+var _life_cells := {}
 var _roof_cells := {}
 static var _eaves: Shader
 var _wide: Array = []
@@ -579,7 +581,7 @@ func _sheet(dir: String, area: Vector4) -> Dictionary:
 	var size := PackedFloat32Array(JSON.parse_string(FileAccess.get_file_as_string(DIR + "ground.json")))
 	size.resize(26)
 	var o := {}
-	var g := {"tex": _tex("ground"), "sun_map": sun, "amb_map": amb, "noise": noise, "size": size, "area": area}
+	var g := {"tex": _tex("ground"), "sun_map": sun, "amb_map": amb, "noise": noise, "size": size, "area": area, "edge_map": load(dir + "l_edge.png")}
 	o.ground = _mat("ground", g)
 	o.paint = _mat("paint", {"sun_map": sun, "amb_map": amb, "noise": noise, "area": area})
 	o.paint.render_priority = -1
@@ -1130,6 +1132,8 @@ func _build_props(nd: Dictionary) -> void:
 					c.near.append(mi)
 				else:
 					(c.near if lod == 0 else c.mid).append(mi)
+	for dir: String in [DIR, SOUTH, NORTH]:
+		_build_life(dir, root, poles)
 	_stand(poles, "Poles")
 	# wires between the poles of the small streets
 	var w: PackedFloat32Array = r.more.wires
@@ -1160,6 +1164,52 @@ func _build_props(nd: Dictionary) -> void:
 	for i in range(0, jets.size(), 3):
 		var mi := _mesh(root, qm, Vector3(jets[i], jets[i + 1], jets[i + 2]), mats.jet)
 		mi.visibility_range_end = 150.0
+
+
+## gutters, gas pipes, trellises, benches, ditches and number plates (life.py): a mesh for every 60 m, seen from near by
+func _build_life(dir: String, root: Node3D, poles: Dictionary) -> void:
+	if not ResourceLoader.exists(dir + "life.res"):
+		return
+	var r := _res("life", dir)
+	if not mats.has("life"):
+		mats.life = _mat("life", {"twigs": _tex("twigs"), "plates": _tex("plates")})
+	for i in r.meshes.size():
+		var o: Vector3 = r.origins[i]
+		var c := _cell(_life_cells, o.x, o.z, 60.0)
+		var mi := _mesh(root, r.meshes[i], o, mats.life)
+		mi.visible = false
+		c.near.append(mi)
+	var foot := CylinderShape3D.new()
+	foot.radius = 0.05
+	foot.height = 2.8
+	var q: PackedFloat32Array = r.more.posts
+	for i in range(0, q.size(), 3):
+		_solid_at(poles, foot, Vector3(q[i], q[i + 1] + 1.4, q[i + 2]))
+		_post(q[i], q[i + 2], 0.08)
+	var seat := BoxShape3D.new()
+	seat.size = Vector3(0.42, 0.46, 1.5)
+	q = r.more.seats
+	for i in range(0, q.size(), 4):
+		_solid_at(poles, seat, Vector3(q[i], q[i + 1] + 0.23, q[i + 2]), Basis(Vector3.UP, -q[i + 3]))
+		_post(q[i], q[i + 2], 0.5)
+	# the wires from the poles to the houses
+	q = r.more.drops
+	var lines := {}
+	for i in range(0, q.size(), 6):
+		var k := Vector2i(floori(q[i] / 90.0), floori(q[i + 2] / 90.0))
+		if not lines.has(k):
+			lines[k] = SurfaceTool.new()
+			lines[k].begin(Mesh.PRIMITIVE_LINES)
+		var a := Vector3(q[i], q[i + 1], q[i + 2])
+		var b := Vector3(q[i + 3], q[i + 4], q[i + 5])
+		for j in 6:
+			for t: float in [j / 6.0, (j + 1) / 6.0]:
+				lines[k].add_vertex(a.lerp(b, t) - Vector3.UP * (4.0 * t * (1.0 - t) * a.distance_to(b) * 0.03))
+	var wm := StandardMaterial3D.new()
+	wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wm.albedo_color = Color(0.09, 0.09, 0.09)
+	for k: Vector2i in lines:
+		_mesh(root, lines[k].commit(), Vector3.ZERO, wm).visibility_range_end = 95.0
 
 
 ## name boards over the doors of shops, hotels, schools ...
@@ -1706,7 +1756,7 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
-	var tints := [Color(0.25, 0.22, 0.15), Color(0.17, 0.20, 0.08), Color(0.30, 0.26, 0.18), Color(0.13, 0.17, 0.06), Color(0.24, 0.23, 0.13)]
+	var tints := [Color(0.25, 0.22, 0.15), Color(0.21, 0.20, 0.12), Color(0.30, 0.26, 0.18), Color(0.175, 0.18, 0.095), Color(0.25, 0.23, 0.15)]
 	for j in nz:
 		for i in nx:
 			var x := xs[i]
@@ -1744,7 +1794,7 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 	if not ResourceLoader.exists(Outskirts.FILE):
 		return
 	var r := load(Outskirts.FILE) as SamData
-	var house := _mat("out", {"noise": _tex("noise")})
+	var house := _mat("out", {"noise": _tex("noise"), "front": _tex("front")})
 	var shadow := _mat("outshade")
 	for i in r.meshes.size():
 		# (a square of 400 m measured from its middle; past this the air has all but hidden it)
@@ -1772,6 +1822,7 @@ func set_landscape_quality(level: int) -> void:
 	mid_fronts = [140.0, 180.0, 240.0, 420.0, 700.0][q]
 	near_trees = [45.0, 55.0, 75.0, 130.0, 220.0][q]
 	near_props = [35.0, 45.0, 60.0, 100.0, 160.0][q]
+	near_life = [50.0, 65.0, 85.0, 120.0, 160.0][q] + 42.0
 	far_props = [120.0, 150.0, 200.0, 330.0, 500.0][q]
 	if grass:
 		grass.set_level(q)
@@ -1827,6 +1878,10 @@ func show_from(p: Vector2) -> void:
 		var c: Dictionary = _prop_cells[k]
 		var d := p.distance_to(c.c)
 		_set_cell(c, 0 if d < near_p else 1 if d < far_props else 2)
+	var far_life := 0.0 if _below_deck else near_life
+	for k in _life_cells:
+		var c: Dictionary = _life_cells[k]
+		_set_cell(c, 0 if p.distance_to(c.c) < far_life else 2)
 	for k in _roof_cells:
 		var c: Dictionary = _roof_cells[k]
 		var d := p.distance_to(c.c)

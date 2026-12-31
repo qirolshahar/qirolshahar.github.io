@@ -7,6 +7,8 @@ render_mode unshaded, shadows_disabled, cull_disabled;
 uniform sampler2DArray twigs : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform int kind = 0;
 uniform float wind = 1.0;
+// the twigs were photographed in dull light; this brings each kind back to what its leaves are in the sun: plane, elm, mulberry, pine, poplar, juniper
+const vec3 FRESH[6] = vec3[6](vec3(1.24, 1.42, 1.02), vec3(1.38, 1.58, 1.12), vec3(1.42, 1.60, 1.10), vec3(1.75, 1.85, 1.75), vec3(1.30, 1.48, 1.10), vec3(1.20, 1.36, 1.26));
 varying vec3 wp;
 varying vec4 haze;
 varying flat float pic;
@@ -28,6 +30,7 @@ void vertex() {
 	float r = COLOR.b;
 	float q = fract(INSTANCE_CUSTOM.y * 7.13 + r * 0.35);
 	tone = mix(vec3(0.84, 0.98, 0.90), vec3(1.04, 1.06, 0.84), q);
+	tone *= FRESH[kind];
 	if (INSTANCE_CUSTOM.y > 1.5) tone = mix(vec3(3.1, 0.92, 0.34), vec3(3.3, 0.46, 0.36), fract(INSTANCE_CUSTOM.y) * 0.7 + r * 0.3);     // autumn
 	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float w = TIME * 1.7 + at.x * 0.23 + at.z * 0.19 + r * 6.28;
@@ -52,7 +55,7 @@ void fragment() {
 	vec2 cell = floor(UV * 44.0 + vec2(0.0, 0.5 * floor(mod(UV.x * 44.0, 2.0))));
 	float h = fract(sin(dot(cell, vec2(12.9898, 78.233)) + pic * 7.1) * 43758.5453);
 	if (t.a < 0.44 + (h - 0.42) * 0.62 * smoothstep(0.8, 2.2, lod) * (1.0 - smoothstep(3.4, 4.8, lod))) discard;
-	vec3 base = dec(t.rgb) * tone * (1.12 + 0.28 * h);
+	vec3 base = dec(t.rgb) * tone * (1.02 + 0.48 * h);
 	base = mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.05, 0.78), base, 0.78);        // olive, not lemon
 	vec3 look = normalize(wp - CAMERA_POSITION_WORLD);
 	float through = max(dot(look, to_sun), 0.0);

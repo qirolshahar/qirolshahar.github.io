@@ -172,7 +172,7 @@ func _region(mid: Vector2, lie: FastNoiseLite) -> void:
 				if d > City.RIM - 30.0 or d < 9.0:
 					continue
 				var thick := lie.get_noise_2d(p.x, p.y) * 0.5 + 0.5
-				var lives := rng.randf() < 0.94 if d < 62.0 else thick > lerpf(0.47, 0.74, minf((d - 62.0) / 480.0, 1.0)) and rng.randf() < 0.92
+				var lives := rng.randf() < 0.94 if d < 130.0 else thick > lerpf(0.38, 0.72, minf((d - 130.0) / 480.0, 1.0)) and rng.randf() < 0.92
 				if not lives:
 					# a garden, or a field with a tree at its edge
 					if rng.randf() < 0.045 and _free(p, 4.0):

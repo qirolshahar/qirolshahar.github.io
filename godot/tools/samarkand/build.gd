@@ -73,6 +73,8 @@ func _init() -> void:
 		_city(src)
 	if "tree" in what:
 		_trees(src)
+	if "life" in what:
+		_life(src)
 	if "props" in what:
 		_props(src)
 	if "scan" in what:
@@ -184,6 +186,30 @@ func _props(src: String) -> void:
 	at["jets"] = _bytes(d._jets).to_float32_array()
 	out.more = at
 	print("PROPS ", ResourceSaver.save(out, _out + "props.res", ResourceSaver.FLAG_COMPRESS), " ", out.shapes.size())
+
+
+## what people have put on their houses and before them (life.py): a mesh for every 60 m, wires, posts and benches
+func _life(src: String) -> void:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src + "/life.json"))
+	_f = FileAccess.open(src + "/life.bin", FileAccess.READ)
+	var out := SamData.new()
+	for r: Dictionary in d.cells:
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = _v3(r.p)
+		a[Mesh.ARRAY_NORMAL] = _v3(r.n)
+		a[Mesh.ARRAY_TEX_UV] = _v2(r.uv)
+		a[Mesh.ARRAY_COLOR] = _col(r.col)
+		a[Mesh.ARRAY_CUSTOM0] = _bytes(r.li)
+		a[Mesh.ARRAY_INDEX] = _bytes(r.i).to_int32_array()
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
+		out.kinds.append("life")
+		out.origins.append(Vector3(r.o[0], 0.0, r.o[1]))
+		out.meshes.append(m)
+	for k: String in ["drops", "posts", "seats"]:
+		out.more[k] = _bytes(d[k]).to_float32_array()
+	print("LIFE ", ResourceSaver.save(out, _out + "life.res", ResourceSaver.FLAG_COMPRESS), " ", out.meshes.size())
 
 
 func _scans(src: String) -> void:

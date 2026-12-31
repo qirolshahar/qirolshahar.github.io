@@ -260,6 +260,7 @@ func _flow(tree: SceneTree, space: PhysicsDirectSpaceState3D) -> void:
 	var looks := 0
 	var hits := {}
 	var pairs := {}
+	var dips := 0
 	for at: Vector2 in [Vector2(0, 280), Vector2(420, -300), Vector2(-700, 200), Vector2(300, 900), Vector2(-300, -1500), Vector2(-900, -2300), Vector2(-700, -3500), Vector2(600, 1400)]:
 		var on := -1
 		var far := 1e9
@@ -289,12 +290,16 @@ func _flow(tree: SceneTree, space: PhysicsDirectSpaceState3D) -> void:
 				q.collision_mask = 1
 				for h in space.intersect_shape(q, 6):
 					if h.collider is StaticBody3D and not h.collider is AnimatableBody3D:
-						hits.get_or_add("%s %s e%d%s" % [h.collider.name.rstrip("0123456789"), t.where.snappedf(3.0), t.edge, " turning" if t.turning else ""], [0])[0] += 1
+						# (a bus is straight and a dip in the road is not: its box may touch the road itself, before and behind)
+						if t.length > 8.0 and str(h.collider.name).begins_with("ground"):
+							dips += 1
+							continue
+						hits.get_or_add("%s %s e%d %.1f m%s" % [h.collider.name.rstrip("0123456789"), t.where.snappedf(3.0), t.edge, t.length, " turning" if t.turning else ""], [0])[0] += 1
 				for b in range(a + 1, tf.cars.size()):
 					var o := tf.cars[b]
 					if o.where.distance_squared_to(t.where) < 4.0 and absf(o.where.y - t.where.y) < 2.0:
 						pairs.get_or_add("%s" % t.where.snappedf(5.0), [0])[0] += 1
-	say(hits.is_empty(), "traffic: %d looks, places where one drives through something %d" % [looks, hits.size()])
+	say(hits.is_empty(), "traffic: %d looks, places where one drives through something %d (long ones in a dip: %d)" % [looks, hits.size(), dips])
 	for k in hits.keys().slice(0, 25):
 		print("BUMPTEST      ", k, " x", hits[k][0])
 	say(pairs.is_empty(), "traffic through traffic: places %d %s" % [pairs.size(), str(pairs.keys().slice(0, 5))])

@@ -7,6 +7,7 @@ uniform sampler2DArray tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sun_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D amb_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2D edge_map : filter_linear, repeat_disable;        // beside the walls: grey, metres to the edge of the concrete along them (128: there, 64 to a metre); alpha, how trodden
 uniform vec4 area = vec4(-1200.0, -980.0, 2540.0, 2180.0);
 uniform float size[26];
 uniform bool roof = false;
@@ -29,14 +30,30 @@ void fragment() {
 	vec3 base = dec(t.rgb) * (roof ? COLOR.gba * COLOR.gba * 4.0 : vec3(1.0));
 	float v = texture(noise, wp.xz * 0.0083).r;
 	float v2 = texture(noise, wp.zx * 0.093).r;
+	vec2 m = (wp.xz - area.xy) / area.zw;
+	vec2 beside = roof || (l != 8 && l != 7) ? vec2(1.0, 0.0) : textureLod(edge_map, m, 0.0).ra;
 	if (l == 8 && !roof) {
-		// weeds and dry grass on the bare ground of yards and lots
-		float w = smoothstep(0.44, 0.62, v * 0.55 + v2 * 0.30 + texture(noise, wp.xz * 0.031 + 0.21).r * 0.30 - 0.02);
+		// weeds and dry grass on the bare ground of yards and lots; where people walk and cars turn it is dust and gravel
+		float trod = beside.g;
+		vec3 grit = dec(texture(tex, vec3(UV / size[5] * 0.83, 5.0)).rgb);
+		base = mix(base, mix(base, grit, 0.55) * vec3(1.02, 0.99, 0.94), trod * smoothstep(0.30, 0.62, v2 * 0.6 + v * 0.4));
+		float w = smoothstep(0.44, 0.62, v * 0.55 + v2 * 0.30 + texture(noise, wp.xz * 0.031 + 0.21).r * 0.30 - 0.02 - 0.16 * trod);
+		w *= 1.0 - 0.72 * trod;
 		vec3 gr = dec(texture(tex, vec3(UV / size[7] * 1.13, 7.0)).rgb);
 		gr = mix(gr, vec3(dot(gr, vec3(0.30, 0.59, 0.11))) * vec3(0.84, 1.02, 0.62), 0.74) * 0.80;
 		base = mix(base * vec3(0.96, 0.97, 1.0), mix(gr * 0.80, base * vec3(0.92, 0.98, 0.80), 0.40), w * 0.85);
 	} else if (l == 7) {
 		base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.08, 0.58), 0.38) * vec3(0.66, 0.78, 0.68);
+	}
+	if (beside.r < 0.75) {
+		// the strip of concrete that keeps the rain off the foot of a house: cast by hand, cracked across every few metres
+		float d = (beside.r * 255.0 - 128.0) / 64.0 + (v2 - 0.5) * 0.05;
+		float w_ = max(fwidth(d), 0.004);
+		float on = 1.0 - smoothstep(-w_, w_, d);
+		vec3 cast = dec(texture(tex, vec3(UV / size[9], 9.0)).rgb);
+		cast = mix(cast, vec3(dot(cast, vec3(0.33))), 0.35) * (0.62 + 0.30 * v2) * vec3(1.0, 0.985, 0.95);
+		base = mix(base, cast, on);
+		base *= 1.0 - 0.30 * smoothstep(0.03 + w_, 0.0, abs(d - 0.02));
 	}
 	// asphalt as the photographs have it: a cool, even grey, whatever the picture of its stones was like
 	// (the old asphalt's cracks are there to be seen underfoot, not to rule the street)
@@ -47,7 +64,6 @@ void fragment() {
 	}
 	// asphalt is an even grey; earth, grass and paving are blotched
 	base *= l < 2 && !roof ? (0.93 + 0.14 * v) * (0.95 + 0.10 * v2) : (0.80 + 0.40 * v) * (0.88 + 0.24 * v2);
-	vec2 m = (wp.xz - area.xy) / area.zw;
 	bool flat_ = nw.y > (roof ? 0.12 : 0.6);
 	float sun = texture(sun_map, m, flat_ || roof ? 0.0 : 2.2).r;          // (an upright kerb stands over one line of the map: finer spots of sun would run down it as bars)
 	vec2 a = texture(amb_map, l == 10 && !flat_ && !roof ? m + nw.xz * 0.7 / area.zw : m).rg;      // (a kerb's face has the light of the road before it, not of the line it stands on)

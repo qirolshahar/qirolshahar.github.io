@@ -1,5 +1,6 @@
 # the strip's pictures of light cut into one patch for every 240 m and laid side by side
 # packw.py plan            -> $S/next/C/patches.json from what is drawn in each piece
+# packw.py edge FULLPNG OUT   -> the picture of the walls' surroundings (edges.py) in that order, without loss
 # packw.py cut FULLDIR     -> l_sun, l_amb, l_rsun, l_ramb of FULLDIR in that order
 import sys,json,os,numpy as np
 S='/tmp/claude-0/s/512271166213/scratchpad/'; W=S+'sam4/'; C=S+'sam4/C/'; os.makedirs(C,exist_ok=True)
@@ -31,10 +32,10 @@ if sys.argv[1]=='plan':
 else:
     from PIL import Image
     Image.MAX_IMAGE_PIXELS=None; F=sys.argv[2]+'/'; J=json.load(open(C+'patches.json'))
-    for n,m in(('l_sun',.4),('l_amb',.8),('l_rsun',.8),('l_ramb',1.6)):
-        f=np.asarray(Image.open(F+n+'.webp')); o=np.zeros((round(J['size'][1]/m),round(J['size'][0]/m))+f.shape[2:],f.dtype)
+    for n,m in((('l_edge',.8),) if sys.argv[1]=='edge' else (('l_sun',.4),('l_amb',.8),('l_rsun',.8),('l_ramb',1.6))):
+        f=np.asarray(Image.open(sys.argv[2] if n=='l_edge' else F+n+'.webp')); o=np.zeros((round(J['size'][1]/m),round(J['size'][0]/m))+f.shape[2:],f.dtype)
         # (beyond a patch its edge goes on a little: the picture is made smaller for the distance)
         for p in J['pieces']:
             x,z,w,d=p['box']; g=max(int(4/m),2); H,V=o.shape[:2]
             u0,v0,wp,dp=round(p['u']/m),round(p['v']/m),round(w/m),round(d/m); i=np.clip(np.arange(round((x-X0)/m),round((x-X0)/m)+wp),0,f.shape[1]-1); j=np.clip(np.arange(round((z-Z0)/m),round((z-Z0)/m)+dp),0,f.shape[0]-1); o[v0:v0+dp,u0:u0+wp]=f[np.ix_(j,i)]
-        im=Image.fromarray(o); im.save(C+n+'.webp',quality=92,method=5); print(n,o.shape,os.path.getsize(C+n+'.webp'))
+        im=Image.fromarray(o); im.save(sys.argv[3]) if n=='l_edge' else im.save(C+n+'.webp',quality=92,method=5); print(n,o.shape)

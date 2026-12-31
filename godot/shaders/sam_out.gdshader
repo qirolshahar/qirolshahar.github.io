@@ -4,6 +4,10 @@ render_mode unshaded, shadows_disabled, cull_disabled;
 // UV: along the wall in windows (along the ground in metres) and metres above the floor; UV2: the house's own number, what it is.
 #include "res://shaders/sam_air.gdshaderinc"
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2DArray front : filter_linear_mipmap_anisotropic, repeat_enable;      // the town's own fronts: brick, windows, frames
+// which pictures these houses wear: number, windows across, metres a storey; and the picture's mean colour, which the house's paint takes the place of
+const vec3 WEAR[6] = vec3[6](vec3(60.0, 2.0, 3.45), vec3(33.0, 2.0, 3.3), vec3(35.0, 2.0, 3.3), vec3(43.0, 3.0, 3.4), vec3(55.0, 4.0, 6.0), vec3(47.0, 4.0, 6.0));
+const vec3 MEAN[6] = vec3[6](vec3(0.456, 0.371, 0.275), vec3(0.413, 0.332, 0.238), vec3(0.296, 0.238, 0.188), vec3(0.440, 0.418, 0.397), vec3(0.651, 0.638, 0.617), vec3(0.679, 0.679, 0.665));
 varying vec3 wp;
 varying vec4 haze;
 varying flat float kind;
@@ -39,24 +43,15 @@ void fragment() {
 	float shade = 1.0;
 	if (kind < 0.5 || kind == 3.0) {
 		bool flats = kind > 1.0;
-		float tall = flats ? 3.0 : 3.1;
-		float level = max(floor(up / tall), 0.0);
-		vec2 p = vec2(fract(UV.x) - 0.5, up - level * tall - 1.62);
-		vec2 w = max(vec2(fwidth(UV.x), fwidth(up)), vec2(1e-4));
-		float r = dice(vec2(floor(UV.x) + seed * 91.0, level * 7.0 + seed * 53.0));
-		float has = (flats || r > 0.24) && up < 14.6 && !(up > 3.9 && !flats && up < 4.0) ? 1.0 : 0.0;
-		vec2 half_ = flats ? vec2(0.27, 0.72) : vec2(0.23, 0.70);
-		vec2 q = (half_ - abs(p)) / w;
-		float hole = clamp(q.x + 0.5, 0.0, 1.0) * clamp(q.y + 0.5, 0.0, 1.0);
-		vec2 q2 = (half_ - vec2(0.030, 0.075) - abs(p)) / w;
-		float pane = clamp(q2.x + 0.5, 0.0, 1.0) * clamp(q2.y + 0.5, 0.0, 1.0) * (1.0 - clamp(0.5 + (0.016 - abs(p.x + 0.04)) / w.x, 0.0, 1.0) * clamp(1.6 - w.x * 12.0, 0.0, 1.0));
-		float far = smoothstep(0.35, 0.9, max(w.x, w.y * 0.4));
-		hole = mix(hole, half_.x * half_.y * 4.0 / tall, far) * has;
-		pane = mix(pane, half_.x * half_.y * 3.2 / tall, far) * has;
-		base = mix(base, vec3(0.50, 0.49, 0.46), hole);
-		glass = pane;
-		glow = pane * step(0.60, fract(r * 17.0));
-		if (flats) base *= 1.0 - 0.18 * clamp(1.0 - abs(fract(up / 3.0) - 0.02) * 3.0 / (0.05 + w.y), 0.0, 1.0) * (1.0 - far);     // joints between the slabs
+		int w = flats ? 4 + int(seed * 1.99) : seed < 0.30 ? 0 : seed < 0.52 ? 1 : seed < 0.72 ? 2 : 3;
+		vec3 q = WEAR[w];
+		float high = max(up, 0.0) / q.z;
+		float level = floor(high);
+		vec4 t = texture(front, vec3(UV.x / q.y, 1.0 - clamp(fract(high), 0.01, 0.99), q.x), -0.4);
+		base *= min(dec(t.rgb) / MEAN[w], vec3(2.2));
+		glass = up > 0.4 ? t.a : 0.0;
+		float r = dice(vec2(floor(UV.x) + seed * 91.0, (flats ? floor(up / 3.0) : level) * 7.0 + seed * 53.0));
+		glow = glass * step(0.60, fract(r * 17.0));
 		float low = 1.0 - smoothstep(0.35, 0.55, up + 0.2 * mid);
 		base = mix(base, vec3(0.20, 0.19, 0.175), low * 0.7);
 	} else if (kind == 1.0) {
@@ -70,6 +65,7 @@ void fragment() {
 		base *= 1.0 - 0.35 * clamp(texture(noise, vec2(UV.x * 0.21 + seed, up * 0.03)).b * 1.6 - 0.8, 0.0, 0.6);
 	} else if (kind == 2.0) {
 		float w = fwidth(up);
+		if (seed > 0.45) base *= min(dec(texture(front, vec3(UV.x / 8.0, 1.0 - clamp(up / 2.4, 0.01, 0.99), 62.0)).rgb) / vec3(0.527, 0.423, 0.301), vec3(1.7));
 		base = mix(base, base * vec3(0.70, 0.66, 0.60), smoothstep(1.98, 2.02, up));
 		base *= 1.0 - 0.12 * step(0.93, fract(UV.x / 2.6)) * (1.0 - smoothstep(0.1, 0.5, w));
 	} else if (kind == 4.0) {

@@ -22,7 +22,7 @@ void fragment() {
 	float r = h21(cell);
 	vec2 f = fract(q / vec2(190.0, 62.0));
 	// wheat stubble, young cotton, ploughed earth, lucerne
-	vec3 c = r < 0.28 ? vec3(0.50, 0.45, 0.32) : r < 0.55 ? vec3(0.335, 0.365, 0.215) : r < 0.78 ? vec3(0.405, 0.350, 0.270) : vec3(0.265, 0.315, 0.165);
+	vec3 c = r < 0.28 ? vec3(0.50, 0.45, 0.32) : r < 0.55 ? vec3(0.375, 0.370, 0.255) : r < 0.78 ? vec3(0.405, 0.350, 0.270) : vec3(0.305, 0.325, 0.195);
 	c *= 0.86 + 0.28 * h21(cell + 7.3);
 	// the rows of the crop and the earth's grain
 	float rows = 0.965 + 0.035 * sin(q.y * 3.1416 / 1.6 + r * 6.0) * (1.0 - smoothstep(0.15, 0.5, fwidth(q.y)));
