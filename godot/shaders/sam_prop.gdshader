@@ -21,8 +21,9 @@ void vertex() {
 	code = COLOR.a * 255.0;
 	own = INSTANCE_CUSTOM;                             // ground height, group (-1: none), time offset (things: 1 = on a roof), own number
 	float h = clamp(wp.y - own.x, 0.0, 12.0);
-	vec2 m = (wp.xz - to_sun.xz / to_sun.y * h - area.xy) / area.zw;
+	vec2 m = (wp.xz - sun_was.xz / sun_was.y * h - area.xy) / area.zw;
 	float sun = textureLod(sun_map, m, 1.0).r;
+	sun = day_air(sun, wp, nw * 0.4 + vec3(0.0, 0.2, 0.0), CAMERA_POSITION_WORLD);
 	vec2 a = textureLod(amb_map, (wp.xz - area.xy) / area.zw, 1.0).rg;
 	a *= a * 2.0;
 	if (own.z > 0.5) {                                 // on a roof: the open sky, and nothing in the sun's way

@@ -43,7 +43,7 @@ void vertex() {
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(wp, 1.0)).xyz;
 	if (length(MODEL_MATRIX[1].xyz) < 0.01) POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 	else POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(wp, 1.0);
-	float s = sun_seen(wp, vec3(0.0, 1.0, 0.0));
+	float s = sun_seen(wp, vec3(0.0, 1.0, 0.0), CAMERA_POSITION_WORLD);
 	li = sun_c * max(dot(nw, to_sun), 0.0) / to_sun.y * s * 0.9 + sky_c * (0.55 + 0.45 * nw.y) + sun_c * 0.10 * (0.5 - 0.5 * nw.y) + lamp_c * 0.35;
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }

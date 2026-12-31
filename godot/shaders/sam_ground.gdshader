@@ -66,6 +66,7 @@ void fragment() {
 	base *= l < 2 && !roof ? (0.93 + 0.14 * v) * (0.95 + 0.10 * v2) : (0.80 + 0.40 * v) * (0.88 + 0.24 * v2);
 	bool flat_ = nw.y > (roof ? 0.12 : 0.6);
 	float sun = texture(sun_map, m, flat_ || roof ? 0.0 : 2.2).r;          // (an upright kerb stands over one line of the map: finer spots of sun would run down it as bars)
+	if (turned > 0.0) sun = mix(sun, roof || !flat_ ? sun_in_air(wp, nw, CAMERA_POSITION_WORLD) : sun_on_ground(wp, CAMERA_POSITION_WORLD), turned);
 	vec2 a = texture(amb_map, l == 10 && !flat_ && !roof ? m + nw.xz * 0.7 / area.zw : m).rg;      // (a kerb's face has the light of the road before it, not of the line it stands on)
 	if (l == 10 && !roof) a = max(a, textureLod(amb_map, m, 1.7).rg * 0.94);      // (its own thin line in the map is darker than the stone is)
 	a *= a * 2.0;

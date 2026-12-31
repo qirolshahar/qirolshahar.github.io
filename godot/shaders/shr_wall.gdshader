@@ -72,7 +72,7 @@ void fragment() {
 	float fine = texture(noise, vec2(p.x * 0.11 + seed, p.y * 0.035)).g - 0.5;
 	vec3 tint = COLOR.rgb;
 	float open = COLOR.a;
-	float seen_sun = s.z > 0.0 ? sun_seen(wp, n) : 0.0;
+	float seen_sun = s.z > 0.0 ? sun_seen(wp, n, CAMERA_POSITION_WORLD) : 0.0;
 	vec3 base = vec3(0.585, 0.572, 0.545) * tint;
 	float glass = 0.0;            // how much of it is glass
 	float shine = 0.0;            // how polished the rest is

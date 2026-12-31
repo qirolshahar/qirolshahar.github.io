@@ -46,6 +46,7 @@ void fragment() {
 		base = mix(stone, vec3(0.120, 0.112, 0.098), (1.0 - e.x * e.y) * near * 0.8);
 		t.a = 0.0;
 	}
+	li.r = day_air(li.r, wp, nw, CAMERA_POSITION_WORLD);
 	float nl = max(dot(nw, to_sun), 0.0) / to_sun.y;
 	vec3 col = base * (sun_c * (li.r * nl) + sky_c * BOUNCE * li.g + lamp_c * li.b);
 	bool sign = l < 8;                               // a sign that shines after dark

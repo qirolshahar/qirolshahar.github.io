@@ -1,6 +1,12 @@
-// Samarkand's light and air. Sun, shade, skylight and lamps are worked out beforehand in Blender: the sun stands still
-// in the south-east, 39 degrees up, and only its strength and colour change with the hour.
-const vec3 to_sun = vec3(0.6862, 0.6293, 0.3649);
+// Samarkand's light and air. Sun, shade, skylight and lamps are worked out beforehand in Blender for one place of the sun,
+// in the south-east, 39 degrees up. When it stands elsewhere, its shade comes from the sheet that scripts/sunway.gd draws.
+const vec3 sun_was = vec3(0.6862, 0.6293, 0.3649);
+uniform vec3 to_sun = vec3(0.6862, 0.6293, 0.3649);
+uniform float turned = 0.0;                           // 0: the baked pictures hold .. 1: the sheet does
+uniform float turn_by = 0.0;                          // how far round the sun has gone from there, radians
+uniform sampler2D sun_sheet : filter_linear, repeat_disable;
+uniform vec4 sun_near = vec4(0.0, 0.0, 512.0, 1024.0);          // its two pictures: the corner in the world, metres across, texels across
+uniform vec4 sun_far = vec4(0.0, 0.0, 2560.0, 1024.0);
 uniform vec3 sun_c = vec3(1.02, 0.84, 0.64);          // what level ground gets from the sun
 uniform vec3 sky_c = vec3(0.22, 0.27, 0.35);          // and from the open sky
 uniform vec3 lamp_c = vec3(0.0);                      // and from the street lamps
@@ -38,4 +44,73 @@ vec3 sky_of(vec3 d) {                                 // a plain sky for windows
 	float u = max(d.y, 0.0);
 	float x = max(dot(d, to_sun), 0.0);
 	return mix(haze_c * 1.05, sky_c * vec3(0.42, 0.55, 0.80), smoothstep(0.0, 0.55, u)) + haze_s * pow(x, 24.0) * 1.6;
+}
+
+// ---- the shade of a sun that has moved on
+vec2 sheet_height(vec2 p, vec4 box, int row) {         // up to what height a spot lies in the shade of houses (x) and of crowns (y)
+	vec2 t = clamp((p - box.xy) / box.z * box.w - 0.5, vec2(0.0), vec2(box.w - 1.001));
+	ivec2 i = ivec2(t);
+	vec2 f = t - vec2(i);
+	i.y += row * int(box.w);
+	vec4 a = floor(texelFetch(sun_sheet, i, 0) * 255.0 + 0.5);
+	vec4 b = floor(texelFetch(sun_sheet, i + ivec2(1, 0), 0) * 255.0 + 0.5);
+	vec4 c = floor(texelFetch(sun_sheet, i + ivec2(0, 1), 0) * 255.0 + 0.5);
+	vec4 d = floor(texelFetch(sun_sheet, i + ivec2(1, 1), 0) * 255.0 + 0.5);
+	const vec4 m = vec4(2.56, 0.01, 2.56, 0.01);
+	a *= m; b *= m; c *= m; d *= m;
+	return mix(mix(vec2(a.x + a.y, a.z + a.w), vec2(b.x + b.y, b.z + b.w), f.x), mix(vec2(c.x + c.y, c.z + c.w), vec2(d.x + d.y, d.z + d.w), f.x), f.y) - 200.0;
+}
+float near_share(vec2 p, vec3 eye) { return 1.0 - smoothstep(0.29, 0.36, distance(p, eye.xz) / sun_near.z); }
+bool in_far(vec2 p) { vec2 q = (p - sun_far.xy) / sun_far.z; return all(greaterThan(q, vec2(0.002))) && all(lessThan(q, vec2(0.998))); }
+const float LEAFY = 0.22;                             // what comes through a crown
+// something above the ground that looks along n
+float sun_in_air(vec3 p, vec3 n, vec3 eye) {
+	float k = near_share(p.xz, eye);
+	float s = 1.0;
+	if (k < 1.0 && in_far(p.xz)) {
+		vec3 q = p + n * 3.2;
+		vec2 v = smoothstep(vec2(-1.2), vec2(1.2), q.y - sheet_height(q.xz, sun_far, 1));
+		s = v.x * mix(LEAFY, 1.0, v.y);
+	}
+	if (k > 0.0) {
+		vec3 q = p + n * 1.05;
+		vec2 v = smoothstep(vec2(-0.30), vec2(0.30), q.y - sheet_height(q.xz, sun_near, 0));
+		s = mix(s, v.x * mix(LEAFY, 1.0, v.y), k);
+	}
+	return s;
+}
+// the open ground
+float sun_on_ground(vec3 p, vec3 eye) {
+	float k = near_share(p.xz, eye);
+	float s = 1.0;
+	if (k < 1.0 && in_far(p.xz)) {
+		vec2 v = textureLod(sun_sheet, (clamp((p.xz - sun_far.xy) / sun_far.z, vec2(0.001), vec2(0.999)) + 1.0) * 0.5, 0.0).rg;
+		s = v.x * mix(LEAFY, 1.0, v.y);
+	}
+	if (k > 0.0) {
+		vec2 v = textureLod(sun_sheet, clamp((p.xz - sun_near.xy) / sun_near.z, vec2(0.001), vec2(0.999)) * 0.5 + vec2(0.5, 0.0), 0.0).rg;
+		v.x = smoothstep(0.28, 0.72, v.x);
+		s = mix(s, v.x * mix(LEAFY, 1.0, v.y), k);
+	}
+	return s;
+}
+float day_air(float baked, vec3 p, vec3 n, vec3 eye) { return turned > 0.0 ? mix(baked, sun_in_air(p, n, eye), turned) : baked; }
+float day_ground(float baked, vec3 p, vec3 eye) { return turned > 0.0 ? mix(baked, sun_on_ground(p, eye), turned) : baked; }
+// the houses alone (a tree's own crown and its neighbours are in its baked light)
+float past_houses(float baked, vec3 p, vec3 eye) {
+	if (turned <= 0.0) return baked;
+	float k = near_share(p.xz, eye);
+	float s = 1.0;
+	if (k > 0.5) s = smoothstep(-0.6, 0.6, p.y - sheet_height(p.xz, sun_near, 0).x);
+	else if (in_far(p.xz)) s = smoothstep(-1.5, 1.5, p.y - sheet_height(p.xz, sun_far, 1).x);
+	return mix(baked, s, turned);
+}
+// a tree's light is known for sixteen turns of it: the one it stands in, and as far on as the sun has gone round
+float of_sixteen(float k, vec4 a, vec4 b, vec4 c, vec4 d) {
+	k = mod(k + turn_by * 2.546479 + 16.0, 16.0);
+	int i = int(k);
+	int j = (i + 1) & 15;
+	vec4 p = i < 4 ? a : i < 8 ? b : i < 12 ? c : d;
+	vec4 q = j < 4 ? a : j < 8 ? b : j < 12 ? c : d;
+	return mix(p[i & 3], q[j & 3], k - float(i));
 }

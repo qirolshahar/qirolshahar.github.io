@@ -18,7 +18,7 @@ void vertex() {
 void fragment() {
 	float n = texture(noise, wp.xz * 0.9).r * 0.55 + texture(noise, wp.zx * 0.13).r * 0.45;
 	vec2 m = (wp.xz - area.xy) / area.zw;
-	float sun = texture(sun_map, m).r;
+	float sun = day_ground(texture(sun_map, m).r, wp, CAMERA_POSITION_WORLD);
 	vec2 a = texture(amb_map, m).rg;
 	a *= a * 2.0;
 	a.r = 0.20 + 0.80 * a.r;

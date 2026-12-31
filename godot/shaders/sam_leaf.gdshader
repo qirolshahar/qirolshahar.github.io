@@ -19,10 +19,8 @@ varying float lit;
 varying flat float gone;
 void vertex() {
 	gone = smoothstep(near_r * 0.86, near_r, distance(CAMERA_POSITION_WORLD.xz, MODEL_MATRIX[3].xz));
-	int k = int(INSTANCE_CUSTOM.x + 0.5);
-	vec4 s = k < 4 ? CUSTOM0 : k < 8 ? CUSTOM1 : k < 12 ? CUSTOM2 : CUSTOM3;
-	int c = k - (k / 4) * 4;
-	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * INSTANCE_CUSTOM.z;
+	sun = of_sixteen(floor(INSTANCE_CUSTOM.x + 0.5), CUSTOM0, CUSTOM1, CUSTOM2, CUSTOM3) * past_houses(INSTANCE_CUSTOM.z, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, CAMERA_POSITION_WORLD);
+	sun *= sun_was.y / to_sun.y;                       // (a crown stands in the sun's way however low it is)
 	float wide = step(1.5, INSTANCE_CUSTOM.w);         // out on Shirin's lawns the light comes in from all round
 	sun = max(sun, wide * (0.10 + 0.22 * COLOR.r));
 	sk = mix(0.11, 0.58, wide) + mix(0.89, 0.86, wide) * COLOR.r;                        // (some light always gets in from the sunny ground)

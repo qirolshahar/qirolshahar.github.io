@@ -12,7 +12,7 @@ varying vec3 nv;
 varying flat float k;
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	nv = NORMAL;
+	nv = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	k = floor(COLOR.a * 255.0 + 0.5);
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
@@ -20,6 +20,7 @@ void fragment() {
 	vec4 t = texture(tile, vec3(UV, k));
 	vec3 li = texture(lit, vec3(UV2, sheet)).rgb;
 	li.r *= 1.613;
+	if (turned > 0.0) li.r = mix(li.r, max(dot(nv, to_sun), 0.0) / to_sun.y * sun_in_air(wp, nv, CAMERA_POSITION_WORLD), turned);
 	li.gb *= li.gb * 2.0;
 	vec3 base = dec(t.rgb) * COLOR.rgb * 1.5;
 	vec3 col = base * (sun_c * li.r + sky_c * li.g + lamp_c * li.b);

@@ -18,10 +18,7 @@ varying float up;
 varying flat float gone;
 void vertex() {
 	gone = smoothstep(near_r * 0.86, near_r, distance(CAMERA_POSITION_WORLD.xz, MODEL_MATRIX[3].xz));
-	int k = int(INSTANCE_CUSTOM.x + 0.5);
-	vec4 s = k < 4 ? CUSTOM0 : k < 8 ? CUSTOM1 : k < 12 ? CUSTOM2 : CUSTOM3;
-	int c = k - (k / 4) * 4;
-	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * (INSTANCE_CUSTOM.w > 1.5 ? min(INSTANCE_CUSTOM.z, 1.0) * 0.85 : INSTANCE_CUSTOM.z) / to_sun.y;      // (Shirin's crowns are given more sun than there is: not their wood)
+	sun = of_sixteen(floor(INSTANCE_CUSTOM.x + 0.5), CUSTOM0, CUSTOM1, CUSTOM2, CUSTOM3) * (INSTANCE_CUSTOM.w > 1.5 ? min(INSTANCE_CUSTOM.z, 1.0) * 0.85 : INSTANCE_CUSTOM.z) / to_sun.y;      // (Shirin's crowns are given more sun than there is: not their wood)
 	sk = 0.16 + 0.84 * COLOR.r;
 	up = VERTEX.y;
 	float wide = step(1.5, INSTANCE_CUSTOM.w);         // out on Shirin's lawns: no map of light lies there, and light comes in from all round
@@ -32,9 +29,10 @@ void vertex() {
 	float low = (1.0 - smoothstep(5.0, 11.0, h)) * (1.0 - wide);
 	sun = max(sun, wide * 0.22);
 	sk = mix(sk, 0.55 + 0.55 * COLOR.r, wide);
-	vec2 m = wp.xz - to_sun.xz / to_sun.y * h - area.xy;
+	vec2 m = wp.xz - sun_was.xz / sun_was.y * h - area.xy;
 	vec2 side = vec2(-0.4695, 0.8829) * 1.5;
 	float s2 = 0.5 * (textureLod(sun_map, (m + side) / area.zw, 1.0).r + textureLod(sun_map, (m - side) / area.zw, 1.0).r);
+	if (turned > 0.0) s2 = mix(s2, sun_in_air(wp + vec3(to_sun.x, 0.0, to_sun.z) * 1.2, vec3(0.0), CAMERA_POSITION_WORLD), turned);
 	sun *= mix(1.0, s2, low);
 	float a = textureLod(amb_map, (wp.xz - area.xy) / area.zw, 2.0).r;
 	sk *= mix(1.0, min(a * a * 2.0 + 0.24, 1.0), low);

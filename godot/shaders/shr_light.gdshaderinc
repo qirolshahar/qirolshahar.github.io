@@ -8,7 +8,8 @@ uniform vec4 s_y;
 uniform vec4 s_z;
 uniform float s_w = 4096.0;
 float deep_at(ivec2 p) { vec2 r = texelFetch(sun_deep, p, 0).rg; return (r.r * 65280.0 + r.g * 255.0) / 65535.0; }
-float sun_seen(vec3 at, vec3 n) {
+float sun_seen(vec3 at, vec3 n, vec3 eye) {
+	if (turned >= 1.0) return sun_in_air(at, n, eye);
 	vec3 q = at - here + n * 0.35;
 	vec3 s = vec3(dot(s_x.xyz, q) + s_x.w, dot(s_y.xyz, q) + s_y.w, dot(s_z.xyz, q) + s_z.w);
 	if (any(lessThan(s.xy, vec2(0.002))) || any(greaterThan(s.xy, vec2(0.998)))) return 1.0;
@@ -18,7 +19,7 @@ float sun_seen(vec3 at, vec3 n) {
 	f = f * f * (3.0 - 2.0 * f);
 	float z = s.z + 0.00025;
 	vec4 k = vec4(step(deep_at(i), z), step(deep_at(i + ivec2(1, 0)), z), step(deep_at(i + ivec2(0, 1)), z), step(deep_at(i + ivec2(1, 1)), z));
-	return mix(mix(k.x, k.y, f.x), mix(k.z, k.w, f.x), f.y);
+	return day_air(mix(mix(k.x, k.y, f.x), mix(k.z, k.w, f.x), f.y), at, n, eye);
 }
 float dice(vec2 p) {
 	vec3 q = fract(p.xyx * 0.1031);

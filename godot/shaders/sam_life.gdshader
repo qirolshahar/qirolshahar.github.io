@@ -22,9 +22,11 @@ void vertex() {
 		float w = TIME * 1.7 + at.x * 0.9 + at.z * 0.7 + own * 6.28;
 		at.y += 0.018 * sin(w);
 		VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
+		l.r = day_air(l.r, at, vec3(0.0, 0.3, 0.0), CAMERA_POSITION_WORLD);
 		li = sun_c * l.r * (0.55 + 0.45 * own) + (sky_c * 1.25 + sun_c * 0.05) * (0.42 + 0.58 * l.g) + lamp_c * l.b * 0.5;
 	} else {
 		float up = 0.5 + 0.5 * nw.y;
+		l.r = day_air(l.r, at, nw * 0.6, CAMERA_POSITION_WORLD);
 		li = sun_c * (l.r * max(dot(nw, to_sun), 0.0) / to_sun.y) + sky_c * BOUNCE * ((0.20 + 0.80 * l.g) * (0.72 + 0.28 * up)) + lamp_c * l.b;
 	}
 	wp = at;

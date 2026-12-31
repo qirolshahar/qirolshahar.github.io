@@ -67,7 +67,7 @@ void fragment() {
 	vec2 li = deck > 0.5 ? on_deck(br) : h < 3.0 ? beneath(br) : vec2(1.0, 0.94);
 	vec3 cs = dist < 140.0 ? car_shade(wp) : vec3(1.0, 1.0, 0.0);
 	vec3 n = normalize(wn);
-	float lit = max(dot(n, to_sun), 0.0) / to_sun.y * cs.x * li.r;
+	float lit = max(dot(n, to_sun), 0.0) / to_sun.y * cs.x * li.r * day_air(1.0, wp, vec3(0.0, 0.6, 0.0), CAMERA_POSITION_WORLD);
 	vec3 col = base * mix(1.0, 0.55, wet) * (sun_c * lit + sky_c * li.g * cs.y * 1.06 + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps));
 	if (lamp_c.r > 0.001) col += base * lamp_c * (deck > 0.5 ? bridge_lamps(br, 0.0, vec3(0.0, 0.0, 1.0)) * 1.15 : 0.12);
 	float fr = max(0.045 + metal, wet * 0.18) * (0.1 + 0.9 * pow(1.0 - max(dot(look, n), 0.0), 4.0)) + metal * 0.4;

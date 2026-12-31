@@ -1,0 +1,130 @@
+extends RefCounted
+## --suntest: the sun goes round without a jump, the shade it throws holds still under a moving eye, and what it costs.
+var main: Node
+var bad := 0
+
+
+func say(ok: bool, what: String) -> void:
+	if not ok:
+		bad += 1
+	print("SUNTEST ", "ok   " if ok else "FAIL ", what)
+
+
+func _look(eye: Vector3, at: Vector3) -> void:
+	main.cam.global_position = eye
+	main.cam.look_at(at, Vector3.UP)
+
+
+## the picture as it is now, small: 32 x 18 fields
+func _small() -> PackedByteArray:
+	var im: Image = main.get_viewport().get_texture().get_image()
+	im.convert(Image.FORMAT_RGB8)
+	im.resize(32, 18, Image.INTERPOLATE_TRILINEAR)
+	return im.get_data()
+
+
+func _apart(a: PackedByteArray, b: PackedByteArray) -> float:
+	var s := 0.0
+	for i in a.size():
+		s += absi(a[i] - b[i])
+	return s / a.size()
+
+
+func run(m: Node) -> void:
+	main = m
+	var tree: SceneTree = main.get_tree()
+	while main._warming:
+		await tree.process_frame
+	var dn: DayNight = main.daynight
+	var way: SunWay = dn.way
+	say(way._file != null, "heights are there: %d squares" % way._tiles.size())
+	say(rad_to_deg(SunWay.at(9.585).angle_to(SunWay.WAS)) < 0.4, "at 9:35 the sun stands where the light was baked")
+	var up := rad_to_deg(asin(SunWay.at(12.5).y))
+	say(up > 55.0 and up < 60.0 and SunWay.at(17.0).x < 0.0 and SunWay.at(12.5).z > 0.5, "noon %.1f degrees high in the south, evening in the west" % up)
+	# the reckoning for people and cars against the baked light, at the hour it was baked for
+	var same := 0
+	var n := 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	while n < 3000:
+		var x := rng.randf_range(-1000.0, 1100.0)
+		var z := rng.randf_range(-900.0, 1050.0)
+		n += 1
+		var y := City.hy(x, z)
+		same += int((City._sunlit(x, z) > 0.5) == (way._clear(x, y + 0.9, z) > 0.45))
+	say(same > n * 0.80, "sun or shade on the ground as Blender has it: %.1f %%" % (100.0 * same / n))
+	dn.mode = 0
+	main.time_mode = 0
+	main.test_cam = true
+	main.hero.global_position = Vector3(60, City.walk_y(60, 340) + 0.2, 340)
+	var here := Vector3(60, 2.5, 330)
+	var there := Vector3(-40, 3, 230)
+	dn.hours = 7.6
+	dn.apply(true)
+	for i in 40:
+		await tree.process_frame
+		_look(here, there)
+		dn.hours = 7.6
+	# ---- a whole day goes by, a minute and a half a frame: the picture may only creep on
+	var last := _small()
+	var full: Image
+	var steps := []
+	var worst := 0.0
+	var when := 0.0
+	var k := 0
+	while dn.hours < 19.6:
+		dn.hours += 0.025
+		await tree.process_frame
+		_look(here, there)
+		k += 1
+		if k % 4 == 0:
+			var now := _small()
+			var d := _apart(now, last)
+			steps.append(d)
+			if d > worst:
+				worst = d
+				when = dn.hours
+				if d > 6.0 and OS.get_environment("SUN_DIR") != "":
+					full.save_jpg(OS.get_environment("SUN_DIR") + "/jump_a.jpg")
+					main.get_viewport().get_texture().get_image().save_jpg(OS.get_environment("SUN_DIR") + "/jump_b.jpg")
+			full = main.get_viewport().get_texture().get_image()
+			last = now
+	steps.sort()
+	print("SUNTEST day: pictures ", way.made, " step middle %.2f worst %.2f at %.2f" % [steps[steps.size() / 2], worst, when])
+	say(worst < 9.0, "no jump of light during the day")
+	# ---- the eye glides over the border where the sheet is laid anew: no frame may flash
+	dn.hours = 16.8
+	dn.apply(true)
+	for i in 40:
+		await tree.process_frame
+		dn.hours = 16.8
+		_look(Vector3(20, 30, 300), Vector3(20, 0, 240))
+	var a := _small()
+	var was := []
+	for i in 60:
+		dn.hours = 16.8
+		await tree.process_frame
+		var z := 300.0 - i * 1.2
+		_look(Vector3(20 - i * 0.6, 30, z), Vector3(20 - i * 0.6, 0, z - 60))
+		var b := _small()
+		was.append(_apart(a, b))
+		a = b
+	var sorted := was.duplicate()
+	sorted.sort()
+	say(sorted[-1] < sorted[30] * 2.2 + 1.0, "gliding on: middle %.2f worst %.2f (frame %d)" % [sorted[30], sorted[-1], was.find(sorted[-1])])
+	# ---- what it costs
+	for turn: Array in [["baked", 9.585], ["turned", 16.8], ["baked", 9.585], ["turned", 16.8]]:
+		dn.hours = turn[1]
+		dn.apply(true)
+		for i in 25:
+			await tree.process_frame
+			dn.hours = turn[1]
+			_look(here, there)
+		var t := Time.get_ticks_usec()
+		for i in 20:
+			await tree.process_frame
+			dn.hours = turn[1]
+			_look(here, there)
+		print("SUNTEST cost %s: %.1f ms a frame" % [turn[0], (Time.get_ticks_usec() - t) / 20000.0])
+	print("SUNTEST DONE bad=", bad)
+	tree.quit(0 if bad == 0 else 1)

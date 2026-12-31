@@ -81,7 +81,7 @@ void fragment() {
 		shade = mix(1.0, 0.74, 1.0 - smoothstep(-0.1, 0.7, up));
 	}
 	if (dot(n, look) > 0.0) n = -n;                       // (yard walls are one sheet: whichever side one looks at)
-	float sun = max(dot(n, to_sun), 0.0) / to_sun.y;
+	float sun = max(dot(n, to_sun), 0.0) / to_sun.y * (turned > 0.0 ? mix(1.0, sun_in_air(wp, n, CAMERA_POSITION_WORLD), turned) : 1.0);
 	float open = 0.55 + 0.45 * n.y;
 	vec3 col = base * (sun_c * (sun + 0.10 * (1.0 - abs(n.y))) + sky_c * open + lamp_c * 0.10 * (1.0 - n.y)) * shade;
 	if (glass > 0.0) {

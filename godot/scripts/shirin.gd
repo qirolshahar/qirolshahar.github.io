@@ -141,7 +141,7 @@ func _plant(city: City) -> void:
 		if gold:
 			col = Color(0.27, 0.115, 0.016).lerp(Color(0.27, 0.050, 0.016), hue * 0.6)
 		col = Color(col.r * (0.86 + 0.36 * hue), col.g * (0.96 + 0.10 * hue), col.b)
-		far[fk].append_array([a[i + 5], 0.0, 0.0, p.x - fo.x, 0.0, a[i + 6], 0.0, p.y, 0.0, 0.0, a[i + 5], p.z - fo.z, col.r, col.g, col.b, float(sizes[row[v]]) / 32.0, row[v] + 0.6, yaw, sun, 0.25])
+		far[fk].append_array([a[i + 5], 0.0, 0.0, p.x - fo.x, 0.0, a[i + 6], 0.0, p.y, 0.0, 0.0, a[i + 5], p.z - fo.z, col.r, col.g, col.b, float(sizes[row[v]]) / 32.0, row[v] + 0.6, 0.0, sun, 0.25])      # (its picture is not turned with it: the sunny side would turn away from the sun)
 	city._stand(trunks, "ShirinTrunks")
 	var root := Node3D.new()
 	root.name = "Trees"

@@ -175,3 +175,20 @@ run again whenever the fronts change.
 - `life.py` → `life.res` (`build.gd life`): yellow gas pipes on their posts, gutters and downpipes, number plates, benches, vine trellises, ditches with
   their slabs, wires from the poles to the houses; its light is worked out from the baked maps beside it. Drawn by `sam_life.gdshader`, near by only.
 - the quarters outside (`outskirts.gd`) wear the town's own fronts (`sam_out.gdshader`: `WEAR`, `MEAN`).
+
+## v150: the sun goes its way
+
+The light baked in Blender belongs to one place of the sun, where it stands at 9:35 on a day in March or September. At other hours `scripts/sunway.gd`
+works the shade out anew from how high everything stands, and all materials of the city look into its sheet (`day_air`, `day_ground`, `past_houses`,
+`of_sixteen` in `sam_air.gdshaderinc`; `turned` says how much of it holds).
+
+After every change of the plan (houses, walls, trees), one after another, each needs the whole machine for a while:
+
+- `blender/tops.py -- WORK full.pkl OUT.npz` for each of the three sheets (`sam`, `sam2`, `sam4`): the top of everything every half metre, seen straight
+  from above in the very scene of the bake, and what of it is leaves. 2, 6 and 13 minutes.
+- `ground.gd -- DIR`: the land every 8 m, the underpasses' floors, the houses outside (`ground.f32`, `under.f32`, `outside.f32`).
+- `blender/heights.py DIR SHIRIN OUT` → `models/samarkand/heights.dat`: squares of 128 m at 0.5 m, the whole country at 2.5 m, the land. A height is a
+  byte: 0.3 m each, 34 is the land, above 48 m 3.5 m each.
+- `--suntest`: a day without jumps, no flash when the sheet is laid anew under a moving eye, and what it costs.
+
+`HOUR=17.3 TIME=auto` sets the hour for pictures.

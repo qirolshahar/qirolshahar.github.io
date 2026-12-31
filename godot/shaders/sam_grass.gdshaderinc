@@ -79,22 +79,23 @@ void vertex() {
 	if (grow <= 0.0) p = root - vec3(0.0, 0.5, 0.0);
 
 #ifdef SHIRIN
-	float sun = sun_seen(root + vec3(0.0, 0.05, 0.0), vec3(0.0, 1.0, 0.0));
+	float sun = sun_seen(root + vec3(0.0, 0.05, 0.0), vec3(0.0, 1.0, 0.0), CAMERA_POSITION_WORLD);
 	vec2 am = textureLod(amb, (uv - amb_area.xy) / amb_area.zw, 0.0).rg;
 	am = vec2(am.r * 0.62 + 0.38, am.g * 1.6);
 #else
 	vec2 m = (root.xz - area.xy) / area.zw;
-	float sun = textureLod(sun_map, m, 0.0).r;
+	float sun = day_ground(textureLod(sun_map, m, 0.0).r, root, CAMERA_POSITION_WORLD);
 	vec2 am = textureLod(amb_map, m, 0.0).rg;
 	am *= am * 2.0;
 #endif
+	sun *= mix(1.0, sun_was.y / to_sun.y, 0.5);        // (blades stand up to a low sun)
 	vec3 cs = car_shade(root);
 	vec3 look = normalize(CAMERA_POSITION_WORLD - root);
 	float through = pow(max(dot(-look, to_sun), 0.0), 3.0);          // the sun behind a blade shines through it
-	float turned = 0.72 + 0.46 * abs(dot(vec2(-to.y, to.x), normalize(to_sun.xz)));
+	float edge_on = 0.72 + 0.46 * abs(dot(vec2(-to.y, to.x), normalize(to_sun.xz)));
 	float deep = mix(0.42, 1.22, up);
 	if (wet > 0.0) base *= 1.0 - 0.30 * wet;
-	col = base * (sun_c * (sun * cs.x * (turned * mix(0.50, 1.18, up) + through * 1.3 * up)) + (sky_c * am.r + lamp_c * am.g) * cs.y * deep + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps * deep));
+	col = base * (sun_c * (sun * cs.x * (edge_on * mix(0.50, 1.18, up) + through * 1.3 * up)) + (sky_c * am.r + lamp_c * am.g) * cs.y * deep + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps * deep));
 	haze = air(p, CAMERA_POSITION_WORLD);
 	VERTEX = p;
 }

@@ -27,8 +27,8 @@ void vertex() {
 	code = COLOR.a * 255.0;
 	t_ = mod(clock + own.z + (own.y > 0.5 ? 18.0 : 0.0), 36.0);
 	float h = clamp(wp.y - own.x, 0.0, 12.0);
-	vec2 m = (wp.xz - to_sun.xz / to_sun.y * h - area.xy) / area.zw;
-	float sun = textureLod(sun_map, m, 1.0).r;
+	vec2 m = (wp.xz - sun_was.xz / sun_was.y * h - area.xy) / area.zw;
+	float sun = day_air(textureLod(sun_map, m, 1.0).r, wp, vec3(0.0, 0.3, 0.0), CAMERA_POSITION_WORLD);
 	vec2 a = textureLod(amb_map, (wp.xz - area.xy) / area.zw, 1.0).rg;
 	a *= a * 2.0;
 	float up = 0.5 + 0.5 * nw.y;

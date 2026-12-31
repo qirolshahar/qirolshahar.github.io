@@ -44,6 +44,7 @@ void vertex() {
 	paint = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));      // (the paint is given as the eye sees it, the light is reckoned as it is)
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
+vec4 pick4(int k) { k &= 3; return vec4(float(k == 0), float(k == 1), float(k == 2), float(k == 3)); }
 void fragment() {
 	vec3 uv = vec3(UV.x, 1.0 - UV.y, float(tile));
 	vec4 t = texture(front, uv);
@@ -60,7 +61,19 @@ void fragment() {
 		n = normalize(nf + tw * m.x + vec3(0.0, m.y, 0.0));
 	}
 	float sun = 0.0;
-	if (dir > -0.5) {
+	li.r = day_air(li.r, wp, nf, CAMERA_POSITION_WORLD);
+	if (turned > 0.5) {
+		// the front's own shade is known for sixteen bearings of the sun: the two on either side of where it stands
+		float at = (atan(dot(to_sun, tw), dot(to_sun, nf)) * 57.29578 + 90.0) / 11.25 - 0.5;
+		if (at > -0.7 && at < 15.7) {
+			at = clamp(at, 0.0, 15.0);
+			int k = int(at);
+			int k1 = min(k + 1, 15);
+			vec4 a = texture(mask, vec3(uv.xy, float(tile * 4 + k / 4)));
+			vec4 b = k1 / 4 == k / 4 ? a : texture(mask, vec3(uv.xy, float(tile * 4 + k1 / 4)));
+			sun = li.r * mix(dot(a, pick4(k)), dot(b, pick4(k1)), at - float(k));
+		}
+	} else if (dir > -0.5) {
 		int k = int(dir + 0.5);
 		vec4 mk = texture(mask, vec3(uv.xy, float(tile * 4 + k / 4)));
 		int c = k - (k / 4) * 4;

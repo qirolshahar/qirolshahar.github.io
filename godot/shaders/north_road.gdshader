@@ -54,7 +54,7 @@ void fragment() {
 	base = base * base;
 	vec3 cs = car_shade(wp);
 	float lit = max(dot(normalize(wn), to_sun), 0.0) * cs.x;
-	vec3 col = base * mix(1.0, 0.55, wet) * (sun_c / to_sun.y * lit + sky_c * 1.15 * cs.y + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps));
+	vec3 col = base * mix(1.0, 0.55, wet) * (sun_c / to_sun.y * lit * day_ground(1.0, wp, CAMERA_POSITION_WORLD) + sky_c * 1.15 * cs.y + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps));
 	vec3 look = normalize(CAMERA_POSITION_WORLD - wp);
 	float fr = max(0.03, wet * 0.18) * (0.1 + 0.9 * pow(1.0 - max(dot(look, wn), 0.0), 4.0));
 	col = mix(col, sky_of(reflect(-look, wn)), min(fr, 0.8));

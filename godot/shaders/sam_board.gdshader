@@ -20,6 +20,7 @@ void fragment() {
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, UV2).r;
 	li.gb *= li.gb * 2.0;
 	li.g = 0.42 + 0.58 * li.g;
+	li.r = day_air(li.r, wp, nw, CAMERA_POSITION_WORLD);
 	vec3 col = base * (sun_c * (li.r * max(dot(nw, to_sun), 0.0) / to_sun.y) + sky_c * li.g + lamp_c * li.b);
 	col += base * t.a * mix(0.55, 1.35, night);      // lit from within, by day too
 	vec3 look = normalize(CAMERA_POSITION_WORLD - wp);

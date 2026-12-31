@@ -47,3 +47,42 @@ environment/ssao/quality=2
 environment/defaults/default_clear_color=Color(0.55, 0.65, 0.78, 1)
 mesh_lod/lod_change/threshold_pixels=1.5
 occlusion_culling/use_occlusion_culling=true
+
+[shader_globals]
+
+sky_now_top={
+"type": "vec3",
+"value": Vector3(0.022, 0.1329, 0.6038)
+}
+sky_now_hor={
+"type": "vec3",
+"value": Vector3(0.3424, 0.5542, 0.8276)
+}
+sky_now_gh={
+"type": "vec3",
+"value": Vector3(0.3185, 0.3424, 0.3672)
+}
+sky_now_gb={
+"type": "vec3",
+"value": Vector3(0.0331, 0.0331, 0.0397)
+}
+sky_now_cloud={
+"type": "vec3",
+"value": Vector3(0.7874, 0.7388, 0.6739)
+}
+sky_now_shade={
+"type": "vec3",
+"value": Vector3(0.2685, 0.3013, 0.3672)
+}
+sky_now_sun={
+"type": "vec3",
+"value": Vector3(0.6862, 0.6293, 0.3649)
+}
+sky_now_sunlight={
+"type": "vec3",
+"value": Vector3(2.35, 2.2, 1.9)
+}
+sky_now_k={
+"type": "vec4",
+"value": Vector4(0, 0.55, 0, 0)
+}

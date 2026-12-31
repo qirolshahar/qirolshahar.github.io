@@ -158,6 +158,7 @@ void fragment() {
 		base = COLOR.gba * 0.8 * (0.86 + 0.28 * v2);
 	}
 	float sun = lm.r / 0.6;
+	if (turned > 0.0) sun = mix(sun, max(dot(n, to_sun), 0.0) / to_sun.y * sun_in_air(wp, n, CAMERA_POSITION_WORLD), turned);
 	vec2 a = lm.gb;
 	a *= a * 2.0;
 	vec3 cs = vec3(1.0, 1.0, 0.0);

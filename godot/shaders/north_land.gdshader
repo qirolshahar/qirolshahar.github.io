@@ -49,6 +49,6 @@ void fragment() {
 	}
 	float lit = max(dot(normalize(wn), to_sun), 0.0);
 	vec2 under = beneath(br);
-	vec3 col = c * mix(1.0, 0.62, wet) * (sun_c / to_sun.y * lit * under.r + sky_c * 1.15 * under.g);
+	vec3 col = c * mix(1.0, 0.62, wet) * (sun_c / to_sun.y * lit * day_ground(1.0, wp, CAMERA_POSITION_WORLD) * under.r + sky_c * 1.15 * under.g);
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

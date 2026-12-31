@@ -59,7 +59,7 @@ void fragment() {
 		dim = 1.0 - 0.55 * exp(-dot(q, q) * 9.0);
 	}
 	vec3 lit = light_at(wp.xz, wp.xz, wp.y);
-	float sun = lit.r;
+	float sun = day_ground(lit.r, wp, CAMERA_POSITION_WORLD);
 	vec2 a = lit.gb;
 	a *= a * 2.0;
 	const vec3 eye = vec3(0.30, 0.59, 0.11);

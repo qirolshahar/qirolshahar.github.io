@@ -111,7 +111,7 @@ void fragment() {
 	}
 	vec2 a = texture(amb, (uv - amb_area.xy) / amb_area.zw).rg;
 	float lam = max(dot(n, to_sun), 0.0) / to_sun.y;
-	float s = sun_seen(wp, n);
+	float s = sun_seen(wp, n, CAMERA_POSITION_WORLD);
 	vec3 under = car_shade(wp);
 	vec3 col = base * (sun_c * lam * s * under.x + sky_c * (a.r * 0.62 + 0.38) * under.y + lamp_c * a.g * 1.6 + under.z * vec3(1.0, 0.93, 0.80));
 	if (wet > 0.0 && n.y > 0.6) col *= mix(1.0, 0.55, wet * step(0.5, kind));

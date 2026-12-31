@@ -335,6 +335,8 @@ func _ready() -> void:
 		time_mode = 2 if OS.get_environment("TIME") == "night" else 1
 		if OS.get_environment("TIME") == "auto":
 			time_mode = 0
+			if OS.get_environment("HOUR") != "":
+				daynight.hours = float(OS.get_environment("HOUR"))
 	shade = CityShade.new()
 	add_child(shade)
 	shade.setup(self)
@@ -497,6 +499,10 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--ghosttest="):
 				get_meta("bumptest").run(self, a.get_slice("=", 1))
+	elif OS.get_cmdline_user_args().has("--suntest"):
+		_test_mode = true
+		set_meta("suntest", load("res://tools/suntest.gd").new())      # (held here, or it would be gone at its first await)
+		get_meta("suntest").run(self)
 	elif OS.get_cmdline_user_args().has("--bumptest"):
 		_test_mode = true
 		set_meta("bumptest", load("res://tools/bumptest.gd").new())      # (held here, or it would be gone at its first await)
@@ -1124,6 +1130,8 @@ func _apply_quality() -> void:
 	env.sdfgi_enabled = false                        # (the city's light is worked out beforehand and none of it asks for this any more)
 	env.volumetric_fog_enabled = false       # (the air is in the city's own shaders: a second fog greyed the cars and people in it)
 	env.glow_enabled = quality >= 1 and (daynight == null or daynight.night > 0.02)   # glow belongs to the night
+	if daynight and daynight.way:
+		daynight.way.set_level(quality)
 	sun.shadow_enabled = shadows
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = [50.0, 65.0, 110.0, 200.0, 280.0][quality]
@@ -1145,6 +1153,7 @@ func _apply_quality() -> void:
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X, Viewport.MSAA_4X][quality]
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == 0 and not _light() else Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = 0.75 if quality == 0 else 1.0
+	vp.fsr_sharpness = 1.1                    # (its own 0.2 draws dark lines round the leaves)
 	if _light():
 		# v115: the light renderer has no FXAA, so "Past" used to be a picture at 85 % with bare stair-stepped edges.
 		# It now starts as the crash zone does, at the window's own size with smooth edges; _keep_pace() lowers the
@@ -5964,7 +5973,7 @@ func _repair_test() -> void:
 	car.reset_physics_interpolation()
 	for i in 90:
 		await tree.physics_frame
-	print("REPAIRTEST marker=", missions._repairs[0].snappedf(0.1), " car=", car.global_position.snappedf(0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " stars=", police.stars,
+	print("REPAIRTEST marker=", missions._repairs[0].snappedf(0.1), " car=", car.global_position.snapped(Vector3.ONE * 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " stars=", police.stars,
 		" money=", money, " wait=", snappedf(missions._fix_t, 0.1))
 	print("REPAIRTEST damage=", snappedf(dmg, 0.01), " smoke=", smoke, " after=", snappedf(car.damage, 0.01), " paid=", m0 - money,
 		" hud=", hud_car_hp.text)
@@ -7915,6 +7924,40 @@ func _hill_view(w: MountainRoad.Way, s: float, dir: float, up: float, on: float)
 	_view_at(from + Vector3.UP * 0.2, atan2(-t.x, -t.z), -atan2(t.y, Vector2(t.x, t.z).length()))
 
 
+## the last leg of --mountain=test (MTN_ONLY=home: nothing else)
+func _mountain_home(res: Dictionary, goal: MountainRoad.Spot) -> void:
+	var tree := get_tree()
+	var hz := float(Engine.physics_ticks_per_second)
+	var m := hills
+	var f := m.climb.along(1.0)
+	var t := 0.0
+	var worst := 0.0
+	# and home again by the same road
+	m.put(car, m.climb, 320.0, -MountainRoad.LANE, true)
+	goal = MountainRoad.Spot.new(m.climb, Vector3(0, 0, 0))
+	t = 0.0
+	worst = 0.0
+	# (home is a car's length or eight down the street the road starts from)
+	while t < 110.0 and (car.global_position - m.climb.at(0.0)).dot(f) > -36.0:
+		var w := m.place(car.global_position)
+		if w.way == m.climb and w.s < 9.0:
+			var l: Vector3 = car.global_transform.affine_inverse() * (m.climb.at(0.0, -MountainRoad.LANE) - f * 45.0)
+			_mtn_keys(0.3, clampf(atan2(l.x, l.z) * 2.0, -1.0, 1.0), false)
+		else:
+			_mtn_pilot(15.0, goal)
+			if w.way == m.climb and w.s < m.climb.length - 12.0:
+				worst = maxf(worst, absf(w.off))
+		if OS.get_environment("MTN_TRACE") == "1" and int(t * hz) % int(3.0 * hz) == 0:
+			print("MTNTRACE home t=", snappedf(t, 0.1), " s=", snappedf(w.s, 1.0), " off=", snappedf(w.off, 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " at=", car.global_position.snapped(Vector3.ONE * 0.1), " up=", snappedf(car.global_basis.y.y, 0.01))
+		await tree.physics_frame
+		t += 1.0 / hz
+	_mtn_keys(0, 0, true)
+	for i in 60:
+		await tree.physics_frame
+	_mtn_keys(0, 0, false)
+	res.down = [snappedf(t, 0.1), snappedf(worst, 0.1), mountain == null, snappedf(car.global_position.y - City.walk_y(car.global_position.x, car.global_position.z), 0.01), car.drift_k]
+
+
 ## the mountain road: pictures from fixed places (MTN="way,s,off,up:way,s,off,up;…", way 0 the road up, 1 the loop) into
 ## dir, or (dir "test") a drive up from the city, round the loop and back
 func _mountain_test(dir: String) -> void:
@@ -8053,6 +8096,11 @@ func _mountain_drive() -> void:
 		m.put(own, m.climb, float(OS.get_environment("MTN_FROM")), MountainRoad.LANE)
 	for i in 60:
 		await tree.physics_frame
+	if OS.get_environment("MTN_ONLY") == "home":
+		await _mountain_home(res, null)
+		print("MOUNTAINTEST home ", res)
+		tree.quit()
+		return
 	var stars0 := police.stars
 	# out of the city and up: straight on along the street, then by the road
 	var t := 0.0
@@ -8081,7 +8129,7 @@ func _mountain_drive() -> void:
 			if w.way == m.loop and absf(m.loop.gap(w.s, goal.s)) < 8.0:
 				break
 			if OS.get_environment("MTN_TRACE") == "1" and int(t * hz) % int(5.0 * hz) == 0:
-				print("MTNTRACE t=", snappedf(t, 0.1), " s=", snappedf(w.s, 1.0), " way=", "climb" if w.way == m.climb else "loop", " off=", snappedf(w.off, 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " p=", car.global_position.snappedf(0.1), " dmg=", snappedf(own.damage, 0.01))
+				print("MTNTRACE t=", snappedf(t, 0.1), " s=", snappedf(w.s, 1.0), " way=", "climb" if w.way == m.climb else "loop", " off=", snappedf(w.off, 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " p=", car.global_position.snapped(Vector3.ONE * 0.1), " dmg=", snappedf(own.damage, 0.01))
 		await tree.physics_frame
 		t += 1.0 / hz
 	res.up = [snappedf(t, 0.1), snappedf(worst, 0.1), snappedf(edge, 0.1), snappedf(low, 0.01), snappedf(slowest, 0.1), snappedf(own.damage, 0.01), mountain != null, m._post_down.size()]
@@ -8107,7 +8155,7 @@ func _mountain_drive() -> void:
 				low = minf(low, car.global_position.y - w.at().y)
 		fast = maxf(fast, car.speed_kmh())
 		if OS.get_environment("MTN_TRACE") == "1" and int(t * hz) % int(5.0 * hz) == 0:
-			print("MTNLAP t=", snappedf(t, 0.1), " s=", snappedf(w.s, 1.0), " way=", "climb" if w.way == m.climb else "loop", " gone=", int(gone), " off=", snappedf(w.off, 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " p=", car.global_position.snappedf(0.1), " dmg=", snappedf(own.damage, 0.01))
+			print("MTNLAP t=", snappedf(t, 0.1), " s=", snappedf(w.s, 1.0), " way=", "climb" if w.way == m.climb else "loop", " gone=", int(gone), " off=", snappedf(w.off, 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " p=", car.global_position.snapped(Vector3.ONE * 0.1), " dmg=", snappedf(own.damage, 0.01))
 	res.lap = [int(gone), int(t), snappedf(worst, 0.1), snappedf(low, 0.01), int(fast), police.stars, m._post_down.size()]
 	var ok_lap: bool = gone > m.loop.length - 25.0 and worst < 5.5 and low > -0.5 and police.stars == stars0
 	print("MOUNTAINTEST lap ", res.lap, " ok=", ok_lap)
@@ -8219,27 +8267,7 @@ func _mountain_drive() -> void:
 	res.apache = [police.heli_on, snappedf(from, 0.1), snappedf(close, 0.1), snappedf(up, 0.1)]
 	police.reset()
 	police.cool_down = 0.0
-	# and home again by the same road
-	m.put(car, m.climb, 320.0, -MountainRoad.LANE, true)
-	goal = MountainRoad.Spot.new(m.climb, Vector3(0, 0, 0))
-	t = 0.0
-	worst = 0.0
-	while t < 110.0 and car.global_position.z < City.Z0 + 25.0:
-		var w := m.place(car.global_position)
-		if w.way == m.climb and w.s < 9.0:
-			var l: Vector3 = car.global_transform.affine_inverse() * (m.climb.at(0.0, -MountainRoad.LANE) - f * 45.0)
-			_mtn_keys(0.3, clampf(atan2(l.x, l.z) * 2.0, -1.0, 1.0), false)
-		else:
-			_mtn_pilot(15.0, goal)
-			if w.way == m.climb and w.s < m.climb.length - 12.0:
-				worst = maxf(worst, absf(w.off))
-		await tree.physics_frame
-		t += 1.0 / hz
-	_mtn_keys(0, 0, true)
-	for i in 60:
-		await tree.physics_frame
-	_mtn_keys(0, 0, false)
-	res.down = [snappedf(t, 0.1), snappedf(worst, 0.1), mountain == null, snappedf(car.global_position.y - City.walk_y(car.global_position.x, car.global_position.z), 0.01), car.drift_k]
+	await _mountain_home(res, goal)
 	# (asphalt all the way now: no slide is asked for, the handbrake run only shows the tail does not hang out wildly)
 	var ok: bool = ok_up and ok_lap and res.slide[1] < 40.0 and res.fell[1] > -1.5 \
 		and absf(res.fell[2]) < 0.6 and res.radar == 1 and res.police[0] >= 1 and res.police[1] < 30.0 and not res.sky_at_4 \

@@ -29,8 +29,8 @@ void fragment() {
 	vec3 v = normalize(wp - CAMERA_POSITION_WORLD);
 	n = dot(n, v) > 0.0 ? -n : n;
 	float h = max(wp.y - low, 0.0);
-	vec3 lit = light_at(wp.xz - to_sun.xz / to_sun.y * h, wp.xz, wp.y);
-	float sun = lit.r;
+	vec3 lit = light_at(wp.xz - sun_was.xz / sun_was.y * h, wp.xz, wp.y);
+	float sun = day_air(lit.r, wp, vec3(0.0, 0.3, 0.0), CAMERA_POSITION_WORLD);
 	vec2 a = lit.gb;
 	a *= a * 2.0;
 	float open = mix(0.30, 1.0, smoothstep(0.05, 0.75, h));          // little light gets under and between the wheels

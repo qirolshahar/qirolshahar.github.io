@@ -160,6 +160,7 @@ var mats := {}                           ## every material that shows worked-out
 var signals: Signals
 var south := {}                          ## the same for the southern sheet
 var _all: Array[ShaderMaterial] = []
+var _told := {}                         ## what all of them were told last, for those that come later
 var grass: CityGrass                          ## blades on the lawns, on stronger computers
 var _night := 0.0
 var _grounds: Array[ShaderMaterial] = []
@@ -439,6 +440,8 @@ func _mat(shader: String, args := {}) -> ShaderMaterial:
 	m.shader = load("res://shaders/sam_%s.gdshader" % shader)
 	for k in args:
 		m.set_shader_parameter(k, args[k])
+	for k in _told:
+		m.set_shader_parameter(k, _told[k])
 	_all.append(m)
 	return m
 
@@ -1903,12 +1906,16 @@ func _set_cell(c: Dictionary, to: int) -> void:
 ## a material from outside that shall live in the city's light; `under_cars`: it shows the shade and lamps of the nearest cars
 func adopt(m: ShaderMaterial, under_cars := false) -> void:
 	_all.append(m)
+	for k in _told:
+		m.set_shader_parameter(k, _told[k])
 	if under_cars:
 		_grounds.append(m)
 
 
 ## one value for every material of the city
 func tell(what: StringName, v: Variant) -> void:
+	if what != &"near_r":
+		_told[what] = v
 	for m in _all:
 		m.set_shader_parameter(what, v)
 
@@ -1955,6 +1962,13 @@ static func _trunk_sun(x: float, z: float) -> float:
 static func sunlit(x: float, z: float, near := INF) -> float:
 	if z < Z0 and roofed(Vector3(x, near, z)):
 		return 0.0
+	if SunWay.turned > 0.0:
+		var now := SunWay.clear(x, (near if near < INF else hy(x, z)) + 0.9, z)
+		return now if SunWay.turned >= 1.0 else lerpf(_sunlit(x, z), now, SunWay.turned)
+	return _sunlit(x, z)
+
+
+static func _sunlit(x: float, z: float) -> float:
 	if _sun.is_empty() or not inside(x, z, 4.0):
 		return 1.0
 	var sum := 0
