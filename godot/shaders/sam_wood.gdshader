@@ -24,11 +24,14 @@ void vertex() {
 	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * INSTANCE_CUSTOM.z / to_sun.y;
 	sk = 0.16 + 0.84 * COLOR.r;
 	up = VERTEX.y;
-	lit = INSTANCE_CUSTOM.w * clamp(1.15 - COLOR.a * 2.6, 0.0, 1.0);
+	float wide = step(1.5, INSTANCE_CUSTOM.w);         // out on Shirin's lawns: no map of light lies there, and light comes in from all round
+	lit = (INSTANCE_CUSTOM.w - 2.0 * wide) * clamp(1.15 - COLOR.a * 2.6, 0.0, 1.0);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	// low down the neighbours' crowns and the houses shade it too: what the ground gets just beside the trunk's own shade
 	float h = max(wp.y - MODEL_MATRIX[3].y, 0.0);
-	float low = 1.0 - smoothstep(5.0, 11.0, h);
+	float low = (1.0 - smoothstep(5.0, 11.0, h)) * (1.0 - wide);
+	sun = max(sun, wide * 0.22);
+	sk = mix(sk, 0.55 + 0.55 * COLOR.r, wide);
 	vec2 m = wp.xz - to_sun.xz / to_sun.y * h - area.xy;
 	vec2 side = vec2(-0.4695, 0.8829) * 1.5;
 	float s2 = 0.5 * (textureLod(sun_map, (m + side) / area.zw, 1.0).r + textureLod(sun_map, (m - side) / area.zw, 1.0).r);

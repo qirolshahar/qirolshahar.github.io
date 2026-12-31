@@ -10,14 +10,14 @@ uniform sampler2D sun_north : filter_linear_mipmap, repeat_disable;
 uniform sampler2D amb_north : filter_linear_mipmap, repeat_disable;
 uniform sampler2D patches : filter_nearest, repeat_disable;      // for each 240 m: the corner its patch is laid from, and the sheet's size in metres
 uniform vec4 area_north = vec4(-3360.0, -3860.0, 15.0, 12.0);    // the first piece's corner, how many there are
-uniform vec4 deck_line[2];                                       // the bridges with a street below: from .. to
-uniform vec4 deck_size[2];                                       // half its width, the height under which one is below it
+uniform vec4 deck_line[3];                                       // the bridges with a street below: from .. to
+uniform vec4 deck_size[3];                                       // half its width, the height under which one is below it
 vec3 light_at(vec2 s, vec2 p, float y) {                          // the sun at s, the sky and the lamps at p
 	vec2 dx = dFdx(p), dy = dFdy(p);
 	if (p.y > area_south.y)
 		return vec3(textureGrad(sun_south, (s - area_south.xy) / area_south.zw, dx / area_south.zw, dy / area_south.zw).r, textureGrad(amb_south, (p - area_south.xy) / area_south.zw, dx / area_south.zw, dy / area_south.zw).rg);
 	if (p.y < area.y) {
-		for (int i = 0; i < 2; i++) {
+		for (int i = 0; i < 3; i++) {
 			vec2 way = deck_line[i].zw - deck_line[i].xy;
 			float l = length(way);
 			way /= max(l, 0.01);

@@ -133,7 +133,7 @@ func _free(p: Vector2, r: float) -> bool:
 		var l: Vector3 = (city.gates[k] as Transform3D).affine_inverse() * Vector3(p.x, 0, p.y)
 		if absf(l.x) < 58.0 + r and l.z < 34.0 + r and l.z > -90.0 - r:
 			return false
-	if p.y < City.Z0 and city._by_hill_road(p.x, p.y) < 70.0 + r:
+	if p.y < City.Z0 and city._by_hill_road(p.x, p.y) < 28.0 + r:     # (they line the road out as they do in the real place)
 		return false
 	return City.slope_at(p.x, p.y).length() < 0.27
 

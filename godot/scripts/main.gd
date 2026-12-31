@@ -1043,9 +1043,9 @@ func _environment() -> void:
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/sky.gdshader")
 	# a clear, sunny sky: deep blue overhead, paling towards a bright horizon, with fair-weather clouds
-	sm.set_shader_parameter("sky_top_color", Color(0.235, 0.385, 0.620))
+	sm.set_shader_parameter("sky_top_color", Color(0.215, 0.475, 0.850))
 	sm.set_shader_parameter("clouds", load("res://models/samarkand/clouds.webp"))
-	sm.set_shader_parameter("sky_horizon_color", Color(0.845, 0.875, 0.905))
+	sm.set_shader_parameter("sky_horizon_color", Color(0.800, 0.905, 0.985))
 	sm.set_shader_parameter("ground_horizon_color", Color(0.62, 0.66, 0.7))
 	sm.set_shader_parameter("ground_bottom_color", Color(0.2, 0.2, 0.22))
 	sm.set_shader_parameter("sky_curve", 0.30)
@@ -1103,11 +1103,8 @@ func _apply_quality() -> void:
 	env.ssao_enabled = quality >= 1 and full_render
 	env.ssil_enabled = quality >= 3 and full_render
 	env.ssr_enabled = quality >= 2 and full_render
-	env.sdfgi_enabled = quality >= 3 and full_render
-	env.sdfgi_use_occlusion = true
-	env.volumetric_fog_enabled = quality >= 3 and full_render
-	env.volumetric_fog_density = 0.004
-	env.volumetric_fog_length = 180.0
+	env.sdfgi_enabled = false                        # (the city's light is worked out beforehand and none of it asks for this any more)
+	env.volumetric_fog_enabled = false       # (the air is in the city's own shaders: a second fog greyed the cars and people in it)
 	env.glow_enabled = quality >= 1 and (daynight == null or daynight.night > 0.02)   # glow belongs to the night
 	sun.shadow_enabled = shadows
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -1115,7 +1112,6 @@ func _apply_quality() -> void:
 	sun.directional_shadow_blend_splits = quality >= 4
 	fog_base = [0.00046, 0.00042, 0.00038, 0.00035, 0.00033][quality]
 	env.fog_density = fog_base * (weather.fog_k() if weather else 1.0)
-	env.sdfgi_cascades = 6 if quality >= 4 else 4
 	env.ssr_max_steps = 96 if quality >= 4 else 48
 	# screen-space effects: cheap half-size versions below Ultra, the full ones on Ultra 4K
 	if full_render:
@@ -1919,7 +1915,7 @@ func _sync_focus() -> void:
 	_sharpen.material=_focus_mat
 
 
-## the two ways out of the city (City._build_rim): Firdavsiy street leads west to the test ground, Daxbet street north, up
+## the two ways out of the city (City._build_rim): Firdavsiy street leads west to the test ground, Motrid street north, up
 ## through the foothills to the mountain road
 func _install_crash_gate() -> void:
 	crash_gate = Gate.new()
@@ -3436,6 +3432,15 @@ func _hilltest() -> void:
 				c.drive(1.0 / Engine.physics_ticks_per_second, -1.0, clampf(-turn_ * 1.6, -1.0, 1.0), false)
 			else:
 				c.drive(1.0 / Engine.physics_ticks_per_second, 1.0 if c.linear_velocity.length() < lerpf(15.0, 4.0, clampf(bend * 1.5, 0.0, 1.0)) else -0.3, clampf(turn_ * 1.6, -1.0, 1.0), false)
+			if OS.has_environment("HILL_TRACE") and i % 15 == 0:
+				print("HILLTRACE ", g.snappedf(0.01), " ground=", snappedf(City.hy(g.x, g.z), 0.01), " up=", snappedf(c.global_transform.basis.y.y, 0.01), " v=", c.linear_velocity.snappedf(0.1), " to=", (line[n] as Vector3).snappedf(0.1), " ", c.get_colliding_bodies().size())
+			if OS.has_environment("HILL_TRACE") and c.global_transform.basis.y.y < 0.988 and i % 3 == 0:      # (what is it that lifts the car?)
+				var bx := PhysicsShapeQueryParameters3D.new()
+				bx.shape = BoxShape3D.new()
+				(bx.shape as BoxShape3D).size = Vector3(2.4, 2.2, 5.6)
+				bx.transform = Transform3D(c.global_basis, g + Vector3(0, 0.4, 0))
+				bx.exclude = [c.get_rid()]
+				print("HILLNEAR ", g.snappedf(0.1), " ", c.get_world_3d().direct_space_state.intersect_shape(bx).map(func(h): return "%s<%s %s" % [h.collider.name, h.collider.get_parent().name, h.collider.global_position.snappedf(0.1)]))
 			if c.global_transform.basis.y.y < 0.8 and min_up >= 0.8:
 				print("HILLTEST tipping at ", g.snappedf(0.1), " kmh=", int(c.linear_velocity.length() * 3.6), " touching ", c.get_colliding_bodies().map(func(b): return "%s %s" % [b.name, (b as Node3D).global_position.snappedf(0.1)]))
 			min_up = minf(min_up, c.global_transform.basis.y.y)
@@ -3560,6 +3565,12 @@ func _underpass_rays() -> void:
 # screenshots for checking the look (godot -- --shots=<dir>)
 func _shots(dir: String) -> void:
 	var tree := get_tree()
+	if OS.get_environment("QUAL") != "":
+		quality = clampi(int(OS.get_environment("QUAL")), 0, 4)
+		city.grass.at_once = true
+		_apply_quality()
+		if OS.get_environment("LAND") != "":        # (the land of another level: its grass and how far one sees)
+			city.set_landscape_quality(int(OS.get_environment("LAND")))
 	for i in 20:
 		await tree.process_frame
 	var views := [["street", func(): cam_yaw = 2.6; cam_pitch = -0.1], ["tops", func(): pass], ["spot", func(): pass],
@@ -4168,6 +4179,7 @@ func _shots(dir: String) -> void:
 			print("GUN ", v[0], " gun_at=", g.global_position, " scale=", g.global_transform.basis.get_scale(), " vis=", g.is_visible_in_tree(),
 				" hand_at=", hero.skel.global_transform * hb.origin, " hero=", hero.global_position, " skel_scale=", hero.skel.global_transform.basis.get_scale(),
 				" barrel=", g.global_transform.basis.z.normalized(), " aim=", -cam.global_transform.basis.z)
+		print("SHOTINFO q=", quality, " grass=", city.grass._live.size(), "/", city.grass._index.size(), " wait=", city.grass._wait.size(), " scale=", get_viewport().scaling_3d_scale, " msaa=", get_viewport().msaa_3d, " warming=", _warming)
 		print("SHOT ", v[0], " tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 			" draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			" objs=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
@@ -6308,12 +6320,14 @@ func _governor(dt: float) -> void:
 	_fps_n = 0
 	if _light() and not (avg < 26.0 and shadows and not _shadows_user) and (_keep_pace(avg) or _pace_back(avg)):
 		return
-	if avg >= 26.0 and not (OS.get_cmdline_user_args().has("--govtest") and _note_t <= 0.0 and quality > 0):
+	# a computer with a graphics card starts on "Ultra" (v146): it keeps that only while it runs it smoothly
+	var least := 48.0 if quality >= 3 and not _light() else 26.0
+	if avg >= least and not (OS.get_cmdline_user_args().has("--govtest") and _note_t <= 0.0 and quality > 0):
 		return
 	# The user selected automatic adaptation, and is told every adjustment.
 	# preferred_quality stays on disk, so a busy session cannot permanently
 	# turn an Ultra preset into Past for the next launch.
-	if shadows and not _shadows_user:
+	if shadows and not _shadows_user and avg < 26.0:
 		shadows = false
 		_note = "Kompyuter sekin: soyalar o'chirildi (Esc menyusida qaytarish mumkin)"
 	elif quality > 0:
@@ -6578,6 +6592,14 @@ func _pick_renderer() -> bool:
 				cf.set_value("gfx2", "shadows", false)
 		# A locked preset keeps its compatibility-mode detail; renderer
 		# fallback is required by hardware, not an invisible quality choice.
+		cf.save("user://settings.cfg")
+	if pick[0] == "forward_plus" and int(cf.get_value("gfx2", "strong", 0)) < 1:
+		# v146: a real graphics card gets the full picture by itself (blades of grass, houses in relief far down the
+		# street); once only, and never against a choice the player has made
+		cf.load("user://settings.cfg")
+		if first or bool(cf.get_value("gfx2", "automatic", true)):
+			cf.set_value("gfx2", "quality", 3)
+		cf.set_value("gfx2", "strong", 1)
 		cf.save("user://settings.cfg")
 	want = pick[0]
 	want_drv = pick[1]
@@ -7858,7 +7880,7 @@ func _tracker_test() -> void:
 ## tests: a place on one of the two mountain roads, seen along the road (dir 1 on, -1 back), from `up` metres above it
 func _hill_view(w: MountainRoad.Way, s: float, dir: float, up: float, on: float) -> void:
 	var from := w.at(maxf(s, 0.0), MountainRoad.LANE * signf(dir))
-	if s < 0.0:                                 # from the city's side: |dir| metres down Daxbet street
+	if s < 0.0:                                 # from the city's side: |dir| metres down Motrid street
 		from = w.at(0.0) - w.along(1.0) * absf(dir)
 		from.y = City.walk_y(from.x, from.z)
 	var to := w.at(maxf(s, 0.0) + on * signf(dir)) if s >= 0.0 else w.at(60.0)
@@ -7974,8 +7996,8 @@ func _mtn_alone() -> void:
 	police.units.clear()
 
 
-## --mountain=test: in the player's own car from Daxbet street to Shirin's ring of streets without a stop or a loading
-## screen (Motrid ko'chasi, the ring road, the cloverleaf, the bridge), a lap, a slide, out over the field, the speed
+## --mountain=test: in the player's own car from Motrid street to Shirin's ring of streets without a stop or a loading
+## screen (the ring road, the cloverleaf, the bridge), a lap, a slide, out over the field, the speed
 ## camera, the police, the Apache only at five stars, and back into the city
 func _mountain_drive() -> void:
 	var tree := get_tree()

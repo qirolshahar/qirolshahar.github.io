@@ -39,7 +39,7 @@ void fragment() {
 		float l = dot(g, vec3(0.3, 0.6, 0.1));
 		float dry = smoothstep(0.50, 0.78, texture(noise, uv * 0.019 + 0.37).r + 0.35 * fine);
 		float clover = smoothstep(0.56, 0.66, texture(noise, uv * 0.083 + 0.71).g);
-		base = mix(vec3(l), g, 0.78) * vec3(0.44, 0.60, 0.40) * (1.0 + 0.95 * big + 0.55 * mid + 0.35 * fine);
+		base = mix(vec3(l), g, 0.78) * vec3(0.63, 0.82, 0.52) * (1.0 + 0.95 * big + 0.55 * mid + 0.35 * fine);
 		base = mix(base, l * vec3(0.86, 0.80, 0.42), dry * 0.55);
 		base = mix(base, base * vec3(0.70, 0.86, 0.66), clover * 0.7);
 		float bare = smoothstep(0.70, 0.80, texture(noise, uv * 0.031 + 0.13).b + 0.12 * fine);
@@ -73,7 +73,7 @@ void fragment() {
 		base *= 1.0 - 0.18 * smoothstep(0.50, 0.72, texture(noise, uv * 0.034 + 0.6).g) - 0.16 * smoothstep(0.66, 0.76, texture(noise, uv * 0.19).r);
 	} else if (kind == 3.0) {
 		vec3 g = mix(pic(uv, 5.0, 3.6), pic(uv.yx, 0.0, 5.3), 0.4);
-		base = vec3(dot(g, vec3(0.33))) * vec3(0.74, 0.74, 0.76) * (1.0 + 0.45 * big + 0.40 * mid);
+		base = vec3(dot(g, vec3(0.33))) * vec3(0.690, 0.735, 0.820) * (1.0 + 0.45 * big + 0.40 * mid);
 		// wheels have polished two tracks in every lane, oil has dripped between them; here and there a patch of newer asphalt
 		bool wide = (uv.y > 384.0 && uv.y < 422.0) || (uv.y > 664.0 && uv.y < 744.0) || (uv.y > 1050.0 && uv.y < 1071.0) || uv.y > 1206.0;
 		vec2 a = wide ? uv : uv.yx;

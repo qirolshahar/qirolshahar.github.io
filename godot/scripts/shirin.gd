@@ -74,6 +74,7 @@ func build(r: SamData, city: City, phone: bool) -> void:
 		for o: ShaderMaterial in [wall, lake]:
 			city.adopt(o)
 		city.adopt(ground, true)
+		city.grass.shirin = ground
 		_plant(city)
 		City.shirin = PackedFloat32Array([m.iu[0], m.iu[1], m.iu[2] - m.iu[0] * global_position.x - m.iu[1] * global_position.z,
 			m.iv[0], m.iv[1], m.iv[2] - m.iv[0] * global_position.x - m.iv[1] * global_position.z, global_position.y + 2.46])

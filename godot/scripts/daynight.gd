@@ -112,7 +112,7 @@ func step(dt: float) -> void:
 		sum = maxf(sum, smoothstep(9.0, 22.0, lens.global_position.y - City.hy(lens.global_position.x, lens.global_position.z)))      # high up: the open city
 		open += (smoothstep(0.10, 0.55, sum) - open) * (1.0 - exp(-dt * 1.1))
 	indoors = BakedRoom.within(lens.global_position) if lens else 0.0
-	main.env.adjustment_saturation = lerpf(lerpf(0.87, 0.90, night), 1.0, indoors)
+	main.env.adjustment_saturation = lerpf(lerpf(0.98, 0.90, night), 1.0, indoors)
 	main.env.adjustment_contrast = lerpf(lerpf(1.08, 1.0, night), 1.0, indoors)
 	# the cars' glows ride with the cars every frame (the real lights above move only four times a second)
 	glow.step()
@@ -137,13 +137,13 @@ func _city_light(gold: float, wx: Node) -> void:
 	var fog: float = wx.fog if wx else 0.0
 	var storm: float = wx.storm_q if wx else 0.0
 	var sc: Color = main.sun.light_color.srgb_to_linear() * (_sun_e * City.TO_SUN.y)
-	var sky := Color(0.315, 0.355, 0.445).lerp(Color(0.30, 0.27, 0.31), gold)
+	var sky := Color(0.315, 0.375, 0.485).lerp(Color(0.30, 0.27, 0.31), gold)
 	sky = sky.lerp(Color(0.40, 0.43, 0.47), clampf(cloud + fog * 0.7, 0.0, 1.0)) * lerpf(1.0, 0.62, storm)
 	sky = sky.lerp(Color(0.021, 0.027, 0.043), night)
-	var air := Color(0.520, 0.565, 0.625).lerp(Color(0.60, 0.39, 0.26), gold)
+	var air := Color(0.500, 0.605, 0.735).lerp(Color(0.60, 0.39, 0.26), gold)
 	air = air.lerp(Color(0.38, 0.41, 0.45), clampf(cloud * 0.9 + fog, 0.0, 1.0)) * lerpf(1.0, 0.7, storm)
 	air = air.lerp(Color(0.012, 0.018, 0.032), night)
-	var glow_ := Color(0.32, 0.23, 0.13).lerp(Color(0.62, 0.30, 0.12), gold) * ((1.0 - cloud) * (1.0 - fog) * (1.0 - night))
+	var glow_ := Color(0.27, 0.22, 0.15).lerp(Color(0.62, 0.30, 0.12), gold) * ((1.0 - cloud) * (1.0 - fog) * (1.0 - night))
 	if wx and wx.flash() > 0.0:
 		sky = sky + Color(0.5, 0.55, 0.7) * lerpf(0.3, 1.0, night)
 	# up on the mountain the air is clearer: one looks far over the plain
@@ -181,7 +181,7 @@ func apply(force: bool) -> void:
 	if e > -3.0:
 		# the sun stands where the city's light was worked out for it; only its strength and colour change
 		sun.light_energy = 2.35 * smoothstep(-3.0, 10.0, e)
-		sun.light_color = Color(1.0, 0.94, 0.85).lerp(Color(1.0, 0.62, 0.34), gold)
+		sun.light_color = Color(1.0, 0.965, 0.905).lerp(Color(1.0, 0.62, 0.34), gold)
 	else:
 		# the moon: a cool, faint light from the same side
 		sun.light_energy = 0.22 * (1.0 - smoothstep(-10.0, -3.0, e))

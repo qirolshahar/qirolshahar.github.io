@@ -103,3 +103,18 @@ Order for all three sheets: `bakeall.sh` (light, about 3 hours), `thingshade.py`
 
 Paths inside the scripts are those of the machine they were written on. Textures come from Poly Haven, the scans from
 Sketchfab (see `assets/ASSET-CREDITS.md`).
+
+## v146: the strip up to the railway
+
+The strip now reaches z -4340: Daxbet street, the bridge over the canal, Motrid street with its bridge over the railway and the lanes on the ground
+beside it. `north/build.sh` builds it (`over.py` the raised bridge, `rail.py` the railway below it, `under.py`, `sitew.py` the canal, `mergew.py` the
+junction with the town's Daxbet street), `north/light.sh` works out its light, `north/finish.sh` turns light and shapes into the game's files.
+`../../../tools/shirin/cut_spur.py` and `meet_strip.py` shorten the road to Shirin to where the strip now ends.
+
+`north/grass.py` writes `models/samarkand3/grass.dat`: every square metre of lawn (and of yards near the streets) with its height, slope and shape, for the
+blades of grass that `scripts/city_grass.gd` lets grow round the eye on the higher graphics levels; `../../shirin_lawn.gd` hands it Shirin's lawns.
+`north/lattice.py` draws the lattice of the bridge's fences.
+
+Two things to do again whenever the streets get new numbers (`north/gamew.sh` runs them): `north/bridgenet.py` keeps the bridge clear of the streets on the
+ground below it, and `lanefix.py` moves lanes off the kerb in the middle. The latter reads what the game itself measured: empty `LANE.log`, run
+`HILL="57,-2500,12,-2724" godot --headless --path . -- --hilltest`, and put its `LANEROOM` lines there (`HILL_TRACE=1` prints the car's way step by step).

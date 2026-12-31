@@ -13,7 +13,12 @@ R = json.load(open(rj)); q = R['north']; l = R['land']
 ring = np.array(N['ring']).reshape(-1, 2); poly = shapely.Polygon(ring, [np.array(h).reshape(-1, 2) for h in N.get('pockets', [])]); line = poly.boundary
 ls = list(line.geoms) if line.geom_type.startswith('Multi') else [line]
 rp = np.concatenate([[k.interpolate(s).coords[0] for s in np.arange(0, k.length, 6.0)] for k in ls]); rh = samp(SH, N['x0'], N['z0'], N['step'], rp[:, 0], rp[:, 1])
-tree = cKDTree(rp); road = np.concatenate([np.array(R[k]['line']).reshape(-1, 3)[:, [0, 2]] for k in ('spur', 'loop')]) + [R['at'][0], R['at'][2]]; rt = cKDTree(road)
+fr = R.get('fresh', 0)      # (the road's first piece lies at a new height, cut_spur.py: the land goes along with it)
+road = np.concatenate([np.array(R[k]['line']).reshape(-1, 3)[fr if k == 'spur' else 0:, [0, 2]] for k in ('spur', 'loop')]) + [R['at'][0], R['at'][2]]; rt = cKDTree(road)
+if fr:
+    q_ = np.array(R['spur']['line']).reshape(-1, 3)[6:fr:6] + R['at']; t_ = np.gradient(q_[:, [0, 2]], axis=0); t_ /= np.hypot(*t_.T)[:, None]
+    for o in (-14, 0, 14): rp = np.concatenate([rp, q_[:, [0, 2]] + np.c_[-t_[:, 1], t_[:, 0]] * o]); rh = np.r_[rh, q_[:, 1] - .12]
+tree = cKDTree(rp)
 def bend(X, Z, old, low):
     p = np.c_[X.ravel(), Z.ravel()]; d, i = tree.query(p, k=24); w = 1 / (d + 3) ** 2; E = (rh[i] * w).sum(1) / w.sum(1); d = d[:, 0]; E = np.where(d < 8, rh[i[:, 0]], E)
     ins = shapely.contains_xy(poly, p[:, 0], p[:, 1]); dl = rt.query(p)[0]

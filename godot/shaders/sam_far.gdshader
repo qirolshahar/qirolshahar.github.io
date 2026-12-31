@@ -53,12 +53,12 @@ void fragment() {
 		if (t.b > 0.5 ? h >= come : come < 0.5) discard;
 	}
 	if (t.a < 0.38) discard;
-	vec3 green = mix(vec3(dot(leaf, vec3(0.30, 0.59, 0.11))) * vec3(0.98, 1.02, 0.80), leaf, 0.74) * 0.92;
+	vec3 green = mix(vec3(dot(leaf, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.05, 0.78), leaf, 0.78) * 0.92;
 	vec3 base = mix(mix(vec3(0.58, 0.57, 0.53), vec3(0.24, 0.215, 0.17), smoothstep(1.2, 1.7, up)), green, t.b);
 	// under the crowns the trunks stand in the shade of the whole row
 	float low = 1.0 - smoothstep(5.0, 10.0, up);
 	t.r *= mix(1.0, foot, low);
 	t.g *= mix(1.0, 0.35 + 0.65 * foot, low);
-	vec3 col = base * (sun_c * (t.r * light.x * 1.6) + sky_c * (t.g * 1.08 + 0.20) + sun_c * 0.025 + lamp_c * (light.z * 0.4 * smoothstep(0.3, 1.0, hy)));
+	vec3 col = base * (sun_c * (t.r * light.x * 1.6) + sky_c * (t.g * 1.15 + 0.31) + sun_c * 0.036 + lamp_c * (light.z * 0.4 * smoothstep(0.3, 1.0, hy)));
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

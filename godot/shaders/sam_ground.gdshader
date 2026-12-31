@@ -38,6 +38,10 @@ void fragment() {
 	} else if (l == 7) {
 		base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.08, 0.58), 0.38) * vec3(0.66, 0.78, 0.68);
 	}
+	// asphalt as the photographs have it: a cool, even grey, whatever the picture of its stones was like
+	// (the old asphalt's cracks are there to be seen underfoot, not to rule the street)
+	if (l == 1 && !roof) base = mix(base, dec(textureLod(tex, vec3(UV / size[l], float(l)), 7.0).rgb), 0.55);
+	if (l < 4 && !roof) base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 0.99, 1.13), 0.85) * 0.84;
 	if (roof) {
 		base = rusted(base, v);
 	}
@@ -46,7 +50,8 @@ void fragment() {
 	vec2 m = (wp.xz - area.xy) / area.zw;
 	bool flat_ = nw.y > (roof ? 0.12 : 0.6);
 	float sun = texture(sun_map, m, flat_ || roof ? 0.0 : 2.2).r;          // (an upright kerb stands over one line of the map: finer spots of sun would run down it as bars)
-	vec2 a = texture(amb_map, m).rg;
+	vec2 a = texture(amb_map, l == 10 && !flat_ && !roof ? m + nw.xz * 0.7 / area.zw : m).rg;      // (a kerb's face has the light of the road before it, not of the line it stands on)
+	if (l == 10 && !roof) a = max(a, textureLod(amb_map, m, 1.7).rg * 0.94);      // (its own thin line in the map is darker than the stone is)
 	a *= a * 2.0;
 	a.r = 0.20 + 0.80 * a.r;                          // what sunlit ground around throws under the crowns
 	vec3 look = CAMERA_POSITION_WORLD - wp;

@@ -23,7 +23,7 @@ void vertex() {
 	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * INSTANCE_CUSTOM.z;
 	float wide = step(1.5, INSTANCE_CUSTOM.w);         // out on Shirin's lawns the light comes in from all round
 	sun = max(sun, wide * (0.10 + 0.22 * COLOR.r));
-	sk = mix(0.11, 0.42, wide) + mix(0.89, 0.72, wide) * COLOR.r;                        // (some light always gets in from the sunny ground)
+	sk = mix(0.11, 0.58, wide) + mix(0.89, 0.86, wide) * COLOR.r;                        // (some light always gets in from the sunny ground)
 	pic = floor(COLOR.g * 4.0 + 0.5) + float(kind * 4);
 	float r = COLOR.b;
 	float q = fract(INSTANCE_CUSTOM.y * 7.13 + r * 0.35);
@@ -53,11 +53,11 @@ void fragment() {
 	float h = fract(sin(dot(cell, vec2(12.9898, 78.233)) + pic * 7.1) * 43758.5453);
 	if (t.a < 0.44 + (h - 0.42) * 0.62 * smoothstep(0.8, 2.2, lod) * (1.0 - smoothstep(3.4, 4.8, lod))) discard;
 	vec3 base = dec(t.rgb) * tone * (1.12 + 0.28 * h);
-	base = mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.98, 1.02, 0.80), base, 0.74);        // olive, not lemon
+	base = mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.05, 0.78), base, 0.78);        // olive, not lemon
 	vec3 look = normalize(wp - CAMERA_POSITION_WORLD);
 	float through = max(dot(look, to_sun), 0.0);
 	through *= through;
-	vec3 col = base * (sun_c * sun * (0.66 + 0.40 * through) + (sky_c * (sk * 1.16 + 0.24) + sun_c * 0.030) + lamp_c * lit * 0.5);
+	vec3 col = base * (sun_c * sun * (0.66 + 0.40 * through) + (sky_c * (sk * 1.24 + 0.36) + sun_c * 0.042) + lamp_c * lit * 0.5);
 	col += base * vec3(0.80, 1.00, 0.44) * sun_c * (sun * (0.10 + 0.42 * through));      // what shines through the leaves
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

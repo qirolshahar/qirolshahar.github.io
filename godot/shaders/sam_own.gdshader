@@ -53,7 +53,16 @@ void fragment() {
 		vec4 t = texture(tex, vec3(UV / size[l], float(l)));
 		base = dec(t.rgb) * COLOR.gba * (l < 2 ? 0.93 + 0.14 * v : 0.82 + 0.36 * v);
 		micro = mix(1.0, t.a * 2.0, clamp(1.3 - d / 60.0, 0.0, 1.0));
+		if (l < 4) base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 0.99, 1.13), 0.85) * 0.84;      // (as in sam_ground: the bridge's asphalt is the street's)
 		if (l == 13) gl = 0.10;
+		if (l == 7) base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.08, 0.58), 0.38) * vec3(0.66, 0.78, 0.68);
+		if (l == 17) {
+			// the canal: quick, clouded water, it carries the sky
+			vec2 r = texture(noise, wp.xz * 0.23 + TIME * vec2(0.055, 0.018)).rg - texture(noise, wp.zx * 0.31 + TIME * vec2(0.012, 0.043)).rg;
+			n = normalize(vec3(r.x * 0.30, 1.0, r.y * 0.30));
+			base = mix(vec3(0.034, 0.062, 0.050), vec3(0.075, 0.095, 0.070), v2);
+			gl = 0.62;
+		}
 	} else if (l == 100) {
 		// polished slabs, a dark plinth, a band of blue and turquoise tiles at the height of the eye
 		vec3 s = slabs(UV + vec2(0.0, 0.06), vec2(1.2, 0.72), 0.004, 0.0);
@@ -86,6 +95,23 @@ void fragment() {
 	} else if (l == 102) {
 		base = vec3(0.6);
 		shine = vec3(1.0, 0.95, 0.84) * mix(0.35, 2.6, lit);
+	} else if (l == 111) {
+		// zinc on steel: dull, clouded, a little rust where the bolts are
+		base = vec3(0.60) * COLOR.gba * (0.78 + 0.30 * v + 0.18 * v2);
+		base = mix(base, vec3(0.17, 0.085, 0.045), smoothstep(0.62, 0.80, texture(noise, vec2(UV.x * 0.31, UV.y * 0.9)).r) * 0.45);
+		gl = 0.16;
+	} else if (l == 112) {
+		// broken stone, sleepers of concrete lying in it (UV: metres along, metres from the middle)
+		float st = texture(noise, wp.xz * 1.7).r * 0.6 + texture(noise, wp.zx * 4.3).r * 0.4;
+		float near = clamp(1.2 - d / 70.0, 0.0, 1.0);
+		base = mix(vec3(0.17, 0.155, 0.14), vec3(0.17, 0.155, 0.14) * (0.35 + 1.3 * st), near) * (0.80 + 0.40 * v);
+		float o = abs(abs(UV.y) - 2.05);
+		vec2 w = fwidth(UV) + 0.001;
+		float bed = (1.0 - smoothstep(1.32 - w.y, 1.32 + w.y, o)) * step(0.5, up);
+		float f = abs(fract(UV.x / 0.6) - 0.5) * 0.6;
+		float tie = mix(1.0 - smoothstep(0.125 - w.x * 0.7, 0.125 + w.x * 0.7, f), 0.42, smoothstep(0.15, 0.6, w.x));
+		base = mix(base, vec3(0.34, 0.325, 0.295) * (0.75 + 0.5 * v2), tie * bed * 0.85);
+		base *= mix(1.0, 0.62 + 0.38 * smoothstep(0.0, 0.5, abs(o - 0.76)), bed);      // rust and oil along the rails
 	} else if (l == 104) {
 		vec3 s = slabs(UV, vec2(0.62, 0.30), 0.004, 0.5);
 		base = vec3(0.66, 0.65, 0.62) * COLOR.gba * (0.86 + 0.26 * s.y) * (0.88 + 0.24 * v2) * mix(1.0, mix(0.62, 1.0, s.x), s.z);
@@ -129,7 +155,7 @@ void fragment() {
 	} else if (l == 110) {
 		base = vec3(0.70) * COLOR.gba;
 	} else {
-		base = COLOR.gba * 0.8;
+		base = COLOR.gba * 0.8 * (0.86 + 0.28 * v2);
 	}
 	float sun = lm.r / 0.6;
 	vec2 a = lm.gb;
@@ -139,7 +165,8 @@ void fragment() {
 	sun *= cs.x;
 	a *= cs.y;
 	if (wet > 0.0 && up > 0.6) base *= mix(1.0, 0.60, wet * smoothstep(0.02, 0.2, a.r));
-	vec3 own = vec3(1.0, 0.90, 0.74) * (a.g * 0.50 * lit);
+	// (lamps under a roof burn day and night; those in the open are the street's own)
+	vec3 own = burns > 0.5 ? vec3(1.0, 0.90, 0.74) * (a.g * 0.50) : lamp_c * a.g;
 	vec3 col = base * (sun_c * (sun * micro) + sky_c * a.r + own + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps)) + shine;
 	float fr = gl * (0.10 + 0.90 * pow(1.0 - max(dot(look, n), 0.0), 4.0)) * (l == 106 ? 1.5 : 1.0);
 	if (wet > 0.0 && up > 0.6) fr = max(fr, wet * 0.25 * smoothstep(0.02, 0.2, a.r) * pow(1.0 - max(dot(look, n), 0.0), 3.0));

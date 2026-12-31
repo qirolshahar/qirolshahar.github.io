@@ -9,7 +9,7 @@ const SOUTH := "res://models/samarkand2/"      ## the quarter south of SEAM: its
 const NORTH := "res://models/samarkand3/"      ## the way to the railway station: a strip along Boʻstonsaroy and Rudakiy streets
 const PATCH := 240.0                           ## its picture of light is laid out in pieces of this size
 const NORTH_X := -3360.0
-const NORTH_Z := -3860.0
+const NORTH_Z := -4340.0
 const SIDEWALK_H := 0.12
 const ROAD_Y := 0.0
 const X0 := -1200.0
@@ -66,7 +66,8 @@ static var ring := PackedVector2Array()  ## the strip's edge
 static var pockets: Array = []           ## and the edges of the quarters its streets go round
 
 
-## A street that dips under a crossroads: its floor, metre by metre along its middle line, and which part of it is roofed
+## A street that dips under a crossroads (or, `up`, one that is led over a railway on a bridge; or a canal in its bed):
+## its floor, metre by metre along its middle line, and which part of it has another level above or below it
 class Under:
 	var pts := PackedVector2Array()
 	var cum := PackedFloat32Array()
@@ -76,6 +77,9 @@ class Under:
 	var open := Vector2.ZERO             ## from .. to: below the street's level at all
 	var box := Rect2()
 	const ROOM := 3.9                    ## who is less than this above the lower street's floor is on it, not on the bridge
+	var water := false                   ## the canal
+	var up := false                      ## a bridge: the ordinary ground lies below its deck
+	const UNDER_DECK := 2.2              ## who is more than this below the bridge's street is under it
 	var _way := Vector2.ZERO
 
 	func _init(d: Dictionary) -> void:
@@ -87,6 +91,8 @@ class Under:
 		half = PackedFloat32Array(d.hw)
 		deck = Vector2(d.deck[0], d.deck[1])
 		open = Vector2(d.open[0], d.open[1])
+		up = int(d.get("up", 0)) == 1
+		water = int(d.get("up", 0)) == 2
 		_way = (pts[-1] - pts[0]) / pts[0].distance_squared_to(pts[-1])
 		box = Rect2(pts[0], Vector2.ZERO)
 		for i in pts.size():
@@ -118,7 +124,9 @@ class Under:
 		if not box.has_point(p):
 			return INF
 		var a := along(p)
-		if a.x < open.x or a.x > open.y or absf(a.y) > at(half, a.x) + 0.45 or (a.x > deck.x and a.x < deck.y and near > at(y, a.x) + ROOM):
+		if a.x < open.x or a.x > open.y or absf(a.y) > at(half, a.x) + 0.45:
+			return INF
+		if a.x > deck.x and a.x < deck.y and (near < at(y, a.x) - UNDER_DECK if up else near > at(y, a.x) + ROOM):
 			return INF
 		return at(y, a.x)
 
@@ -130,7 +138,7 @@ class Under:
 		if not box.has_point(p):
 			return -INF
 		var a := along(p)
-		return at(y, a.x) + ROOM if a.x > deck.x and a.x < deck.y and absf(a.y) < at(half, a.x) + 0.45 else -INF
+		return at(y, a.x) + (-UNDER_DECK if up else ROOM) if a.x > deck.x and a.x < deck.y and absf(a.y) < at(half, a.x) + 0.45 else -INF
 
 
 var light := false
@@ -151,6 +159,7 @@ var mats := {}                           ## every material that shows worked-out
 var signals: Signals
 var south := {}                          ## the same for the southern sheet
 var _all: Array[ShaderMaterial] = []
+var grass: CityGrass                          ## blades on the lawns, on stronger computers
 var _night := 0.0
 var _grounds: Array[ShaderMaterial] = []
 var _cars_in := 0
@@ -471,6 +480,9 @@ func build() -> void:
 	_tick("places")
 	_build_rim(nd)
 	_tick("rim")
+	grass = CityGrass.new()
+	grass.setup(self)
+	add_child(grass)
 	set_landscape_quality(2)
 
 
@@ -496,6 +508,8 @@ func _make_materials() -> void:
 	var line := []
 	var wide := []
 	for u in unders:
+		if u.water:
+			continue                                 # (nobody walks below the canal's bridge)
 		var a := u.pts[u.pts.size() - 1]
 		var b := a
 		for i in u.pts.size():
@@ -506,7 +520,7 @@ func _make_materials() -> void:
 			else:
 				break
 		line.append(Vector4(a.x, a.y, b.x, b.y))
-		wide.append(Vector4(u.half[0] + 0.5, u.at(u.y, (u.deck.x + u.deck.y) * 0.5) + Under.ROOM, 0, 0))
+		wide.append(Vector4(u.half[0] + 0.5, u.at(u.y, (u.deck.x + u.deck.y) * 0.5) + (-Under.UNDER_DECK if u.up else Under.ROOM), 0, 0))
 	both.deck_line = line
 	both.deck_size = wide
 	mats.shade = _mat("shade", both)
@@ -712,14 +726,18 @@ func _build_solid(dir: String) -> void:
 		add_child(b)
 
 
-## the two streets that run below the crossroads, and the railway station
+## the two streets that run below the crossroads, the bridges over the canal and the railway, the railway station
 func _build_own() -> void:
 	var r := _res("own", NORTH)
 	var root := Node3D.new()
 	root.name = "Unders"
 	add_child(root)
 	for i in r.meshes.size():
-		var m := _mat("own", {"stuff": load("res://models/shirin/stuff.webp"), "tex": _tex("ground"), "size": mats.ground.get_shader_parameter("size"), "noise": _tex("noise"), "light_map": _tex("own_" + r.kinds[i], NORTH), "burns": 0.0 if r.kinds[i] == "station" else 1.0})
+		if r.kinds[i].ends_with("_net"):              # cast lattice: seen through, solid all the same
+			var ln := _mat("net", {"lattice": load(NORTH + "lattice.webp"), "light_map": _tex("own_" + r.kinds[i], NORTH), "noise": _tex("noise")})
+			_mesh(root, r.meshes[i], r.origins[i], ln).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
+		var m := _mat("own", {"stuff": load("res://models/shirin/stuff.webp"), "tex": _tex("ground"), "size": mats.ground.get_shader_parameter("size"), "noise": _tex("noise"), "light_map": _tex("own_" + r.kinds[i], NORTH), "burns": 1.0 if r.kinds[i] in ["rudakiy", "gagarin"] else 0.0})
 		_grounds.append(m)
 		_mesh(root, r.meshes[i], r.origins[i], m)
 		var b := StaticBody3D.new()
@@ -732,7 +750,7 @@ func _build_own() -> void:
 		cs.shape = sh
 		b.add_child(cs)
 		root.add_child(b)
-		if r.kinds[i] == "station":
+		if r.kinds[i] in ["station", "motrid"]:
 			for p: Vector3 in r.more.at[i].lamps:
 				lamp_heads.append(p)
 
@@ -1095,16 +1113,19 @@ const RIM := 760.0
 const CRASH_OUT := 26.0        ## the test ground's gate stands this far out from the city's edge
 
 
-## Every street that leaves is closed by a wall or by barriers, but for two: Daxbet street to the north goes on to the
+## Every street that leaves is closed by a wall or by barriers, but for two: Motrid street in the north goes on to the
 ## ring road and Shirin massivi (MountainRoad), Firdavsiy street to the west goes to the test ground. Beyond lies plain
 ## country for the eye.
 func _build_rim(nd: Dictionary) -> void:
 	var ends: Array = []                    # [place on the border, way out, width, name]
 	for r: Dictionary in nd.edges:
 		var p: PackedFloat32Array = PackedFloat32Array(r.p)
+		var on := 4.0 if String(r.n).begins_with("Motrid") else 0.0          # (the way to Shirin ends two steps before the border)
 		for i in range(2, p.size(), 2):
 			var a := Vector2(p[i - 2], p[i - 1])
 			var b := Vector2(p[i], p[i + 1])
+			if on > 0.0 and i == p.size() - 2:
+				b += (b - a).normalized() * on
 			if inside(a.x, a.y) == inside(b.x, b.y):
 				continue
 			if inside(b.x, b.y):
@@ -1137,7 +1158,7 @@ func _build_rim(nd: Dictionary) -> void:
 		var o: Vector2 = e[0]
 		var way: Vector2 = e[1]
 		var kind := ""
-		if String(e[3]).begins_with("Daxbet") and o.y < Z0 + 5.0 and o.x > 300.0:
+		if String(e[3]).begins_with("Motrid") and o.y < -4000.0:
 			kind = "mountain"
 		elif String(e[3]).begins_with("Firdavsiy") and o.x < X0 + 5.0 and o.y > Z0:
 			kind = "crash"
@@ -1151,7 +1172,13 @@ func _build_rim(nd: Dictionary) -> void:
 			_barrier(root, xf, float(e[2]))
 		stands.append([o, float(e[2]) * 0.5 + (2.6 if kind == "" else 3.2), kind])
 	if not ring.is_empty():
-		# the streets to the station leave the town here: no wall across them
+		# the streets to the station leave the town here: no wall across them, nor across the railway
+		for i in range(1, _rails.size()):
+			for g: PackedVector2Array in [ring]:
+				for k in g.size():
+					var c = Geometry2D.segment_intersects_segment(_rails[i - 1], _rails[i], g[k], g[(k + 1) % g.size()])
+					if c != null:
+						stands.append([c, 7.0, "rail"])
 		_fence(root, stands)
 		for k in ring.size():
 			var a := ring[k]
@@ -1164,6 +1191,7 @@ func _build_rim(nd: Dictionary) -> void:
 
 ## the land north of the border (tools/shirin/gen_north.py), and the line of the road through it
 var _hill_line := PackedVector2Array()
+var _rails := PackedVector2Array()           ## the middle of the railway below the bridge on Motrid street
 func _load_north() -> void:
 	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MountainRoad.DIR + "road.json"))
 	_nx = j.north.x
@@ -1171,6 +1199,9 @@ func _load_north() -> void:
 	_nn = int(j.north.w)
 	_nm = int(j.north.h)
 	_nh = FileAccess.get_file_as_bytes(MountainRoad.DIR + "north.dat").to_float32_array()
+	var rl: Array = j.get("rail", [])
+	for i in range(0, rl.size(), 2):
+		_rails.append(Vector2(rl[i], rl[i + 1]))
 	for w: Dictionary in [j.spur, j.loop]:
 		for i in range(0, w.line.size(), 24):
 			_hill_line.append(Vector2(w.line[i] + MountainRoad.AT.x, w.line[i + 2] + MountainRoad.AT.z))
@@ -1354,15 +1385,9 @@ func _fence_round(root: Node3D, body: StaticBody3D, ring: PackedVector2Array, si
 			continue
 		var way := (b - a) / long
 		var into := Vector2(-way.y, way.x) * signf(turn) * side
-		var sh := BoxShape3D.new()
-		sh.size = Vector3(long + 0.6, 80.0, 1.0)
-		var cs := CollisionShape3D.new()
-		cs.shape = sh
-		var m := (a + b) * 0.5 - into * 0.1
-		cs.transform = Transform3D(Basis(Vector3.UP, -atan2(way.y, way.x)), Vector3(m.x, hy(m.x + into.x, m.y + into.y) + 30.0, m.y))
-		body.add_child(cs)
 		# (nothing to be seen where a street is closed by its own barrier)
 		var free: Array = [[-0.2, long + 0.2]]
+		var solid: Array = [[-0.3, long + 0.3]]      # (what holds people back also where a closed street has no wall)
 		for s: Array in stands:
 			var t: float = (s[0] - a).dot(way)
 			if absf((s[0] - a).dot(into)) > 6.0 or t < -s[1] or t > long + s[1]:
@@ -1374,6 +1399,22 @@ func _fence_round(root: Node3D, body: StaticBody3D, ring: PackedVector2Array, si
 				if t + s[1] < f[1]:
 					left.append([maxf(f[0], t + s[1]), f[1]])
 			free = left
+			if s[2] == "mountain" or s[2] == "rail":
+				var rest: Array = []
+				for f: Array in solid:
+					if t - s[1] > f[0]:
+						rest.append([f[0], minf(f[1], t - s[1])])
+					if t + s[1] < f[1]:
+						rest.append([maxf(f[0], t + s[1]), f[1]])
+				solid = rest
+		for f: Array in solid:
+			var sh := BoxShape3D.new()
+			sh.size = Vector3(f[1] - f[0], 80.0, 1.0)
+			var cs := CollisionShape3D.new()
+			cs.shape = sh
+			var m: Vector2 = a + way * (f[0] + f[1]) * 0.5 - into * 0.1
+			cs.transform = Transform3D(Basis(Vector3.UP, -atan2(way.y, way.x)), Vector3(m.x, hy(m.x + into.x, m.y + into.y) + 30.0, m.y))
+			body.add_child(cs)
 		for f: Array in free:
 			var n := ceili((f[1] - f[0]) / 3.2)
 			for k in n:
@@ -1547,11 +1588,13 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 # ---------------------------------------------------------------- while playing
 func set_landscape_quality(level: int) -> void:
 	var q := clampi(level, 0, 4)
-	near_fronts = [60.0, 80.0, 100.0, 120.0, 150.0][q]
-	mid_fronts = [140.0, 180.0, 230.0, 280.0, 360.0][q]
-	near_trees = [45.0, 55.0, 70.0, 90.0, 120.0][q]
-	near_props = [35.0, 45.0, 55.0, 70.0, 90.0][q]
-	far_props = [120.0, 150.0, 190.0, 230.0, 280.0][q]
+	near_fronts = [60.0, 80.0, 110.0, 190.0, 300.0][q]
+	mid_fronts = [140.0, 180.0, 240.0, 420.0, 700.0][q]
+	near_trees = [45.0, 55.0, 75.0, 130.0, 220.0][q]
+	near_props = [35.0, 45.0, 60.0, 100.0, 160.0][q]
+	far_props = [120.0, 150.0, 200.0, 330.0, 500.0][q]
+	if grass:
+		grass.set_level(q)
 	_at = Vector2(1e9, 1e9)
 
 

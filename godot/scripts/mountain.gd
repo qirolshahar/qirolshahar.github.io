@@ -140,7 +140,7 @@ class Spot:
 
 var main: Node
 var loop: Way                                   ## Shirin's ring of streets
-var climb: Way                                  ## from the end of Daxbet street (0) to Shirin's ring
+var climb: Way                                  ## from the end of Motrid street (0) to Shirin's ring
 var join := 0.0                                 ## where on the ring it comes out
 var here: Spot                                  ## the player's place, while they are up here
 var shirin: Shirin                              ## the district itself

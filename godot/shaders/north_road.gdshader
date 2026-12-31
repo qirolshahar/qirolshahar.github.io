@@ -26,7 +26,7 @@ void fragment() {
 	float half_w = UV2.x;
 	float o = UV.y;
 	vec3 d = texture(asphalt, vec2(UV.x, o) / 6.0).rgb;
-	vec3 base = vec3(0.30, 0.30, 0.31) * (0.72 + 0.56 * d.r);
+	vec3 base = vec3(0.292, 0.304, 0.330) * (0.72 + 0.56 * d.r);
 	// the shoulder past the edge line is dust
 	float shoulder = smoothstep(half_w - 0.4, half_w + 0.1, abs(o));
 	base = mix(base, vec3(0.43, 0.39, 0.32) * (0.8 + 0.4 * d.r), shoulder);

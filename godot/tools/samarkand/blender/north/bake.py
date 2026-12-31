@@ -52,7 +52,8 @@ OWN=OM.load(W); _om={}
 def omat(n,c_,l):
     if n not in _om: _om[n]=mat(n,c_,False)
     return _om[n]
-for r_ in OWN: other.append(OM.add(sc,r_,omat))
+for r_ in OWN:
+    if not r_.get('net'): other.append(OM.add(sc,r_,omat))      # (lattice is seen through: it throws no shade)
 nmat=mat('new',(.47,.42,.34),False)
 for n in MM.NEW: other.append(MM.add(W,n,nmat,sc,norm=False)[0])      # the rebuilt monuments: they throw shade and light, their own light is worked out in bake_new
 for n in ():
@@ -169,8 +170,11 @@ def bake_own():
     c.use_denoising=False; c.use_adaptive_sampling=False
     al=bpy.data.lights.new('own','AREA'); al.shape='RECTANGLE'; al.size=1.4; al.size_y=.22; al.energy=float(os.environ.get('OWNW','260')); ol=[]
     for r_ in OWN:
-        for q in r_['lamps']: o=bpy.data.objects.new('ol',al); o.location=(q[0],-q[2],q[1]-.03); sc.collection.objects.link(o); o.hide_render=True; ol.append(o)
+        al_=al
+        if r_.get('night'): al_=al.copy(); al_.size=.7; al_.energy=170.
+        for q in r_['lamps']: o=bpy.data.objects.new('ol',al_); o.location=(q[0],-q[2],q[1]-.03); sc.collection.objects.link(o); o.hide_render=True; ol.append(o)
     for r_ in OWN:
+        if os.environ.get('OWNONLY') and r_['name'] not in os.environ['OWNONLY'].split(','): continue
         w_,h_=r_['size']; wm=mat('OB'+r_['name'],(1,1,1),False); ob=OM.add(sc,r_,lambda n,c_,l:wm,lift=.02); hid(ob); notsun(ob); me=ob.data; me.uv_layers['LIGHT'].active=True; me.uv_layers['LIGHT'].active_render=True
         im=bpy.data.images.new('OL',w_,h_,alpha=True,float_buffer=True); im.colorspace_settings.name='Non-Color'; nt=wm.node_tree; tn=nt.nodes.new('ShaderNodeTexImage'); tn.image=im; nt.nodes.active=tn; bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active=ob; sc.render.bake.margin=2; sc.render.bake.use_clear=True
         for p,spp in(('sun',24),('sky',160),('lamp',160)):

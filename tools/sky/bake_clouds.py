@@ -114,9 +114,10 @@ def ice(F, Wm, W, H):
 I = ice(FINE, WEATHER, W, H); b = C[..., 2]; a = b + I * (1 - b); k = np.divide(I * (1 - b), a, out=np.zeros_like(a), where=a > 1e-4)
 C[..., 0] = C[..., 0] * (1 - k) + .92 * k; C[..., 1] = C[..., 1] * (1 - k) + 1. * k; C[..., 2] = a
 # under the see-through parts the light must go on, or a dark seam shows where the picture is scaled
+# (and far from any cloud it is plain white: a black field there would come through the packing as a thin scratch round its edge)
 from scipy.ndimage import gaussian_filter
 for c in (0, 1):
-    w = np.clip(a * 4, 0, 1); g = gaussian_filter(C[..., c] * w, 14, mode=('nearest', 'wrap')) / np.maximum(gaussian_filter(w, 14, mode=('nearest', 'wrap')), 1e-3); C[..., c] = C[..., c] * w + g * (1 - w)
+    w = np.clip(a * 4, 0, 1); g = (gaussian_filter(C[..., c] * w, 14, mode=('nearest', 'wrap')) + 3e-3) / (gaussian_filter(w, 14, mode=('nearest', 'wrap')) + 2e-3); C[..., c] = C[..., c] * w + g * (1 - w)
 k = np.percentile(C[..., 0][b > .5], 93); print('brightest', round(float(k), 2)); C[..., 0] = np.where(I * (1 - b) > b, C[..., 0], C[..., 0] / k * 1.25) / 1.5
 Image.fromarray((np.clip(C, 0, 1) * 255 + R.random(C.shape) * .99).astype(np.uint8)).save(OUT, quality=93, method=6)
 import os; print('written', os.path.getsize(OUT) // 1024, 'KB', round(time.time() - t0, 1), 's')

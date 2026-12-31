@@ -99,7 +99,7 @@ void sky() {
 		float r2 = (0.008 + 0.016 * north) * (0.5 + 0.7 * fbm(vec2(az * 5.3 + 3.0, 4.2)));
 		vec3 haze = mix(sky_horizon_color, ground_horizon_color, 0.25);
 		if (d.y < r1) {
-			vec3 far_col = mix(vec3(0.33, 0.41, 0.55), haze, 0.80 - 0.50 * north + 0.28 * north * smoothstep(0.0, 0.06, r1 - d.y) + 0.23 * storm);
+			vec3 far_col = mix(vec3(0.33, 0.41, 0.55), haze, 0.87 - 0.57 * north + 0.28 * north * smoothstep(0.0, 0.06, r1 - d.y) + 0.23 * storm);
 			// snow on the high peaks, lit on the sun's side
 			float snowline = r1 - (0.012 + 0.007 * noise(vec2(az * 60.0, 1.0))) * north;
 			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.034, 0.055, r1) * smoothstep(0.5, 0.9, north);
@@ -112,7 +112,7 @@ void sky() {
 		}
 		if (d.y < r2) {
 			// the far plain melts into the air: no edge between it and the last houses
-			vec3 near_col = mix(mix(vec3(0.33, 0.37, 0.40), haze, 0.62), sky_horizon_color * 0.90, 1.0 - smoothstep(-0.004, r2, d.y));
+			vec3 near_col = mix(mix(vec3(0.33, 0.37, 0.40), haze, mix(0.90, 0.72, north)), sky_horizon_color * 0.90, 1.0 - smoothstep(-0.004, r2, d.y));
 			col = mix(near_col, col * 0.25, night * 0.85);
 		}
 	}

@@ -36,14 +36,60 @@ def under(name,f,deck,ends,cw,gap,lanes,tram,slope):
     return unary_union(op),strip(s[i0],s[i1],WL)
 o1,a1=under('rudakiy','ax1.json',(118,232),(2,352),7.4,.25,['1410559042','1019644092','1019644091','1019644090','1019644089','1214867347'],True,.082)
 o2,a2=under('gagarin','ax2.json',(146,213),(40,332),6.8,.25,['110296433','110296374','1502179022','1502179023','1502179024','136894990','143605478'],False,.082)
-OP=unary_union([o1,o2]); AL=unary_union([a1,a2]); json.dump(UND,open(W+'under.json','w'))
+# ---- the Siyob: a canal in its bed, Daxbet street goes over it on a bridge
+def canal(name,rv,road,HW,DEEP_):
+    A_=(lambda q:Polygon(q['area'],q.get('holes',[])))(json.load(open(W+'area.json'))).buffer(-.8); l=way(rv).intersection(A_).intersection(box(-186,-3200,400,-2500)); l=max(l.geoms,key=lambda q:q.length) if hasattr(l,'geoms') else l
+    n=int(l.length/2)+1; s=np.linspace(0,l.length,n); P=np.array([l.interpolate(q).coords[0] for q in s]); P=np.stack([gaussian_filter1d(P[:,0],2.6,mode='nearest'),gaussian_filter1d(P[:,1],2.6,mode='nearest')],1); s=np.r_[0,np.cumsum(np.hypot(*np.diff(P,axis=0).T))]
+    t=np.gradient(P,axis=0); t/=np.hypot(*t.T)[:,None]; m=np.stack([-t[:,1],t[:,0]],1); R_=unary_union([way(k) for k in road]).buffer(12.6,cap_style=2)
+    hit=np.zeros(n,bool)
+    for o in np.linspace(-HW,HW,9): hit|=shapely.contains_xy(R_,*(P+m*o).T)
+    i=np.where(hit)[0]; a,b=s[i[0]]-1.,s[i[-1]]+1.
+    g=np.min([hgt(*(P+m*o).T) for o in(-HW-.4,HW+.4)],0); g=gaussian_filter1d(g,2,mode='nearest'); dk=(s>=a)&(s<=b); mid=(a+b)/2; fall=.002*(s-mid); base=min((g+fall)[dk].min()-DEEP_,(g+fall).min()-2.6); d=base-fall; hw=np.full(n,HW); WL=.45
+    print(name,'length',round(s[-1]),'bridge',round(a),round(b),'at',P[(i[0]+i[-1])//2].round(),'water',round(float(base),2),'below the banks',np.percentile(g-d,[0,25,50,75,100]).round(1).tolist())
+    def strip(sa,sb,e): k=np.where((s>=sa)&(s<=sb))[0]; return Polygon(np.concatenate([P[k]+m[k]*(hw[k]+e)[:,None],(P[k]-m[k]*(hw[k]+e)[:,None])[::-1]])).buffer(0)
+    op=[strip(0,a,WL),strip(b,s[-1],WL)]; CUTS[name]=op
+    UND.append(dict(name=name,s=s.round(3).tolist(),p=P.round(3).tolist(),n=m.round(5).tolist(),g=g.round(3).tolist(),y=d.round(3).tolist(),hw=hw.round(3).tolist(),off=[0.]*n,deck=[float(a),float(b)],open=[0.,float(s[-1])],cw=0,wall=WL,tram=False,canal=True))
+    return unary_union(op),strip(0,s[-1],WL)
+o3,a3=canal('siyob','113599814',('168992268','83813155','1300617138'),7.2,5.4)
+IN_=[b for b in L['buildings'] if Polygon(b['p'][0]).intersects(o3.buffer(.5))]; print('houses on the canal go',[(b['id'],round(b['a'])) for b in IN_]); L['buildings']=[b for b in L['buildings'] if b not in IN_]
+q_=[(k,round(sum(r.intersection(o3).area for r in rg(k)),1)) for k in('carriage','service','walk','ped')]; print('under the canal now',q_)
+for k in('carriage','service','walk','ped','parking','green'): cut(k,o3)
+# ---- the bridge over the railway on Motrid street: two ramps between walls of stone, a deck over the rails; it rises where the others dip
+def over(name,HW,RISE,SLOPE,DK,SLP):
+    q=joinw('167317441'); q=q if q.coords[0][1]>q.coords[-1][1] else LineString(q.coords[::-1]); n=int(q.length/2)+1; s=np.linspace(0,q.length,n); P=np.array([q.interpolate(v).coords[0] for v in s]); P=np.stack([gaussian_filter1d(P[:,0],5,mode='nearest'),gaussian_filter1d(P[:,1],5,mode='nearest')],1); P[0]=q.coords[0]; P[-1]=q.coords[-1]; s=np.r_[0,np.cumsum(np.hypot(*np.diff(P,axis=0).T))]
+    t=np.gradient(P,axis=0); t/=np.hypot(*t.T)[:,None]; m=np.stack([-t[:,1],t[:,0]],1); g=hgt(P[:,0],P[:,1]); c=LineString(P).project(Point(-714.3,-3819)); a,b=c-DK/2,c+DK/2
+    top=g[(s>=a)&(s<=b)].max()+RISE; f=np.minimum(top-np.maximum(0,np.abs(s-c)-DK/2-6)*SLOPE,top); f=np.maximum(f,g); f=gaussian_filter1d(f,9,mode='nearest'); f=np.maximum(f,g); k=np.clip(np.minimum(s,s[-1]-s)/14,0,1); d=g+(f-g)*k*k*(3-2*k)
+    i=np.where(d-g>.12)[0]; e0,e1=float(s[i[0]]),float(s[i[-1]]); hw=HW+SLP*np.clip(d-g-.4,0,None); WL=.35
+    print(name,'length',round(s[-1]),'above the ground from',round(e0),'to',round(e1),'deck',round(a),round(b),'height',round(float((d-g).max()),2),'steepest %',round(float(np.abs(np.diff(d)/np.diff(s)).max()*100),1),'foot half',round(float(hw.max()),1))
+    def strip(sa,sb,e): k=np.where((s>=sa)&(s<=sb))[0]; return Polygon(np.concatenate([P[k]+m[k]*(hw[k]+e)[:,None],(P[k]-m[k]*(hw[k]+e)[:,None])[::-1]])).buffer(0)
+    op=[strip(e0,a,WL),strip(b,e1,WL)]; CUTS[name]=op
+    UND.append(dict(name=name,s=s.round(3).tolist(),p=P.round(3).tolist(),n=m.round(5).tolist(),g=g.round(3).tolist(),y=d.round(3).tolist(),hw=np.full(n,HW).tolist(),foot=hw.round(3).tolist(),off=[0.]*n,deck=[float(a),float(b)],open=[e0,e1],cw=14.8,wall=WL,tram=False,up=True))
+    # the bits of street between the last of the plan's street and the ramp's foot
+    low=[strip(0,e0+.5,0),strip(e1-.5,s[-1],0)]; L['carriage']=tol(unary_union(rg('carriage')+[v.intersection(LineString(P).buffer(7.4,cap_style=2)) for v in low]))
+    return unary_union(op),unary_union([strip(0,s[-1],WL)])
+joinw=lambda k:LineString([ND[str(i)] for i in M['ways'][k][0] if str(i) in ND])
+o4,a4=over('motrid',8.3,7.6,.043,46.,.30)
+IN_=[b for b in L['buildings'] if Polygon(b['p'][0]).intersects(a4.buffer(.6))]
+for b in IN_:      # a house that would stand in the ramp gives way as far as it must
+    q=Polygon(b['p'][0]).difference(a4.buffer(1.2)).buffer(-1.5,join_style=2).buffer(1.5,join_style=2); q=max(pl(q),key=lambda v:v.area) if pl(q) else None
+    if q is None or q.area<40: L['buildings'].remove(b)
+    else: b['p']=tol(q)[0][:1]; b['a']=q.area
+print('houses at the ramps trimmed',len(IN_)); LANE=unary_union([LineString(r['p']).buffer(r['w']/2) for r in L['roads'] if M['ways'].get(str(r['id']),[0,{}])[1].get('sidelane') or M['ways'].get(str(r['id']),[0,{}])[1].get('below')])
+for k in('carriage','service','walk','ped','parking','green'): cut(k,o4)
+# the railway under it: nothing stands on its bed, nothing is built there later (infill.py)
+RAIL=LineString([p for p in ((ND[str(i)][0],ND[str(i)][1]+(2 if ND[str(i)][1]>-1e9 else 0)*0) for i in M['ways']['141957498'][0] if str(i) in ND)]); RB=RAIL.buffer(11.5,cap_style=2); GONE_=[b for b in L['buildings'] if Polygon(b['p'][0]).intersects(RB)]; print('houses on the rails go',len(GONE_)); L['buildings']=[b for b in L['buildings'] if b not in GONE_]; T[:]=[t for t in T if RAIL.distance(Point(t[0],t[1]))>12.5 or t[0]<-1100]
+PK_=json.load(open(W+'../inf/parks_n.json')); PK_['open']+=[[list(map(float,c)) for c in q.exterior.coords[:-1]] for q in (a4.buffer(4.5),RB.intersection(box(-1000,-4000,-300,-3600))) for q in pl(q)]; json.dump(PK_,open(W+'../inf/parks_b.json','w'))
+L['ped']+=tol(o3.buffer(2.6,join_style=2).difference(o3).difference(unary_union(rg('carriage')+rg('service')+rg('walk')+rg('ped')+[Polygon(b['p'][0]).buffer(.05) for b in L['buildings']])).intersection((lambda q:Polygon(q['area'],q.get('holes',[])))(json.load(open(W+'area.json')))))      # a paved way along both banks
+OP=unary_union([o1,o2,o3,o4]); AL=unary_union([a1,a2,a3,a4]); json.dump(UND,open(W+'under.json','w'))
 T[:]=[t for t in T if AL.distance(Point(t[0],t[1]))>2.6]
 print('houses in the way',[b['id'] for b in L['buildings'] if Polygon(b['p'][0]).intersects(OP.buffer(1))])
 # the tubes' own roads: they belong to the net, not to the plan of the ground
 for k,(r,t) in M['ways'].items():
     if t.get('tunnel')=='yes' and t.get('highway') in('primary','secondary'):
         p=[ND[str(i)] for i in r if str(i) in ND]; w=7.4 if t['highway']=='primary' else 6.8
-        if len(p)>1: L['roads'].append(dict(id=int(k),kind=t['highway'],name=t.get('name',''),one=True,lanes=2,w=w,round=False,nodes=[i for i in r if str(i) in ND],p=[[round(a,2),round(b,2)] for a,b in p],low=1)); low.append(int(k))
+        if len(p)>1: L['roads'].append(dict(id=int(k),kind=t['highway'],name=t.get('name',''),one=not t.get("raised"),lanes=4 if t.get("raised") else 2,w=14.8 if t.get("raised") else w,round=False,nodes=[i for i in r if str(i) in ND],p=[[round(a,2),round(b,2)] for a,b in p],low=2 if t.get('raised') else 1)); low.append(int(k))
+for r in L['roads']:
+    if M['ways'].get(str(r['id']),[0,{}])[1].get('below'): r['low']=1      # these pass under the bridge: whoever drives there is on the lower of two levels
 print('low roads',low)
 ALS=a1.buffer(-.3).union(a2.buffer(-.3))
 for r in L['roads']:                                     # on the ramps the streets are as wide as the tubes
@@ -83,6 +129,6 @@ for i,t in enumerate(T):
     if FRONT.contains(Point(t[0],t[1])) or BACKV.contains(Point(t[0],t[1])): t[2]=4; t[3]=round(.40+.06*(i%5),2)
 T[:]=[t for i,t in enumerate(T) if not (FRONT.contains(Point(t[0],t[1])) and i%3==0)]
 T[:]=[t for t in T if HALL.union(TOW).distance(Point(t[0],t[1]))>5.5]; cut('green',HALL.buffer(1)); cut('green',TOW.buffer(2.5)); L['ped']+=tol(TOW.buffer(2.5).difference(unary_union(rg('ped')+rg('carriage')+rg('service')+rg('parking')+rg('walk'))))
-L['area']=[-3360,-3860,40,-980]
+L['area']=[-3360,-4340,600,-980]
 json.dump(L,open(W+'layout2.json','w'),ensure_ascii=False); json.dump(M,open(W+'map2.json','w'))
 json.dump({k+str(i):{'cut':[[round(a,3),round(c,3)] for a,c in q.exterior.coords[:-1]],'gone':[]} for k,o in CUTS.items() for i,q in enumerate(o)}|{'station':{'cut':[[round(a,3),round(c,3)] for a,c in HALL.buffer(-1.2).exterior.coords[:-1]],'gone':[],'block':[[[round(a,2),round(c,2)] for a,c in q.exterior.coords[:-1]] for q in (HALL,TOW)]}},open(W+'fit.json','w')); json.dump([],open(W+'lots.json','w')); print('trees',len(T))

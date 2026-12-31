@@ -65,6 +65,44 @@ if twin:
         i=twin.get(k,k); E[i]['nx']=[(twin.get(v,v) if j%2==0 else v) for j,v in enumerate(E[k]['nx'])]; E[i]['b']=node; E[i]['out']=0
     for k in fout: E[twin.get(k,k)]['a']=node
     gone|=set(twin); ties+=len(twin); print('Kurchatov street: the same',twin,'arriving',[(twin.get(k,k),E[twin.get(k,k)]['nx']) for k in fin])
+# Daxbet street and the lanes beside it: a junction of both nets lies right on the border. South of it the town's pieces stay, north of it the strip's
+NODE={}
+for r,off in((range(ne),0),(range(ne,len(E)),1)):
+    for i in r:
+        for k,c in((0,E[i]['a']),(-1,E[i]['b'])):
+            q=at(E[i],k)
+            if q[0]>300 and abs(q[1]-Z)<9 and i not in gone: NODE.setdefault((off,c),[]).append(q)
+NODE={k:np.mean(v,0) for k,v in NODE.items()}; same={}
+for (o,c),q in NODE.items():
+    if o==1:
+        m=min(((np.hypot(*(q-w)),d) for (u,d),w in NODE.items() if u==0),default=(99,0))
+        if m[0]<7: same[c]=m[1]
+def way_out(i,c):      # which way a piece leaves its junction, and whether it leaves it at all
+    P_=pts(E[i]); away=E[i]['a']==c; l=LineString(P_ if away else P_[::-1]); v=np.array(l.interpolate(min(20,l.length)).coords[0])-np.array(l.coords[0]); return away,v/max(np.hypot(*v),1e-6)
+tw2={}; mid=lambda i:LineString(pts(E[i])).interpolate(min(14,LineString(pts(E[i])).length/2) if at(E[i],0)[0]>300 and abs(at(E[i],0)[1]-Z)<9 else max(LineString(pts(E[i])).length-14,LineString(pts(E[i])).length/2)).y
+for cb,ca in same.items():
+    I_=[i for i in range(ne) if ca in(E[i]['a'],E[i]['b'])]; K_=[k for k in range(ne,len(E)) if cb in(E[k]['a'],E[k]['b'])]
+    C_=sorted([(-(way_out(i,ca)[1]@way_out(k,cb)[1]),i,k) for i in I_ for k in K_ if way_out(i,ca)[0]==way_out(k,cb)[0]]); us=set()
+    for v,i,k in C_:
+        if -v>.80 and i not in us and k not in us and i not in tw2 and k not in tw2: us|={i,k}; g,w=(k,i) if mid(i)>=Z else (i,k); tw2[g]=w
+    for i in I_:      # what of the town's leads north over the border and has no match goes too
+        if mid(i)<Z-1 and i not in tw2: tw2[i]=None
+    for k in K_:
+        if mid(k)>Z+1 and k not in tw2: tw2[k]=None
+for i,e in enumerate(E):
+    for c in('a','b'):
+        if i>=ne and e[c] in same: e[c]=same[e[c]]
+for i,e in enumerate(E):
+    if i in tw2: continue
+    q=e['nx']; w=[]
+    for j in range(0,len(q),2):
+        v=tw2.get(q[j],q[j])
+        if v is not None: w+=[v,q[j+1]]
+    if len(w)!=len(q) or w!=list(q): e['nx']=w; e['out']=0 if w else e['out']
+for i in range(len(E)):
+    if i not in tw2 and i not in gone and E[i]['b'] in same.values() and not E[i]['nx']: E[i]['nx']=[v for t in [(k,0.0) for k in range(len(E)) if k not in tw2 and k not in gone and E[k]['a']==E[i]['b'] and k!=E[i]['rev']] for v in t]; E[i]['out']=E[i]['dead']=0
+gone|=set(tw2); print('Daxbet junction',{c:NODE[(1,c)].round().tolist() for c in same},'taken over',tw2)
+print('  goes on',[(i,E[i]['n'],E[i]['nx']) for i in range(len(E)) if i not in gone and E[i]['b'] in same.values()][:9])
 for k in gone: f=E[k]; f.update(nx=[],dead=1,out=0,zb=[],s=1,rev=-1)
 # what became alive again: a street of the north that led only over the border
 ch=True
@@ -84,5 +122,5 @@ from shapely.geometry import Polygon
 for f in json.load(open(PLAN+'/fit.json')).items():
     if f[0]=='station': continue
     q=Image.new('L',(w,h),0); ImageDraw.Draw(q).polygon([(x-a[0]-.5,z-a[1]-.5) for x,z in f[1]['cut']],fill=1); KD[np.asarray(q)>0]=1
-N['north']=dict(x0=ln['x0'],z0=ln['z0'],step=ln['step'],nx=ln['nx'],nz=ln['nz'],kx=a[0],kz=a[1],w=w,d=h,ring=[v for q in AR for v in q],pockets=[[v for q in r for v in q] for r in HO],unders=[dict(s=u['s'],p=[v for q in u['p'] for v in q],y=u['y'],hw=u['hw'],deck=u['deck'],open=u['open']) for u in U])
+N['north']=dict(x0=ln['x0'],z0=ln['z0'],step=ln['step'],nx=ln['nx'],nz=ln['nz'],kx=a[0],kz=a[1],w=w,d=h,ring=[v for q in AR for v in q],pockets=[[v for q in r for v in q] for r in HO],unders=[dict(s=u['s'],p=[v for q in u['p'] for v in q],y=u['y'],hw=u['hw'],deck=u['deck'],open=u['open'],up=2 if u.get('canal') else int(u.get('up',False))) for u in U])
 json.dump(N,open(O+'/bin/net.json','w'),separators=(',',':')); open(O+'/bin/net.bin','wb').write(open(A+'/bin/net.bin','rb').read()+K[:m].tobytes()+KD.tobytes()+UP.tobytes()); print('ties',ties,'pavements joined',j_,'edges',len(E),'crossings',len(N['cross']))

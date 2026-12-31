@@ -22,10 +22,11 @@ uniform float curve = 0.0;
 uniform float opened = 0.0;
 vec3 filmed(vec3 v){
 	vec3 x=clamp(v*(0.95+0.52*opened),vec3(0.001),vec3(0.999));
-	vec3 a=pow(x,vec3(1.50)), b=pow(1.0-x,vec3(1.50))*1.48;
-	float l=dot(x,vec3(0.2126,0.7152,0.0722)), c=pow(l,1.50);
+	// v146: measured again, in street photographs of these very streets: the shade is open (its darkest twentieth at 0.08)
+	vec3 a=pow(x,vec3(1.28)), b=pow(1.0-x,vec3(1.28))*1.22;
+	float l=dot(x,vec3(0.2126,0.7152,0.0722)), c=pow(l,1.28);
 	// half by the brightness alone: the contrast rises, the colours do not turn gaudy
-	return mix(v*(0.95+0.52*opened),mix(x*(c/(c+pow(1.0-l,1.50)*1.48))/l,a/(a+b),0.42),curve*(1.0-0.45*opened));
+	return mix(v*(0.95+0.52*opened),mix(x*(c/(c+pow(1.0-l,1.28)*1.22))/l,a/(a+b),0.42),curve*(1.0-0.45*opened));
 }
 uniform vec2 sun_at = vec2(-9.0);
 uniform float sun_up = 0.0;
@@ -139,7 +140,12 @@ void fragment() {
 		res=filmed(res);
 		// what is muted gains some life, what is bright already stays as it is
 		float mx=max(res.r,max(res.g,res.b)), mn=min(res.r,min(res.g,res.b));
-		res=mix(vec3(dot(res,vec3(0.2126,0.7152,0.0722))),res,1.0+0.34*curve*(1.0-smoothstep(0.05,0.75,(mx-mn)/max(mx,0.02))));
+		res=mix(vec3(dot(res,vec3(0.2126,0.7152,0.0722))),res,1.0+0.26*curve*(1.0-smoothstep(0.05,0.75,(mx-mn)/max(mx,0.02))));
+		// grass and leaves: in the photographs their blue is half their red, a lens never sees the lemon green of a lamp-lit model
+		float leafy=smoothstep(0.02,0.16,(res.g-max(res.r,res.b))/max(res.g,0.02))*smoothstep(2.6,1.9,res.g/max(res.r,0.02));
+		res.b=mix(res.b,max(res.b,res.r*0.73),leafy*curve*0.9);
+		res.r*=1.0-0.045*leafy*curve;
+		res+=0.026*pow(clamp(1.0-y,0.0,1.0),4.0)*curve;
 		// the shade a breath cooler, as under an open sky
 		res+=vec3(-0.004,0.0,0.007)*(1.0-smoothstep(0.02,0.30,y))*curve;
 	}
