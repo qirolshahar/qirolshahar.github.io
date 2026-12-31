@@ -156,3 +156,8 @@ The streets are put right from the results by `laneclear.py`, `bridgeside.py`, `
 - a paint is stored as c/1.5 in 63 steps (so that the near shape and the far picture of a house agree to the last bit) and as the eye sees it: the shaders
   turn it into light (`pow 2.2`) before they multiply. A roof's colour is stored as sqrt(c)/2.
 - `floaters.py FULL.PKL do`: crowns of gables that hung in the air over houses which `reface.py` had made lower.
+
+## Sharp house fronts again (v148)
+`front.webp` and `mask.webp` keep glass and shadow bearings in their fourth channel, not transparency. Saved without
+`exact=True` WebP throws away the colour wherever that channel is 0: v147 went out with blurred, streaky walls.
+Every such picture goes through `towebp.py`, which reads its own result back and fails when it differs.
