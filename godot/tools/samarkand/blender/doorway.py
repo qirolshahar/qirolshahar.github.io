@@ -5,8 +5,9 @@ from shapely.geometry import Polygon,LineString,Point
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 PKL=sys.argv[1]; D=pickle.load(open(PKL,'rb')); W=np.asarray(D['walls'],float); SZ=np.load(PKL.replace('full.pkl','fronts.npz')); F=D['flat']; REACH=13.
-if D.get('doorway'): sys.exit('has its ways already')
-DOOR=dict(mah_a=[(2.1,1.5)],mah_b=[(2.6,3.)],mah_c=[(6.,2.8),(1.2,1.1)],mah_e=[(5.3,3.1),(1.6,1.05)],kv_a=[(4.5,1.5)],yb_a=[(4.,1.1)],kb_a=[(5.15,3.3)],so_a=[(6.1,1.25)],rc_b=[(3.45,1.35)],grg_a=[(5.85,3.)],gat_a=[(2.1,2.8)],gat_b=[(2.1,3.)],gat_c=[(2.1,2.6)])
+NEW=set(D.pop('newdoors',[]))      # (after reface.py: only the houses that got a new front)
+if D.get('doorway') and not NEW: sys.exit('has its ways already')
+DOOR=dict(pgw=[(2.25,3.0)],pgb=[(2.25,3.0)],pgg=[(2.25,3.0)],shu_a=[(4.5,2.4)],alu_a=[(4.5,2.6)],mah_a=[(2.1,1.5)],mah_b=[(2.6,3.)],mah_c=[(6.,2.8),(1.2,1.1)],mah_e=[(5.3,3.1),(1.6,1.05)],kv_a=[(4.5,1.5)],yb_a=[(4.,1.1)],kb_a=[(5.15,3.3)],so_a=[(6.1,1.25)],rc_b=[(3.45,1.35)],grg_a=[(5.85,3.)],gat_a=[(2.1,2.8)],gat_b=[(2.1,3.)],gat_c=[(2.1,2.6)])
 tri=lambda l:(np.asarray(F[l][0],float),np.asarray(F[l][2]).reshape(-1,3)); up=lambda v,f:np.cross(v[f[:,1]]-v[f[:,0]],v[f[:,2]]-v[f[:,0]])
 def flat(names):
     P=[]
@@ -21,7 +22,7 @@ def fronts():
         if t not in D['wid'] or not len(D['wid'][t]): continue
         v=np.asarray(D['wall'][t][0],float).reshape(-1,4,3); u=np.asarray(D['wall'][t][1],float).reshape(-1,4,2)
         for (wd,_),q,a in zip(D['wid'][t],v,u):
-            if wd<0 or a[1,0]-a[0,0]<.3: continue
+            if wd<0 or a[1,0]-a[0,0]<.3 or NEW and int(wd) not in NEW: continue
             d=q[1]-q[0]; L=np.hypot(d[0],d[2]); n=a[1,0]-a[0,0]; g=L/n
             for k in range(int(np.floor(a[0,0])),int(np.ceil(a[1,0]))): o=q[0]+d*(k-a[0,0])/n; yield t,o[0],o[1],o[2],d[0]/L,d[2]/L,g/float(SZ[t+'_size'][0]),k,a,wd,L,q[0]
 for t,ex,y,ez,dx,dz,sx,_k,_a,wd,_L,_q in fronts():
@@ -92,4 +93,4 @@ for a,q in enumerate(cKDTree(T).query_ball_point(M_[:,:2],M_[:,2])):
     for k in q:
         if any(P[s][1].distance(Point(T[k]))<.35 for s in TS.query(Point(T[k]).buffer(.4))): bad.add(k)
 print('ground cut',n0,'new',n1,'trees in the way',len(bad)); D['trees']=[t for k,t in enumerate(D['trees']) if k not in bad]; D['tyaw']=[t for k,t in enumerate(D['tyaw']) if k not in bad]
-D['doorway']=cn['ways']; pickle.dump(D,open(sys.argv[2] if len(sys.argv)>2 else PKL,'wb'))
+D['doorway']=D.get('doorway',0)+cn['ways']; pickle.dump(D,open(sys.argv[2] if len(sys.argv)>2 else PKL,'wb'))

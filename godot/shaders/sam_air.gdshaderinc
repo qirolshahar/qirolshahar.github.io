@@ -24,13 +24,15 @@ vec3 seen(vec3 c, bool screen) {
 	return screen ? max(1.055 * pow(max(c, vec3(0.0)), vec3(0.416666667)) - 0.055, vec3(0.0)) : c;
 }
 // a painted roof after some years in this sun: the paint pales, rust and dust come through; grain: 0..1, its blotches
+// what a wall in the shade gets: half of it blue sky, the other half the warm ground before it (else yellow brick turns green)
+const vec3 BOUNCE = vec3(1.14, 1.0, 0.85);
 vec3 rusted(vec3 c, float grain) {
 	float g = dot(c, vec3(0.30, 0.59, 0.11));
 	float red = clamp((c.r - max(c.g, c.b) * 1.25) / max(c.r, 0.02), 0.0, 1.0);
-	c = mix(c, vec3(g) * vec3(1.10, 1.02, 0.90), 0.22);
+	c = mix(c, vec3(g) * vec3(1.10, 1.02, 0.90), 0.10);
 	// red tin and tiles: terracotta, brick and rust by turns, never the red of a toy
 	vec3 old = mix(vec3(0.340, 0.128, 0.068), vec3(0.262, 0.138, 0.090), smoothstep(0.35, 0.65, grain)) * (0.42 + 3.0 * g);
-	return mix(c, old, smoothstep(0.12, 0.55, red) * 0.85) * vec3(0.97, 0.94, 0.89);
+	return mix(c, old, smoothstep(0.12, 0.55, red) * smoothstep(0.40, 0.75, grain) * 0.45) * vec3(0.98, 0.96, 0.93);
 }
 vec3 sky_of(vec3 d) {                                 // a plain sky for windows, water and wet streets
 	float u = max(d.y, 0.0);

@@ -1,0 +1,418 @@
+extends RefCounted
+## --bumptest: does everything that stands in the street stop, hold or give way as it should, and nobody go through anybody?
+var main: Node
+var bad := 0
+
+
+func say(ok: bool, what: String) -> void:
+	if not ok:
+		bad += 1
+	print("BUMPTEST ", "ok   " if ok else "FAIL ", what)
+
+
+func run(m: Node) -> void:
+	main = m
+	main._mend_t = -1e9                  # (what is far from the player would stand again before it is looked at)
+	var tree := main.get_tree()
+	var city: City = main.city
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	for i in 30:
+		await tree.physics_frame
+	# ---- 1. every kind of thing has something hard where it is seen
+	var kinds := {}
+	var a: Dictionary = city._res("props").more
+	for n: String in a:
+		if n in ["wires", "jets"] or n.begins_with("fl") or n.begins_with("rt") or n.begins_with("sg") and not n.begins_with("sg_"):
+			continue
+		var l: PackedFloat32Array = a[n]
+		if n.begins_with("sg_"):
+			l = city.signals.clear_signs(l)
+		for i in range(0, l.size(), 5):
+			kinds.get_or_add("sg_" if n.begins_with("sg_") else "bd" if n.begins_with("bd") else n, []).append([Vector3(l[i], l[i + 1], l[i + 2]), l[i + 3], n])
+	for t: Array in JSON.parse_string(FileAccess.get_file_as_string("res://models/shirin/life.json")).things:
+		kinds.get_or_add("shirin " + ("sg_" if String(t[0]).begins_with("sg_") else String(t[0])), []).append([Vector3(t[1], main.hills.shirin.life.level + 0.14, t[2]), float(t[3]), t[0]])
+	var ball := SphereShape3D.new()
+	ball.radius = 0.12
+	for n: String in kinds:
+		var l: Array = kinds[n]
+		var hit := 0
+		var tried := 0
+		for i in range(0, l.size(), maxi(1, l.size() / 60)):
+			var kd: String = l[i][2]
+			var mid := Vector3(0, 0.7, 0)
+			if City.FURNITURE.has(kd):
+				mid = (City.FURNITURE[kd][1] as Vector3)
+			elif kd.begins_with("ga"):
+				mid = Vector3(0, 0.7, float(kd.substr(2)))
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = ball
+			q.transform.origin = (l[i][0] as Vector3) + Basis(Vector3.UP, -float(l[i][1])) * mid
+			tried += 1
+			hit += int(not space.intersect_shape(q, 1).is_empty())
+		say(hit == tried, "%s: hard %d of %d (all %d)" % [n, hit, tried, l.size()])
+	# ---- 2. a car driven into each of them
+	var ram := {"lr": [], "ls": [], "lp": [], "sg_": [], "be": [], "bw": [], "ra": [], "fc": [], "pf": [], "tree": []}
+	for n: String in kinds:
+		if ram.has(n):
+			ram[n] = kinds[n]
+	var tr: PackedFloat32Array = (city._res("net") as SamData).more.trees
+	for i in range(0, tr.size(), 13 * 40):
+		ram.tree.append([Vector3(tr[i + 1], City.walk_y(tr[i + 1], tr[i + 3]), tr[i + 3]), 0.0, "tree"])
+	if OS.get_environment("LANES"):
+		_lanes(space)
+		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
+		tree.quit()
+		return
+	if OS.get_environment("TURNS"):
+		_turns(space)
+		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
+		tree.quit()
+		return
+	if OS.get_environment("FLOW"):
+		await _flow(tree, space)
+		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
+		tree.quit()
+		return
+	for kmh: float in [16.0, 60.0, 130.0]:
+		for n: String in ram:
+			await _ram(n, ram[n], kmh / 3.6, space, tree)
+	await _people(tree)
+	await _flow(tree, space)
+	print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
+	tree.quit()
+
+
+func _ram(n: String, l: Array, v: float, space: PhysicsDirectSpaceState3D, tree: SceneTree) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.1, 1.0, 9.0)
+	for attempt in 400:
+		if l.is_empty():
+			break
+		var q: Array = l[rng.randi() % l.size()]
+		var at: Vector3 = q[0]
+		if (at as Vector3).distance_to(Vector3(0, at.y, 0)) > 3500.0:
+			continue
+		var turn := Basis(Vector3.UP, -float(q[1]))
+		var mid := at
+		if City.FURNITURE.has(q[2]):
+			mid = at + turn * ((City.FURNITURE[q[2]][1] as Vector3) * Vector3(1, 0, 1))
+		var face := turn * (Vector3.BACK if n in ["ra", "fc", "pf"] else Vector3.RIGHT)
+		if n in ["lr", "ls", "lp", "sg_", "tree"]:
+			face = Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU)
+		if rng.randf() < 0.5:
+			face = -face
+		# is the way there free and flat?
+		var see := PhysicsShapeQueryParameters3D.new()
+		see.shape = box
+		var from := mid - face * 7.4
+		if not City.inside(from.x, from.z):
+			continue
+		var y0 := City.walk_y(from.x, from.z)
+		if absf(y0 - City.walk_y(mid.x, mid.z)) > 0.25:
+			continue
+		see.transform = Transform3D(Basis.looking_at(-face, Vector3.UP), Vector3(from.x, y0 + 1.0, from.z))
+		if not space.intersect_shape(see, 1).is_empty():
+			continue
+		var c := Car.create("dacia_duster_2010")
+		main.add_child(c)
+		c.global_transform = Transform3D(Basis.looking_at(-face, Vector3.UP), Vector3(from.x, y0 + 0.35, from.z) - face * 1.6)
+		c.reset_physics_interpolation()
+		for i in 25:
+			await tree.physics_frame
+		c.linear_velocity = face * v
+		var most := -99.0
+		var top := 0.0
+		var v1 := v
+		for i in int(clampf(16.0 / v, 0.9, 3.5) * 60.0):
+			await tree.physics_frame
+			var g := c.global_position - mid
+			if absf(g.dot(face.cross(Vector3.UP))) < c.half_width + 0.1:
+				most = maxf(most, g.dot(face) + c.length * 0.5)
+			top = maxf(top, c.global_position.y - y0)
+			if i == int(8.0 / v * 60.0) + 6:
+				v1 = c.linear_velocity.length()
+		var down := (main.city as City)._down.any(func(t: City.Thing) -> bool: return t.at.distance_to(at) < 0.3)
+		var gives: bool = City.FURNITURE.has("sg_" if n == "sg_" else n) and City.FURNITURE["sg_" if n == "sg_" else n][2] > 0.0
+		var limit: float = City.FURNITURE["sg_" if n == "sg_" else n][2] if gives else 0.0
+		var ok := (most < 1.3 or down) and top < (1.2 if v < 30.0 else 1.7) and (down == (gives and v > limit) or not gives or v > limit * 0.7 and v < limit * 1.6)
+		say(ok, "%s at %d km/h: %s, went %.1f m past, rose %.2f, speed after %.0f km/h, at %s" % [n, roundi(v * 3.6), "torn off" if down else "holds", most, top, v1 * 3.6, at.snappedf(0.1)])
+		c.queue_free()
+		await tree.physics_frame
+		return
+	say(false, "%s: no free way to one found" % n)
+
+
+func _people(tree: SceneTree) -> void:
+	var tf: Traffic = main.traffic
+	var hero: CharacterBody3D = main.hero
+	var j: Jostle = main.jostle
+	var pick := func() -> Ped:
+		var best: Ped = null
+		for p in tf.peds:
+			if p.state == "walk" and p._idle_t <= 0.0 and p.position.distance_to(hero.global_position) < 70.0 and (best == null or p.position.distance_to(hero.global_position) < best.position.distance_to(hero.global_position)):
+				best = p
+		return best
+	# the player walks, then runs, into somebody
+	for run_: bool in [false, true]:
+		var pd: Ped = pick.call()
+		if pd == null:
+			say(false, "nobody about")
+			return
+		var f := Vector3(sin(pd.yaw), 0, cos(pd.yaw))
+		hero.global_position = pd.position + f * 2.6 + Vector3.UP * 0.1
+		hero.reset_physics_interpolation()
+		var near := 9.0
+		var lean := 0.0
+		for i in 150:
+			hero.auto = true
+			hero.auto_to = pd.position - f * (3.0 if run_ else 0.6)
+			await tree.physics_frame
+			var d := hero.global_position - pd.position
+			d.y = 0.0
+			near = minf(near, d.length())
+			lean = maxf(lean, pd.model.rotation.x if absf(pd.model.rotation.x) > absf(pd.model.rotation.z) else absf(pd.model.rotation.z))
+		hero.auto = false
+		say(near > 0.36, "the player %s into somebody: nearest %.2f m, sway %.2f, pushes %d" % ["runs" if run_ else "walks", near, lean, j.pushed])
+	# a car at three speeds; a traffic car
+	for kmh: float in [5.0, 30.0, 70.0]:
+		var pd: Ped = pick.call()
+		if pd == null:
+			break
+		var side := Vector3(cos(pd.yaw), 0, -sin(pd.yaw))
+		var c := Car.create("dacia_duster_2010")
+		main.add_child(c)
+		var from := pd.position - side * 6.0
+		c.global_transform = Transform3D(Basis.looking_at(-side, Vector3.UP), Vector3(from.x, City.walk_y(from.x, from.z) + 0.4, from.z))
+		c.reset_physics_interpolation()
+		main.cars.append(c)
+		for i in 20:
+			await tree.physics_frame
+		var inside := 0
+		var was := pd.state
+		var v := kmh / 3.6
+		var met := false
+		for i in int(clampf(9.0 / v, 0.8, 5.0) * 60.0):
+			if not met and pd.state != "knocked":           # (it goes on for whoever walks away from it)
+				var to_ := (pd.position - c.global_position).slide(Vector3.UP).normalized()
+				c.global_basis = Basis.looking_at(-to_, Vector3.UP)
+				c.linear_velocity = Vector3(to_.x * v, c.linear_velocity.y, to_.z * v)
+			met = met or c.global_position.distance_to(pd.position) < c.length * 0.5 + 0.5 and i > 60
+			await tree.physics_frame
+			var q := c.global_transform.affine_inverse() * pd.position
+			if absf(q.x) < c.half_width - 0.15 and absf(q.z) < c.length * 0.5 - 0.15 and pd.state not in ["knocked", "dead"]:
+				inside += 1
+		say(inside <= 1 and (kmh < 10.0 or pd.state == "knocked"), "a car at %d km/h meets somebody: %s -> %s, ticks inside the car %d" % [int(kmh), was, pd.state, inside])
+		main.cars.erase(c)
+		c.queue_free()
+		await tree.physics_frame
+	# the player before a traffic car that cannot stop
+	var t: TrafficCar = null
+	for i in 900:
+		await tree.physics_frame
+		for o in tf.cars:
+			if o.speed > 7.0 and o.turn() == null or o.speed > 9.0:
+				t = o
+				break
+		if t:
+			break
+	if t:
+		var h0: float = main.police.health
+		var t_v := t.speed
+		hero.global_position = t.where + t.forward() * (t.length * 0.5 + 1.2) + Vector3.UP * 0.1
+		hero.reset_physics_interpolation()
+		var flew := 0.0
+		var y0 := hero.global_position.y
+		for i in 90:
+			await tree.physics_frame
+			flew = maxf(flew, hero.global_position.y - y0)
+		say(j.hero_hit > 0 and main.police.health < h0, "a traffic car at %d km/h hits the player: hits %d, flew %.2f m up, health %d -> %d" % [int(t_v * 3.6), j.hero_hit, flew, int(h0), int(main.police.health)])
+	# a minute of the crowd by itself: does anybody walk through posts, benches, trees or each other?
+	hero.global_position += Vector3.UP * 0.1
+	var ticks := 0
+	var in_post := 0
+	var in_folk := 0
+	for i in 1500:
+		await tree.physics_frame
+		if i % 5:
+			continue
+		for a in tf.peds.size():
+			var p := tf.peds[a]
+			if p.state in ["knocked", "dead"] or p.position.distance_to(hero.global_position) > 60.0:
+				continue
+			ticks += 1
+			for o in City.posts.get(Vector2i(floori(p.position.x / 3.0), floori(p.position.z / 3.0)), PackedVector3Array()):
+				if Vector2(o.x - p.position.x, o.y - p.position.z).length() < o.z + 0.05:
+					in_post += 1
+					break
+			for b in range(a + 1, tf.peds.size()):
+				if tf.peds[b].position.distance_squared_to(p.position) < 0.07:
+					in_folk += 1
+	say(ticks > 0 and in_post < ticks * 0.004 and in_folk < ticks * 0.01, "the crowd: %d looks, inside a post %d, inside each other %d" % [ticks, in_post, in_folk])
+
+
+## the traffic by itself, at eight places of the city: does a car or a bus ever drive through a post, a wall, a tree, another car?
+func _flow(tree: SceneTree, space: PhysicsDirectSpaceState3D) -> void:
+	var tf: Traffic = main.traffic
+	var hero: CharacterBody3D = main.hero
+	var box := BoxShape3D.new()
+	var looks := 0
+	var hits := {}
+	var pairs := {}
+	for at: Vector2 in [Vector2(0, 280), Vector2(420, -300), Vector2(-700, 200), Vector2(300, 900), Vector2(-300, -1500), Vector2(-900, -2300), Vector2(-700, -3500), Vector2(600, 1400)]:
+		var on := -1
+		var far := 1e9
+		for e in City.roads.edges.size():
+			var ed := City.roads.edges[e]
+			if ed.dead or ed.low or ed.lanes.is_empty() or ed.length < 30.0 or not ed.main:
+				continue
+			var d: float = Vector2(ed.pts[0].x, ed.pts[0].y).distance_squared_to(at)
+			if d < far:
+				far = d
+				on = e
+		var g: Vector3 = City.roads.at3(on, 5.0, City.roads.edges[on].width * 0.5 + 1.2)
+		hero.global_position = Vector3(g.x, City.walk_y(g.x, g.z) + 0.1, g.z)
+		hero.reset_physics_interpolation()
+		for i in 900:
+			await tree.physics_frame
+			if i < 60 or i % 6:
+				continue
+			for a in tf.cars.size():
+				var t := tf.cars[a]
+				var f := t.forward()
+				looks += 1
+				box.size = Vector3(t.half_width * 2.0 - 0.24, 0.8, t.length - 0.4)
+				var q := PhysicsShapeQueryParameters3D.new()
+				q.shape = box
+				q.transform = Transform3D(Basis(Vector3.UP.cross(f), Vector3.UP, f), t.where + Vector3.UP * 1.05)
+				q.collision_mask = 1
+				for h in space.intersect_shape(q, 6):
+					if h.collider is StaticBody3D and not h.collider is AnimatableBody3D:
+						hits.get_or_add("%s %s e%d%s" % [h.collider.name.rstrip("0123456789"), t.where.snappedf(3.0), t.edge, " turning" if t.turning else ""], [0])[0] += 1
+				for b in range(a + 1, tf.cars.size()):
+					var o := tf.cars[b]
+					if o.where.distance_squared_to(t.where) < 4.0 and absf(o.where.y - t.where.y) < 2.0:
+						pairs.get_or_add("%s" % t.where.snappedf(5.0), [0])[0] += 1
+	say(hits.is_empty(), "traffic: %d looks, places where one drives through something %d" % [looks, hits.size()])
+	for k in hits.keys().slice(0, 25):
+		print("BUMPTEST      ", k, " x", hits[k][0])
+	say(pairs.is_empty(), "traffic through traffic: places %d %s" % [pairs.size(), str(pairs.keys().slice(0, 5))])
+
+
+## a car's body along every lane of every street: is there anything solid in its way?
+func _lanes(space: PhysicsDirectSpaceState3D) -> void:
+	var net := City.roads
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.5, 0.7, 2.0)
+	var n := 0
+	var found := {}
+	for e in net.edges.size():
+		var ed := net.edges[e]
+		if ed.dead or ed.yard and not OS.get_environment("YARDS"):
+			continue
+		var by := -INF if net.dips(e) else INF
+		for l: float in ed.lanes:
+			var s := 1.0
+			var lev := by
+			while s < ed.length - 1.0:
+				var a := net.at3(e, s - 1.0, l)
+				var b := net.at3(e, s + 1.0, l)
+				a.y = City.hy(a.x, a.z, lev)
+				lev = a.y + 0.4
+				b.y = City.hy(b.x, b.z, lev)
+				s += 2.0
+				n += 1
+				var f := (b - a).normalized()
+				if f.length() < 0.5:
+					continue
+				var q := PhysicsShapeQueryParameters3D.new()
+				q.shape = box
+				var sd := Vector3.UP.cross(f).normalized()
+				q.transform = Transform3D(Basis(sd, f.cross(sd), f), (a + b) * 0.5 + Vector3.UP * 1.0)
+				q.collision_mask = 1
+				for h in space.intersect_shape(q, 4):
+					if h.collider is StaticBody3D and not h.collider is AnimatableBody3D:
+						if OS.get_environment("LANES") == "all":
+							var c := space.collide_shape(q, 2)
+							print("BUMPTEST      > e%d lane %.2f s %.0f " % [e, l, s], q.transform.origin.snappedf(0.1), " ", h.collider.name, " touches ", c[1].snappedf(0.1) if c.size() > 1 else c)
+						found.get_or_add("e%d %s" % [e, h.collider.name.rstrip("0123456789")], [0, (a + b) * 0.5, l, absf(b.y - a.y)])[0] += 1
+	say(found.is_empty(), "lanes: %d places of a car looked at, something solid in %d streets" % [n, found.size()])
+	var k := found.keys()
+	k.sort_custom(func(x, y): return found[x][0] > found[y][0])
+	for x: String in k.slice(0, 40):
+		print("BUMPTEST      ", x, " x", found[x][0], " at ", (found[x][1] as Vector3).snappedf(0.1), " lane ", found[x][2])
+
+
+## a car's body round every corner the traffic may take (the very curve of TrafficCar, from every lane into every lane)
+func _turns(space: PhysicsDirectSpaceState3D) -> void:
+	var net := City.roads
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.6, 0.7, 4.2)
+	var n := 0
+	var bad := {}
+	for i in net.edges.size():
+		var e := net.edges[i]
+		if e.dead or e.yard:
+			continue
+		for o: Array in e.next:
+			var q := net.edges[o[0]]
+			if q.dead or q.yard:
+				continue
+			var ang: float = o[1]
+			for l in e.lanes.size():
+				if absf(ang) >= 0.5 and l != (e.lanes.size() - 1 if ang > 0.0 else 0):
+					continue
+				for nl in q.lanes.size():
+					if absf(ang) < 0.5 and absi(nl - maxi(q.lanes.size() - (e.lanes.size() - l), 0)) > 1:
+						continue
+					var c := TrafficCar.cut(e, q, l, nl, ang)
+					var s0 := maxf(e.length - c, 0.5)
+					var s1 := minf(c, q.length * 0.45)
+					# from 5 m before the curve to 5 m after it, a point each half metre; the body lies on its two axles
+					var raw := PackedVector2Array()
+					for k in 10:
+						raw.append(net.at(i, maxf(s0 - 5.0 + k * 0.5, 0.0), e.lanes[l]))
+					raw.append(net.at(i, s0, e.lanes[l]))
+					raw.append_array(TrafficCar.bow(raw[10], net.way(i, s0), net.at(o[0], s1, q.lanes[nl]), net.way(o[0], s1), ang))
+					for k in range(1, 11):
+						raw.append(net.at(o[0], minf(s1 + k * 0.5, q.length), q.lanes[nl]))
+					var way := PackedVector2Array([raw[0]])
+					for k in range(1, raw.size()):
+						var u := raw[k - 1]
+						for w in range(1, maxi(roundi(u.distance_to(raw[k]) * 2.0), 1) + 1):
+							way.append(u.lerp(raw[k], float(w) / maxi(roundi(u.distance_to(raw[k]) * 2.0), 1)))
+					var lev := -INF if net.dips(i) else INF
+					n += 1
+					for k in range(0, way.size() - 5, 2):
+						var a := Vector3(way[k].x, City.hy(way[k].x, way[k].y, lev), way[k].y)
+						lev = a.y + 0.4
+						var b := Vector3(way[k + 5].x, City.hy(way[k + 5].x, way[k + 5].y, lev), way[k + 5].y)
+						var f := b - a
+						if f.length() < 1.0 or absf(f.y) > f.length() * 0.5:
+							continue
+						f = f.normalized()
+						var p := PhysicsShapeQueryParameters3D.new()
+						p.shape = box
+						var sd := Vector3.UP.cross(f).normalized()
+						p.transform = Transform3D(Basis(sd, f.cross(sd), f), (a + b) * 0.5 + Vector3.UP * 1.0)
+						p.collision_mask = 1
+						for h in space.intersect_shape(p, 4):
+							if h.collider is StaticBody3D and not h.collider is AnimatableBody3D:
+								var t := space.collide_shape(p, 2)
+								var r: Array = bad.get_or_add("e%d>%d" % [i, o[0]], [{}, _what(h), t[1] if t.size() > 1 else p.transform.origin, ang])
+								r[0]["%d%d" % [l, nl]] = 1
+	say(bad.is_empty(), "turns: %d corners driven, something solid in %d" % [n, bad.size()])
+	for x: String in bad:
+		var r: Array = bad[x]
+		print("BUMPTEST      %s lanes %s %s at %s angle %.2f" % [x, ",".join(r[0].keys()), r[1], (r[2] as Vector3).snappedf(0.1), r[3]])
+
+
+## what was touched: whose body and which shape
+static func _what(h: Dictionary) -> String:
+	var c := h.collider as CollisionObject3D
+	var sh := c.shape_owner_get_shape(c.shape_find_owner(h.shape), 0)
+	var n := String(c.name).rstrip("0123456789")
+	if sh is BoxShape3D:
+		return "%s/%s box %s" % [c.get_parent().name, n, sh.size.snappedf(0.01)]
+	return "%s/%s %s" % [c.get_parent().name, n, "post %.2f" % sh.radius if sh is CylinderShape3D else sh.get_class()]

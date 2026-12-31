@@ -140,6 +140,7 @@ class Spot:
 
 var main: Node
 var loop: Way                                   ## Shirin's ring of streets
+var _kerbs: Array = []                        ## where Shirin's ring has a kerb: side, from, to
 var climb: Way                                  ## from the end of Motrid street (0) to Shirin's ring
 var join := 0.0                                 ## where on the ring it comes out
 var here: Spot                                  ## the player's place, while they are up here
@@ -189,6 +190,7 @@ func setup(m: Node) -> void:
 	loop = Way.new(j.loop, true, 0, NL)
 	climb = Way.new(j.spur, false, NL, NS)
 	join = j.join
+	_kerbs = j.get("kerb", [])
 	origin = Vector3(j.origin[0], j.y0, j.origin[1])
 	_ground_end = int(j.ground_end)
 	_lx = j.land.x
@@ -287,6 +289,46 @@ func _build_land(floor_: StaticBody3D) -> void:
 	floor_.add_child(cs)
 
 
+## a kerb of concrete along Shirin's ring of streets, on one side of it, from one point of the ring to another
+func _kerb(mat: Material, side: int, from: int, to: int) -> void:
+	var nl := loop.line.size()
+	for s0 in range(from, to, 240):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rows := 0
+		var last := mini(s0 + 240, to)
+		var at := range(s0, last, 2)
+		at.append(last)
+		for i: int in at:
+			var j := i % nl
+			var c := loop.line[j]
+			var r := loop.right_at(j) * float(side)
+			var hw := loop.half[mini(j, loop.half.size() - 1)]
+			var drop := 0.12 if (from > 0 or to < nl) and (i == from or i == to) else 0.0         # its ends sink into the road
+			for q: Array in [[0.0, 0.02, -r], [0.015, 0.19 - drop, -r], [0.015, 0.19 - drop, Vector3.UP], [0.2, 0.19 - drop, Vector3.UP], [0.62, 0.115 - drop * 0.3, Vector3.UP]]:
+				var p: Vector3 = c + r * (hw + float(q[0]))
+				st.set_normal(q[2])
+				st.set_uv(Vector2(float(i), hw + float(q[0]) + float(q[1])))
+				st.set_uv2(Vector2(hw, 1.0))
+				st.add_vertex(Vector3(p.x, c.y + float(q[1]), p.z))
+			if rows > 0:
+				var b := (rows - 1) * 5
+				for k: int in [0, 2, 3]:
+					var t := [b + k, b + k + 5, b + k + 1, b + k + 1, b + k + 5, b + k + 6]
+					if side < 0:
+						t.reverse()
+					for v: int in t:
+						st.add_index(v)
+			rows += 1
+		var mi := MeshInstance3D.new()
+		mi.name = "Kerb"
+		mi.mesh = st.commit()
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 700.0
+		add_child(mi)
+
+
 ## the road over the land, from the city's edge to the foot of the cloverleaf, and the lines painted on the bridge's
 ## deck (Shirin's model has the deck itself)
 func _build_road(floor_: StaticBody3D, deck: Array) -> void:
@@ -354,7 +396,7 @@ func _build_road(floor_: StaticBody3D, deck: Array) -> void:
 			for off in [-hw - 0.6, -hw, 0.0, hw, hw + 0.6]:
 				var p: Vector3 = c + r * off
 				st.set_uv(Vector2(float(i), off))
-				st.set_uv2(Vector2(hw, 0.0))
+				st.set_uv2(Vector2(hw, 0.5))
 				st.add_vertex(Vector3(p.x, c.y + 0.06, p.z))
 			for side in [-1.0, 1.0]:
 				var q: Vector3 = c + r * side * (hw + 0.6)
@@ -396,6 +438,8 @@ func _build_road(floor_: StaticBody3D, deck: Array) -> void:
 		wm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		wm.visibility_range_end = 1800.0
 		add_child(wm)
+	for run: Array in _kerbs:
+		_kerb(mat, int(run[0]), int(run[1]), int(run[2]))
 	# from the foot of the cloverleaf on, the wheels ride a ribbon laid along the road's own line (up the loop, over
 	# the bridge, into Shirin): the model's ramps and deck are drawn, this is what holds the car on them
 	var c0 := mini(_ground_end, climb.line.size() - 1)

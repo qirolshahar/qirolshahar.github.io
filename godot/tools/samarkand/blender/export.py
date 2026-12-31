@@ -7,6 +7,8 @@ def put(a):
     a=np.ascontiguousarray(a); o=BIN.tell(); BIN.write(a.tobytes()); return [o,a.nbytes]
 def mesh(kind,cx,cz,p,n,uv,col,idx,uv2=None,**kw):
     """positions are kept near the middle of the piece"""
+    if kind in('wall','street','streets'): col=col.copy(); col[:,:3]=np.round(np.clip(col[:,:3]/1.5,0,1)*63)/63                 # a paint may be lighter than the wall in the picture: the shaders know
+    if kind=='roof': col=col.copy(); col[:,1:4]=np.sqrt(np.clip(col[:,1:4],0,4))/2
     o=np.array([X0+(cx+.5)*kw.get('cell',BIG),0,Z0+(cz+.5)*kw.get('cell',BIG)]); r=dict(kind=kind,o=[float(o[0]),0.0,float(o[2])],p=put((p-o).astype('<f4')),n=put(n.astype('<f4')),uv=put(uv.astype('<f4')),col=put((np.clip(col,0,1)*255).round().astype(np.uint8)),i=put(idx.astype('<i4')),nv=len(p),nt=len(idx)//3)
     if uv2 is not None: r['uv2']=put(uv2.astype('<f4'))
     r.update({k:v for k,v in kw.items() if k!='cell'}); TAB.append(r)
@@ -26,12 +28,12 @@ def flatset(names,src,smooth):
     V=[];N=[];U=[];C=[];F=[];m=0
     for k in names:
         if k not in src: continue
-        v,uv,f=src[k][:3]; v=v.astype(np.float64); p=v[f]; fn=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]); a=np.linalg.norm(fn,axis=1); ok=a>1e-7; f,fn=f[ok],fn[ok]/a[ok][:,None]
+        v,uv,f=src[k][:3]; tc=np.asarray(src[k][3],float) if len(src[k])>3 else np.ones((len(v),3)); v=np.asarray(v).astype(np.float64); p=v[f]; fn=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]); a=np.linalg.norm(fn,axis=1); ok=a>1e-7; f,fn=f[ok],fn[ok]/a[ok][:,None]
         n=np.zeros_like(v); np.add.at(n,f.ravel(),np.repeat(fn*a[ok][:,None],3,0)); n/=np.maximum(np.linalg.norm(n,axis=1),1e-12)[:,None]      # by area: a sliver between two layers must not turn a corner on its side
         if smooth: up=n[:,1]>.75; n[up]=land_n(v[up,0],v[up,2])
         q=np.where((fn[:,1]>.7)&(n[f][:,:,1]<.64).any(1))[0]      # a level piece that shares its corners with an upright one gets corners of its own
-        if len(q): j=f[q].ravel(); f=f.copy(); f[q]=np.arange(len(j)).reshape(-1,3)+len(v); v=np.concatenate([v,v[j]]); uv=np.concatenate([uv,uv[j]]); n=np.concatenate([n,np.repeat(fn[q],3,0)])
-        V.append(v); N.append(n); U.append(uv); c=np.ones((len(v),4)); c[:,0]=LI[k]/255.; C.append(c); F.append(f+m); m+=len(v)
+        if len(q): j=f[q].ravel(); f=f.copy(); f[q]=np.arange(len(j)).reshape(-1,3)+len(v); v=np.concatenate([v,v[j]]); uv=np.concatenate([uv,uv[j]]); n=np.concatenate([n,np.repeat(fn[q],3,0)]); tc=np.concatenate([tc,tc[j]])
+        V.append(v); N.append(n); U.append(uv); c=np.ones((len(v),4)); c[:,0]=LI[k]/255.; c[:,1:4]=tc; C.append(c); F.append(f+m); m+=len(v)
     return [np.concatenate(q) for q in(V,N,U,C,F)]
 G_=[k for k in LAY[:18] if k not in('paint',)]+['rbrick']
 for kind,names in(('ground',G_),('paint',['track','patch','patch2','paint','yellow','hole'])):
@@ -65,8 +67,11 @@ for c_ in D.get('cap',[]):      # domes, drums and spires of the churches and ot
 q=np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]); w=(q*N[F[:,0]]).sum(1)<0; F[w]=F[w][:,::-1]
 for cx,cz,q in group(V,F,BIG): (p,n,u,c),i=compact([V,N,U,C],F[q]); mesh('roof',cx,cz,p,n,u,c,i)
 # ---- the walls: pictures far away, real shapes near
+FREE=D.get('free',{}); HOF={}      # houses no photograph shows: doors and frames get colours of their own
+for w_ in D['wid'].values(): HOF.update(zip(w_[:,0].astype(int).tolist(),w_[:,1].astype(int).tolist()))
+q6=lambda c:round(min(max(c/1.5,0),1)*63)/63*1.5
 A=np.load(LT+'/walls_uv.npz'); P_,AW,AH=A['P'],int(A['AW']),int(A['AH']); WA=D['walls']
-FR=['shop0','shop1','shop2','shop3','shop4','shop5','shop7','shop8','bb9','glz_a','caf_a','mal_a','neo_g','arc_a','bnk_a','col_a','mah_a','mah_b','mah_c','mah_e','mah_plain','rus_plain','pub_plain','wst_plain','wbr_plain','wpl_plain','pub_a','pub_b','sac_a','mod_dom','kv_a','kv_up','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','par_a','par_b','sov_u','htl_u','arc_u','neo_m','neo_t','khr_u','twr_u','rib_u','bay_u','dom_2','dom_k','mad_a','fen_a','nbk_u','gat_a','gat_b','gat_c','grg_a','yw_a','yw_u','hov_a','hov_b']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
+FR=['pgg','shop1','shop2','shop3','pgb','shop5','shop7','pgw','pnl_a','glz_a','caf_a','mal_a','neo_g','arc_a','bnk_a','col_a','mah_a','mah_b','mah_c','mah_e','mah_plain','rus_plain','pub_plain','wst_plain','wbr_plain','wpl_plain','shu_a','pub_b','sac_a','mod_dom','kv_a','alu_a','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','par_a','par_b','sov_u','htl_u','arc_u','neo_m','neo_t','khr_u','twr_u','rib_u','scr_a','dom_2','dom_k','mad_a','fen_a','nbk_u','gat_a','gat_b','gat_c','grg_a','yw_a','yw_u','hov_a','hov_b']; FI={k:i for i,k in enumerate(FR)}; SUN=np.array([.6862,.6293,.3649])
 def light_uv(p,w):
     a=WA[w]; d=a[:,2:4]-a[:,0:2]; l2=np.maximum((d**2).sum(1),1e-9); t=((p[:,[0,2]]-a[:,0:2])*d).sum(1)/l2; h=(p[:,1]-a[:,4])/np.maximum(a[:,5]-a[:,4],1e-6); q=P_[w]; return np.stack([(q[:,0]+.5+np.clip(t,0,1)*(q[:,2]-1))/AW,(q[:,1]+q[:,3]-.5-np.clip(h,0,1)*(q[:,3]-1))/AH],1)
 V=[];N=[];U=[];C=[];F=[];U2=[];SW=[];m=0
@@ -74,7 +79,7 @@ for k,(v,uv,f,c) in D['wall'].items():
     if k=='eave': continue
     t=FI['mah_plain' if k=='gable' else k]; nq=len(v)//4; wd=np.repeat(D['wid'][k][:,0],4); a=WA[wd]; d=a[:,2:4]-a[:,0:2]; l=np.maximum(np.hypot(*d.T),1e-6)[:,None]; d=d/l; n=np.stack([-d[:,1],np.zeros(len(d)),d[:,0]],1)
     p=v[f].astype(float); fn=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]); fl=(fn*n[f[:,0]]).sum(1)<0; f=f.copy(); f[fl]=f[fl][:,::-1]
-    cc=np.ones((len(v),4)); cc[:,:3]=c; cc[:,3]=t/255.; st=D['wst'].get(k,np.zeros(nq,np.int8)); V.append(v); N.append(n); U.append(uv); U2.append(light_uv(v.astype(float),wd)); C.append(cc); F.append(f+m); m+=len(v); s=st[(f[:,0]//4)]; SW.append(s)
+    cc=np.ones((len(v),4)); cc[:,:3]=c; cc[:,3]=(t+64*np.repeat([FREE.get(int(h),0) for h in D['wid'][k][:,1]],4))/255.; st=D['wst'].get(k,np.zeros(nq,np.int8)); V.append(v); N.append(n); U.append(uv); U2.append(light_uv(v.astype(float),wd)); C.append(cc); F.append(f+m); m+=len(v); s=st[(f[:,0]//4)]; SW.append(s)
 V,N,U,U2,C,F,SW=[np.concatenate(q) for q in(V,N,U,U2,C,F,SW)]; V=V.astype(float)
 for kind,sel,cell in(('wall',SW==0,BIG),('street',SW>0,CELL),('streets',SW>0,BIG)):      # (the fronts once more in large pieces: for the distance)
     f=F[sel]
@@ -90,7 +95,7 @@ UN=D['units']; cells=collections.defaultdict(list); ID=np.zeros((((len(UN)+1023)
 for j,(t,ex,y,ez,dx,dz,sx,sy,wd,k0,k1,r_,g_,b_) in enumerate(UN):
     w=WA[wd]; q=P_[wd]; TW,TH=S[t+'_size']; h0=(y-w[4])/(w[5]-w[4]); ID[j//1024,j%1024]=((q[0]+.5+k0*(q[2]-1))/AW,(k1-k0)*(q[2]-1)/AW/TW,(q[1]+q[3]-.5-h0*(q[3]-1))/AH,(-(q[3]-1)/TH/AH*(1-h0) if t[:3]=='par' else -sy*(q[3]-1)/(w[5]-w[4])/AH))      # a gable stands on its parapet: the wall's light is drawn over its whole height
     nx,nz=-dz,dx; th=math.degrees(math.atan2(SUN[0]*dx+SUN[2]*dz,SUN[0]*nx+SUN[2]*nz)); k=int((th+90)//11.25) if abs(th)<89.9 else -1; mx,mz=ex+dx*sx*TW/2,ez+dz*sx*TW/2; cx,cz=int((mx-X0)//CELL),int((mz-Z0)//CELL)
-    cells[(cx,cz,t)].append((dx*sx,0,nx,ex-(X0+(cx+.5)*CELL),0,sy,0,y,dz*sx,0,nz,ez-(Z0+(cz+.5)*CELL),r_,g_,b_,1,j%1024,j//1024,k,(wd*37%101)/101))      # rows of the matrix, tint, own numbers
+    cells[(cx,cz,t)].append((dx*sx,0,nx,ex-(X0+(cx+.5)*CELL),0,sy,0,y,dz*sx,0,nz,ez-(Z0+(cz+.5)*CELL),q6(r_),q6(g_),q6(b_),1,j%1024,j//1024,k,(wd*37%101)/101*.98+FREE.get(HOF.get(int(wd),-1),0)))      # rows of the matrix, tint, own numbers
 for (cx,cz,t),q in cells.items(): TAB.append(dict(kind='units',name=t,o=[X0+(cx+.5)*CELL,0.0,Z0+(cz+.5)*CELL],n=len(q),buf=put(np.array(q,'<f4'))))
 idt=put(ID.astype('<f4'))
 # ---- what stops a car: the walls of the houses

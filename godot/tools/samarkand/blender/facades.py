@@ -555,7 +555,7 @@ def shop2(i,t,kind,sg,lt,wallm,f,aw):
         box(-.5,W+.5,H-.24,H-.12,0,.10,'stuccow' if wallm!='ybrick' else 'ybrick2'); box(-.5,W+.5,H-.12,H+.1,0,.18,'stuccow' if wallm!='ybrick' else 'umber')
         if i%4==2: ac(W-.62,z1+.02) if H>4.2 else None
     return g
-SHOP2=[('NON','bread','umber','warm','stucco','brownf','cloth'),('DORIXONA','pharm','signg','frame','stucco','frame','flat'),('SARTAROSHXONA','hair','dark','frame','trav','dframe','shut'),('OZIQ-OVQAT','food','signr','frame','trav','frame','cloth'),('GULLAR','flower','frame','signg','stucco','dframe','cloth'),('TELEFONLAR','phone','signb','frame','trav','dframe','flat'),('CHOYXONA','tea','umber','warm','ybrick','brownf','cloth'),('MATO VA ATLAS','cloth','signy','dark','stucco','frame','shut'),('ESDALIKLAR','gift','tile','frame','trav','brownf','flat'),('AVIAKASSA','air','signb','frame','ybrick','brownf','shut')]
+SHOP2=[('NON','bread','umber','warm','stucco','brownf','cloth'),('DORIXONA','pharm','signg','frame','stucco','frame','flat'),('QAHVAXONA','hair','dark','frame','trav','dframe','shut'),('OZIQ-OVQAT','food','signr','frame','trav','frame','cloth'),('SABZAVOTLAR','flower','frame','signg','stucco','dframe','cloth'),('KIYIMLAR','phone','signb','frame','trav','dframe','flat'),('CHOYXONA','tea','umber','warm','ybrick','brownf','cloth'),('MATO VA ATLAS','cloth','signy','dark','stucco','frame','shut'),('MILLIY TAOMLAR','gift','tile','frame','trav','brownf','flat'),('AVIAKASSA','air','signb','frame','ybrick','brownf','shut')]
 FR.update({f'shop{k}':(shop2(k,*q),4.5,3.9) for k,q in enumerate(SHOP2)})
 FR.update({'kv_a':(kv_a,9,3.8),'kv_up':(kv_up,9,3.3),'bb9':(bb9,9,9.0),'yb_a':(yb_a,8,3.6),'yb_up':(yb_up,8,3.1),'kb_a':(kb_a,8,3.6),'kb_up':(kb_up,8,3.1),'so_a':(so_a,8,3.6),'rc_a':(rc_a,9,4.6),'rc_b':(rc_b,9,4.6),'gl9':(gl9,9,9.0)})
 # ================= v129: fronts seen street by street (white where the house gives the colour)
@@ -774,6 +774,153 @@ def mad_a(W,H):      # the pale street walls of caravanserais and mosques: lance
     for i in range(-1,n+1): box(i*.3+.05,i*.3+.19,H-.43,H-.24,0,.09,'wbd')
     box(-.5,W+.5,H-.22,H+.1,0,.16,'wsd')
 FR.update({'dom_2':(dom_2,13.2,5.6),'dom_k':(dom_k,13.2,5.6),'mad_a':(mad_a,9,4.8)})
+def nbk_u(W,H):      # the new blocks along the great streets, two floors: smooth plaster, separate windows in even rows, brown frames, a thin band, air coolers
+    fh=H/2; xs=(1.18,3.40,5.60,7.82); hs=[]
+    for k in(0,1):
+        for i,x in enumerate(xs): z=k*fh; hs.append(win(x-.64,x+.64,z+.92,z+2.50,2,'brownf',tr=.74 if i%2 else None,seed=191+k*7+i))
+    wall(W,H,hs,'wpl',.34)
+    for k in(0,1):
+        z=k*fh
+        for x in xs: rim(x-.64,x+.64,z+.92,z+2.50,.11,.045,'stuccow'); box(x-.80,x+.80,z+2.66,z+2.74,0,.10,'stuccow')
+        box(-.5,W+.5,z+fh-.13,z+fh-.03,0,.07,'stuccow')
+    ac(2.30,.34); ac(6.72,.34); ac(4.50,fh+.36)
+    for x in(0,4.5,9): box(x-.20,x+.20,-.1,H+.1,0,.05,'stuccow')
+FR.update({'nbk_u':(nbk_u,9,6.2)})
+# ================= v139: the lanes of the old quarters, after photographs of Bukhara, Mubarak and Yalangtush streets
+_r1=reset
+def reset():
+    _r1(); MT.update({'ybr':mat('ybr','brick_wall_11',2.5,(4.35,4.25,3.75),sat=.62),'ybd':mat('ybd','brick_wall_11',2.0,(4.7,4.6,4.15),sat=.50,bump=.6),'obr':mat('obr','brick_wall_11',3.0,(4.1,4.0,3.5),sat=.66,bump=1.2),'wpt':mat('wpt',col=(.74,.72,.68),rough=.45),'gpt':mat('gpt',col=(.10,.125,.145),rough=.42),'mar':mat('mar',col=(.135,.045,.040),rough=.6),'zn':mat('zn',col=(.44,.45,.46),rough=.4,metal=.5),
+     'tilb':mat('tilb','marble_01',.55,(.62,.86,1.02),bump=.3,sat=.6),'wcar':mat('wcar','brown_planks_03',.5,(1.55,1.02,.66),bump=1.3),'crm':mat('crm','white_stucco',2.7,(1.12,1.05,.90),sat=.35,bump=.8)})
+def ring(cx,cz,rx,rz,m,g=.014,y=.085,n=40,wav=0,k=4):
+    cu=bpy.data.curves.new('s','CURVE'); cu.dimensions='3D'; cu.bevel_depth=g; sp=cu.splines.new('POLY'); sp.points.add(n-1); sp.use_cyclic_u=True
+    for i in range(n): t=i/n*2*math.pi; q=1+wav*math.cos(k*t); sp.points[i].co=(cx+rx*q*math.cos(t),y,cz+rz*q*math.sin(t),1)
+    ob=bpy.data.objects.new('s',cu); cu.materials.append(MT[m]); bpy.context.scene.collection.objects.link(ob)
+def scroll(x,z,r,m,s=1,y=.09,g=.010):
+    cu=bpy.data.curves.new('s','CURVE'); cu.dimensions='3D'; cu.bevel_depth=g; sp=cu.splines.new('POLY'); sp.points.add(35)
+    for i in range(36): t=i/35*3.6*math.pi; q=r*(1-i/42); sp.points[i].co=(x+s*q*math.cos(t),y,z+q*math.sin(t),1)
+    ob=bpy.data.objects.new('s',cu); cu.materials.append(MT[m]); bpy.context.scene.collection.objects.link(ob)
+def leafs(x0,x1,h,m,top,gm,wicket=True,frame=.05):
+    """an iron gate of two leaves for the car, pressed frames, an open grille with scrolls above, a wicket door in one leaf"""
+    c=(x0+x1)/2; box(x0,x1,.05,h-top,-.17,-.13,m); box(x0,x1,h-top,h,-.60,-.59,'dark')
+    for s in(0,1):
+        a=x0+s*(c-x0)+.015; b=a+(c-x0)-.03
+        for q in((a,a+.07,.05,h),(b-.07,b,.05,h),(a,b,.05,.13),(a,b,h-top-.07,h-top),(a,b,h-.07,h)): box(q[0],q[1],q[2],q[3],-.13,-.07,m,.008)
+        n=2; w=(b-a-.14)/n
+        for i in range(n):
+            u=a+.07+i*w; box(u+.09,u+w-.09,.30,(h-top)*.62,-.13,-.10,m,.02); box(u+.09,u+w-.09,(h-top)*.68,h-top-.16,-.13,-.10,m,.02)
+        k=int((b-a-.14)/.30)
+        for i in range(k): u=a+.07+(b-a-.14)*(i+.5)/k; scroll(u,h-top/2-.035,min(.13,top*.36),gm,1 if i%2 else -1)
+        for i in range(int((b-a)/.12)): u=a+.10+i*.12; box(u-.006,u+.006,h-top,h-.07,-.12,-.105,m) if u<b-.08 else None
+    box(c-.018,c+.018,.05,h,-.13,-.055,m); box(c+.09,c+.12,1.0,1.20,-.07,-.01,'steel')
+    if wicket: a=c+.10; b=x1-.35; [box(*q,-.105,-.065,m,.006) for q in((a,a+.04,.12,2.02),(b-.04,b,.12,2.02),(a,b,1.98,2.02))]
+    return [(x0,0),(x1,0),(x1,h),(x0,h)]
+def pier(x,w,h,m='ybr',cap='conc'):
+    box(x-w/2,x+w/2,-.1,h-.16,0,.16,m,.008); box(x-w/2+.11,x+w/2-.11,.55,h-.75,.16,.185,'ybd'); box(x-w/2-.04,x+w/2+.04,-.1,.34,0,.21,cap)
+    for i,d in enumerate((.20,.25)): box(x-w/2-.03-.04*i,x+w/2+.03+.04*i,h-.42+.10*i,h-.32+.10*i,0,d,'ybd')
+def gat_a(W,H):      # brick posts, a white iron gate under a small tin roof
+    g=leafs(.72,W-.72,2.62,'wpt',.46,'wpt'); wall(W,H,[g],'crm',.30); pier(.36,.62,H-.10); pier(W-.36,.62,H-.10); box(.62,W-.62,2.62,2.76,-.20,.10,'umber'); box(.45,W-.45,2.76,2.84,0,.62,'mar'); box(.45,W-.45,2.70,2.78,.54,.63,'mar'); box(-.5,W+.5,H-.12,H+.1,0,.30,'mar'); box(.7,W-.7,-.5,.05,-.3,.10,'conc'); box(W/2+.62,W/2+.90,2.30,2.42,-.07,-.06,'signb') if False else None
+def gat_b(W,H):      # a dark blue-grey gate with scrolls in a wine-red painted surround
+    g=leafs(.62,W-.62,2.72,'gpt',.52,'bronze'); wall(W,H,[g],'ybr',.30); rim(.62,W-.62,0,2.72,.26,.06,'mar',False)
+    for s in(.62+.68,W-.62-.68):
+        for z in(.95,): ring(s,z,.36,.44,'bronze',.013,.10,40,.16,4); ring(s,z,.17,.22,'bronze',.010,.10,32,.2,4)
+    base(W,.36,'conc',.09,[(.36,W-.36)]); box(-.5,W+.5,H-.20,H+.1,0,.16,'ybd'); dent(W,H-.34,.12,.24,.08,'ybd'); lampw(.18,2.3); box(W-.24,W-.06,1.32,1.60,0,.05,'steel',.005)
+def gat_c(W,H):      # a carved walnut gate in a border of blue tile, yellow brick round it
+    x0,x1=.80,W-.80; h=2.70; box(x0,x1,.03,h,-.26,-.21,'wcar'); n=4; w=(x1-x0)/n
+    for i in range(n):
+        a=x0+i*w+.03; b=a+w-.06
+        for c,d in((.10,.62),(.70,1.62),(1.70,2.12)):
+            box(a,b,c,d,-.21,-.165,'wcar',.012); box(a+.06,b-.06,c+.06,d-.06,-.165,-.14,'wood',.010); m=((a+b)/2,(c+d)/2); k=min(b-a,d-c)*.5-.10; ring(m[0],m[1],k,k*(1.5 if d-c>.8 else 1),'wcar',.014,.135,32,.18,6); ring(m[0],m[1],k*.45,k*.45,'wcar',.012,.135,24,.2,5)
+        box(a,b,2.20,2.66,-.21,-.15,'wcar',.012)
+        for q in range(4): ring(a+(b-a)*(q+.5)/4,2.43,.045,.15,'wood',.010,.14,20)
+    box(W/2-.02,W/2+.02,.03,2.16,-.21,-.12,'wood'); box(W/2-.14,W/2-.10,1.0,1.22,-.14,-.07,'bronze'); box(W/2+.10,W/2+.14,1.0,1.22,-.14,-.07,'bronze'); g=[(x0,0),(x1,0),(x1,h),(x0,h)]; wall(W,H,[g],'ybr',.34)
+    rim(x0,x1,0,h,.26,.05,'tilb',False); [box(a,b,c,d,.0,.075,'limed',.004) for a,b,c,d in((x0-.31,x0-.26,0,h+.31),(x1+.26,x1+.31,0,h+.31),(x0-.31,x1+.31,h+.26,h+.31),(x0-.03,x0,0,h),(x1,x1+.03,0,h),(x0-.03,x1+.03,h,h+.03))]
+    base(W,.40,'gplinth',.07,[(x0-.32,x1+.32)]); box(-.5,W+.5,H-.18,H+.1,0,.12,'ybd'); lampw(W/2,2.98)
+def grg_a(W,H):      # a cream house, a white iron gate for the car, a barred window, the brown painted foot
+    g=leafs(4.35,7.35,2.62,'wpt',.40,'wpt'); w=win(1.05,2.35,1.30,2.62,2,'brownf',tr=.72,seed=211,grille=True); wall(W,H,[g,w],'crm',.32); rim(1.05,2.35,1.30,2.62,.12,.05,'wpl'); rim(4.35,7.35,0,2.62,.10,.05,'mar',False); base(W,.62,'mar',.05,[(4.2,7.5)]); box(-.5,4.2,.62,.67,0,.07,'conc'); box(7.5,W+.5,.62,.67,0,.07,'conc')
+    pipe(W,3.12,drops=(3.55,)); ac(3.05,2.35) if False else ac(.10,2.25) if False else None; meter(3.15,1.25); box(-.5,W+.5,H-.22,H-.12,0,.08,'wpl'); box(-.5,W+.5,H-.12,H+.1,0,.18,'wpl'); box(7.72,7.80,.2,H,.02,.11,'zn'); box(5.62,6.02,2.26,2.40,-.07,-.055,'signb')
+def yw_a(W,H):      # a new house of yellow pressed brick: two barred windows high up, a stone foot, sunk panels
+    hs=[win(1.25,2.55,1.35,2.72,2,'brownf',tr=.72,seed=221,grille=True),win(5.45,6.75,1.35,2.72,2,'brownf',tr=.72,seed=224,grille=True)]; wall(W,H,hs,'ybr',.34)
+    for a,b in((1.25,2.55),(5.45,6.75)): rim(a,b,1.35,2.72,.13,.05,'ybd'); box((a+b)/2-.10,(a+b)/2+.10,2.72,2.98,0,.09,'limed',.01)
+    for x in(0,4,8): box(x-.30,x+.30,.5,H-.42,0,.075,'ybr',.004); box(x-.36,x+.36,H-.52,H-.40,0,.12,'ybd')
+    base(W,.62,'gplinth',.08); box(-.5,W+.5,.62,.68,0,.11,'limed'); dent(W,H-.36,.13,.24,.10,'ybd'); box(-.5,W+.5,H-.23,H+.1,0,.16,'ybd'); pipe(W,3.02,drops=(3.45,)); box(4.52,4.60,.1,H,.09,.17,'zn'); ac(3.92,2.0) if False else None; meter(7.35,1.2)
+def yw_u(W,H):      # the floor above it: wide windows, a brick band, a cooler
+    hs=[win(.95,2.85,.78,2.28,3,'brownf',tr=None,seed=231),win(5.15,7.05,.78,2.28,3,'brownf',tr=None,seed=236)]; wall(W,H,hs,'ybr',.34)
+    for a,b in((.95,2.85),(5.15,7.05)): rim(a,b,.78,2.28,.13,.05,'ybd')
+    for x in(0,4,8): box(x-.30,x+.30,-.1,H-.40,0,.075,'ybr',.004)
+    box(-.5,W+.5,-.1,.14,0,.12,'ybd'); dent(W,H-.42,.13,.24,.10,'ybd'); box(-.5,W+.5,H-.29,H+.1,0,.18,'ybd'); ac(3.95,.55) if False else ac(3.42,.50); box(4.52,4.60,-.1,H,.09,.17,'zn')
+def hov_a(W,H):      # the wall of a yard: old burnt brick, a concrete foot, a course set on edge and a strip of tin on top
+    wall(W,H,[],'obr',.3); base(W,.44,'conc',.07); box(2.55,2.60,.44,H-.2,-.02,.012,'dark') if False else None
+    for x in(.0,4.0,8.0): box(x-.24,x+.24,.44,H-.16,0,.06,'obr',.004)
+    for i in range(-3,int(W/.105)+3): box(i*.105+.006,i*.105+.097,H-.30,H-.13,0,.05 if i%2 else .062,'ybd')
+    box(-.5,W+.5,H-.13,H-.07,0,.13,'zn'); box(-.5,W+.5,H-.07,H+.1,0,.17,'zn')
+def hov_b(W,H):      # the wall of a yard: plaster, here and there fallen off the brick, a brown painted foot
+    r=random.Random(5); hs=[]
+    for cx,cz,rx,rz in((1.6,.95,.55,.30),(5.7,1.62,.38,.22),(6.9,.86,.44,.20)): hs.append([(cx+rx*(1+r.uniform(-.28,.28))*math.cos(t),cz+rz*(1+r.uniform(-.3,.3))*math.sin(t)) for t in [k/16*2*math.pi for k in range(16)]])
+    plate([(-.5,-.5),(W+.5,-.5),(W+.5,H+.5),(-.5,H+.5)],hs,-.03,.03,'worn'); wall(W,H,[],'obr',.3).location.y+=.035; base(W,.58,'mar',.035); box(-.5,W+.5,.58,.62,0,.05,'conc'); box(-.5,W+.5,H-.14,H+.1,0,.13,'conc'); pipe(W,H-.34)
+FR.update({'gat_a':(gat_a,4.2,3.3),'gat_b':(gat_b,4.2,3.3),'gat_c':(gat_c,4.2,3.4),'grg_a':(grg_a,8,3.6),'yw_a':(yw_a,8,3.6),'yw_u':(yw_u,8,3.1),'hov_a':(hov_a,8,2.6),'hov_b':(hov_b,8,2.6)})
+# ================= v147: what the photographs of the great streets show most: walls in fields between pilasters with an iron or carved gate, shops with roller shutters,
+# shops behind panels of aluminium, and the pierced metal screens along the road to the station
+_r2=reset
+def reset():
+    _r2(); MT.update({'shut':mat('shut',col=(.50,.51,.52),rough=.42,metal=.25),'shut2':mat('shut2',col=(.30,.31,.33),rough=.42,metal=.25),'acp':mat('acp',col=(.72,.72,.71),rough=.30),'acj':mat('acj',col=(.16,.16,.16)),'acd':mat('acd',col=(.10,.105,.115),rough=.30),'scr':mat('scr',col=(.60,.61,.62),rough=.45,metal=.2),'hole':mat('hole',col=(.10,.12,.14)),'brg':mat('brg','granite_tile_03',1.2,(.52,.30,.24),sat=.9)})
+def field(a,b,z0,z1):
+    """a sunk field with a double moulding"""
+    rim(a,b,z0,z1,.075,.045,'wsd'); rim(a+.17,b-.17,z0+.17,z1-.17,.035,.022,'wsd')
+def pnl_a(W,H):      # the long wall before a court: fields between pilasters, a stone foot, a cornice with a little tin roof
+    wall(W,H,[],'wpl',.3)
+    for x in(0,3,6,9): box(x-.21,x+.21,.5,H-.36,0,.10,'wpl',.008); box(x-.27,x+.27,H-.46,H-.34,0,.15,'wsd',.01); box(x-.25,x+.25,.5,.68,0,.14,'wsd',.01)
+    for x in(1.5,4.5,7.5): field(x-1.05,x+1.05,.92,H-.66)
+    base(W,.5,'gplinth',.08); box(-.5,W+.5,H-.34,H-.24,0,.10,'wsd'); box(-.5,W+.5,H-.24,H-.12,0,.17,'wsd'); box(-.5,W+.5,H-.12,H+.1,0,.26,'zn')
+def _gatewall(W,H,x0,x1,h,plinth='gplinth'):
+    g=[(x0,0),(x1,0),(x1,h),(x0,h)]; wall(W,H,[g],'wpl',.32); rim(x0,x1,0,h,.17,.07,'wsd',False)
+    for x in(.17,W-.17): box(x-.17,x+.17,.5,H-.36,0,.12,'wpl',.008); box(x-.21,x+.21,H-.46,H-.34,0,.17,'wsd',.01)
+    base(W,.5,plinth,.08,[(x0-.17,x1+.17)]); box(-.5,W+.5,H-.34,H-.24,0,.10,'wsd'); box(-.5,W+.5,H-.24,H-.12,0,.17,'wsd'); box(-.5,W+.5,H-.12,H+.1,0,.26,'zn'); box(x0-.3,x1+.3,-.5,.04,-.3,.12,'conc')
+def pgw(W,H):      # a white iron gate
+    x0,x1=.62,W-.62; leafs(x0,x1,2.62,'wpt',.44,'wpt'); _gatewall(W,H,x0,x1,2.62)
+    for s in(x0+.72,x1-.72): ring(s,.98,.34,.42,'wpt',.012,.10,40,.16,4)
+def pgb(W,H):      # a carved walnut gate
+    x0,x1=.66,W-.66; h=2.60; box(x0,x1,.03,h,-.26,-.21,'wcar'); n=4; w=(x1-x0)/n
+    for i in range(n):
+        a=x0+i*w+.03; b=a+w-.06
+        for c,d in((.10,.66),(.74,1.72),(1.80,2.52)):
+            box(a,b,c,d,-.21,-.165,'wcar',.012); box(a+.06,b-.06,c+.06,d-.06,-.165,-.14,'wood',.010); m=((a+b)/2,(c+d)/2); k=min(b-a,d-c)*.5-.10; ring(m[0],m[1],k,k*(1.5 if d-c>.8 else 1),'wcar',.014,.135,32,.18,6); ring(m[0],m[1],k*.45,k*.45,'wcar',.012,.135,24,.2,5)
+    box(W/2-.022,W/2+.022,.03,h,-.21,-.12,'wood'); box(W/2-.14,W/2-.10,1.0,1.22,-.14,-.07,'bronze'); box(W/2+.10,W/2+.14,1.0,1.22,-.14,-.07,'bronze'); _gatewall(W,H,x0,x1,h,'mar')
+def pgg(W,H):      # a dark grey iron gate with a bronze scroll
+    x0,x1=.62,W-.62; leafs(x0,x1,2.62,'gpt',.50,'bronze'); _gatewall(W,H,x0,x1,2.62,'mar')
+    for s in(x0+.72,x1-.72): ring(s,.98,.34,.42,'bronze',.012,.10,40,.16,4); ring(s,.98,.16,.20,'bronze',.009,.10,32,.2,4)
+    lampw(.17,2.2)
+def _shutter(a,b,h,m):
+    n=int(h/.085)
+    for i in range(n): z=h*i/n; box(a,b,z+.004,z+h/n-.006,-.20,-.165 if i%2 else -.158,m,.006)
+    box(a,b,0,.09,-.18,-.13,'dark'); box(a,b,h-.02,h+.26,-.22,-.06,m); box((a+b)/2-.12,(a+b)/2+.12,.16,.21,-.16,-.12,'dark')
+def shu_a(W,H):      # a row of workshops and stores: roller shutters, one of them up, piers of brown granite
+    a0=[(.30,2.80),(3.24,5.76),(6.20,8.70)]; wall(W,H,[[(a,0),(b,0),(b,2.92),(a,2.92)] for a,b in a0],'wpl',.34)
+    _shutter(*a0[0],2.66,'shut'); _shutter(*a0[2],2.66,'shut2'); a,b=a0[1]; shopglass(a+.02,b-.02,0,2.66,'silver','food',171,True,.14); box(a,b,2.64,2.92,-.24,-.04,'shut')
+    for q in(.0,3.02,5.98,W): box(q-.21,q+.21,-.1,2.98,0,.07,'brg')
+    box(-.5,W+.5,2.98,3.08,0,.16,'wsd'); box(-.5,W+.5,3.62,3.72,0,.12,'wsd'); box(-.5,W+.5,3.72,H+.1,0,.22,'zn'); steps(.2,W-.2,1,.10,.50,'conc'); ac(1.55,3.10) if False else None
+def alu_a(W,H):      # a shop clad with panels of aluminium: a broad band for the name over a front all of glass
+    wall(W,H,[[(.42,0),(W-.42,0),(W-.42,2.86),(.42,2.86)]],'acp',.34)
+    for i in range(3): a=.42+i*2.72; shopglass(a+.02,a+2.70,0,2.84,'acd',('cloth','phone','food')[i],181+i,i==1,.10)
+    box(-.5,W+.5,2.86,4.04,0,.16,'acp'); box(-.5,W+.5,4.04,H+.1,0,.21,'acd'); box(-.5,W+.5,2.80,2.88,0,.20,'acd')
+    for x in range(0,10): k=x*1.0; box(k-.008,k+.008,2.88,4.04,.155,.163,'acj')
+    box(-.5,W+.5,3.452,3.466,.155,.163,'acj')
+    for a,b in((-.5,.42),(W-.42,W+.5)):
+        box(a,b,-.1,2.86,0,.10,'acp')
+        for z in(.55,1.30,2.05): box(a,b,z-.008,z+.008,.095,.103,'acj')
+        box(a,b,-.1,.28,0,.13,'gplinth')
+    steps(.3,W-.3,1,.12,.55,'gplinth'); [box(q-.30,q+.30,2.78,2.81,.02,.17,'warm') for q in(1.8,4.5,7.2)]
+def scr_a(W,H):      # the screens beside the road to the station: bent posts, sheet metal with rows of slots, a plain field below
+    box(-.5,W+.5,-.5,H-.02,-.06,-.02,'scr')
+    for x in(0,2.0,4.0): box(x-.055,x+.055,-.5,H-.28,0,.12,'steel',.006); box(x-.055,x+.055,H-.34,H+.04,.02,.26,'steel',.006)
+    for z in(.06,1.52,H-.42): box(-.5,W+.5,z-.035,z+.035,-.02,.035,'steel')
+    for r_ in range(int((H-.55-1.60)/.088)):
+        z=1.64+r_*.088
+        for i in range(int(W/.16)+1): x=i*.16+(.08 if r_%2 else 0); box(x-.052,x+.052,z-.020,z+.020,-.02,-.0165,'hole')
+    for r_ in range(4):
+        z=H-.32+r_*.082
+        for i in range(int(W/.16)+1): x=i*.16+(.08 if r_%2 else 0); box(x-.052,x+.052,z-.018,z+.018,-.02,-.0165,'hole')
+    box(-.5,W+.5,-.5,.05,-.1,.14,'conc')
+FR.update({'pnl_a':(pnl_a,9,3.4),'pgw':(pgw,4.5,3.4),'pgb':(pgb,4.5,3.4),'pgg':(pgg,4.5,3.4),'shu_a':(shu_a,9,3.9),'alu_a':(alu_a,9,4.2),'scr_a':(scr_a,4,3.3)})
 def par_a(W,H):      # a curved gable over the middle of the front, posts with balls: the skyline of the new trading houses
     c=W/2; o=[(0,0),(W,0),(W,.62),(c+2.3,.62)]+[(c+2.3-.35*(1-math.cos(t)),.62+.35*math.sin(t)) for t in(.4,.8,1.2,1.57)]+[(c+1.95*math.cos(t),.97+.42*math.sin(t)) for t in [math.pi*i/14 for i in range(1,14)]]; o+=[(2*c-x,z) for x,z in reversed(o[3:8])]+[(0,.62)]
     q=[]; [q.append(p) for p in o if not q or math.dist(p,q[-1])>.005]; plate(q,[],-.02,.22,'limed'); box(c-1.1,c+1.1,.30,.92,.20,.24,'trav'); box(-.0,c-2.35,.56,.66,-.05,.28,'limed'); box(c+2.35,W,.56,.66,-.05,.28,'limed')

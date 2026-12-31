@@ -36,6 +36,7 @@ var speed := 0.0
 var keen := 1.0                ## how near the driver goes to the street's speed
 var length := 4.5
 var half_width := 0.9
+var soft := false              ## it is somebody on their feet that is in the way: no car stops dead for them
 var gap := 1e9                 ## free road ahead, filled in by Traffic each tick
 var hold := 1e9                ## metres to a zebra with people on it (Traffic)
 var stuck := 0.0
@@ -68,6 +69,7 @@ var _wheels: Array = []
 var _wheel_r := 0.33
 
 var d := 0.0                   ## metres along its way
+var _level := INF              ## the height of the street it is on; INF: only just put there
 var e0 := 0.0                  ## where along its way the street it is on begins
 var turns: Array[Turn] = []    ## the crossings ahead (the first one may be being crossed)
 var pts := PackedVector2Array()
@@ -152,6 +154,7 @@ func place(e: int, s: float, ln := -1) -> void:
 	hold = 1e9
 	free_road = 0.0
 	turning = false
+	_level = INF
 	asleep = false
 	_nap = 0
 	side = 0.0
@@ -252,11 +255,25 @@ func _plan() -> void:
 		# straight on: those side by side stay side by side (counted from the kerb); one lane over at most for the next turn
 		var to := maxi(n.lanes.size() - (e.lanes.size() - _tail_lane), 0)
 		_nl = to if _then.is_empty() or absf(_then[1]) < 0.5 else clampi(_nl, maxi(to - 1, 0), mini(to + 1, n.lanes.size() - 1))
-	# how much of both streets the curve takes: enough for a car to get round
+	_cut = cut(e, n, _tail_lane, _nl, ang)
+
+
+## how much of both streets the curve takes: enough for a car to get round
+static func cut(e: RoadNet.Edge, n: RoadNet.Edge, lane: int, nl: int, ang: float) -> float:
 	var room := e.pts[e.pts.size() - 1].distance_to(n.pts[0])
-	_cut = clampf(6.5 * tan(minf(absf(ang), 2.2) * 0.5) - room * 0.5, 0.0, 9.0)
-	if absf(e.lanes[_tail_lane] - n.lanes[_nl]) > 0.3:
-		_cut = maxf(_cut, 7.0 - room * 0.5)
+	var c := clampf(6.5 * tan(minf(absf(ang), 2.2) * 0.5) - room * 0.5, 0.0, 9.0)
+	return maxf(c, 7.0 - room * 0.5) if absf(e.lanes[lane] - n.lanes[nl]) > 0.3 else c
+
+
+## the curve itself (Bezier): leaves along the one street, arrives along the other
+static func bow(p0: Vector2, w0: Vector2, p2: Vector2, w2: Vector2, ang: float) -> PackedVector2Array:
+	var far := p0.distance_to(p2)
+	var o := PackedVector2Array()
+	var k := clampf(tan(minf(absf(ang), 2.4) * 0.25) * 4.0 / 3.0 / maxf(2.0 * sin(minf(absf(ang), 2.4) * 0.5), 0.01), 0.33, 0.62) * far
+	var m := clampi(ceili(far / 2.0), 2, 14)
+	for i in range(1, m + 1):
+		o.append(p0.bezier_interpolate(p0 + w0 * k, p2 - w2 * k, p2, float(i) / m))
+	return o
 
 
 ## lay the way out until it is AHEAD metres past the car
@@ -299,16 +316,8 @@ func _lay() -> void:
 		var p2 := net.at(t.to, cb, n.lanes[nl])
 		var far := p0.distance_to(p2)
 		if far > 0.3:
-			var w0 := net.way(t.from, _tail_s)
-			var w2 := net.way(t.to, cb)
-			# Bezier: leaves along the one street, arrives along the other
-			var k := clampf(tan(minf(absf(ang), 2.4) * 0.25) * 4.0 / 3.0 / maxf(2.0 * sin(minf(absf(ang), 2.4) * 0.5), 0.01), 0.33, 0.62) * far
-			var c0 := p0 + w0 * k
-			var c1 := p2 - w2 * k
-			var m := clampi(ceili(far / 2.0), 2, 14)
 			t.line.append(p0)
-			for i in range(1, m + 1):
-				var p := p0.bezier_interpolate(c0, c1, p2, float(i) / m)
+			for p in bow(p0, net.way(t.from, _tail_s), p2, net.way(t.to, cb), ang):
 				_add(p)
 				t.line.append(p)
 		t.line.append(net.at(t.to, minf(cb + 5.0, n.length), n.lanes[nl]))
@@ -387,11 +396,13 @@ func _apply() -> void:
 
 func _put(pos: Vector3, f: Vector3) -> void:
 	_fwd = f
-	var by := -INF if net.edges[edge].low else INF           # (which of two streets, one above the other)
+	# which of two streets, one above the other: the one it has been on (a street's name changes right under the bridge)
+	var by := _level + 0.4 if _level < INF else -INF if net.dips(edge) else INF
 	if asleep:
 		_nap += 1
 		if _nap % 4 != 0:
 			where = Vector3(pos.x, City.hy(pos.x, pos.z, by), pos.z)
+			_level = where.y
 			return
 	# follow the street's rise and fall: pitch from the ground ahead and behind, roll from either side
 	var sd := Vector3(-f.z, 0.0, f.x)
@@ -406,6 +417,7 @@ func _put(pos: Vector3, f: Vector3) -> void:
 		up = -up
 	var y := (yf + yb) * 0.5
 	where = Vector3(pos.x, y, pos.z)
+	_level = y
 	global_transform = Transform3D(Basis.looking_at(-ahead, up), Vector3(pos.x, y + City.ROAD_Y, pos.z))
 
 
@@ -495,7 +507,8 @@ func tick(dt: float, light: String) -> bool:
 	speed = move_toward(speed, target, acc * dt)
 	# Even a suddenly stopped leader, or a long frame, must not let the
 	# bumper tunnel through it or through a red stop line.
-	var travel := minf(speed * dt, minf(clear, stop_limit))
+	# (somebody who steps out right before it is another matter: it brakes as hard as tyres can, and hits them)
+	var travel := minf(speed * dt, stop_limit if soft and speed > 1.5 else minf(clear, stop_limit))
 	if dt > 0.0:
 		speed = travel / dt
 	stuck = stuck + dt if speed < 0.2 and target < 0.2 else 0.0

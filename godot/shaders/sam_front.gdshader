@@ -25,6 +25,9 @@ varying vec2 wall_at;                                   // metres from the left 
 varying flat vec2 grown;
 varying flat float dir;
 varying flat float rnd;
+varying flat vec3 paint;
+varying flat float code;                               // 0: a photograph shows this house; else the kind of its window frames
+varying flat float house;
 void vertex() {
 	vec4 q = texelFetch(ids, ivec2(INSTANCE_CUSTOM.xy + 0.5), 0);
 	lu = vec2(q.x + VERTEX.x * q.y, q.z + VERTEX.y * q.w);
@@ -35,7 +38,10 @@ void vertex() {
 	grown = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz));
 	wall_at = vec2(dot(wp - MODEL_MATRIX[3].xyz, tw), wp.y - MODEL_MATRIX[3].y);
 	dir = INSTANCE_CUSTOM.z;
-	rnd = INSTANCE_CUSTOM.w;
+	rnd = fract(INSTANCE_CUSTOM.w);
+	code = INSTANCE_CUSTOM.w;
+	house = house_no(COLOR.rgb);
+	paint = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));      // (the paint is given as the eye sees it, the light is reckoned as it is)
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
 void fragment() {
@@ -45,7 +51,7 @@ void fragment() {
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, lu).r;
 	li.gb *= li.gb * 2.0;
 	li.g = 0.20 + 0.80 * li.g;                       // and what the sunlit street throws into the shade
-	vec3 base = dec(t.rgb) * mix(COLOR.rgb, vec3(1.0), smoothstep(0.02, 0.30, t.a));
+	vec3 base = dressed(dec(t.rgb), paint, texture(trim, uv).rgb, t.a, tile, int(code), house);
 	base = mix(weather(base, dot(wp.xz, tw.xz), wall_at.y, rnd, foot, step(0.9, dot(nv, nf))), base, smoothstep(0.02, 0.30, t.a));
 	float ao = 1.0 - 0.36 * COLOR.a;                // the sides of windows and pilasters see less of the sky
 	vec3 n = nv;
@@ -61,7 +67,7 @@ void fragment() {
 		sun = li.r * (c == 0 ? mk.r : c == 1 ? mk.g : c == 2 ? mk.b : mk.a);
 	}
 	float nl = max(dot(n, to_sun), 0.0) / to_sun.y;
-	vec3 col = base * (sun_c * (sun * nl) + sky_c * (li.g * ao * (0.8 + 0.2 * n.y)) + lamp_c * li.b * ao);
+	vec3 col = base * (sun_c * (sun * nl) + sky_c * BOUNCE * (li.g * ao * (0.8 + 0.2 * n.y)) + lamp_c * li.b * ao);
 	// the signs over the shops shine after dark
 	if (night > 0.0 && shop == 0.0 && t.a < 0.02) col += base * night * 0.9 * smoothstep(0.110, 0.125, uv.y) * (1.0 - smoothstep(0.262, 0.277, uv.y)) * step(0.9, dot(nv, nf));
 	if (t.a > 0.02) {

@@ -1,4 +1,5 @@
 # the plan itself (run inside gen.py)
+GATE = []                                                      # archways: a street goes through the building
 BLK = []                                                       # building plots: no trees there
 def plot(g): BLK.append(g); return g
 XC = 900.
@@ -74,13 +75,23 @@ def terraces(g, n, pod_h, step=3, back=3.6, hole=None, fl=3.7):
     while left > 0 and polys(q):
         m = min(step, left); block(q, h, h + m * fl, 1); bands(polys(q)[0], h, h + m * fl, fl, 1.5, .5); h += m * fl; left -= m; q = AF.translate(q.buffer(-back), 0, 1.2).buffer(-1).buffer(1)
     if polys(q): block(q.buffer(-2), h, h + 3.2, 0)
-def podium(g, fl=2, holes=()):
-    h = H0 + 5.2 * fl; q = g.difference(unary_union(list(holes))) if holes else g; plot(g)
-    block(q, H0, h, 9, parapet=1.0); 
-    for i in range(1, fl + 1): plate(polys(q)[0].buffer(1.3).difference(polys(q)[0].buffer(-.05)), h - 5.2 * (fl - i) - .8, h - 5.2 * (fl - i) + (.9 if i == fl else 0), 0, name='mid')
-    o_ = LineString(polys(q)[0].buffer(1.34).exterior.coords); o_ = o_ if shapely.is_ccw(o_) else o_.reverse(); e_ = R.uniform(4, 14)
-    while e_ < o_.length - 8:
-        a_, b_ = np.array(o_.interpolate(e_).coords[0]), np.array(o_.interpolate(e_ + 5.2).coords[0]); n_ = np.array([(b_ - a_)[1], -(b_ - a_)[0]]) / np.hypot(*(b_ - a_)); board(a_ + n_ * .25, b_ + n_ * .25, H0 + 4.36, H0 + 5.24); e_ += R.uniform(17, 34)
+def podium(g, fl=2, holes=(), gates=()):
+    """gates: where a street goes through it: an archway 7.6 m high, the upper floor goes on above"""
+    h = H0 + 5.2 * fl; q = g.difference(unary_union(list(holes))) if holes else g; plot(g); whole = q; after = None
+    if gates:
+        st = R.getstate(); R.random(); o_ = LineString(polys(q)[0].buffer(1.34).exterior.coords); e_ = R.uniform(4, 14)
+        while e_ < o_.length - 8: e_ += R.uniform(17, 34)
+        after = R.getstate(); R.setstate(st)                                        # (the rest of the quarter stays as it was)
+        u_ = unary_union(list(gates)); GATE.append(u_); span = q.intersection(u_); q = q.difference(u_); gh = H0 + 7.6
+        block(span, gh, h, 9, parapet=1.0); flat('mass', span, gh, 0, up=False)
+        for p in polys(span): plate(p.buffer(.7, join_style=2).difference(p.buffer(-.05)), gh - .35, gh + .45, 0, name='mid')
+    block(q, H0, h, 9, parapet=1.0)
+    for i in range(1, fl + 1):
+        for p in (polys(q) if i < fl else [polys(whole)[0]]): plate(p.buffer(1.3).difference(p.buffer(-.05)), h - 5.2 * (fl - i) - .8, h - 5.2 * (fl - i) + (.9 if i == fl else 0), 0, name='mid')
+    for p in (polys(q) if gates else polys(q)[:1]):
+        o_ = LineString(p.buffer(1.34).exterior.coords); o_ = o_ if shapely.is_ccw(o_) else o_.reverse(); e_ = R.uniform(4, 14)
+        while e_ < o_.length - 8:
+            a_, b_ = np.array(o_.interpolate(e_).coords[0]), np.array(o_.interpolate(e_ + 5.2).coords[0]); n_ = np.array([(b_ - a_)[1], -(b_ - a_)[0]]) / np.hypot(*(b_ - a_)); board(a_ + n_ * .25, b_ + n_ * .25, H0 + 4.36, H0 + 5.24); e_ += R.uniform(17, 34)
     return 5.2 * fl
 for sx in (-1, 1):
     g = sup(sx * 158, 462, 52, 31, 3.4, 44); hp = podium(g, 2, [ell(sx * 188, 470, 11, 9)]); tower_round(sx * 145, 458, 20, 18, 0, 15 + (sx > 0), hp)
@@ -142,7 +153,7 @@ vein = unary_union(vein).intersection(mall.buffer(-1.2)); block(mall.difference(
 for cx, cy, a, b, n, k in ((-430, 905, 11, 19, 24, 3), (-398, 975, 12, 17, 21, 3)):
     p = sup(cx, cy, a, b, 3, 36); block(p, H0 + 14, H0 + 14 + n * 3.8, 3, (.62, .60, .62)); bands(p, H0 + 14, H0 + 14 + n * 3.8, 3.8, .55, .22, (.9, .9, .93)); plate(p.buffer(.7), H0 + 14 + n * 3.8, H0 + 15 + n * 3.8, 0, name='mid')
 # ---------------- skyline: one long terraced podium, nine towers, the golden one in the middle
-sky = Polygon(list(map(tuple, cat([(-520, 1092), (-300, 1086), (-100, 1092), (0, 1084), (100, 1092), (300, 1086), (505, 1092)], 8))) + [(505, 1192), (-520, 1192)]); hp = podium(sky, 2)
+sky = Polygon(list(map(tuple, cat([(-520, 1092), (-300, 1086), (-100, 1092), (0, 1084), (100, 1092), (300, 1086), (505, 1092)], 8))) + [(505, 1192), (-520, 1192)]); hp = podium(sky, 2, gates=[box(x - 15., 1070, x + 15., 1206) for x in (-352, 352)])
 sk2 = Polygon([(x, y + 14) for x, y in cat([(-480, 1092), (-300, 1086), (-60, 1094), (60, 1094), (300, 1086), (470, 1092)], 8)] + [(470, 1184), (-480, 1184)]); block(sk2, H0 + hp, H0 + hp + 6, 9, parapet=1.); bands(sk2, H0 + hp, H0 + hp + 6, 6, 1.6, .8, name='mid')
 B0 = H0 + hp + 6
 def loggias(p, h0, n, fl, m):
@@ -191,7 +202,7 @@ def se(x, e): return np.sign(x) * np.abs(x) ** e
 S_ = []
 for q in np.linspace(0, 1, 16):
     ph = -.62 + q * (math.pi / 2 + .62); r = math.cos(ph) ** .55; S_.append(np.c_[44 * r * se(np.cos(t), .9), VY + 23 * r * se(np.sin(t), .9), np.full(64, VH + 4.4 + 9.6 * math.sin(ph))])
-loft('mass', S_, 11, WH, .4); plot(ell(0, VY, 40, 21)); g = ell(0, VY, 37, 17.5, 48); block(g, H0, VH + 1.5, 9, roof=None); plate(ell(0, VY, 41, 20.5, 48).difference(g), VH - .9, VH - .2, 0, name='mid')
+loft('mass', S_, 11, WH, .4); plot(ell(0, VY, 40, 21)); g = ell(0, VY, 36, 11.3, 48); block(g, H0, VH + 1.5, 9, roof=None); plate(ell(0, VY, 41, 20.5, 48).difference(g), VH - .9, VH - .2, 0, name='mid')
 def train(x, y, nm):
     for i in range(4):
         cx = x + i * 21.6; p = sup(cx, y, 10.5, 1.5, 9, 28); block(p, VH + .5, VH + 4.1, 15, (1, 1, 1), roof=0, solid=False, seed=.5, name=nm)
@@ -273,7 +284,7 @@ walkA = unary_union([box(-560, 376, 534, 384), box(-560, 422, 534, 430), box(-56
 fore = unary_union([unary_union([sup(sx * 158, y, 64, 46, 5, 40) for y in (462, 545, 622)]).buffer(3).buffer(-3) for sx in (-1, 1)] + [mall.buffer(12), ell(-405, 792, 46, 38), ell(0, VY, 52, 34)])
 yw = unary_union([unary_union([g.buffer(-24).difference(g.buffer(-27)), g.buffer(-3).difference(g.buffer(-6))] + [box(g.centroid.x - 1.5, g.bounds[1], g.centroid.x + 1.5, g.bounds[3])]) for g in yards])
 east_ = [way([(540, 545), (1640, 545)], 7), way([(540, 360), (1100, 352), (1690, 360)], 6)] + [box(x - 4, 412, x + 4, 680) for x in (683, 819, 955, 1091, 1227, 1363, 1499)]
-land = land.difference(built.buffer(-.5)); L0 = land.difference(unary_union([water, road]))
+land = land.difference(built.difference(unary_union(GATE)).buffer(-.5)); L0 = land.difference(unary_union([water, road]))
 isl0 = isl.difference(built.buffer(-.5)); allw = unary_union([walkA, fore]).intersection(land).difference(unary_union([road, water])); L1 = unary_union([L0.difference(lag0.buffer(.01)), isl0.difference(water)])
 p1 = paving.intersection(L1); g2 = unary_union([grey, allw, yw]).intersection(L1).difference(p1); sand = unary_union(beach + [lob(*ARENA, 14.2, 10.2, 5, .06)]).difference(water); emb1 = unary_union([essA.difference(essB), essR]); paving = paving.union(emb1); p1 = paving.intersection(L1).difference(sand); g2 = g2.difference(unary_union([p1, sand, essB])); s6 = unary_union([sand, essB, RINGW]); plz = unary_union([ringP]).intersection(L1)
 bed = []

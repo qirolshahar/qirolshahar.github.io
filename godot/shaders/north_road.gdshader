@@ -29,6 +29,7 @@ void fragment() {
 	vec3 base = vec3(0.292, 0.304, 0.330) * (0.72 + 0.56 * d.r);
 	// the shoulder past the edge line is dust
 	float shoulder = smoothstep(half_w - 0.4, half_w + 0.1, abs(o));
+	shoulder *= step(UV2.y, 0.25);                        // (a street with kerbs has none)
 	base = mix(base, vec3(0.43, 0.39, 0.32) * (0.8 + 0.4 * d.r), shoulder);
 	float px = max(fwidth(o), 0.01);
 	float paint = 0.0;
@@ -41,6 +42,15 @@ void fragment() {
 		}
 	}
 	base = mix(base, vec3(0.80, 0.79, 0.74), paint * (1.0 - shoulder) * 0.9);
+	if (UV2.y > 0.75) {
+		// the kerb: stones of pale concrete a metre long, a paved strip behind them
+		float strip = smoothstep(half_w + 0.38, half_w + 0.40, abs(o));
+		float gap = 1.0 - smoothstep(0.006, 0.006 + max(fwidth(UV.x), 0.004), abs(fract(UV.x + 0.5) - 0.5));
+		float tone = 0.94 + 0.12 * fract(sin(floor(UV.x) * 12.9898) * 43758.5453);
+		base = mix(vec3(0.735, 0.725, 0.70) * tone, vec3(0.60, 0.585, 0.555), strip) * (0.86 + 0.28 * d.r);
+		base *= 1.0 - 0.45 * gap * (1.0 - smoothstep(0.10, 0.5, fwidth(UV.x)));
+		base *= mix(0.80, 1.0, smoothstep(half_w + 0.02, half_w + 0.12, abs(o)));      // dust and tyre marks at its foot
+	}
 	base = base * base;
 	vec3 cs = car_shade(wp);
 	float lit = max(dot(normalize(wn), to_sun), 0.0) * cs.x;

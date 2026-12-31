@@ -1,0 +1,408 @@
+# key look floors tint [gate w|b|g|t|n] [shop] [roof green|red|zinc]
+n0157 alu 1 d5e0e6 shop
+n0032 pan 1 e6dcc6 n
+n0040 pan 1 cfc2ac n
+n0031 arc 2 ece2d0
+n0064 neo 3 efe6d4 hotel
+n0063 neo 2 efe6d4
+n0373 doms 4 ead9bd
+n0387 doms 4 ead9bd
+n0366 rc 1 f1e6cd green
+n0393 rc 1 f1e6cd shop green
+n0327 sov 3 f0ece2
+n0374 glz 1 e6d8be cafe
+n0323 gls 2 e8e4dc
+n0367 pan 1 e3c4a2 n
+n0267 shu 1 e4dccb shop
+n0306 alu 2 c9c4bc shop
+n0265 shu 3 d9ccb8
+n0115 alu 2 eed9a8 shop
+n0251 shu 2 f2efe8 shop
+n0183 mah_c 2 d9cfc6
+n0312 pan 1 e8eef0 n
+n0280 htl 2 f0e8d8 green
+n0244 pan 1 f3e4c6 b
+n0285 glz 2 f0e2c8 cafe
+n0284 pan 1 e6d0ae n
+n0176 so_a 1 f2f0ea
+n0225 so_a 1 f3f0ea
+n0344 pan 1 e8dcc8 w green
+n0350 so_a 1 eeeae2 red
+n0318 - 0 - red
+n0343 - 0 - zinc
+n0352 - 0 - zinc
+n0365 - 0 - zinc
+n0368 - 0 - green
+n0325 - 0 - green
+n0345 - 0 - red
+n0329 - 0 - zinc
+n0360 - 0 - green
+n0386 - 0 - zinc
+n0322 so_a 1 ecc8b0 zinc
+n0355 - 0 - green
+n0317 - 0 - green
+n0324 - 0 - green
+n0346 pan 2 f0dcae w
+n0320 kb_a 1 e0cdb0
+n0357 glz 1 ecd9b8 shop red
+n0371 shu 1 cdbfae
+n0396 alu 1 e8e6e0 shop
+n0349 so_a 1 e4d5bc
+n0401 kb_a 1 c2a184 green
+n0397 kb_a 1 c2a184 shop green
+n0398 ybp 1 d8c3a4 b green
+n0404 ybp 1 dcc8a8 b green
+n0403 ybp 1 d8c2a2 b
+n0399 ybp 1 dac6a8 n green
+n0330 glz 1 ecc8a6 shop
+n0400 ybp 1 dcc8aa b zinc
+n0340 so_a 1 edcba6 green
+n0402 ybp 1 dccaac n green
+n0337 pan 1 ecdcc0 n
+n0351 ybp 2 dccab0 w
+n0370 ybp 1 d9c6a6 n
+n0372 ybp 1 e3cfae w
+n0384 ybp 1 dcc6a8 w
+n0391 ybp 1 dcc8a6 n
+n0389 ywl 1 dfcba8 b green
+n0321 glz 1 f2e6ca shop
+n0392 alu 1 d8d8d4 b shop
+n0390 ywl 1 e0d0b0 shop
+n0336 pan 1 f3e4c4 n green
+n0375 pan 1 dfcaaa n
+n0361 pan 1 dfcaac n
+n0335 ywl 1 f0e2be shop
+n0333 alu 1 e6e6e4 shop
+n0347 alu 1 dcc0a4 shop
+n0364 ybp 1 d0aa84 w
+n0356 so_a 1 e8d2ae
+n0000 pan 1 ecd9b4 n
+n0065 twr 7 dcc7a8
+n0067 pan 1 d6c7b0 g
+n0055 pan 1 d9d8d6 n
+n0070 sov 2 e9ebe8
+n0079 red 2 b98a72 shop
+n0080 red 2 b98a72 shop
+n0077 pan 1 dfe4e4 n
+n0076 pan 1 dfe4e4 n
+n0075 glz 3 ddd0bc shop
+n0033 htl 3 ecdcc0 hotel
+n0083 ybp 1 f0d8a8 n
+n0084 pan 1 dde3ea n
+n0385 neo 3 ddceb8 shop
+n0016 rc 1 e2a98c red
+n0123 pan 1 e6d4b0 n
+n0199 ybp 1 cdb898 t
+n0191 ybp 1 dcc8ae t
+n0274 so_a 2 efebe4
+n0270 mah_c 2 cfcdc8 b
+n0281 so_a 1 cfcac2
+n0207 so_a 1 dedad2 w
+n0099 doms 6 f0d8b0
+n0409 pan 1 ecd0a0 n
+n0438 glz 1 d8cfc0 shop
+n0437 glz 1 9c8a80 cafe
+n0436 alu 2 ece8de shop
+n0408 pan 1 d8bc98 n
+n0439 pan 1 d8c4a0 n
+n0430 so_a 2 f2f3f5
+n0431 htl 2 f2f4f6
+n0432 so_a 1 e8cfb0 zinc
+n0433 - 0 - red
+n0434 - 0 - zinc
+n0435 - 0 - zinc
+n0426 - 0 - green
+n0427 pan 1 e6d3b4 n green
+n0423 kb_a 1 d8bc98 green
+n0410 so_a 1 e6dac2 w zinc
+n0411 pan 1 d8cfc0 w red
+n0412 so_a 1 ecd9b6 shop
+n0413 glz 1 efe2c8 shop
+n0414 pan 1 ddd2c0 n green
+n0415 so_a 1 dcc6a4 b green
+n0420 rc 1 ecdcb8 shop green
+n0421 alu 1 efe0b8 shop green
+n0418 alu 1 d8cdb8 shop
+n0419 alu 1 d8cdb8 shop
+n0407 glz 1 ddd2c4 shop
+t0550 rc 1 e6c088 b
+t0042 rc 1 e6c9a0
+t0104 rc 2 efcf9c
+t0360 rc 2 efe2cc w
+t0487 pan 1 e0d2c2 b
+t0046 rc 1 f0f0ee zinc
+t0107 arc 1 d8b083
+t0012 alu 1 f0ede4 shop
+t0082 neo 3 d0b28c shop
+t0122 arc 2 ecd0a2
+t0238 htl 2 e8d3ae
+t0381 pan 1 ecd07c n
+t0344 rc 1 e0b994 b
+t0007 nbk 4 f4ece2
+t0267 rc 2 f0dcae
+t0127 rc 1 f0dcae
+t0640 glz 2 ded0b8 shop
+t0198 red 2 b5543c shop
+t0230 red 2 b5543c shop
+t0303 red 2 b0604a shop
+t0126 rc 1 f3eee6 red
+t0799 arc 1 e8cf98
+t0802 pan 1 ecd29e n
+t0803 pan 1 ecd29e b
+t0077 arc 2 ecd49c shop
+t0467 red 3 a35a44 shop
+t0101 arc 2 b99a7c
+t0782 neo 4 e0d0b6 shop
+t0206 arc 1 dcb183
+t0298 glz 1 d9b78e shop
+t0349 glz 1 ecc77c
+t0783 neo 4 ddccb2 shop
+t0177 rc 1 e8c68e
+t0280 arc 1 d6a878 w
+t0247 rc 1 dcc09c
+t0145 glz 1 e2cfae
+t0768 glz 2 ead6ac shop
+t0512 glz 2 ead6ac shop
+t0597 nbk 3 f0dfc0
+t0558 nbk 3 efe0c4
+t0703 glz 2 d8ccb8
+t0577 shu 3 ecd8ac shop
+t0673 glz 2 f2e4c4 shop
+t0033 rc 3 efddba hotel
+t0173 pan 1 ddd0ba n
+t0555 htl 2 eceae4
+t0669 htl 2 eceae4
+t0306 glz 2 ecd7a0 shop
+t0021 glz 2 ecd7a0 shop
+t0102 pan 1 ecdcb8 n
+t0205 pan 1 f0e0c0 n
+t0521 pan 1 dfd0b8 n
+t0002 khr 5 f4e6bc shop
+t0032 neo 4 d9cdba
+t0138 khr 5 d3cabd
+t0008 sov 4 ecdcb8
+t0404 yb 1 e4cfa4
+t0444 yb 1 e0c89c
+t0105 arc 1 d8ae72
+t0352 rc 2 f2dfb4 b
+t0148 rc 1 eed4ae
+t0544 htl 1 e2c48c
+t0297 red 2 b07b5c shop
+t0911 pan 1 d0d2d0 t
+t0608 yb 2 d0a878
+t0912 yb 2 ecc37c shop
+t0914 yb 2 cba47a
+t0295 ybp 2 dcc08e n
+t0244 ybp 1 dfc28c b
+t0635 ybp 1 dfc28e b
+t0686 ybp 1 dcba88 b
+t0623 arc 2 dcc090
+t0114 pan 1 dcc4ac w
+t0426 ybp 2 ddc8a0 n
+t0629 htl 3 f4e8d4 shop
+t0507 htl 3 f4e8d4
+t0041 pan 2 eaa83c b
+t0370 htl 3 e8d8c2
+t0450 pan 2 dccfbb b
+t0449 pan 2 d8c3a0 b
+t0119 pan 2 ece4d4 n
+t0901 cafe 1 e2c8b4 cafe
+t0094 pan 1 e2cda2 n
+t0899 yb 2 ded2bc
+t0739 yb 1 dcb578
+t0565 pan 1 dcc7a2 b
+t0603 glz 1 d8c9ae shop
+t0900 pan 1 dcc7a4 n
+t0285 yb 2 dcb880
+t0289 rc 2 f4efe6
+t0109 rc 2 e6ca9c
+t0024 sov 4 e0c690
+t0134 arc 2 e6cda4 shop
+t0255 so_a 1 e2cfac red
+t0184 pan 1 f0efec b
+t0311 rc 1 d9b48a
+t0740 pan 1 dfc6a4 n
+t0362 rc 2 d39c7c
+t0552 pan 1 e6c3aa t
+t0494 so_a 1 ded0b2 b
+t0915 pan 1 d3c7b6 g
+t0916 pan 2 ecd0a8 w
+t0237 arc 2 dcb488 hotel
+t0312 rc 2 cfcdcb b
+t0391 yb 2 d9b67c b
+t0406 pan 1 eed6a8 g
+t0415 pan 1 e6e4e6 n
+t0429 glz 1 d8c8a8 shop
+t0465 pan 2 ccc4b4 n
+t0495 pan 2 e2c3a0 g
+t0515 pan 1 e9ebee w
+t0527 pan 1 ecd2b4 n
+t0530 pan 1 dccfae w
+t0607 ybp 1 e6d2a8 g
+t0609 pan 1 d0cdc6 b
+t0636 pan 1 bdb3a4 n
+t0638 kb_a 1 d3b488
+t0651 pan 1 f0e2c2 w
+t0665 pan 1 e8ccaa n
+t0674 pan 1 eee6d2 n red
+t0675 pan 1 e6dfcf n
+t0678 pan 1 cfd3da g
+t0717 pan 1 f0e3c2 b
+t0718 so_a 1 dfd0ba
+t0719 pan 2 d9b3a2 b
+t0720 pan 1 e8b486 w
+t0722 pan 2 f0dcb8 w
+t0723 so_a 1 d9d2c4 w
+t0743 pan 1 d6dadf b
+t0745 ybp 1 d2bc94 w
+t0746 glz 2 ecd0a0 shop
+t0747 ybp 1 c9b48e b
+t0748 ybp 1 c8b28c g
+t0749 yb 1 b98f68
+t0750 so_a 1 d6cfc4 green
+t0903 pan 1 ecdcb8 n
+t0904 pan 1 e6b04c b
+t0905 pan 1 e6b04c n
+t0906 pan 1 cdb9b0 b
+t0907 pan 1 e8cba4 t
+t0908 pan 1 d9b67c n
+t0909 pan 1 b9b6af n
+t0910 pan 1 d8b898 g
+t0913 pan 1 e3d4b0 g
+t0078 nbk 4 ecd4a0
+t0721 pan 1 b8b7b2 g
+t0259 so_a 1 ecd8c4 b
+t0760 pan 1 e4d6c4 n
+t0320 so_a 1 e8dcc6
+t0174 pan 1 e6dccb n
+t0251 red 2 b5705a
+t0761 pan 1 efd3c0 b
+t0175 red 2 c0684c g
+t0762 pan 1 f0e2c8 w
+t0403 pan 1 e2c48a w
+t0574 rc 1 f3f1ec red
+t0602 rc 1 f3f1ec red
+t0763 nbk 3 f4f3f0
+t0357 htl 2 eef0f2
+t0257 pan 1 ebe9e4 n
+t0130 arc 3 f0dcc2
+t0144 rc 1 d9b79c red
+t0670 rc 1 d8b890
+t0235 rc 2 ecc2a2 shop
+t0151 rc 1 f4f2ee
+t0153 rc 1 f4f1ea
+t0397 rc 1 f0e4c8 b red
+t0624 glz 1 f0b53a shop
+t0095 rc 1 f4f0e6
+t0022 rc 1 e0c6a8 b
+t0626 rc 1 e2b48c
+t0661 rc 1 e2b48c shop
+t0063 yb 1 d8be8c shop
+t0128 pan 1 ecdfae n
+t0277 rc 1 e6c49a
+t0384 cafe 1 e8dab8 cafe
+t0387 rc 2 e2d3b6
+t0202 glz 2 d8c4a4 cafe
+t0503 ybp 1 dfb48c b hotel
+t0062 yb 4 d2ae7c hotel
+t0036 rc 1 f2f0ec
+t0132 red 2 8e3a34 shop
+t0016 sov 4 ece8cc
+t0158 arc 1 e4cba8
+t0084 rc 1 eef0f0 t
+t0044 rc 1 eef0f0 g
+t0092 glz 2 f0c77c shop
+t0358 glz 2 efc987 shop
+t0054 neo 3 ddd6c8 shop
+t0214 rc 2 e6ca8e shop
+t0071 neo 4 f6f3ec
+t0089 rc 1 e6c48c
+t0096 rc 1 dfae7c shop
+t0136 rc 1 d8ab6c
+t0068 dom 4 ecdcb4
+t0409 yb 1 dcae92
+t0466 rc 1 f0b68e g red
+t0468 pan 1 bfd2dc w
+t0325 pan 1 ecd3a6 n
+t0072 glz 1 b08a64 shop
+t0240 arc 1 d4ae80 shop
+t0485 pan 1 e2c49c g
+t0396 glz 1 dce6ee shop
+t0256 rc 1 ecc99e
+t0161 arc 1 dcb37c
+t0129 rc 1 dfeaf0 shop red
+t0526 rc 1 e6c68c shop
+t0657 rc 1 ecc98a shop
+t0376 arc 2 d9b98c shop
+t0662 rc 2 f4e6bc shop
+t0655 shu 1 ecd0a0 shop
+t0943 pan 2 ddd2c0 b
+t0652 pan 2 ecc890 w
+t0300 arc 1 eed2a0
+t0944 pan 2 f0d68e n
+t0125 arc 2 ddd8d0 hotel
+t0273 yb 2 ecc890 shop
+t0619 pan 1 efe3cc n
+t0621 pan 1 f0d9b8 n
+t0654 rc 2 eec7ba
+t0620 pan 1 ebe4d4 b
+t0666 rc 2 efc4b6
+t0616 pan 1 ecd9bc b
+t0275 yb 2 f0d8a4 shop
+t0618 pan 1 f2ddba n
+t0470 yb 2 f3dc98 shop
+t0393 htl 2 f3dca2 hotel
+t0167 arc 3 ecdfba hotel
+t0938 ybp 1 d8b498 n
+t0400 ybp 1 d8b498 n
+t0784 pan 1 e6ddd0 n
+t0051 glz 1 f0d9a8 shop
+t0087 yb 1 b98e68
+t0019 rc 1 e0c89c
+t0117 so_a 1 dcc49a
+t0083 pan 1 e3c79a n
+t0106 so_a 1 dccbb0
+t0141 rc 2 e0937c
+t0243 rc 1 dfa08c
+t0390 rc 1 e3a596 shop
+t0601 rc 1 efb29c red
+t0307 rc 1 dc9c80
+t0035 rc 1 dcbc94
+t0110 rc 1 e3b888
+t0491 glz 1 c9a684 shop
+t0030 pan 1 e8c48c b
+t0459 pan 2 e0cba8 g
+t0461 so_a 1 e2cfaa
+t0460 htl 2 f0e2bc
+t0952 so_a 1 e0d8cc g
+t0039 rc 1 f4dc9c
+t0798 rc 2 f0dfb0
+t0232 rc 2 ecbf9c
+t0085 pan 1 ddb18c n
+t0537 htl 1 eef0f2 w
+t0726 pan 1 f2d79a n
+t0446 glz 1 cfc8bc shop
+t0168 rc 1 d9b088
+t0254 htl 2 dfcfb6 b
+t0764 pan 1 ecdcb6 w
+t0324 pan 1 ecd0a4 n
+t0111 pan 1 e6c08c n
+t0135 arc 1 e0a48c
+t0093 sov 2 ecdcb4
+t0264 glz 2 ecefee
+t0233 rc 1 d98f7c
+t0146 rc 1 e3b494
+t0278 pan 1 ecd3a4 n
+t0098 kb_a 1 a8705a
+t0149 yb 1 c8a87c
+t0231 rc 1 f3efe6
+t0252 rc 1 ecd0a0 b
+t0023 neo 4 f3e6c6 shop
+t0213 so_a 1 eae2d4 zinc
+t0060 so_a 1 e6cfae
+t0037 cafe 1 8a7060 cafe
+t0031 rc 2 ecc678
+t0045 so_a 1 dcdcd8
+t0260 sov 3 ecc982
+t0361 rc 1 e39a94 red
+t0780 rc 1 e39a90 red

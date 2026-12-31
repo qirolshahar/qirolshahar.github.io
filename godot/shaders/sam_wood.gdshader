@@ -21,7 +21,7 @@ void vertex() {
 	int k = int(INSTANCE_CUSTOM.x + 0.5);
 	vec4 s = k < 4 ? CUSTOM0 : k < 8 ? CUSTOM1 : k < 12 ? CUSTOM2 : CUSTOM3;
 	int c = k - (k / 4) * 4;
-	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * INSTANCE_CUSTOM.z / to_sun.y;
+	sun = (c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a) * (INSTANCE_CUSTOM.w > 1.5 ? min(INSTANCE_CUSTOM.z, 1.0) * 0.85 : INSTANCE_CUSTOM.z) / to_sun.y;      // (Shirin's crowns are given more sun than there is: not their wood)
 	sk = 0.16 + 0.84 * COLOR.r;
 	up = VERTEX.y;
 	float wide = step(1.5, INSTANCE_CUSTOM.w);         // out on Shirin's lawns: no map of light lies there, and light comes in from all round

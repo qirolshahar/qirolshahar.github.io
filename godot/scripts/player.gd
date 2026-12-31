@@ -207,6 +207,14 @@ static func _model_aabb(root: Node3D) -> AABB:
 	return box
 
 
+var _throw := Vector3.ZERO
+
+## a car has hit: off the feet and through the air with it
+func thrown(v: Vector3) -> void:
+	_throw = v
+	_jump_wait = -1.0
+
+
 func _physics_process(dt: float) -> void:
 	if not visible:
 		return
@@ -295,6 +303,9 @@ func _physics_process(dt: float) -> void:
 		if _air_t > 0.22 and loco:
 			loco.falling()
 		velocity.y -= GRAVITY * dt
+	if _throw != Vector3.ZERO:
+		velocity = _throw
+		_throw = Vector3.ZERO
 	var y0 := global_position.y
 	_hv_pre = Vector3(velocity.x, 0.0, velocity.z)
 	move_and_slide()

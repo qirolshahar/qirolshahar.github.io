@@ -11,23 +11,27 @@ uniform sampler2D wall_lamp : filter_linear_mipmap, repeat_disable;
 varying vec3 wp;
 varying vec4 haze;
 varying vec3 nw;
+varying vec3 paint;
 float rnd(vec2 p) { return dice(p); }
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	nw = NORMAL;
+	paint = pow(COLOR.rgb * 1.5, vec3(2.2));      // (the paint is given as the eye sees it, the light is reckoned as it is)
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
 void fragment() {
 	int l = int(COLOR.a * 255.0 + 0.5);
+	int code = l / 64;
+	l -= code * 64;
+	float house = house_no(COLOR.rgb * 1.5);
 	vec4 t = texture(front, vec3(UV.x, 1.0 - UV.y, float(l)));
 	vec3 li = vec3(texture(wall_light, UV2).rg, 0.0);
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, UV2).r;
 	li.gb *= li.gb * 2.0;
 	li.g = 0.20 + 0.80 * li.g;
-	vec3 base = dec(t.rgb) * mix(COLOR.rgb, vec3(1.0), smoothstep(0.02, 0.30, t.a));      // the paint of the house, not of its windows
+	vec3 base = dressed(dec(t.rgb), paint, texture(trim, vec3(UV.x, 1.0 - UV.y, float(l))).rgb, t.a, l, code, house);
 	vec3 side = normalize(vec3(nw.z, 0.0, -nw.x) + vec3(1e-5, 0.0, 0.0));
 	vec2 at_ = vec2(UV.x, UV.y) * tile_m[l];
-	float house = floor(fract(dot(floor(COLOR.rgb * 255.0 + 0.5) / 255.0, vec3(17.3, 41.7, 29.1))) * 64.0 + 0.5) / 64.0;      // (whole steps: a number that shivers from point to point makes the glass grainy)
 	base = mix(weather(base, dot(wp.xz, side.xz), at_.y, house, 1.0, 1.0), base, smoothstep(0.02, 0.30, t.a));
 	if (UV.y < -0.002) {                             // the footing of a house on a slope: courses of cut stone
 		vec2 q = vec2(UV.x * 6.0, UV.y * 6.0) / vec2(0.62, 0.31);
@@ -43,7 +47,7 @@ void fragment() {
 		t.a = 0.0;
 	}
 	float nl = max(dot(nw, to_sun), 0.0) / to_sun.y;
-	vec3 col = base * (sun_c * (li.r * nl) + sky_c * li.g + lamp_c * li.b);
+	vec3 col = base * (sun_c * (li.r * nl) + sky_c * BOUNCE * li.g + lamp_c * li.b);
 	bool sign = l < 8;                               // a sign that shines after dark
 	bool shop = sign || (l > 8 && l < 14);           // lit inside by day too
 	float row = fract(1.0 - UV.y);

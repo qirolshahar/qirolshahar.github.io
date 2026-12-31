@@ -26,7 +26,7 @@ void vertex() {
 void fragment() {
 	int l = int(lay + 0.5);
 	vec4 t = texture(tex, vec3(UV / size[l], float(l)));
-	vec3 base = dec(t.rgb) * (roof ? COLOR.gba : vec3(1.0));
+	vec3 base = dec(t.rgb) * (roof ? COLOR.gba * COLOR.gba * 4.0 : vec3(1.0));
 	float v = texture(noise, wp.xz * 0.0083).r;
 	float v2 = texture(noise, wp.zx * 0.093).r;
 	if (l == 8 && !roof) {

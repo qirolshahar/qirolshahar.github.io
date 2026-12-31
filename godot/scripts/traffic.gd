@@ -296,11 +296,12 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		ob_w.append(0.4)
 		ob_o.append(null)
 	for pd in peds:
-		if pd.state not in ["knocked","dead"]:
-			ob_p.append(pd.position)
-			ob_r.append(0.4)
-			ob_w.append(0.4)
-			ob_o.append(null)
+		# (nobody drives over somebody lying in the road either)
+		var lies := pd.state == "knocked" or pd.state == "dead"
+		ob_p.append(pd.position)
+		ob_r.append(1.0 if lies else 0.4)
+		ob_w.append(0.8 if lies else 0.4)
+		ob_o.append(null)
 	var t_cars := Time.get_ticks_usec()
 	var far := 230.0 if light else 290.0
 	# what the camera can see this step (a little wider than the screen, so nothing wakes up in view)
@@ -368,13 +369,6 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 		if pd.state in ["knocked","dead"] and not body_planes.is_empty():
 			in_view=seen(body_planes,pd.position+Vector3.UP*0.6,2.5)
 		var alive := pd.tick(dt, _can_ped_cross, near_cam,in_view)
-		# Report the collision once; a body already down must not trigger it each tick.
-		if player_car and pd.state not in ["knocked","dead"]:
-			var local := player_car.global_transform.affine_inverse() * pd.position
-			if absf(local.x) < player_car.half_width + 0.35 and absf(local.z) < player_car.length * 0.5 + 0.35 \
-					and local.y > -1.0 and local.y < 2.0 and player_car.linear_velocity.length() > 3.0:
-				pd.knock(player_car.linear_velocity)
-				emit_signal("ped_hit", pd.position)
 		if not alive or d > 150.0:
 			peds.remove_at(i)
 			_park_ped(pd)
@@ -388,6 +382,7 @@ func _free_road(t: TrafficCar, ob_p: PackedVector3Array, ob_r: PackedFloat32Arra
 	var fx := fwd.x
 	var fz := fwd.z
 	t.behind = null
+	t.soft = false
 	var gap := 1e9
 	var half := t.length * 0.5
 	# is the way straight for as far as it has to look?
@@ -441,11 +436,13 @@ func _free_road(t: TrafficCar, ob_p: PackedVector3Array, ob_r: PackedFloat32Arra
 			if g < gap:
 				gap = g
 				t.behind = ob_o[k]
+				t.soft = ob_o[k] == null and ob_r[k] < 0.5
 			continue
 		var g2 := ahead - half - ob_r[k]
 		if g2 < gap:
 			gap = g2
 			t.behind = ob_o[k]
+			t.soft = ob_o[k] == null and ob_r[k] < 0.5
 	return gap
 
 
@@ -673,7 +670,7 @@ func _update_ped_spacing() -> void:
 	var by := {}
 	for pd in peds:
 		pd.follow_pace = 1.0
-		if pd.state in ["cross", "knocked", "dead"]:
+		if pd.state in ["cross", "back", "knocked", "dead"]:
 			continue
 		if not by.has(pd.path):
 			by[pd.path] = []
@@ -690,7 +687,8 @@ func _update_ped_spacing() -> void:
 					pd.follow_pace = minf(pd.follow_pace, clampf((ahead - 0.65) / 1.35, 0.0, 1.0))
 
 
-signal ped_hit(at: Vector3)
+signal ped_hit(at: Vector3)            ## the player's car has thrown somebody down (Jostle)
+signal ped_struck(at: Vector3)         ## some other car has
 
 
 ## gunfire or a crash at pos: the people near enough to hear it run

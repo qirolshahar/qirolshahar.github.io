@@ -44,6 +44,7 @@ static var _floors: Array = []           ## the floors of the scanned places: {x
 static var _w := 0
 static var _d := 0
 static var roads: RoadNet = null       ## the streets, for whoever needs them
+static var it: City = null             ## the city itself
 static var _nh := PackedFloat32Array()   ## the land north of the border, down to the Qoradaryo: every 10 m
 static var _nx := 0.0
 static var _nz := 0.0
@@ -455,6 +456,7 @@ func build() -> void:
 	net = RoadNet.new()
 	net.setup(nd)
 	roads = net
+	it = self
 	_tick("land")
 	_make_materials()
 	_tick("materials")
@@ -595,8 +597,17 @@ func _sheet(dir: String, area: Vector4) -> Dictionary:
 		behind.append(Vector2(front.room[0], front.room[1]))
 	o.wall.set_shader_parameter("tile_m", sizes)
 	o.wall.set_shader_parameter("tile_room", behind)
+	_trim(o.wall)
 	o.prop = _mat("prop", {"sun_map": sun, "amb_map": amb, "signs": _tex("signs"), "goods": _tex("goods"), "area": area})
 	return o
+
+
+## what in the fronts is not painted as the wall is: doors, frames, pipes, signs
+func _trim(m: ShaderMaterial) -> void:
+	var l: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "trim.json"))
+	m.set_shader_parameter("trim", _tex("trim"))
+	m.set_shader_parameter("door_l", PackedFloat32Array(l.door))
+	m.set_shader_parameter("frame_l", PackedFloat32Array(l.frame))
 
 
 ## the materials for what stands at z
@@ -679,6 +690,7 @@ func _build_city(dir: String, on: Dictionary) -> void:
 		var m := _mat("front", {"front": _tex("front"), "frontn": _tex("frontn"), "mask": _tex("mask"), "wall_light": _tex("l_wall", dir),
 			"wall_lamp": _tex("l_wallamp", dir), "ids": ids, "tile": i})
 		_glaze(m)
+		_trim(m)
 		var g: Dictionary = glass.get(r.fronts[i], {"size": [8.0, 3.6], "foot": 0, "room": [0, 3], "shop": 2.0})
 		m.set_shader_parameter("metres", Vector2(g.size[0], g.size[1]))
 		m.set_shader_parameter("foot", float(g.foot))
@@ -824,6 +836,7 @@ func _build_trees(nd: Dictionary) -> void:
 			cy.height = 3.0
 			shapes[rad] = cy
 		_solid_at(bodies, shapes[rad], Vector3(x, y + 1.4, z))
+		_post(x, z, rad)
 	_stand(bodies, "Trunks")
 	for key: Vector3i in near:
 		var kind: String = TREES[key.z].rstrip("012")
@@ -877,12 +890,12 @@ static func _in_house(houses: Array, x: float, z: float, r: float) -> bool:
 
 
 ## solid things by cells of 90 m, one still body each (a body with thousands of shapes takes long to make)
-static func _solid_at(bodies: Dictionary, sh: Shape3D, at: Vector3, turn := Basis()) -> void:
+static func _solid_at(bodies: Dictionary, sh: Shape3D, at: Vector3, turn := Basis(), thing: Thing = null) -> void:
 	var k := _chunk(at)
 	if not bodies.has(k):
 		var b := StaticBody3D.new()
 		bodies[k] = [b, []]
-	bodies[k][1].append([sh, at, turn])
+	bodies[k][1].append([sh, at, turn, thing])
 
 
 func _stand(bodies: Dictionary, what: String) -> void:
@@ -894,8 +907,171 @@ func _stand(bodies: Dictionary, what: String) -> void:
 			var o := b.create_shape_owner(b)
 			b.shape_owner_set_transform(o, Transform3D(q[2], q[1]))
 			b.shape_owner_add_shape(o, q[0])
+			if q[3]:
+				(q[3] as Thing).body = b
+				(q[3] as Thing).owner_id = o
+				if not b.has_meta("things"):
+					b.set_meta("things", {})
+				(b.get_meta("things") as Dictionary)[o] = q[3]
 		root.add_child(b)
 	add_child(root)
+
+
+## What stands in the street, as hard as it is: kind -> [size, middle, speed (m/s) at which a car tears it out of the ground
+## (0: never), what it weighs with what holds it]. Posts and concrete stop a car; signs, railings and benches give way
+## to a fast one, and fly.
+const FURNITURE := {
+	"be": [Vector3(0.76, 1.0, 1.9), Vector3(-0.05, 0.5, 0.0), 5.5, 110.0],
+	"bw": [Vector3(1.0, 1.05, 1.0), Vector3(0.0, 0.52, 0.0), 0.0, 700.0],
+	"fc": [Vector3(2.05, 1.3, 0.16), Vector3(-0.02, 0.64, 0.0), 9.0, 190.0],
+	"ra": [Vector3(2.05, 1.13, 0.10), Vector3(0.98, 0.56, 0.0), 6.5, 70.0],
+	"pf": [Vector3(2.0, 1.7, 0.24), Vector3(0.0, 0.75, 0.0), 10.0, 170.0],
+	"st": [Vector3(4.0, 2.5, 0.5), Vector3(0.0, 1.25, -0.25), 0.0, 900.0],
+	"sg_": [Vector3(0.12, 3.0, 0.12), Vector3(0.0, 1.5, 0.0), 3.6, 45.0],
+	"bz": [Vector3(2.9, 2.2, 1.9), Vector3(0.0, 1.1, 0.0), 0.0, 500.0],
+	"bc": [Vector3(2.9, 2.2, 1.9), Vector3(0.0, 1.1, 0.0), 0.0, 500.0]}
+const POLES := {"lr": 0.17, "ls": 0.13, "lp": 0.11, "mu": 0.16, "bd": 0.13}      ## lamp posts and boards: how thick
+
+
+## one bench, sign or piece of railing that a car can knock out of its place
+class Thing:
+	var kind := ""
+	var at := Vector3.ZERO
+	var yaw := 0.0
+	var size := 1.0
+	var body: StaticBody3D
+	var owner_id := -1
+	var shown: Array = []            ## [MultiMeshInstance3D, place in it] for its near and its far shape
+	var gone := 0.0                  ## since when it lies somewhere else (0: it stands)
+
+
+static var posts := {}               ## what people on foot walk round: cells of 3 m -> [x, z, how thick]
+var _shapes_of := {}
+var _down: Array = []                ## things knocked over
+var _flying: Array = []              ## and the pieces that lie about
+
+
+static func _post(x: float, z: float, r: float) -> void:
+	var k := Vector2i(floori(x / 3.0), floori(z / 3.0))
+	if not posts.has(k):
+		posts[k] = PackedVector3Array()
+	(posts[k] as PackedVector3Array).append(Vector3(x, z, r))
+
+
+## puts something hard where a piece of street furniture stands; gives it back when it can be knocked over
+func hard(bodies: Dictionary, n: String, at: Vector3, yaw: float, size: float) -> Thing:
+	for k: String in POLES:
+		if n == k or k == "bd" and n.begins_with("bd"):
+			var key := "p" + k
+			if not _shapes_of.has(key):
+				var cy := CylinderShape3D.new()
+				cy.radius = POLES[k]
+				cy.height = 3.4
+				_shapes_of[key] = cy
+			_solid_at(bodies, _shapes_of[key], at + Vector3.UP * 1.5)
+			_post(at.x, at.z, POLES[k])
+			return null
+	var kind := "sg_" if n.begins_with("sg_") else n
+	var turn := Basis(Vector3.UP, -yaw)
+	if n.begins_with("ga"):                         # an arch of lattice over the street: its two feet
+		if not _shapes_of.has("ga"):
+			var foot := BoxShape3D.new()
+			foot.size = Vector3(0.56, 7.0, 0.2)
+			_shapes_of.ga = foot
+		for q: float in [-1.0, 1.0]:
+			var w := at + turn * Vector3(0.0, 3.5, q * float(n.substr(2)))
+			_solid_at(bodies, _shapes_of.ga, w, turn)
+			_post(w.x, w.z, 0.3)
+		return null
+	if not FURNITURE.has(kind):
+		return null
+	var f: Array = FURNITURE[kind]
+	var key := "%s%.2f" % [kind, size]
+	if not _shapes_of.has(key):
+		var bx := BoxShape3D.new()
+		bx.size = (f[0] as Vector3) * size
+		_shapes_of[key] = bx
+	var t: Thing = null
+	if f[2] > 0.0:
+		t = Thing.new()
+		t.kind = n
+		t.at = at
+		t.yaw = yaw
+		t.size = size
+	var mid := at + turn * ((f[1] as Vector3) * size)
+	_solid_at(bodies, _shapes_of[key], mid, turn, t)
+	var long: float = maxf(f[0].x, f[0].z) * size
+	var thick: float = minf(f[0].x, f[0].z) * 0.5 * size
+	var along := turn * (Vector3.RIGHT if f[0].x >= f[0].z else Vector3.BACK)
+	var steps := maxi(1, roundi(long / 0.7))
+	for i in steps:
+		var w := mid + along * (long * ((i + 0.5) / steps - 0.5))
+		_post(w.x, w.z, thick)
+	return t
+
+
+## A car has run into a street body with the speed v. What gives way leaves its place and flies; returns its weight (0: it stands).
+func break_off(b: StaticBody3D, shape: int, v: Vector3, hit: float) -> float:
+	if not b.has_meta("things"):
+		return 0.0
+	var t: Thing = (b.get_meta("things") as Dictionary).get(b.shape_find_owner(shape))
+	if t == null or t.gone > 0.0:
+		return 0.0
+	var f: Array = FURNITURE["sg_" if t.kind.begins_with("sg_") else t.kind]
+	if hit < f[2]:
+		return 0.0
+	t.gone = Time.get_ticks_msec() * 0.001
+	b.shape_owner_set_disabled(t.owner_id, true)
+	var rb := RigidBody3D.new()
+	rb.name = "Piece"
+	rb.mass = clampf(f[3] * 0.5, 12.0, 120.0)
+	rb.collision_layer = 0
+	rb.collision_mask = 1
+	var bx := BoxShape3D.new()
+	bx.size = (f[0] as Vector3) * t.size * 0.86
+	var cs := CollisionShape3D.new()
+	cs.shape = bx
+	cs.position = (f[1] as Vector3) * t.size + Vector3.UP * 0.05
+	rb.add_child(cs)
+	var hide_ := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -900, 0))
+	for q: Array in t.shown:
+		var mm := (q[0] as MultiMeshInstance3D).multimesh
+		var c := mm.get_instance_custom_data(q[1])
+		if rb.get_child_count() < 2:
+			var s := t.size
+			_many(rb, mm.mesh, PackedFloat32Array([s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 1.0, 1.0, 1.0, 1.0, c.r, c.g, c.b, c.a]), 1, Vector3.ZERO, (q[0] as MultiMeshInstance3D).material_override)
+		mm.set_instance_transform(q[1], hide_)
+	add_child(rb)
+	rb.global_transform = Transform3D(Basis(Vector3.UP, -t.yaw), t.at + Vector3.UP * 0.12)
+	rb.reset_physics_interpolation()
+	var flat := Vector3(v.x, 0.0, v.z)
+	rb.linear_velocity = flat * 0.72 + Vector3.UP * clampf(flat.length() * 0.16, 0.8, 4.2)
+	rb.angular_velocity = Vector3.UP.cross(flat.normalized()) * minf(flat.length() * 0.45, 7.0) + Vector3.UP * randf_range(-2.0, 2.0)
+	_down.append(t)
+	_flying.append(rb)
+	if _flying.size() > 26:
+		(_flying.pop_front() as Node).queue_free()
+	return f[3]
+
+
+## what was knocked over stands again once the player is far off
+func mend(focus: Vector3) -> void:
+	for i in range(_down.size() - 1, -1, -1):
+		var t: Thing = _down[i]
+		if t.at.distance_squared_to(focus) < 40000.0:
+			continue
+		t.gone = 0.0
+		t.body.shape_owner_set_disabled(t.owner_id, false)
+		var c := cos(t.yaw) * t.size
+		var s := sin(t.yaw) * t.size
+		for q: Array in t.shown:
+			var mi := q[0] as MultiMeshInstance3D
+			mi.multimesh.set_instance_transform(q[1], Transform3D(Basis(Vector3(c, 0.0, s), Vector3(0.0, t.size, 0.0), Vector3(-s, 0.0, c)), t.at - mi.position))
+		_down.remove_at(i)
+	for i in range(_flying.size() - 1, -1, -1):
+		if (_flying[i] as Node3D).global_position.distance_squared_to(focus) > 40000.0:
+			(_flying[i] as Node).queue_free()
+			_flying.remove_at(i)
 
 
 func _build_props(nd: Dictionary) -> void:
@@ -905,16 +1081,13 @@ func _build_props(nd: Dictionary) -> void:
 	add_child(root)
 	var poles := {}
 	var thin := CylinderShape3D.new()
-	thin.radius = 0.11
+	thin.radius = 0.14
 	thin.height = 3.0
 	signals = Signals.new()
 	root.add_child(signals)
-	print("SIGNALS ", signals.setup(self, net, func(at: Vector3): _solid_at(poles, thin, at)))
-	# (a park's iron fence in pieces of two metres, a stall of the bazaar)
-	var fence := BoxShape3D.new()
-	fence.size = Vector3(2.0, 1.7, 0.24)
-	var stall := BoxShape3D.new()
-	stall.size = Vector3(2.9, 2.2, 1.9)
+	print("SIGNALS ", signals.setup(self, net, func(at: Vector3):
+		_solid_at(poles, thin, at)
+		_post(at.x, at.z, 0.16)))
 	for n: String in r.more:
 		if n in ["wires", "jets"] or n.begins_with("sg") and not n.begins_with("sg_"):
 			continue                                # (v139: the traffic lights are made from the streets' own plan, see Signals)
@@ -924,6 +1097,7 @@ func _build_props(nd: Dictionary) -> void:
 		if n.begins_with("sg_"):
 			a = signals.clear_signs(a)
 		var by := {}
+		var held := {}
 		for i in range(0, a.size(), 5):
 			var x := a[i]
 			var z := a[i + 2]
@@ -937,12 +1111,10 @@ func _build_props(nd: Dictionary) -> void:
 			# (the shapes were made with x to the front, turned by the yaw of the map: x east, z south)
 			by[k].append_array([c * sc, 0.0, -s * sc, x - o.x, 0.0, sc, 0.0, a[i + 1], s * sc, 0.0, c * sc, z - o.z,
 				1.0, 1.0, 1.0, 1.0, a[i + 1], -1.0, 1.0 if on_roof else 0.0, fposmod(x * 7.3 + z, 1.0)])
-			if n in ["lr", "ls", "lp", "mu"] or n.begins_with("bd"):
-				_solid_at(poles, thin, Vector3(x, a[i + 1] + 1.5, z))
-			elif n == "pf":
-				_solid_at(poles, fence, Vector3(x, a[i + 1] + 0.75, z), Basis(Vector3.UP, -a[i + 3]))
-			elif n in ["bz", "bc"]:
-				_solid_at(poles, stall, Vector3(x, a[i + 1] + 1.1, z), Basis(Vector3.UP, -a[i + 3]))
+			if not on_roof:
+				var th := hard(poles, n, Vector3(x, a[i + 1], z), a[i + 3], sc)
+				if th:
+					held.get_or_add(k, []).append([th, by[k].size() / 20 - 1])
 		for k: Vector2i in by:
 			var o := Vector3(X0 + (k.x + 0.5) * cell, 0, Z0 + (k.y + 0.5) * cell)
 			var c := _cell(_roof_cells if on_roof else _prop_cells, o.x, o.z, cell)
@@ -952,6 +1124,8 @@ func _build_props(nd: Dictionary) -> void:
 					continue
 				var mi := _many(root, m, by[k], by[k].size() / 20, o, _sheet_at(o.x, o.z).prop)
 				mi.visible = false
+				for q: Array in held.get(k, []):
+					(q[0] as Thing).shown.append([mi, q[1]])
 				if n.begins_with("fl"):
 					c.near.append(mi)
 				else:
@@ -1009,8 +1183,13 @@ func _build_screens(root: Node3D, r: SamData) -> void:
 	var f: PackedFloat32Array = r.more.face                  # how far out, middle height, width, height
 	var q := QuadMesh.new()
 	q.size = Vector2(f[2], f[3])
-	var post := BoxShape3D.new()
-	post.size = Vector3(0.95, f[1] * 2.0, 4.8)
+	var low := f[1] - f[3] * 0.5                           # under the picture one walks through between the two legs
+	var leg := BoxShape3D.new()
+	leg.size = Vector3(0.6, low, 0.6)
+	var foot := BoxShape3D.new()
+	foot.size = Vector3(0.95, 0.7, 0.95)
+	var board := BoxShape3D.new()
+	board.size = Vector3(0.6, f[3] + 0.3, f[2] + 0.3)
 	var bodies := StaticBody3D.new()
 	for i in r.more.at.size():
 		var a: Array = r.more.at[i]
@@ -1023,10 +1202,11 @@ func _build_screens(root: Node3D, r: SamData) -> void:
 		var mi := _mesh(root, q, o + turn * Vector3(f[0], f[1], 0), _mat("screen", {"picture": pic}))
 		mi.basis = turn * Basis(Vector3.UP, PI / 2)
 		mi.name = "Screen%02d" % (i + 1)
-		var cs := CollisionShape3D.new()
-		cs.shape = post
-		cs.transform = Transform3D(turn, o + turn * Vector3(-0.46, f[1], 0))
-		bodies.add_child(cs)
+		for part: Array in [[board, 0.0, f[1], 0.0], [leg, -0.46, low * 0.5, -1.9], [leg, -0.46, low * 0.5, 1.9], [foot, -0.46, 0.0, -1.9], [foot, -0.46, 0.0, 1.9]]:
+			var cs := CollisionShape3D.new()
+			cs.shape = part[0]
+			cs.transform = Transform3D(turn, o + turn * Vector3(part[1], part[2], part[3]))
+			bodies.add_child(cs)
 	root.add_child(bodies)
 
 

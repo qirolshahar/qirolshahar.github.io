@@ -153,7 +153,41 @@ func _physics_process(dt: float) -> void:
 		_cool = 0.12
 		if _net_run == "":
 			_v_pre_hit = v - dv
+		var held := _tear_off(hit, v - dv)
+		if held > 0.0:
+			# it gave way: the car goes on, lighter by what that took, and is only dented
+			var k := car.mass / (car.mass + held)
+			car.linear_velocity = Vector3((v - dv).x * k, minf(v.y, 0.6), (v - dv).z * k)
+			car.angular_velocity = _prev_w * 0.9
+			_prev_v = car.linear_velocity
+			_cool = 0.0
+			hit *= 0.22
+			if hit < 1.2:
+				_prev_w = car.angular_velocity
+				return
 		_on_hit(hit, dv)
+	_prev_w = car.angular_velocity
+
+
+var _prev_w := Vector3.ZERO
+
+## the signs, railings and benches it touches that cannot hold a hit like this: they fly. What they weigh together, or 0.
+func _tear_off(hit: float, was: Vector3) -> float:
+	if City.it == null:
+		return 0.0
+	var st := PhysicsServer3D.body_get_direct_state(car.get_rid())
+	if st == null:
+		return 0.0
+	var sum := 0.0
+	for i in st.get_contact_count():
+		var b := st.get_contact_collider_object(i) as StaticBody3D
+		if b == null or absf(st.get_contact_local_normal(i).y) > 0.7:
+			continue
+		var w := City.it.break_off(b, st.get_contact_collider_shape(i), was, hit)
+		if w <= 0.0 and not (b.has_meta("things") and sum > 0.0):
+			return 0.0                              # (something that holds is there too)
+		sum += w
+	return sum
 
 
 func _on_hit(s: float, dv: Vector3) -> void:

@@ -358,6 +358,12 @@ static func _closest(pts: PackedVector2Array, cum: PackedFloat32Array, p: Vector
 	return best
 
 
+## runs below a crossroads, or comes from there, or leads there
+func dips(i: int) -> bool:
+	var e := edges[i]
+	return e.low or into[e.a].any(func(k): return edges[k].low) or e.next.any(func(k): return edges[k[0]].low)
+
+
 ## the street nearest to a point: [edge, metres along, metres right of its middle]; of its two ways the one on whose
 ## side the point lies, or the one that runs along `heading`
 func nearest_edge(p: Vector3, reach := 60.0, heading := Vector3.ZERO, yards := false, main_only := false) -> Array:

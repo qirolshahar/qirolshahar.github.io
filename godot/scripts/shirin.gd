@@ -106,6 +106,8 @@ func _plant(city: City) -> void:
 		wood[k] = city._mat("wood", {"bark": city._tex("bark"), "sun_map": plain, "amb_map": plain, "area": Vector4(0, 0, 1, 1), "tint": Vector3(c.r, c.g, c.b), "lime": 0.0})
 	var near := {}
 	var far := {}
+	var trunks := {}
+	var round_ := {}
 	for i in range(0, a.size(), 9):
 		var v := int(a[i])
 		var p := Vector3(a[i + 1], a[i + 2], a[i + 3]) + global_position
@@ -123,6 +125,14 @@ func _plant(city: City) -> void:
 		near[cell].append_array([c, 0.0, s, p.x - o.x, 0.0, a[i + 6], 0.0, p.y, -s, 0.0, c, p.z - o.z, 1.0, 1.0, 1.0, 1.0, float(k), hue + (2.0 if gold else 0.0), sun, 2.25])
 		if v == 14:
 			continue                                # (a bush is not seen from far off)
+		var thick := snappedf(clampf(0.22 * a[i + 5] * (1.25 if v < 6 else 1.0), 0.1, 0.42), 0.04)
+		if not round_.has(thick):
+			var cy := CylinderShape3D.new()
+			cy.radius = thick
+			cy.height = 3.0
+			round_[thick] = cy
+		City._solid_at(trunks, round_[thick], p + Vector3.UP * 1.4)
+		City._post(p.x, p.z, thick)
 		var fk := Vector2i(floori(p.x / 240.0), floori(p.z / 240.0))
 		if not far.has(fk):
 			far[fk] = PackedFloat32Array()
@@ -132,6 +142,7 @@ func _plant(city: City) -> void:
 			col = Color(0.27, 0.115, 0.016).lerp(Color(0.27, 0.050, 0.016), hue * 0.6)
 		col = Color(col.r * (0.86 + 0.36 * hue), col.g * (0.96 + 0.10 * hue), col.b)
 		far[fk].append_array([a[i + 5], 0.0, 0.0, p.x - fo.x, 0.0, a[i + 6], 0.0, p.y, 0.0, 0.0, a[i + 5], p.z - fo.z, col.r, col.g, col.b, float(sizes[row[v]]) / 32.0, row[v] + 0.6, yaw, sun, 0.25])
+	city._stand(trunks, "ShirinTrunks")
 	var root := Node3D.new()
 	root.name = "Trees"
 	root.top_level = true

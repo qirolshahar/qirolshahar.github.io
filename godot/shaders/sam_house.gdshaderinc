@@ -92,3 +92,24 @@ vec3 shop_behind(vec2 at, vec3 dir, float layer) {
 	vec3 c = dec(texture(behind, vec3(uv, layer)).rgb);
 	return c * (1.0 - 0.55 * smoothstep(0.0, 0.8, out_));
 }
+
+// ---- what in a front has a colour of its own: the paint is for the wall, not for the pipe, the door or the window
+uniform sampler2DArray trim : filter_linear_mipmap, repeat_enable;      // r: no wall, g: doors and gates, b: frames of windows
+uniform float door_l[64];                               // how light they are in the picture (0: they stay as they are there)
+uniform float frame_l[64];
+const vec3 DOORS[8] = vec3[8](vec3(0.050, 0.195, 0.098), vec3(0.050, 0.190, 0.352), vec3(0.150, 0.066, 0.040), vec3(0.069, 0.262, 0.250), vec3(0.150, 0.028, 0.026), vec3(0.070, 0.078, 0.086), vec3(0.620, 0.620, 0.580), vec3(0.254, 0.136, 0.056));
+// one number for a house, the same for its near shape and its far picture (the paint comes in 63 steps)
+float house_no(vec3 c) {
+	vec3 k = floor(clamp(c / 1.5, 0.0, 1.0) * 63.0 + 0.5);
+	return floor(mod(k.r * 7.0 + k.g * 13.0 + k.b * 29.0, 64.0)) / 64.0;
+}
+vec3 dressed(vec3 pic, vec3 paint, vec3 m, float glass, int l, int code, float house) {
+	vec3 c = pic * mix(paint, vec3(1.0), max(m.r, smoothstep(0.02, 0.30, glass)));
+	if (code > 0) {
+		float g = dot(pic, vec3(0.30, 0.59, 0.11));
+		if (door_l[l] > 0.0) c = mix(c, DOORS[int(house * 7.99)] * clamp(g / door_l[l], 0.25, 1.9), m.g);
+		vec3 f = code == 1 ? vec3(0.66, 0.66, 0.63) : code == 2 ? vec3(0.150, 0.066, 0.036) : house < 0.45 ? vec3(0.110, 0.280, 0.440) : house < 0.75 ? vec3(0.110, 0.270, 0.170) : vec3(0.090, 0.095, 0.100);
+		if (frame_l[l] > 0.0) c = mix(c, f * clamp(g / frame_l[l], 0.25, 1.5), m.b * (1.0 - glass));
+	}
+	return c;
+}

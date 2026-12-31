@@ -44,7 +44,7 @@ func setup(core: Shirin, c: City, phone: bool) -> void:
 	var plain := _plain()
 	var poles := {}
 	var thin := CylinderShape3D.new()
-	thin.radius = 0.11
+	thin.radius = 0.14
 	thin.height = 3.0
 	var lights := Signals.new()
 	add_child(lights)
@@ -80,6 +80,7 @@ func _plain() -> ShaderMaterial:
 func _furnish(a: Array, mat: ShaderMaterial, poles: Dictionary, thin: Shape3D, phone: bool) -> void:
 	var shapes: Dictionary = city._res("props").shapes
 	var by := {}
+	var held := {}
 	for t: Array in a:
 		var k := [t[0], floori(t[1] / 120.0), floori(t[2] / 120.0)]
 		if not by.has(k):
@@ -89,8 +90,9 @@ func _furnish(a: Array, mat: ShaderMaterial, poles: Dictionary, thin: Shape3D, p
 		var s := sin(float(t[3])) * float(t[4])
 		var y := level + 0.14
 		(by[k] as PackedFloat32Array).append_array([c, 0.0, -s, t[1] - o.x, 0.0, t[4], 0.0, y, s, 0.0, c, t[2] - o.z, 1.0, 1.0, 1.0, 1.0, y, -1.0, 0.0, fposmod(t[1] * 7.3 + t[2], 1.0)])
-		if String(t[0]).begins_with("sg"):
-			city._solid_at(poles, thin, Vector3(t[1], y + 1.5, t[2]))
+		var th := city.hard(poles, t[0], Vector3(t[1], y, t[2]), float(t[3]), float(t[4]))
+		if th:
+			held.get_or_add(k, []).append([th, by[k].size() / 20 - 1])
 	for k: Array in by:
 		var o := Vector3((k[1] + 0.5) * 120.0, 0, (k[2] + 0.5) * 120.0)
 		for lod in 2:
@@ -98,6 +100,8 @@ func _furnish(a: Array, mat: ShaderMaterial, poles: Dictionary, thin: Shape3D, p
 			if m == null:
 				continue
 			var mi := city._many(self, m, by[k], by[k].size() / 20, o, mat)
+			for q: Array in held.get(k, []):
+				(q[0] as City.Thing).shown.append([mi, q[1]])
 			mi.visibility_range_begin = 0.0 if lod == 0 else 110.0
 			mi.visibility_range_end = 110.0 if lod == 0 else 190.0 if phone else 330.0
 

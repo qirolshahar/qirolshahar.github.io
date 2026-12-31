@@ -211,6 +211,9 @@ func _ready() -> void:
 	add_child(traffic)
 	traffic.setup(_light())
 	traffic.ped_hit.connect(func(at): sound.body_hit(at))
+	traffic.ped_struck.connect(func(at): sound.body_hit(at))
+	jostle = Jostle.new()
+	jostle.setup(self)
 	buses = Buses.new()
 	buses.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(buses)
@@ -488,6 +491,16 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--maptest"):
 				_map_test.call_deferred(a.get_slice("=", 1) if "=" in a else "")
+	elif Array(OS.get_cmdline_user_args()).any(func(a: String): return a.begins_with("--ghosttest=")):
+		_test_mode = true
+		set_meta("bumptest", load("res://tools/ghosttest.gd").new())
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--ghosttest="):
+				get_meta("bumptest").run(self, a.get_slice("=", 1))
+	elif OS.get_cmdline_user_args().has("--bumptest"):
+		_test_mode = true
+		set_meta("bumptest", load("res://tools/bumptest.gd").new())      # (held here, or it would be gone at its first await)
+		get_meta("bumptest").run(self)
 	elif OS.get_cmdline_user_args().has("--hilltest"):
 		_test_mode = true
 		_hilltest()
@@ -1833,6 +1846,8 @@ const LAB_OLDER := "res://lab/lab.gd"        # where the live solver has no libr
 const LiveSolver := preload("res://lab/live_solver.gd")
 const Gate := preload("res://scripts/crash_gate.gd")
 var crash_gate: Node3D
+var jostle: Jostle                    ## people and cars are solid to each other
+var _mend_t := 0.0
 var shade: CityShade                  ## the cars' and people's shade on the city's ground
 var hills: MountainRoad               ## v140: the real road north to Shirin massivi (v125 had a mountain here)
 var mountain: MountainRoad = null    ## the same, but only while the player is out there
@@ -2175,6 +2190,11 @@ func _physics_process(dt: float) -> void:
 		var free: Array = kerb.loose if kerb else cars
 		var stand: Array = free if police.units.is_empty() else free + police.street_cars()
 		traffic.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z, car, hero.global_position, stand)
+		jostle.tick(dt)
+		_mend_t += dt
+		if _mend_t > 2.0:
+			_mend_t = 0.0
+			city.mend(hero.global_position)
 		pt = _pt("traffic", pt)
 		buses.step(dt, car.global_position if car else hero.global_position, -cam.global_transform.basis.z)
 		pt = _pt("buses", pt)

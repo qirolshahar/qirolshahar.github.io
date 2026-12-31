@@ -789,7 +789,7 @@ FR.update({'nbk_u':(nbk_u,9,6.2)})
 # ================= v139: the lanes of the old quarters, after photographs of Bukhara, Mubarak and Yalangtush streets
 _r1=reset
 def reset():
-    _r1(); MT.update({'ybr':mat('ybr','brick_wall_11',2.5,(2.75,2.80,2.62),sat=.62),'ybd':mat('ybd','brick_wall_11',2.0,(3.15,3.2,3.0),sat=.50,bump=.6),'obr':mat('obr','brick_wall_11',3.0,(2.15,2.20,2.15),sat=.72,bump=1.4),'wpt':mat('wpt',col=(.74,.72,.68),rough=.45),'gpt':mat('gpt',col=(.10,.125,.145),rough=.42),'mar':mat('mar',col=(.135,.045,.040),rough=.6),'zn':mat('zn',col=(.44,.45,.46),rough=.4,metal=.5),
+    _r1(); MT.update({'ybr':mat('ybr','brick_wall_11',2.5,(4.35,4.25,3.75),sat=.62),'ybd':mat('ybd','brick_wall_11',2.0,(4.7,4.6,4.15),sat=.50,bump=.6),'obr':mat('obr','brick_wall_11',3.0,(4.1,4.0,3.5),sat=.66,bump=1.2),'wpt':mat('wpt',col=(.74,.72,.68),rough=.45),'gpt':mat('gpt',col=(.10,.125,.145),rough=.42),'mar':mat('mar',col=(.135,.045,.040),rough=.6),'zn':mat('zn',col=(.44,.45,.46),rough=.4,metal=.5),
      'tilb':mat('tilb','marble_01',.55,(.62,.86,1.02),bump=.3,sat=.6),'wcar':mat('wcar','brown_planks_03',.5,(1.55,1.02,.66),bump=1.3),'crm':mat('crm','white_stucco',2.7,(1.12,1.05,.90),sat=.35,bump=.8)})
 def ring(cx,cz,rx,rz,m,g=.014,y=.085,n=40,wav=0,k=4):
     cu=bpy.data.curves.new('s','CURVE'); cu.dimensions='3D'; cu.bevel_depth=g; sp=cu.splines.new('POLY'); sp.points.add(n-1); sp.use_cyclic_u=True
@@ -858,6 +858,69 @@ def hov_b(W,H):      # the wall of a yard: plaster, here and there fallen off th
     for cx,cz,rx,rz in((1.6,.95,.55,.30),(5.7,1.62,.38,.22),(6.9,.86,.44,.20)): hs.append([(cx+rx*(1+r.uniform(-.28,.28))*math.cos(t),cz+rz*(1+r.uniform(-.3,.3))*math.sin(t)) for t in [k/16*2*math.pi for k in range(16)]])
     plate([(-.5,-.5),(W+.5,-.5),(W+.5,H+.5),(-.5,H+.5)],hs,-.03,.03,'worn'); wall(W,H,[],'obr',.3).location.y+=.035; base(W,.58,'mar',.035); box(-.5,W+.5,.58,.62,0,.05,'conc'); box(-.5,W+.5,H-.14,H+.1,0,.13,'conc'); pipe(W,H-.34)
 FR.update({'gat_a':(gat_a,4.2,3.3),'gat_b':(gat_b,4.2,3.3),'gat_c':(gat_c,4.2,3.4),'grg_a':(grg_a,8,3.6),'yw_a':(yw_a,8,3.6),'yw_u':(yw_u,8,3.1),'hov_a':(hov_a,8,2.6),'hov_b':(hov_b,8,2.6)})
+# ================= v147: what the photographs of the great streets show most: walls in fields between pilasters with an iron or carved gate, shops with roller shutters,
+# shops behind panels of aluminium, and the pierced metal screens along the road to the station
+_r2=reset
+def reset():
+    _r2(); MT.update({'shut':mat('shut',col=(.50,.51,.52),rough=.42,metal=.25),'shut2':mat('shut2',col=(.30,.31,.33),rough=.42,metal=.25),'acp':mat('acp',col=(.72,.72,.71),rough=.30),'acj':mat('acj',col=(.16,.16,.16)),'acd':mat('acd',col=(.10,.105,.115),rough=.30),'scr':mat('scr',col=(.60,.61,.62),rough=.45,metal=.2),'hole':mat('hole',col=(.10,.12,.14)),'brg':mat('brg','granite_tile_03',1.2,(.52,.30,.24),sat=.9)})
+def field(a,b,z0,z1):
+    """a sunk field with a double moulding"""
+    rim(a,b,z0,z1,.075,.045,'wsd'); rim(a+.17,b-.17,z0+.17,z1-.17,.035,.022,'wsd')
+def pnl_a(W,H):      # the long wall before a court: fields between pilasters, a stone foot, a cornice with a little tin roof
+    wall(W,H,[],'wpl',.3)
+    for x in(0,3,6,9): box(x-.21,x+.21,.5,H-.36,0,.10,'wpl',.008); box(x-.27,x+.27,H-.46,H-.34,0,.15,'wsd',.01); box(x-.25,x+.25,.5,.68,0,.14,'wsd',.01)
+    for x in(1.5,4.5,7.5): field(x-1.05,x+1.05,.92,H-.66)
+    base(W,.5,'gplinth',.08); box(-.5,W+.5,H-.34,H-.24,0,.10,'wsd'); box(-.5,W+.5,H-.24,H-.12,0,.17,'wsd'); box(-.5,W+.5,H-.12,H+.1,0,.26,'zn')
+def _gatewall(W,H,x0,x1,h,plinth='gplinth'):
+    g=[(x0,0),(x1,0),(x1,h),(x0,h)]; wall(W,H,[g],'wpl',.32); rim(x0,x1,0,h,.17,.07,'wsd',False)
+    for x in(.17,W-.17): box(x-.17,x+.17,.5,H-.36,0,.12,'wpl',.008); box(x-.21,x+.21,H-.46,H-.34,0,.17,'wsd',.01)
+    base(W,.5,plinth,.08,[(x0-.17,x1+.17)]); box(-.5,W+.5,H-.34,H-.24,0,.10,'wsd'); box(-.5,W+.5,H-.24,H-.12,0,.17,'wsd'); box(-.5,W+.5,H-.12,H+.1,0,.26,'zn'); box(x0-.3,x1+.3,-.5,.04,-.3,.12,'conc')
+def pgw(W,H):      # a white iron gate
+    x0,x1=.62,W-.62; leafs(x0,x1,2.62,'wpt',.44,'wpt'); _gatewall(W,H,x0,x1,2.62)
+    for s in(x0+.72,x1-.72): ring(s,.98,.34,.42,'wpt',.012,.10,40,.16,4)
+def pgb(W,H):      # a carved walnut gate
+    x0,x1=.66,W-.66; h=2.60; box(x0,x1,.03,h,-.26,-.21,'wcar'); n=4; w=(x1-x0)/n
+    for i in range(n):
+        a=x0+i*w+.03; b=a+w-.06
+        for c,d in((.10,.66),(.74,1.72),(1.80,2.52)):
+            box(a,b,c,d,-.21,-.165,'wcar',.012); box(a+.06,b-.06,c+.06,d-.06,-.165,-.14,'wood',.010); m=((a+b)/2,(c+d)/2); k=min(b-a,d-c)*.5-.10; ring(m[0],m[1],k,k*(1.5 if d-c>.8 else 1),'wcar',.014,.135,32,.18,6); ring(m[0],m[1],k*.45,k*.45,'wcar',.012,.135,24,.2,5)
+    box(W/2-.022,W/2+.022,.03,h,-.21,-.12,'wood'); box(W/2-.14,W/2-.10,1.0,1.22,-.14,-.07,'bronze'); box(W/2+.10,W/2+.14,1.0,1.22,-.14,-.07,'bronze'); _gatewall(W,H,x0,x1,h,'mar')
+def pgg(W,H):      # a dark grey iron gate with a bronze scroll
+    x0,x1=.62,W-.62; leafs(x0,x1,2.62,'gpt',.50,'bronze'); _gatewall(W,H,x0,x1,2.62,'mar')
+    for s in(x0+.72,x1-.72): ring(s,.98,.34,.42,'bronze',.012,.10,40,.16,4); ring(s,.98,.16,.20,'bronze',.009,.10,32,.2,4)
+    lampw(.17,2.2)
+def _shutter(a,b,h,m):
+    n=int(h/.085)
+    for i in range(n): z=h*i/n; box(a,b,z+.004,z+h/n-.006,-.20,-.165 if i%2 else -.158,m,.006)
+    box(a,b,0,.09,-.18,-.13,'dark'); box(a,b,h-.02,h+.26,-.22,-.06,m); box((a+b)/2-.12,(a+b)/2+.12,.16,.21,-.16,-.12,'dark')
+def shu_a(W,H):      # a row of workshops and stores: roller shutters, one of them up, piers of brown granite
+    a0=[(.30,2.80),(3.24,5.76),(6.20,8.70)]; wall(W,H,[[(a,0),(b,0),(b,2.92),(a,2.92)] for a,b in a0],'wpl',.34)
+    _shutter(*a0[0],2.66,'shut'); _shutter(*a0[2],2.66,'shut2'); a,b=a0[1]; shopglass(a+.02,b-.02,0,2.66,'silver','food',171,True,.14); box(a,b,2.64,2.92,-.24,-.04,'shut')
+    for q in(.0,3.02,5.98,W): box(q-.21,q+.21,-.1,2.98,0,.07,'brg')
+    box(-.5,W+.5,2.98,3.08,0,.16,'wsd'); box(-.5,W+.5,3.62,3.72,0,.12,'wsd'); box(-.5,W+.5,3.72,H+.1,0,.22,'zn'); steps(.2,W-.2,1,.10,.50,'conc'); ac(1.55,3.10) if False else None
+def alu_a(W,H):      # a shop clad with panels of aluminium: a broad band for the name over a front all of glass
+    wall(W,H,[[(.42,0),(W-.42,0),(W-.42,2.86),(.42,2.86)]],'acp',.34)
+    for i in range(3): a=.42+i*2.72; shopglass(a+.02,a+2.70,0,2.84,'acd',('cloth','phone','food')[i],181+i,i==1,.10)
+    box(-.5,W+.5,2.86,4.04,0,.16,'acp'); box(-.5,W+.5,4.04,H+.1,0,.21,'acd'); box(-.5,W+.5,2.80,2.88,0,.20,'acd')
+    for x in range(0,10): k=x*1.0; box(k-.008,k+.008,2.88,4.04,.155,.163,'acj')
+    box(-.5,W+.5,3.452,3.466,.155,.163,'acj')
+    for a,b in((-.5,.42),(W-.42,W+.5)):
+        box(a,b,-.1,2.86,0,.10,'acp')
+        for z in(.55,1.30,2.05): box(a,b,z-.008,z+.008,.095,.103,'acj')
+        box(a,b,-.1,.28,0,.13,'gplinth')
+    steps(.3,W-.3,1,.12,.55,'gplinth'); [box(q-.30,q+.30,2.78,2.81,.02,.17,'warm') for q in(1.8,4.5,7.2)]
+def scr_a(W,H):      # the screens beside the road to the station: bent posts, sheet metal with rows of slots, a plain field below
+    box(-.5,W+.5,-.5,H-.02,-.06,-.02,'scr')
+    for x in(0,2.0,4.0): box(x-.055,x+.055,-.5,H-.28,0,.12,'steel',.006); box(x-.055,x+.055,H-.34,H+.04,.02,.26,'steel',.006)
+    for z in(.06,1.52,H-.42): box(-.5,W+.5,z-.035,z+.035,-.02,.035,'steel')
+    for r_ in range(int((H-.55-1.60)/.088)):
+        z=1.64+r_*.088
+        for i in range(int(W/.16)+1): x=i*.16+(.08 if r_%2 else 0); box(x-.052,x+.052,z-.020,z+.020,-.02,-.0165,'hole')
+    for r_ in range(4):
+        z=H-.32+r_*.082
+        for i in range(int(W/.16)+1): x=i*.16+(.08 if r_%2 else 0); box(x-.052,x+.052,z-.018,z+.018,-.02,-.0165,'hole')
+    box(-.5,W+.5,-.5,.05,-.1,.14,'conc')
+FR.update({'pnl_a':(pnl_a,9,3.4),'pgw':(pgw,4.5,3.4),'pgb':(pgb,4.5,3.4),'pgg':(pgg,4.5,3.4),'shu_a':(shu_a,9,3.9),'alu_a':(alu_a,9,4.2),'scr_a':(scr_a,4,3.3)})
 def par_a(W,H):      # a curved gable over the middle of the front, posts with balls: the skyline of the new trading houses
     c=W/2; o=[(0,0),(W,0),(W,.62),(c+2.3,.62)]+[(c+2.3-.35*(1-math.cos(t)),.62+.35*math.sin(t)) for t in(.4,.8,1.2,1.57)]+[(c+1.95*math.cos(t),.97+.42*math.sin(t)) for t in [math.pi*i/14 for i in range(1,14)]]; o+=[(2*c-x,z) for x,z in reversed(o[3:8])]+[(0,.62)]
     q=[]; [q.append(p) for p in o if not q or math.dist(p,q[-1])>.005]; plate(q,[],-.02,.22,'limed'); box(c-1.1,c+1.1,.30,.92,.20,.24,'trav'); box(-.0,c-2.35,.56,.66,-.05,.28,'limed'); box(c+2.35,W,.56,.66,-.05,.28,'limed')

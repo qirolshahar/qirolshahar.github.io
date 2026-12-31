@@ -80,6 +80,14 @@ var talk_t := 0.0
 var dlg := ""
 var dlg_i := 0
 var dlg_next := 0.0
+var _hurt_v := 99.0           ## how fast what threw it down was going
+var _rise := 0.0              ## getting up again: 0..1
+var _aside := Vector3.ZERO   ## how far somebody or something has pushed it off its line
+var _lean := Vector3.ZERO    ## the sway of a push: which way and how hard
+var _lean_t := 9.0
+var _dodge := 0.0             ## the lane it takes round something in its way
+var _dodge_t := 0.0
+var _look_out := 0.0
 var speaking := 0.0       ## seconds of the line this person is saying now (the head moves as they talk)
 
 
@@ -135,6 +143,11 @@ func place(k: int, pp: float, d_: int) -> void:
 	state = "walk"
 	_lane = _lane_target()
 	follow_pace = 1.0
+	_aside = Vector3.ZERO
+	_lean_t = 9.0
+	_dodge_t = 0.0
+	_hurt_v = 99.0
+	_rise = 0.0
 	_follow_smoothed = 1.0
 	_cross_points.clear()
 	_cross_point = 0
@@ -175,7 +188,69 @@ func place(k: int, pp: float, d_: int) -> void:
 ## Keep right; a small bias keeps the crowd
 ## natural while opposing walkers can pass without sharing one line.
 func _lane_target() -> float:
-	return (0.45 * dir) + _lane_bias
+	return _dodge if _dodge_t > 0.0 else (0.45 * dir) + _lane_bias
+
+
+## A post, a bench, somebody standing or the player on its way: it walks round them, on the nearer side.
+func look_out(others: PackedVector3Array) -> void:
+	var here := net.path_at(path, p, _lane)
+	var on := net.path_at(path, clampf(p + dir * 0.6, 0.0, net.paths[path].length), _lane) - here
+	if on.length_squared() < 0.01:
+		return
+	on = on.normalized()
+	var lat := net.path_at(path, p, _lane + 1.0) - here
+	var best := 2.6
+	var c := here + on * 1.3
+	var i0 := floori((c.x - 1.5) / 3.0)
+	var j0 := floori((c.y - 1.5) / 3.0)
+	for i in range(i0, floori((c.x + 1.5) / 3.0) + 1):
+		for j in range(j0, floori((c.y + 1.5) / 3.0) + 1):
+			best = _round(City.posts.get(Vector2i(i, j), NOBODY), here, on, lat, best)
+	_round(others, here, on, lat, best)
+
+
+const NOBODY: PackedVector3Array = []
+
+func _round(a: PackedVector3Array, here: Vector2, on: Vector2, lat: Vector2, best: float) -> float:
+	for o in a:
+		var to := Vector2(o.x, o.y) - here
+		var far := to.dot(on)
+		if far < -0.1 or far > best or to.length_squared() < 0.0004:
+			continue
+		var off := to.dot(lat)
+		var room := o.z + 0.36
+		if absf(off) >= room:
+			continue
+		best = far
+		var a_ := _lane + off - room - 0.06
+		var b_ := _lane + off + room + 0.06
+		var go := a_ if absf(a_ - _lane) <= absf(b_ - _lane) else b_
+		if absf(go) > 1.7:
+			go = b_ if go == a_ else a_
+		_dodge = clampf(go, -1.9, 1.9)
+		_dodge_t = (far + 0.7) / maxf(speed, 0.5)
+	return best
+
+
+## pushed off its line by v metres; it finds back by itself
+func shove(v: Vector3) -> void:
+	v.y = 0.0
+	position += v
+	if state != "cross" and state != "wait" and state != "back":
+		_aside = (_aside + v).limit_length(1.6)
+
+
+## Somebody walks or drives into it, from behind its back or not: the body sways away and catches itself.
+func bump(way: Vector3, hard: float) -> bool:
+	if state == "knocked" or state == "dead" or _lean_t < 0.35:
+		return false
+	_lean = way.slide(Vector3.UP).normalized() * clampf(0.06 + hard * 0.055, 0.08, 0.34)
+	_lean_t = 0.0
+	if state == "walk" and hard < 3.4:
+		_idle_t = maxf(_idle_t, 0.7)
+	elif state == "walk" and randf() < 0.4:
+		flee(position - way * 2.0)
+	return true
 
 
 ## the next turning of this pavement in the way it walks
@@ -194,15 +269,33 @@ func _seek_link() -> void:
 func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 	_anim_time=minf(0.18,_anim_time+dt)
 	_turn_intent=0.0
+	_dodge_t -= dt
+	if _lean_t < 1.0:
+		_lean_t += dt
+		if state != "knocked" and state != "dead":
+			# half a step with the push while it finds its feet
+			shove(_lean * (maxf(0.45 - _lean_t, 0.0) * 5.0 * dt))
+	elif _aside != Vector3.ZERO and vel.length_squared() > 0.04:
+		_aside = _aside.move_toward(Vector3.ZERO, dt * 0.45)
 	match state:
 		"knocked", "dead":
 			return _tick_fall(dt,in_view,near_cam)
+		"back":
+			# straight back to where it was walking
+			var goal := spot(p)
+			var to := (goal - position).slide(Vector3.UP)
+			if to.length() < 0.15:
+				state = "walk"
+			else:
+				var go := position + to.normalized() * minf(speed * dt, to.length())
+				vel = (go - position) / maxf(dt, 0.0001)
+				_move(Vector3(go.x, City.walk_y(go.x, go.z), go.z), dt)
 		"flee":
 			_flee_t -= dt
 			p += dir * _run_speed * dt
 			_at_end(true)
 			if state == "flee":
-				var pos2 := spot(p)
+				var pos2 := spot(p) + _aside
 				vel = (pos2 - position) / maxf(dt, 0.0001)
 				_move(pos2, dt)
 			if _flee_t <= 0.0:
@@ -222,10 +315,10 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 						_seek_link()        # (the turning ahead of it is another one now)
 			else:
 				# facing well away from the way on (turned back after a stop): turn on the spot first, stepping
-				var ahead := spot(p + dir * 0.3) - position
+				var ahead := spot(p + dir * 0.3) + _aside - position
 				ahead.y = 0.0
 				var head := atan2(ahead.x, ahead.z)
-				var look_ahead:=spot(p+dir*0.87)-position
+				var look_ahead:=spot(p+dir*0.87)+_aside-position
 				_turn_intent=wrapf(atan2(look_ahead.x,look_ahead.z)-yaw,-PI,PI)
 				if ahead.length() > 0.05 and absf(wrapf(head - yaw, -PI, PI)) > 2.2:
 					yaw = rotate_toward(yaw,head,4.2*dt)
@@ -248,7 +341,7 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 				_at_end(false)
 				if state != "walk":
 					return true
-				var pos := spot(p)
+				var pos := spot(p) + _aside
 				vel = (pos - position) / maxf(dt, 0.0001)
 				_move(pos, dt)
 				_pause_in -= dt
@@ -310,7 +403,10 @@ func tick(dt: float, allowed: Callable, near_cam: bool, in_view:=true) -> bool:
 	if vel.length() > 0.2:
 		var delta:=wrapf(atan2(vel.x,vel.z)-yaw,-PI,PI)
 		yaw+=clampf(delta*(1.0-exp(-7.5*dt)),-5.2*dt,5.2*dt)
-	model.rotation.y = yaw
+	model.rotation = Vector3(0, yaw, 0)
+	if _lean_t < 0.9:
+		var k := sin(minf(_lean_t / 0.32, 1.0) * PI * 0.5) * (1.0 - smoothstep(0.30, 0.9, _lean_t))
+		model.rotation = Vector3(_lean.dot(Vector3(sin(yaw), 0, cos(yaw))) * k, yaw, -_lean.dot(Vector3(cos(yaw), 0, -sin(yaw))) * k)
 	if anim_every > 0 and (near_cam or _anim_skip <= 0):
 		var walking := vel.length() > 0.2
 		if _loco:_loco.speaking=state=="talk" and speaking>0.0
@@ -457,7 +553,7 @@ func shot(from_dir: Vector3) -> void:
 
 ## run away from a danger at pos, the way round the block that leads away from it
 func flee(pos: Vector3) -> void:
-	if state == "dead" or state == "knocked":
+	if state == "dead" or state == "knocked" or state == "back":
 		return
 	if state == "cross":
 		# Keep moving across the protected zebra instead of teleporting
@@ -479,6 +575,8 @@ func knock(v: Vector3) -> void:
 		return
 	state = "knocked"
 	var speed:=Vector2(v.x,v.z).length()
+	_hurt_v = speed
+	_rise = 0.0
 	_begin_fall(v*0.52,clampf(speed*0.26,0.7,2.35))
 
 
@@ -523,6 +621,15 @@ func _tick_fall(dt:float,in_view:bool,near_cam:bool) -> bool:
 		else:
 			var h:=vel.slide(Vector3.UP).move_toward(Vector3.ZERO,8.0*dt)
 			vel=Vector3(h.x,0,h.z)
+		var flat:=vel.slide(Vector3.UP)
+		if flat.length()>0.4 and is_inside_tree():
+			# a wall, a post or a car stops a body as it stops anybody
+			var ray:=PhysicsRayQueryParameters3D.create(position+Vector3.UP*0.45,position+Vector3.UP*0.45+flat*dt+flat.normalized()*0.32,1)
+			var wall:=get_world_3d().direct_space_state.intersect_ray(ray)
+			if wall and absf(wall.normal.y)<0.6 and not wall.collider is Car:
+				var wn:Vector3=(wall.normal as Vector3).slide(Vector3.UP).normalized()
+				if flat.dot(wn)<0.0:flat=(flat-wn*flat.dot(wn)*1.25)*0.7
+				vel=Vector3(flat.x,vel.y,flat.z)
 		position+=vel*dt
 		var ground:=City.walk_y(position.x,position.z)
 		if position.y<=ground and vel.y<=0.0:
@@ -533,6 +640,12 @@ func _tick_fall(dt:float,in_view:bool,near_cam:bool) -> bool:
 		if _fall_grounded and _knock_t>1.6 and vel.length()<0.06:
 			vel=Vector3.ZERO
 			_fall_settled=true
+	# Not badly hurt (up to some 45 km/h): it picks itself up and walks back to the pavement.
+	if _fall_settled and state=="knocked" and _hurt_v<12.5 and _knock_t>3.0+_hurt_v*0.35:
+		_rise+=dt/2.6
+		_pose_rise(clampf(_rise,0.0,1.0))
+		if _rise>=1.0:_up_again()
+		return true
 	# Give the animation time to finish, and allow the player to look at the
 	# settled body. Reuse the NPC only after it has actually left the view.
 	_fall_offscreen=0.0 if in_view else _fall_offscreen+dt
@@ -589,9 +702,13 @@ func _pose_fall(ground:float) -> void:
 		_fall_aim(side+"Leg",side+"Foot",shin,brace)
 	# Pivot around the actual pelvis, not a foot pinned at the point of impact.
 	# Lower the centre smoothly as the body rotates, preserving its airborne arc.
+	_rest_on_ground(lerpf(_fall_hip,0.14,fall))
+
+
+func _rest_on_ground(hip:float) -> void:
 	if _hips>=0:
 		var hip_y:float=(skel.global_transform*skel.get_bone_global_pose(_hips).origin).y
-		model.position.y+=global_position.y+lerpf(_fall_hip,0.14,fall)-hip_y
+		model.position.y+=global_position.y+hip-hip_y
 	# Contacts against the local road and curb. Joint samples approximate the
 	# body's thickness instead of letting a head, knee or foot sink through.
 	var support:=0.0
@@ -605,6 +722,55 @@ func _pose_fall(ground:float) -> void:
 		var gy:=City.walk_y(pt.x,pt.z)
 		support=maxf(support,gy+float(sample[1])-pt.y)
 	model.position.y+=support
+
+
+## From lying over hands and a knee to its feet.
+func _pose_rise(k:float) -> void:
+	var tilt:=PI*0.5*(1.0-smoothstep(0.04,0.86,k))
+	var axis:=Vector3.UP.cross(_fall_dir).normalized()
+	model.basis=(Basis(Quaternion(axis,tilt))*Basis(Vector3.UP,yaw)).scaled(_fall_scale)
+	model.position.y=_model_y
+	if not skel:return
+	for i in _fall_pose:
+		skel.set_bone_pose_rotation(i,_fall_pose[i])
+	var front:=Vector3(sin(yaw),0,cos(yaw))
+	var across:=Vector3(cos(yaw),0,-sin(yaw))
+	var flat_side:=axis
+	var crouch:=smoothstep(0.0,0.46,k)
+	var w:=1.0-smoothstep(0.58,1.0,k)
+	for side in ["Left","Right"]:
+		var sg:=1.0 if side=="Left" else -1.0
+		var lower:=sg==_fall_side
+		var knee:=lower                       # one knee on the ground, the other foot planted
+		var arm:=(-_fall_dir*0.70+flat_side*sg*(0.55 if lower else 0.75)).lerp(Vector3.DOWN*0.85+front*0.45+across*sg*0.22,crouch)
+		var fore:=(-_fall_dir*(0.20 if lower else -0.21)+flat_side*sg*0.65).lerp(Vector3.DOWN*(0.9 if lower else 0.5)+front*(0.25 if lower else 0.7),crouch)
+		var thigh:=(-_fall_dir*0.93+flat_side*sg*0.13+Vector3.UP*0.1).lerp(Vector3.DOWN*0.75+front*0.25 if knee else front*0.86+Vector3.DOWN*0.28,crouch)
+		var shin:=(-_fall_dir*0.93+flat_side*sg*0.09-Vector3.UP*0.12).lerp(-front*0.9+Vector3.DOWN*0.2 if knee else Vector3.DOWN*0.98-front*0.12,crouch)
+		_fall_aim(side+"Arm",side+"ForeArm",arm,w)
+		_fall_aim(side+"ForeArm",side+"Hand",fore,w)
+		_fall_aim(side+"UpLeg",side+"Leg",thigh,w)
+		_fall_aim(side+"Leg",side+"Foot",shin,w)
+	var hip:=lerpf(lerpf(0.14,0.46,smoothstep(0.04,0.46,k)),_fall_hip,smoothstep(0.52,1.0,k))
+	_rest_on_ground(hip)
+
+
+func _up_again() -> void:
+	_set_fall_shadow(false)
+	_fall_pose.clear()
+	_fall_settled=false
+	_rise=0.0
+	_knock_t=0.0
+	model.basis=Basis(Vector3.UP,yaw).scaled(_fall_scale)
+	model.position.y=_model_y
+	if _feet:_feet.reset()
+	zebra=-1
+	_cross_points.clear()
+	_cross_point=0
+	_aside=Vector3.ZERO
+	_dodge_t=0.0
+	p=clampf(RoadNet._closest(net.paths[path].pts,net.paths[path].cum,Vector2(position.x,position.z)).x,0.0,net.paths[path].length)
+	_seek_link()
+	state="back"
 
 
 func _fall_aim(bname:String,cname:String,world_dir:Vector3,w:float) -> void:

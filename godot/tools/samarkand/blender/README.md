@@ -118,3 +118,28 @@ blades of grass that `scripts/city_grass.gd` lets grow round the eye on the high
 Two things to do again whenever the streets get new numbers (`north/gamew.sh` runs them): `north/bridgenet.py` keeps the bridge clear of the streets on the
 ground below it, and `lanefix.py` moves lanes off the kerb in the middle. The latter reads what the game itself measured: empty `LANE.log`, run
 `HILL="57,-2500,12,-2724" godot --headless --path . -- --hilltest`, and put its `LANEROOM` lines there (`HILL_TRACE=1` prints the car's way step by step).
+
+## v147: the great streets as they are photographed
+
+`labels147.txt` says for 407 houses of the great streets what stands there: look, storeys, colour of the wall, colour of the gate, shop or not, colour of the
+roof. It was read house by house from street photographs (looked at, never copied); `labels147.json` tells which house of the open map each key is.
+
+- `facades.py`: seven new fronts (`pnl_a` a plastered wall in fields between pilasters, `pgw` `pgb` `pgg` its white, carved and grey gate, `shu_a` roller shutters,
+  `alu_a` a shop behind aluminium panels, `scr_a` the pierced metal screens) in the places of seven that hardly any house had; the yellow brick is lighter.
+- `reface.py` gives the houses in the finished `full.pkl` their storeys, fronts, gates, colours and roofs; houses beside them that no picture shows follow their
+  neighbours. It runs once on every sheet (on `samarkand2` without labels, only to move the pictures). `screens.py` then sets the screens beside the road to the
+  station (strip only), `doorway.py` paves the ways to the new gates.
+- Heights change, so the light of the sheets has to be worked out again: `walluv.py`, `SHEETS="sam4 sam" bakeall.sh`, `lightin.sh`, `north/finish.sh`.
+
+`-- --tour=` (see `tools/film_tour.gd`) drives and walks the game's own camera along a list of shots for films about the city.
+
+## Colours of their own (v147)
+
+- `hues.py W FULL.PKL AERIAL`: every pitched and flat roof takes the colour which a picture from above shows at that very place (only the number is taken;
+  the picture itself is never copied; how far it lies off the map is found by itself, cell by cell). Houses which no street photograph shows are painted as
+  the quarters of the town are: lime white, clay, ochre, blue wash, brick. `D['free']` says which ones and what frames their windows have.
+- `trim.py -- PH OUT names`, then `gtex.py W OUT trim OUT`: `trim.webp`, one layer for each front: red = no wall (pipes, plinths, signs), green = doors and
+  gates, blue = window frames. `sam_house.gdshaderinc` paints only the wall with the paint of the house; doors and frames of `free` houses get their own.
+- a paint is stored as c/1.5 in 63 steps (so that the near shape and the far picture of a house agree to the last bit) and as the eye sees it: the shaders
+  turn it into light (`pow 2.2`) before they multiply. A roof's colour is stored as sqrt(c)/2.
+- `floaters.py FULL.PKL do`: crowns of gables that hung in the air over houses which `reface.py` had made lower.

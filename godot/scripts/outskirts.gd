@@ -13,10 +13,14 @@ const WIDE := 15.6                           ## a plot along its street
 const DEEP := 17.0
 const LANE := 5.4
 enum { WALL, ROOF, FENCE, FLATS, GATE, YARD, STREET }
-const PAINT := [Color(0.50, 0.47, 0.41), Color(0.46, 0.41, 0.32), Color(0.40, 0.31, 0.23), Color(0.36, 0.34, 0.31), Color(0.37, 0.30, 0.22),
-	Color(0.47, 0.44, 0.39), Color(0.42, 0.33, 0.24), Color(0.38, 0.41, 0.38), Color(0.53, 0.50, 0.45)]
+const PAINT := [Color(0.725, 0.684, 0.601), Color(0.684, 0.62, 0.485), Color(0.577, 0.464, 0.295), Color(0.502, 0.383, 0.227),
+	Color(0.583, 0.443, 0.256), Color(0.753, 0.739, 0.691), Color(0.408, 0.213, 0.116), Color(0.453, 0.433, 0.383),
+	Color(0.705, 0.639, 0.524), Color(0.577, 0.464, 0.295), Color(0.678, 0.524, 0.249), Color(0.626, 0.403, 0.141),
+	Color(0.684, 0.513, 0.374), Color(0.62, 0.342, 0.227), Color(0.422, 0.547, 0.62), Color(0.474, 0.577, 0.438)]
 const SLATE := [Color(0.27, 0.262, 0.25), Color(0.32, 0.31, 0.29), Color(0.23, 0.22, 0.21), Color(0.29, 0.275, 0.25), Color(0.36, 0.345, 0.32)]
-const METAL := [Color(0.24, 0.062, 0.045), Color(0.28, 0.085, 0.05), Color(0.062, 0.12, 0.085), Color(0.20, 0.10, 0.06), Color(0.09, 0.13, 0.20)]
+const METAL := [Color(0.271, 0.037, 0.031), Color(0.374, 0.058, 0.046), Color(0.22, 0.058, 0.036), Color(0.024, 0.124, 0.071),
+	Color(0.066, 0.213, 0.126), Color(0.042, 0.134, 0.295), Color(0.128, 0.245, 0.403), Color(0.231, 0.308, 0.365),
+	Color(0.333, 0.383, 0.412), Color(0.458, 0.491, 0.502), Color(0.172, 0.213, 0.249), Color(0.408, 0.333, 0.22)]
 const SUN := Vector3(0.6862, 0.6293, 0.3649)
 
 
@@ -318,7 +322,7 @@ func _plot(d: float) -> void:
 	count[0] += 1
 	var t := 0.84 + rng.randf() * 0.30
 	var paint: Color = PAINT[rng.randi() % PAINT.size()] * t
-	var tiles: Color = (METAL[rng.randi() % METAL.size()] if rng.randf() < 0.24 else SLATE[rng.randi() % SLATE.size()]) * (0.85 + rng.randf() * 0.3)
+	var tiles: Color = (METAL[rng.randi() % METAL.size()] if rng.randf() < 0.72 else SLATE[rng.randi() % SLATE.size()]) * (0.85 + rng.randf() * 0.3)
 	var fence: Color = (PAINT[2 + rng.randi() % 5] as Color) * (0.78 + rng.randf() * 0.3)
 	var a := WIDE * 0.5
 	var b := DEEP * 0.5

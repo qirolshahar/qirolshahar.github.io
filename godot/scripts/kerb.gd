@@ -55,6 +55,8 @@ var _eye := Vector3(INF, 0, 0)
 var _way := Vector3.ZERO
 var _tick := 0
 var _dirty := true
+var _blocks: Array[StaticBody3D] = []        ## plain boxes for the copies near by that no real car stands in for: nothing gets through them
+var _blocked := {}                           ## place -> its box
 
 
 func setup(m: Node, models: Array) -> void:
@@ -325,8 +327,9 @@ func step() -> void:
 		if _real.has(i):
 			d -= 3.0
 		if d < far:
-			near.append([d, i])
+			near.append([d + q.distance_to(focus) * 0.3, i])        # of a row, the ones one comes to first
 	near.sort_custom(func(x, y): return x[0] < y[0])
+	var rest := near.slice(most)
 	if near.size() > most:
 		near.resize(most)
 	var keep := {}
@@ -346,6 +349,10 @@ func step() -> void:
 			budget -= 1
 			_dirty = true
 	held = _real.size()
+	for e: Array in near:
+		if not _real.has(e[1]):
+			rest.push_front(e)
+	_block(rest.slice(0, 24))
 	_give_back(focus)
 	loose.clear()
 	var here := {}
@@ -354,6 +361,37 @@ func step() -> void:
 	for c: Car in main.cars:
 		if is_instance_valid(c) and c.visible and not here.has(c):
 			loose.append(c)
+
+
+## what stands there only as a copy is solid too
+func _block(l: Array) -> void:
+	var want := {}
+	for e: Array in l:
+		want[e[1]] = true
+	for i: int in _blocked.keys():
+		if not want.has(i):
+			var b: StaticBody3D = _blocked[i]
+			_blocked.erase(i)
+			b.process_mode = Node.PROCESS_MODE_DISABLED
+			_blocks.append(b)
+	for i: int in want:
+		if _blocked.has(i):
+			continue
+		var b: StaticBody3D = _blocks.pop_back() if not _blocks.is_empty() else null
+		if b == null:
+			b = StaticBody3D.new()
+			b.name = "Parked"
+			var cs := CollisionShape3D.new()
+			cs.shape = BoxShape3D.new()
+			b.add_child(cs)
+			add_child(b)
+		var x: Vector3 = _box[_kind[i]]
+		var sh := b.get_child(0) as CollisionShape3D
+		(sh.shape as BoxShape3D).size = Vector3(x.x * 1.9, x.z * 0.8, x.y * 1.96)
+		sh.position = Vector3.UP * x.z * 0.55
+		b.global_transform = _xf[i]
+		b.process_mode = Node.PROCESS_MODE_INHERIT
+		_blocked[i] = b
 
 
 func _stow(c: Car) -> void:

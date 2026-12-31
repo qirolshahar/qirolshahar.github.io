@@ -9,7 +9,7 @@ def tris(o,dg):
     ev=o.evaluated_get(dg); me=ev.to_mesh(); me.calc_loop_triangles(); n=len(me.vertices); v=np.empty(n*3,np.float32); me.vertices.foreach_get('co',v); v=v.reshape(-1,3); m=np.array(o.matrix_world); v=v@m[:3,:3].T+m[:3,3]; t=np.empty(len(me.loop_triangles)*3,np.int32); me.loop_triangles.foreach_get('vertices',t); ev.to_mesh_clear(); return v,t.reshape(-1,3)
 for n,(f,W,H) in FR.items():
     if n.endswith('plain') or (ONLYF and n not in ONLYF): continue
-    SHOPW=n.startswith('shop') or n in('bb9','glz_a','caf_a','neo_g','mal_a','arc_a')
+    SHOPW=n.startswith('shop') or n in('glz_a','caf_a','neo_g','mal_a','arc_a','alu_a','shu_a')
     reset(); f(W,H); sc=bpy.context.scene
     for o in sc.objects:
         o.modifiers.clear()
@@ -21,7 +21,7 @@ for n,(f,W,H) in FR.items():
         if not len(t): continue
         lo,hi=v.min(0),v.max(0); w,h,d=hi[0]-lo[0],hi[2]-lo[2],hi[1]-lo[1]; front=-lo[1]      # how far it stands out (y towards the viewer is negative)
         if o.type=='CURVE' and o.data.dimensions=='3D': continue      # rosettes stay in the picture
-        if SHOPW and front<-.24: continue      # what stands in a shop is seen in the picture of its window
+        if SHOPW and front<-.24 and mt!='pane': continue      # what stands in a shop is seen in the picture of its window
         if mt in('curtain','iron','blind','bronze','warm') or (mt in('frame','brownf','dframe','blue','silver','anth','dwood','blk') and front<.0 and (min(w,h)<.12 or o.type=='CURVE')): continue
         if mt in('frame','brownf','silver','blue','tile','tile2','dark','steel','dwood','blk') and min(w,h)<.075: continue
         area=min(w,W)*min(h,H)

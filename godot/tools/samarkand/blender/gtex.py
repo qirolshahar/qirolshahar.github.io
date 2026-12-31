@@ -19,7 +19,7 @@ if WHAT=='ground':
         im,size,gain,sat,ns=q; c=lin(np.asarray(Image.open(f'{PH}/{im}_c.jpg').convert('RGB').resize((R,R),Image.LANCZOS)).astype(float)/255); y=c.mean(2,keepdims=True); c=(y+(c-y)*sat)*np.array(gain); n=np.asarray(Image.open(f'{PH}/{im}_n.jpg').convert('RGB').resize((R,R),Image.LANCZOS)).astype(float)/255*2-1; n[...,:2]*=ns; n/=np.linalg.norm(n,axis=2,keepdims=True); s=np.clip((n@SUN)/SUN[2],0,2)/2
         a=np.zeros((R,R,4),np.uint8); a[...,:3]=(srgb(c)*255).round(); a[...,3]=(s*255).round(); L.append(a); meta[k]=[size,*[float(v) for v in c.mean((0,1))]]; print(k,np.round(c.mean((0,1)),3),round(float(s.std()),3))
     grid(L,6,'RGBA').save(OUT+'/ground.png'); json.dump(meta,open(OUT+'/ground.json','w'))
-FR=['shop0','shop1','shop2','shop3','shop4','shop5','shop7','shop8','bb9','glz_a','caf_a','mal_a','neo_g','arc_a','bnk_a','col_a','mah_a','mah_b','mah_c','mah_e','mah_plain','rus_plain','pub_plain','wst_plain','wbr_plain','wpl_plain','pub_a','pub_b','sac_a','mod_dom','kv_a','kv_up','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','par_a','par_b','sov_u','htl_u','arc_u','neo_m','neo_t','khr_u','twr_u','rib_u','bay_u','dom_2','dom_k','mad_a','fen_a','nbk_u','gat_a','gat_b','gat_c','grg_a','yw_a','yw_u','hov_a','hov_b']
+FR=['pgg','shop1','shop2','shop3','pgb','shop5','shop7','pgw','pnl_a','glz_a','caf_a','mal_a','neo_g','arc_a','bnk_a','col_a','mah_a','mah_b','mah_c','mah_e','mah_plain','rus_plain','pub_plain','wst_plain','wbr_plain','wpl_plain','shu_a','pub_b','sac_a','mod_dom','kv_a','alu_a','yb_a','yb_up','kb_a','kb_up','so_a','rc_a','rc_b','gl9','par_a','par_b','sov_u','htl_u','arc_u','neo_m','neo_t','khr_u','twr_u','rib_u','scr_a','dom_2','dom_k','mad_a','fen_a','nbk_u','gat_a','gat_b','gat_c','grg_a','yw_a','yw_u','hov_a','hov_b']
 if WHAT in('front','frontn'):
     L=[]
     for k in FR:
@@ -35,3 +35,9 @@ if WHAT=='mask':
         m=z[k] if k in z.files else np.full((16,256,256),255,np.uint8)
         for q in range(4): L.append(np.ascontiguousarray(m[q*4:q*4+4,::-1].transpose(1,2,0)))
     im=grid(L,8,'RGBA'); print(len(L),im.size); im.save(OUT+'/mask.png')
+if WHAT=='trim':      # what in every front has a colour of its own (red), its doors and gates (green), its frames (blue); and how light they are in the picture
+    L=[]; lum={'door':[],'frame':[]}; lin=lambda c:np.where(c<=.04045,c/12.92,((c+.055)/1.055)**2.4)
+    for k in FR:
+        t=np.asarray(Image.open(f'{sys.argv[4]}/{k}_t.png').convert('RGB').resize((512,512),Image.BOX)); c=lin(np.asarray(Image.open(f'{FAC}/{k}_c.png').convert('RGB').resize((512,512),Image.BOX))/255.)@np.array([.30,.59,.11]); L.append(np.ascontiguousarray(t))
+        for q,b in(('door',1),('frame',2)): m=t[...,b]>200; lum[q].append(round(float(np.median(c[m])),4) if m.sum()>150 and not (q=='frame' and k.startswith(('shop','glz','caf','mal','alu','neo','bnk','gl9','sov','col','twr','rib','pub','htl','arc','shu'))) else 0.)
+    im=Image.fromarray(np.concatenate([np.concatenate(L[i:i+8],1) for i in range(0,64,8)])); im.save(OUT+'/trim.webp',lossless=True); json.dump(lum,open(OUT+'/trim.json','w')); print(im.size,{k:v for k,v in zip(FR,zip(lum['door'],lum['frame'])) if sum(v)})
