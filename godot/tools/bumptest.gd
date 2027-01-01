@@ -58,6 +58,16 @@ func run(m: Node) -> void:
 	var tr: PackedFloat32Array = (city._res("net") as SamData).more.trees
 	for i in range(0, tr.size(), 13 * 40):
 		ram.tree.append([Vector3(tr[i + 1], City.walk_y(tr[i + 1], tr[i + 3]), tr[i + 3]), 0.0, "tree"])
+	if OS.get_environment("EDGE"):   # how a street rises and falls, metre by metre
+		var ed := City.roads.edges[int(OS.get_environment("EDGE"))]
+		var last := 0.0
+		for i in int(ed.length) + 1:
+			var g: Vector3 = City.roads.at3(int(OS.get_environment("EDGE")), i)
+			var y := City.walk_y(g.x, g.z)
+			print("BUMPTEST edge %d m (%.1f, %.1f) y %.2f slope %.0f%%" % [i, g.x, g.z, y, (y - last) * 100.0])
+			last = y
+		tree.quit()
+		return
 	if OS.get_environment("LANES"):
 		_lanes(space)
 		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
@@ -286,7 +296,12 @@ func _flow(tree: SceneTree, space: PhysicsDirectSpaceState3D) -> void:
 				box.size = Vector3(t.half_width * 2.0 - 0.24, 0.8, t.length - 0.4)
 				var q := PhysicsShapeQueryParameters3D.new()
 				q.shape = box
-				q.transform = Transform3D(Basis(Vector3.UP.cross(f), Vector3.UP, f), t.where + Vector3.UP * 1.05)
+				# (the car's own direction is level: on a steep street its body leans with the ground)
+				var hl := t.length * 0.4
+				var rise := City.hy(t.where.x + f.x * hl, t.where.z + f.z * hl, t.where.y + 0.6) - City.hy(t.where.x - f.x * hl, t.where.z - f.z * hl, t.where.y + 0.6)
+				var tf_ := (f * 2.0 * hl + Vector3.UP * rise).normalized() if absf(rise) < 2.0 else f
+				var side := Vector3.UP.cross(tf_).normalized()
+				q.transform = Transform3D(Basis(side, tf_.cross(side), tf_), t.where + Vector3.UP * 1.05)
 				q.collision_mask = 1
 				for h in space.intersect_shape(q, 6):
 					if h.collider is StaticBody3D and not h.collider is AnimatableBody3D:

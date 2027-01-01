@@ -499,6 +499,9 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--ghosttest="):
 				get_meta("bumptest").run(self, a.get_slice("=", 1))
+	elif OS.get_cmdline_user_args().has("--herotest"):
+		set_meta("herotest", load("res://tools/herotest.gd").new())
+		get_meta("herotest").run(self)
 	elif OS.get_cmdline_user_args().has("--suntest"):
 		_test_mode = true
 		set_meta("suntest", load("res://tools/suntest.gd").new())      # (held here, or it would be gone at its first await)

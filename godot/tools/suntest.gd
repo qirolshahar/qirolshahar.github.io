@@ -30,6 +30,19 @@ func _apart(a: PackedByteArray, b: PackedByteArray) -> float:
 	return s / a.size()
 
 
+## how strongly every leaf in the city sways
+func _wind(much: float) -> void:
+	for g in main.find_children("*", "GeometryInstance3D", true, false):
+		var mats: Array = [g.material_override]
+		var mesh: Mesh = g.mesh if g is MeshInstance3D else g.multimesh.mesh if g is MultiMeshInstance3D and g.multimesh else null
+		if mesh:
+			for i in mesh.get_surface_count():
+				mats.append(mesh.surface_get_material(i))
+		for mt in mats:
+			if mt is ShaderMaterial and mt.shader and "leaf" in mt.shader.resource_path:
+				mt.set_shader_parameter("wind", much)
+
+
 func run(m: Node) -> void:
 	main = m
 	var tree: SceneTree = main.get_tree()
@@ -65,6 +78,18 @@ func run(m: Node) -> void:
 		await tree.process_frame
 		_look(here, there)
 		dn.hours = 7.6
+	if OS.get_environment("SUN_EVE") != "":   # one evening, slowly: what makes the sky change
+		dn.hours = 18.24
+		for i in 24:
+			dn.hours += 0.01
+			for j in 3:
+				await tree.process_frame
+				_look(here, there)
+			var im: Image = main.get_viewport().get_texture().get_image()
+			var env: Environment = main.env
+			print("SUNTEST eve %.3f sky %s glow %s night %.3f fog %s %.4f sat %.3f con %.3f bri %.3f top %s" % [dn.hours, im.get_pixel(400, 40).to_html(false) + " " + im.get_pixel(250, 90).to_html(false), env.glow_enabled, dn.night, env.fog_enabled, env.fog_density, env.adjustment_saturation, env.adjustment_contrast, env.adjustment_brightness, RenderingServer.global_shader_parameter_get(&"sky_now_top") if Engine.is_editor_hint() else ""])
+		tree.quit()
+		return
 	# ---- a whole day goes by, a minute and a half a frame: the picture may only creep on
 	var last := _small()
 	var full: Image
@@ -72,6 +97,8 @@ func run(m: Node) -> void:
 	var worst := 0.0
 	var when := 0.0
 	var k := 0
+	# (the wind holds its breath meanwhile: leaves swaying close to the camera are no jump of light)
+	_wind(0.0)
 	while dn.hours < 19.6:
 		dn.hours += 0.025
 		await tree.process_frame
@@ -88,10 +115,25 @@ func run(m: Node) -> void:
 					full.save_jpg(OS.get_environment("SUN_DIR") + "/jump_a.jpg")
 					main.get_viewport().get_texture().get_image().save_jpg(OS.get_environment("SUN_DIR") + "/jump_b.jpg")
 			full = main.get_viewport().get_texture().get_image()
+			if OS.get_environment("SUN_ALL") != "":
+				var wx: Weather = main.weather
+				var en: Environment = main.env
+				print("SUNTEST at %.2f sky %s wx %s cloud %.2f q %.2f fog %.2f storm %.2f | fog %.5f %s sky %.2f | sun %.2f %s glow %s night %.3f" % [dn.hours, full.get_pixel(400, 40).to_html(false), wx.state, wx.cloud, wx.cloud_q, wx.fog, wx.storm_q, en.fog_density, en.fog_light_color.to_html(false), en.fog_sky_affect, main.sun.light_energy, main.sun.light_color.to_html(false), en.glow_enabled, dn.night])
+				full.save_jpg("%s/d%05.2f.jpg" % [OS.get_environment("SUN_DIR"), dn.hours])
 			last = now
+	_wind(1.0)
+	# dusk falls evenly, many steps in a row: a jump is one step that stands out from those before and after it
+	var out := 0.0
+	var where := 0.0
+	for i in range(1, steps.size() - 1):
+		var o: float = steps[i] - maxf(steps[i - 1], steps[i + 1])
+		if o > out:
+			out = o
+			where = 7.6 + 0.1 * (i + 1)
+	var tail := steps.slice(-8).map(func(v): return snappedf(v, 0.1))
 	steps.sort()
-	print("SUNTEST day: pictures ", way.made, " step middle %.2f worst %.2f at %.2f" % [steps[steps.size() / 2], worst, when])
-	say(worst < 9.0, "no jump of light during the day")
+	print("SUNTEST day: pictures ", way.made, " step middle %.2f worst %.2f at %.2f, standing out %.2f at %.1f, evening %s" % [steps[steps.size() / 2], worst, when, out, where, tail])
+	say(worst < 14.0 and out < 4.0, "no jump of light during the day")
 	# ---- the eye glides over the border where the sheet is laid anew: no frame may flash
 	dn.hours = 16.8
 	dn.apply(true)

@@ -8,8 +8,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
 - Files: `assets/people/rb_*.glb` — Male_Adult_02, 03, 05, 07, 10, 14, 15, 17, Female_Adult_02, 05, 06, 07, 09, 11 the police officers Security_Male_01 (`rb_p02`, shirt recoloured light blue) and Police_Male_03 (`rb_p03`), the GAI officer (`rb_g1`, Police_Male_03 with a lime reflective vest painted on), and the special unit Police_Male_02 (`rb_s1`) and Police_Female_01 (`rb_s2`).
 - Changes for the game: converted from FBX to GLB, textures resized to 1024 px WebP, the facial blendshapes trimmed to 22 (visemes and ARKit-style expressions), bones renamed to the game rig, and the Ara 3D Gen motion clips listed below retargeted onto the Rocketbox skeleton.
 - Microsoft does not endorse this game.
-- The hero (`assets/people/qahramon.glb`, v130): the Rocketbox Male_Adult_16 mesh and skeleton (MIT), reshaped by us in Blender to the owner's own photographs of the character, with textures painted from those photographs, chest and belly spring bones and a chain and watch made by us.
-- The hero's hands (v232): the hand of the Rocketbox m013 (`rb_m07`) person (MIT), its mesh, skin weights and texture fitted onto the hero's wrists and knuckles by us in Blender, the texture recoloured to the hero's skin.
+- The hero (`assets/people/qahramon.glb`, v151): made by us in Blender after the owner's own picture of the character, on the MakeHuman base body (CC0 1.0). From the MakeHuman / MPFB asset packs, all CC0 1.0: the jeans of `male_casualsuit01`, the shoes `shoes06`, the skin texture `young_lightskinned_male` and the skin relief `Aksel_Skin_NRM` (pack by mindfront). The vest, hair, beard, chain, watch and tattoos are our own work; the face and the tattoos are painted from the owner's picture. Bone names and motion follow the Microsoft Rocketbox skeleton (MIT). Scripts: `godot/tools/qahramon/`.
 
 ## Motion clips — Ara 3D Gen
 

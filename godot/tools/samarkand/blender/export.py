@@ -23,7 +23,7 @@ def compact(arrs,f):
     """only the corners these triangles use, each once"""
     ix,inv=np.unique(f.ravel(),return_inverse=True); return [a[ix] for a in arrs],inv
 # ---- the ground
-LAY=['asphalt','asphalt2','service','parking','walk','lane','ped','green','yard','stone','kerb','ariq','paint','granite','gdark','gred','soil','water','zinc','slate','red','flat','cope','rbrick']; LI={k:i for i,k in enumerate(LAY)}
+LAY=['asphalt','asphalt2','service','parking','walk','lane','ped','green','yard','stone','kerb','ariq','paint','granite','gdark','gred','soil','water','zinc','slate','red','flat','cope','rbrick','slab']; LI={k:i for i,k in enumerate(LAY)}
 def flatset(names,src,smooth):
     V=[];N=[];U=[];C=[];F=[];m=0
     for k in names:
@@ -35,7 +35,7 @@ def flatset(names,src,smooth):
         if len(q): j=f[q].ravel(); f=f.copy(); f[q]=np.arange(len(j)).reshape(-1,3)+len(v); v=np.concatenate([v,v[j]]); uv=np.concatenate([uv,uv[j]]); n=np.concatenate([n,np.repeat(fn[q],3,0)]); tc=np.concatenate([tc,tc[j]])
         V.append(v); N.append(n); U.append(uv); c=np.ones((len(v),4)); c[:,0]=LI[k]/255.; c[:,1:4]=tc; C.append(c); F.append(f+m); m+=len(v)
     return [np.concatenate(q) for q in(V,N,U,C,F)]
-G_=[k for k in LAY[:18] if k not in('paint',)]+['rbrick']
+G_=[k for k in LAY[:18] if k not in('paint',)]+['rbrick','slab']
 for kind,names in(('ground',G_),('paint',['track','patch','patch2','paint','yellow','hole'])):
     if kind=='paint': LI.update(track=128,yellow=0,patch=64,patch2=190,hole=32); LI['paint']=255
     V,N,U,C,F=flatset(names,D['flat'],True); C[:,1]=(np.abs(N[:,1])>.5)      # 1: lies flat

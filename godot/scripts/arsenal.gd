@@ -11,7 +11,7 @@ const NAMES := ["Qo'l", "Glock 17", "AK-47"]
 const FILES := ["", "glock", "ak47"]
 ## grip point of each model (the palm sits here), the muzzle, where the left hand holds it
 const GRIP := [Vector3.ZERO, Vector3(0, -0.072, -0.016), Vector3(0, -0.092, 0.002)]
-const MUZZLE := [Vector3.ZERO, Vector3(0, -0.012, 0.14), Vector3(0, -0.03, 0.64)]
+const MUZZLE := [Vector3.ZERO, Vector3(0, -0.010, 0.137), Vector3(0, 0.008, 0.64)]
 const SUPPORT := [Vector3.ZERO, Vector3(-0.035, -0.075, 0.0), Vector3(0, 0.0, 0.24)]
 ## the AK's butt (centre of the stock's end) and where the left palm holds it: under the handguard (model space)
 const RIFLE_BUTT := Vector3(0, -0.045, -0.24)
@@ -38,6 +38,7 @@ var _socket: Node3D
 var _palm := Transform3D()             ## gun frame in the hand bone's space
 var _lpalm := Transform3D()            ## the left hand's frame (side, index-over-pinky, along the fingers) and palm point
 var _skel: Skeleton3D
+var own: QahramonQurol                 ## v152: the rebuilt hero's own way of holding them
 var _b := {}
 var _flash: MeshInstance3D
 var _flash_light: OmniLight3D
@@ -88,6 +89,9 @@ func setup(m: Node, h: Hero, c: Camera3D) -> void:
 		g.visible = false
 		_socket.add_child(g)
 		_guns[k] = g
+	own = QahramonQurol.on(_skel)
+	if own:
+		own.seat(_socket, _guns)
 	_effects()
 
 
@@ -104,6 +108,12 @@ func rebind(sk: Skeleton3D) -> void:
 		old_socket.remove_child(g)
 		_socket.add_child(g)
 	old_socket.get_parent().queue_free()
+	own = QahramonQurol.on(_skel)
+	for k in [1, 2]:
+		if _guns[k]:
+			(_guns[k] as Node3D).transform = Transform3D(Basis(), -GRIP[k])
+	if own:
+		own.seat(_socket, _guns)
 
 
 ## the gun's frame in the palm, worked out from the finger bones so the barrel runs along the hand
@@ -411,7 +421,7 @@ func _muzzle_world() -> Transform3D:
 	var g: Node3D = _guns[kind]
 	if g == null:
 		return hero.global_transform
-	return g.global_transform.translated_local(GRIP[kind] + MUZZLE[kind])
+	return g.global_transform.translated_local(MUZZLE[kind])
 
 
 func _shoot() -> void:
@@ -553,9 +563,15 @@ static func _ray_capsule(o: Vector3, d: Vector3, a: Vector3, b: Vector3, r: floa
 # ---------------------------------------------------------------- aiming pose
 func _process(_dt: float) -> void:
 	if _skel == null or kind == 0 or not hero.visible or stowed:
+		if hero:
+			hero.two_hands = false
 		return
 	var g: Node3D = _guns[kind]
 	if g == null:
+		return
+	if own:
+		own.pose(self, _dt)
+		hero.two_hands = own.two_hands
 		return
 	# lowered: the gun hangs in the hand as the capture swings it, the fingers round the grip and the index
 	# straight along the frame, off the trigger; raised: aim with both hands

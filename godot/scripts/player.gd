@@ -40,6 +40,7 @@ var yaw := 0.0
 var cam_yaw := 0.0
 var want := Vector3.ZERO
 var walk_mode := false
+var two_hands := false     ## v152: both hands are on a gun: the arms' small layers rest
 var aim_lock := false      ## aiming a gun: face where the camera looks, walk instead of run
 var auto := false          ## walking by itself to auto_to (to a car door), then turning to auto_face
 var auto_to := Vector3.ZERO
@@ -149,6 +150,17 @@ static func dress_surfaces(m: Node3D) -> void:
 			continue
 		for i in piece.mesh.get_surface_count():
 			var src := piece.mesh.surface_get_material(i) as StandardMaterial3D
+			if src and src.resource_name.begins_with("qahramon_"):
+				# v152: the hero rebuilt in Blender brings his own skin, cloth, hair and silver
+				var own := QahramonLibos.surface(src.resource_name)
+				if own:
+					if own is ShaderMaterial:
+						own.set_shader_parameter("damp", _damp)
+						_outfits[src] = own
+					piece.layers |= ACTOR_LAYER
+					piece.lod_bias = 3.0   # one man only: his cloth must not thin out where it lies on his skin
+					piece.set_surface_override_material(i, own)
+					continue
 			if not src or not src.albedo_texture:
 				continue
 			var name_lc := src.resource_name.to_lower()
@@ -479,11 +491,12 @@ func _process(dt: float) -> void:
 			# v135: running leaves him out of breath for a while: quicker, deeper breaths that slowly calm down
 			var hard := smoothstep(3.0, 5.5, hv.length())
 			_puff = clampf(_puff + dt * hard / 6.0, 0.0, 1.0) if hard > 0.2 else _puff * exp(-dt / 9.0)
+			QahramonLibos.step(hv.length(), dt, ground)
 			if body.has("nafas"):
 				body.nafas.rate = lerpf(0.28, 0.6, smoothstep(0.5, 4.0, hv.length())) + 0.32 * _puff * (1.0 - hard)
 				body.nafas.amount_deg = 0.9 + 1.7 * _puff * (1.0 - 0.6 * hard)
 			if body.has("qol"):
-				body.qol.abduct_deg = move_toward(body.qol.abduct_deg, 2.0 if hold or aim_lock else 4.0, dt * 30.0)
+				body.qol.abduct_deg = move_toward(body.qol.abduct_deg, 0.0 if two_hands else (2.0 if hold or aim_lock else 4.0), dt * 30.0)
 			if body.has("inersiya"):
 				body.inersiya.shift = _shift
 				body.inersiya.run_k = loco.w_run * body.inersiya.amount
@@ -491,7 +504,7 @@ func _process(dt: float) -> void:
 				# overlapping action (v132): the body's change of speed and its turn, in its own frame
 				var fa := Vector3(sin(yaw), 0.0, cos(yaw))
 				var la := Vector3(cos(yaw), 0.0, -sin(yaw))
-				var on := is_on_floor() and not hold and not aim_lock and loco.jump == 0
+				var on := is_on_floor() and not hold and not aim_lock and not two_hands and loco.jump == 0
 				body.inersiya.amount = move_toward(body.inersiya.amount, 1.0 if on else 0.0, dt * 4.0)
 				body.inersiya.amount_steady = move_toward(body.inersiya.amount_steady, 0.0 if hold else 1.0, dt * 4.0)
 				body.inersiya.feed(dt, _acc_s.dot(fa), _acc_s.dot(la), _yr_phys, hv.length())

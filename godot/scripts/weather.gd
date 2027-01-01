@@ -224,7 +224,7 @@ func _apply(force: bool) -> void:
 ## how much of the sun gets through, and the lightning flash (read by DayNight)
 func sun_k() -> float:
 	# under rain clouds the sun is gone: no sharp shadows in a storm
-	return lerpf(1.0, 0.3, cloud) * lerpf(1.0, 0.2, storm_q)
+	return lerpf(1.0, 0.3, cloud) * lerpf(1.0, 0.2, rain)
 
 
 func flash() -> float:

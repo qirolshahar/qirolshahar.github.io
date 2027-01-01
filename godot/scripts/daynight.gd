@@ -146,7 +146,7 @@ var _clear := 0.0   ## 1 up on the mountain
 func _city_light(gold: float, dusk: float, wx: Node) -> void:
 	var cloud: float = wx.cloud if wx else 0.0
 	var fog: float = wx.fog if wx else 0.0
-	var storm: float = wx.storm_q if wx else 0.0
+	var storm: float = wx.rain if wx else 0.0
 	var sc: Color = main.sun.light_color.srgb_to_linear() * (_sun_e * SunWay.dir.y)
 	var sky := Color(0.315, 0.375, 0.485).lerp(Color(0.30, 0.285, 0.33), dusk)
 	sky = sky.lerp(Color(0.40, 0.43, 0.47), clampf(cloud + fog * 0.7, 0.0, 1.0)) * lerpf(1.0, 0.62, storm)
@@ -210,7 +210,7 @@ func apply(force: bool) -> void:
 	# off: switching shadows makes the OpenGL renderer recompile every material on screen (a freeze of seconds)
 	# A broader penumbra at low sun and under clouds.
 	sun.shadow_blur = 0.86 + 0.38 * gold + (0.36 * wx.cloud if wx else 0.0)
-	sun.shadow_opacity = 1.0 - clampf((wx.storm_q - 0.25) / 0.5, 0.0, 1.0) * 0.92 if wx else 1.0
+	sun.shadow_opacity = 1.0 - clampf((wx.rain - 0.25) / 0.5, 0.0, 1.0) * 0.92 if wx else 1.0
 	# less fill light than sunlight, so shadows keep their depth (flat, bright shade is what looks like a cartoon)
 	env.ambient_light_energy = lerpf(0.83, 0.95, day)
 	CarGloss.set_light(day)
@@ -229,37 +229,33 @@ func apply(force: bool) -> void:
 	_sun_e = sun.light_energy
 	_city_light(gold, dusk, wx)
 	if wx:
-		env.ambient_light_energy *= lerpf(1.0, 0.72, wx.storm_q)
+		env.ambient_light_energy *= lerpf(1.0, 0.72, wx.rain)
 		if wx.flash() > 0.0:
 			# a strike lights a dark street white; by day it only lifts the shade a little
 			env.ambient_light_energy = lerpf(env.ambient_light_energy * 1.35, 2.4, night)
 			env.ambient_light_color = Color(0.85, 0.88, 1.0)
 	# the sky as one sees it follows the hour evenly (its light and reflections go in steps, see below)
-	var top: Color = (_day_sky.top as Color).lerp(Color(0.17, 0.36, 0.62), dusk).lerp(Color(0.008, 0.012, 0.035), night)
-	var hor: Color = (_day_sky.hor as Color).lerp(Color(0.97, 0.66, 0.42), dusk).lerp(Color(0.067, 0.105, 0.18), night)
-	var gh: Color = (_day_sky.gh as Color).lerp(hor * 0.8, dusk).lerp(Color(0.03, 0.035, 0.05), night)
-	var gb: Color = (_day_sky.gb as Color).lerp(Color(0.01, 0.01, 0.015), night)
-	# overcast: a flat grey sky, darker at the top, in a few steps only (see Weather)
-	var grey := Color(0.5, 0.53, 0.57).lerp(Color(0.03, 0.035, 0.045), night)
-	top = top.lerp(grey * 0.85, cq * 0.85)
-	hor = hor.lerp(grey * 1.1, cq * 0.8)
-	gh = gh.lerp(grey, cq * 0.6)
-	var sq: float = wx.storm_q if wx else 0.0
-	var cloud := Color(0.90, 0.875, 0.84).lerp(Color(1.0, 0.68, 0.45), maxf(dusk, gold * 0.35))
-	var under := Color(0.555, 0.585, 0.64).lerp(Color(0.50, 0.45, 0.49), dusk).lerp(Color(0.45, 0.47, 0.5), cq)
-	var cover := lerpf(0.55, 0.97, cq)
+	# (v151: and the clouds as they gather: what one sees used to change in quarter steps too, and the evening sky went pink at a stroke)
+	var see := _sky_cols(dusk, gold, wx.cloud if wx else 0.0)
+	var sees: float = wx.rain if wx and OS.get_environment("RAIN_OLD") != "1" else 0.0
 	var stand := at if e > -3.0 else City.TO_SUN
-	for c: Array in [[&"sky_now_top", top], [&"sky_now_hor", hor], [&"sky_now_gh", gh], [&"sky_now_gb", gb], [&"sky_now_cloud", cloud], [&"sky_now_shade", under],
+	for c: Array in [[&"sky_now_top", see.top], [&"sky_now_hor", see.hor], [&"sky_now_gh", see.gh], [&"sky_now_gb", see.gb], [&"sky_now_cloud", see.cloud], [&"sky_now_shade", see.under],
 			[&"sky_now_sunlight", sun.light_color]]:
 		var l := (c[1] as Color).srgb_to_linear() * (sun.light_energy if c[0] == &"sky_now_sunlight" else 1.0)
 		RenderingServer.global_shader_parameter_set(c[0], Vector3(l.r, l.g, l.b))
 	RenderingServer.global_shader_parameter_set(&"sky_now_sun", stand)
-	RenderingServer.global_shader_parameter_set(&"sky_now_k", Vector4(night, cover, sq, dusk * (1.0 - cq) * (1.0 - night)))
+	RenderingServer.global_shader_parameter_set(&"sky_now_k", Vector4(night, see.cover, sees, dusk * (1.0 - see.cq) * (1.0 - night)))
 	# what it lights: only when its colours really change. Every change re-lights the whole sky (its light and reflections),
 	# which the light renderer does in one frame: done every few seconds, that was a regular hitch. In full daylight
 	# and deep night the colours stay the same, so nothing is redone at all.
 	if force or absf(h - _sky_hours) > (0.15 if main._light() else 0.05):
 		_sky_hours = h
+		var was := _sky_cols(dusk, gold, cq)
+		var top: Color = was.top
+		var hor: Color = was.hor
+		var gh: Color = was.gh
+		var cover: float = was.cover
+		var sq: float = wx.storm_q if wx else 0.0
 		var sm := env.sky.sky_material as ShaderMaterial
 		var cur_top: Color = sm.get_shader_parameter("sky_top_color")
 		var cur_hor: Color = sm.get_shader_parameter("sky_horizon_color")
@@ -275,12 +271,12 @@ func apply(force: bool) -> void:
 			sm.set_shader_parameter("sky_top_color", top)
 			sm.set_shader_parameter("sky_horizon_color", hor)
 			sm.set_shader_parameter("ground_horizon_color", gh)
-			sm.set_shader_parameter("ground_bottom_color", gb)
+			sm.set_shader_parameter("ground_bottom_color", was.gb)
 			sm.set_shader_parameter("sun_angle_max", lerpf(20.0, 3.0, night))
 			sm.set_shader_parameter("sun_curve", lerpf(0.15, 0.05, night))
 			sm.set_shader_parameter("night", night)
-			sm.set_shader_parameter("cloud_color", cloud)
-			sm.set_shader_parameter("cloud_shade", under)
+			sm.set_shader_parameter("cloud_color", was.cloud)
+			sm.set_shader_parameter("cloud_shade", was.under)
 			sm.set_shader_parameter("cloud_cover", cover)
 	main.city.set_night(night)
 	Car.night_k = night
@@ -289,6 +285,22 @@ func apply(force: bool) -> void:
 	Car.far_night(night)
 	glow.set_night(night)
 	_place_lights()
+
+
+## the sky's colours at this hour under so many clouds (cq 0..1)
+func _sky_cols(dusk: float, gold: float, cq: float) -> Dictionary:
+	var top: Color = (_day_sky.top as Color).lerp(Color(0.17, 0.36, 0.62), dusk).lerp(Color(0.008, 0.012, 0.035), night)
+	var hor: Color = (_day_sky.hor as Color).lerp(Color(0.97, 0.66, 0.42), dusk).lerp(Color(0.067, 0.105, 0.18), night)
+	var gh: Color = (_day_sky.gh as Color).lerp(hor * 0.8, dusk).lerp(Color(0.03, 0.035, 0.05), night)
+	var gb: Color = (_day_sky.gb as Color).lerp(Color(0.01, 0.01, 0.015), night)
+	# overcast: a flat grey sky, darker at the top
+	var grey := Color(0.5, 0.53, 0.57).lerp(Color(0.03, 0.035, 0.045), night)
+	top = top.lerp(grey * 0.85, cq * 0.85)
+	hor = hor.lerp(grey * 1.1, cq * 0.8)
+	gh = gh.lerp(grey, cq * 0.6)
+	return {"top": top, "hor": hor, "gh": gh, "gb": gb, "cq": cq, "cover": lerpf(0.55, 0.97, cq),
+		"cloud": Color(0.90, 0.875, 0.84).lerp(Color(1.0, 0.68, 0.45), maxf(dusk, gold * 0.35)),
+		"under": Color(0.555, 0.585, 0.64).lerp(Color(0.50, 0.45, 0.49), dusk).lerp(Color(0.45, 0.47, 0.5), cq)}
 
 
 static func _col_d(a: Color, b: Color) -> float:

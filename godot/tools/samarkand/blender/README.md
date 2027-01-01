@@ -192,3 +192,14 @@ After every change of the plan (houses, walls, trees), one after another, each n
 - `--suntest`: a day without jumps, no flash when the sheet is laid anew under a moving eye, and what it costs.
 
 `HOUR=17.3 TIME=auto` sets the hour for pictures.
+
+## Parks and the ground (v151)
+
+Order after the plan: `mahalla.py` → `bare.py … fix` → `relawn.py` for each of the three sheets → `young.py` for each → `slabs.py` → `placetown.sh` → `placeall.sh` →
+`edgein.sh`, `lifein.sh` → import → `bakeground.sh` (only the ground's light) → `groundin.sh` (light, heights for the moving sun, import, checks).
+
+- `relawn.py WORK`: big pavings of the open map that are lawns with walks in reality are cut into both, out of the very triangles that lie there; a stone
+  kerb goes round every lawn.
+- `young.py`: young trees of parks and lawns, where the picture from above shows them (looked at only for their places).
+- `slabs.py`: squares of grey concrete slabs become a kind of their own beside the warm tiles.
+- The evening sky follows the clouds evenly (`DayNight._sky_cols`): `--suntest` found that it turned pink at a stroke whenever clouds gathered.

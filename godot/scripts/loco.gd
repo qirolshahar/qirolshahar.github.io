@@ -291,6 +291,8 @@ static func finger_map(s: Skeleton3D) -> Dictionary:
 	var out := {}
 	if s == null or OS.get_environment("FINGER_FIX") == "0":
 		return out
+	if s.find_bone("LeftForeArmTwist2") >= 0:
+		return out   # v152: the hero's new hands have the library's own finger axes: every joint moves as recorded
 	if src_rest.is_empty():
 		var sc := load(SRC) as PackedScene
 		if sc == null:
