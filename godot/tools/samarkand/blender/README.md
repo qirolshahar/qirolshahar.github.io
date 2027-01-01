@@ -210,3 +210,10 @@ Order after the plan: `mahalla.py` → `bare.py … fix` → `relawn.py` for eac
 trees and lawns are; only one number every 8 m is kept and the file itself stays out of the repository. `scripts/outskirts.gd` lays the quarters by it:
 plots along lanes first, then houses wall to wall in what is left (`_take` keeps them from standing in one another), trodden soil between them, and parks
 where the real place has them. Run again with `godot --headless --path . -s tools/samarkand/outskirts.gd`, then `--import`.
+
+## v154: light in the shade, windows in the walls one can see
+
+- `shaders/sam_air.gdshaderinc`: `corner()` and `thrown()` are the light every shader of the town puts into its shade. Before, the darkest yards had a
+  hundredth of the light of the sunlit street (a tenth to a fifteenth in reality) and the picture's contrast made them black.
+- `mahalla.py FULL.PKL walls` (once, after the plan is ready; `mahalla` becomes 3): walls that can be seen from streets, parks or yards get windows, only few
+  stay bare. Plan, heights, roofs and their light stay. Then `bare.py … fix`, `placetown.sh`, `edgein.sh`, `lifein.sh`, `--import`.

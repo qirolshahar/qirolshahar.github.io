@@ -8,7 +8,7 @@ uniform sampler2DArray twigs : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform int kind = 0;
 uniform float wind = 1.0;
 // the twigs were photographed in dull light; this brings each kind back to what its leaves are in the sun: plane, elm, mulberry, pine, poplar, juniper
-const vec3 FRESH[6] = vec3[6](vec3(1.24, 1.42, 1.02), vec3(1.38, 1.58, 1.12), vec3(1.42, 1.60, 1.10), vec3(1.75, 1.85, 1.75), vec3(1.30, 1.48, 1.10), vec3(1.20, 1.36, 1.26));
+const vec3 FRESH[6] = vec3[6](vec3(1.24, 1.42, 1.02), vec3(1.38, 1.58, 1.12), vec3(1.42, 1.60, 1.10), vec3(2.15, 2.28, 2.10), vec3(1.30, 1.48, 1.10), vec3(1.62, 1.84, 1.62));
 varying vec3 wp;
 varying vec4 haze;
 varying flat float pic;
@@ -58,7 +58,7 @@ void fragment() {
 	vec3 look = normalize(wp - CAMERA_POSITION_WORLD);
 	float through = max(dot(look, to_sun), 0.0);
 	through *= through;
-	vec3 col = base * (sun_c * sun * (0.66 + 0.40 * through) + (sky_c * (sk * 1.24 + 0.36) + sun_c * 0.042) + lamp_c * lit * 0.5);
+	vec3 col = base * (sun_c * sun * (0.66 + 0.40 * through) + (sky_c * (sk * 1.24 + 0.56) + sun_c * 0.085) + lamp_c * lit * 0.5);
 	col += base * vec3(0.80, 1.00, 0.44) * sun_c * (sun * (0.10 + 0.42 * through));      // what shines through the leaves
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

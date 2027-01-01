@@ -64,7 +64,7 @@ void fragment() {
 	a *= a * 2.0;
 	const vec3 eye = vec3(0.30, 0.59, 0.11);
 	// indoors and under the floors of the old monuments the map of the open ground is black: only the soft shade underneath is left there
-	float s0 = dot(sun_c, eye) * sun, k0 = dot(sky_c, eye) * a.r + 0.012, l0 = dot(lamp_c, eye) * a.g;
+	float s0 = dot(sun_c, eye) * sun, k0 = dot(sky_c, eye) * corner(a.r) + dot(thrown(), eye), l0 = dot(lamp_c, eye) * a.g;
 	float f = (s0 * (1.0 - shut) + k0 * dim + l0 * mix(1.0, dim, 0.7)) / (s0 + k0 + l0);
 	ALBEDO = vec3(0.0);
 	ALPHA = (1.0 - (OUTPUT_IS_SRGB ? pow(f, 0.52) : f)) * pale;

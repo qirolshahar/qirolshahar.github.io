@@ -70,7 +70,7 @@ void fragment() {
 	vec2 a = texture(amb_map, l == 10 && !flat_ && !roof ? m + nw.xz * 0.7 / area.zw : m).rg;      // (a kerb's face has the light of the road before it, not of the line it stands on)
 	if (l == 10 && !roof) a = max(a, textureLod(amb_map, m, 1.7).rg * 0.94);      // (its own thin line in the map is darker than the stone is)
 	a *= a * 2.0;
-	a.r = 0.20 + 0.80 * a.r;                          // what sunlit ground around throws under the crowns
+	a.r = corner(a.r);
 	vec3 look = CAMERA_POSITION_WORLD - wp;
 	float d = length(look);
 	look /= d;
@@ -114,7 +114,7 @@ void fragment() {
 		a.r = 0.24 + 0.20 * a.r;
 	}
 	if (wet > 0.0 && flat_) base *= mix(1.0, 0.60, wet);
-	vec3 col = base * (sun_c * (sun * micro) + sky_c * a.r + lamp_c * a.g + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps));
+	vec3 col = base * (sun_c * (sun * micro) + sky_c * a.r + thrown() * cs.y + lamp_c * a.g + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps));
 	if (flat_ && !roof) {
 		float gl = l < 4 ? 0.035 : (l == 13 || l == 14 || l == 15) ? 0.06 : l == 17 ? 0.55 : 0.0;
 		vec3 up = nw;

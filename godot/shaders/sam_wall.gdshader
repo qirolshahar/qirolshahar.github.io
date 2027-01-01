@@ -28,7 +28,7 @@ void fragment() {
 	vec3 li = vec3(texture(wall_light, UV2).rg, 0.0);
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, UV2).r;
 	li.gb *= li.gb * 2.0;
-	li.g = 0.20 + 0.80 * li.g;
+	li.g = corner(li.g);
 	vec3 base = dressed(dec(t.rgb), paint, texture(trim, vec3(UV.x, 1.0 - UV.y, float(l))).rgb, t.a, l, code, house);
 	vec3 side = normalize(vec3(nw.z, 0.0, -nw.x) + vec3(1e-5, 0.0, 0.0));
 	vec2 at_ = vec2(UV.x, UV.y) * tile_m[l];
@@ -48,7 +48,7 @@ void fragment() {
 	}
 	li.r = day_air(li.r, wp, nw, CAMERA_POSITION_WORLD);
 	float nl = max(dot(nw, to_sun), 0.0) / to_sun.y;
-	vec3 col = base * (sun_c * (li.r * nl) + sky_c * BOUNCE * li.g + lamp_c * li.b);
+	vec3 col = base * (sun_c * (li.r * nl) + sky_c * BOUNCE * li.g + thrown() + lamp_c * li.b);
 	bool sign = l < 8;                               // a sign that shines after dark
 	bool shop = sign || (l > 8 && l < 14);           // lit inside by day too
 	float row = fract(1.0 - UV.y);

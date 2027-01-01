@@ -51,7 +51,7 @@ void fragment() {
 	vec3 li = vec3(texture(wall_light, lu).rg, 0.0);
 	if (lamp_c.r > 0.001) li.b = texture(wall_lamp, lu).r;
 	li.gb *= li.gb * 2.0;
-	li.g = 0.20 + 0.80 * li.g;                       // and what the sunlit street throws into the shade
+	li.g = corner(li.g);
 	vec3 base = dressed(dec(t.rgb), paint, texture(trim, uv).rgb, t.a, tile, int(code), house);
 	base = mix(weather(base, dot(wp.xz, tw.xz), wall_at.y, rnd, foot, step(0.9, dot(nv, nf))), base, smoothstep(0.02, 0.30, t.a));
 	float ao = 1.0 - 0.36 * COLOR.a;                // the sides of windows and pilasters see less of the sky
@@ -80,7 +80,7 @@ void fragment() {
 		sun = li.r * (c == 0 ? mk.r : c == 1 ? mk.g : c == 2 ? mk.b : mk.a);
 	}
 	float nl = max(dot(n, to_sun), 0.0) / to_sun.y;
-	vec3 col = base * (sun_c * (sun * nl) + sky_c * BOUNCE * (li.g * ao * (0.8 + 0.2 * n.y)) + lamp_c * li.b * ao);
+	vec3 col = base * (sun_c * (sun * nl) + sky_c * BOUNCE * (li.g * ao * (0.8 + 0.2 * n.y)) + thrown() * ao + lamp_c * li.b * ao);
 	// the signs over the shops shine after dark
 	if (night > 0.0 && shop == 0.0 && t.a < 0.02) col += base * night * 0.9 * smoothstep(0.110, 0.125, uv.y) * (1.0 - smoothstep(0.262, 0.277, uv.y)) * step(0.9, dot(nv, nf));
 	if (t.a > 0.02) {

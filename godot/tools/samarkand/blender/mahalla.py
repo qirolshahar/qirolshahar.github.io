@@ -5,8 +5,9 @@
 import sys,json,math,random,pickle,collections,os,numpy as np,shapely
 from shapely.strtree import STRtree
 PKL=sys.argv[1]; D=pickle.load(open(PKL,'rb')); O=os.path.dirname(PKL); TM=json.load(open(O+'/tmed.json')) if os.path.exists(O+'/tmed.json') else json.load(open(O+'/../../sam/out/tmed.json')); TILE=D['tile']
-if D.get('mahalla')==2: sys.exit('has its inner streets already')
-AGAIN=D.get('mahalla')==1      # (only what came later: the bare walls over open ground)
+MORE='walls' in sys.argv      # (v154: hardly any wall that one sees from open ground or from a yard stays without a window)
+if D.get('mahalla')==3 or D.get('mahalla')==2 and not MORE: sys.exit('has its inner streets already')
+AGAIN=D.get('mahalla') in(1,2)      # (only what came later: the bare walls over open ground)
 W=np.asarray(D['walls'],float); FREE=D['free']; U=[tuple(u) for u in D['units']]
 GONE=('so_a','rc_a','rc_b','htl_u','arc_a','arc_u','neo_g','neo_m','neo_t','kv_a','col_a','sov_u','khr_u')      # what an inner street has none of
 UPB='yw_u'; UPP='htl_u'
@@ -96,24 +97,34 @@ SC=rs_.EmbreeScene(); TriangleMesh(SC,np.concatenate(V)[np.concatenate(Fc)].asty
 # ---- a house does not turn a bare wall to a park or an open place: some of its walls there get their windows
 G_=[P]
 if 'green' in F: v=np.asarray(F['green'][0],float); f=np.asarray(F['green'][2]).reshape(-1,3); m=v[f].mean(1)+[0,1.6,0]; G_.append(m[::max(1,len(m)//30000)])
-PG=np.concatenate(G_); TG_=cKDTree(PG[:,[0,2]]); PLAIN={'mah_plain':(('htl_u',52),('mah_a',22),(None,26)),'rus_plain':(('yw_a',58),('yb_a',16),(None,26)),'wpl_plain':(('htl_u',60),(None,40)),'wbr_plain':(('yw_a',62),(None,38)),'wst_plain':(('htl_u',60),(None,40))}; got=collections.Counter(); O_=[];E_=[];K_=[]
+nopen=sum(map(len,G_))
+PG=np.concatenate(G_); TG_=cKDTree(PG[:,[0,2]]); PLAIN={'mah_plain':(('htl_u',52),('mah_a',22),(None,26)),'rus_plain':(('yw_a',58),('yb_a',16),(None,26)),'wpl_plain':(('htl_u',60),(None,40)),'wbr_plain':(('yw_a',62),(None,38)),'wst_plain':(('htl_u',60),(None,40))}; got=collections.Counter(); O_=[];E_=[];K_=[];OP_=[];yo=[];ye=[];yk=[]
 for t in PLAIN:
     if t not in Q or not len(Q[t][0]): continue
     v=Q[t][0]; L_=np.hypot(v[:,1,0]-v[:,0,0],v[:,1,2]-v[:,0,2]); hq=v[:,2,1]-v[:,1,1]
     for i in np.flatnonzero((L_>4.4)&(hq>2.5)&(hq<6.9)):
         w,h=Q[t][3][i]
-        if int(h) not in FREE or w<0 or v[i,0,1]>W[w,4]+1.75: continue
+        if int(h) not in FREE or w<0 or v[i,0,1]>W[w,4]+(9. if MORE else 1.75): continue
         q=v[i]; d=(q[1]-q[0])/L_[i]; nx=np.array([-d[2],0,d[0]]); wn=W[w,2:4]-W[w,0:2]; nx*=1 if wn@d[[0,2]]>0 else -1; c=(q[0]+q[2])/2; k=[j for j in TG_.query_ball_point(c[[0,2]],48.) if (PG[j]-c)@nx>3.]
-        if len(k)<3: continue
-        for j in random.Random(int(i)).sample(k,min(12,len(k))): O_.append(PG[j]); E_.append(c+nx*.15-PG[j]); K_.append((t,int(i)))
+        if MORE: y_=[c+nx*.15]*9; yo.extend(y_); ye.extend([nx*math.cos(a_)+d*math.sin(a_)-np.array([0,.03,0]) for a_ in np.radians([-56,-40,-26,-12,0,12,26,40,56])]); yk.extend([(t,int(i))]*9)
+        if len(k)<3 and not MORE: continue
+        if MORE: k.sort(key=lambda j:np.hypot(*(PG[j]-c)[[0,2]])); r=random.Random(int(i)); k=r.sample(k[:60],min(8,len(k)))+r.sample(k[60:],min(6,len(k[60:])))
+        for j in (k if MORE else random.Random(int(i)).sample(k,min(12,len(k)))): O_.append(PG[j]); E_.append(c+nx*.15-PG[j]); K_.append((t,int(i))); OP_.append(j<nopen)
 if O_:
     O_=np.array(O_);E_=np.array(E_); le=np.linalg.norm(E_,axis=1); hit=np.zeros(len(O_),bool)
     for a in range(0,len(O_),200000): hit[a:a+200000]=SC.run(O_[a:a+200000].astype(np.float32),(E_[a:a+200000]/le[a:a+200000,None]).astype(np.float32),le[a:a+200000].astype(np.float32)-.05,query='OCCLUDED')>=0
     n=collections.Counter(k for k,h in zip(K_,hit) if not h); move=collections.defaultdict(list)
+    no=collections.Counter(k for k,h,o in zip(K_,hit,OP_) if not h and o)
+    yard=collections.Counter()
+    if yo:      # open ground of four metres before the wall: a yard
+        yo=np.array(yo,np.float32); ye=np.array(ye,np.float32); free=SC.run(yo,ye,np.full(len(yo),4.,np.float32),query='OCCLUDED')<0; yard.update(k for k,f_ in zip(yk,free) if f_)
+        for k_,c in yard.items():
+            if c>=5: n[k_]=max(n.get(k_,0),3)
     for (t,i),c in sorted(n.items()):
         if c<3: continue
-        got['bare walls seen']+=1; h=int(Q[t][3][i,1]); r=random.Random(h*7+int(Q[t][3][i,0])); u=r.choices([a for a,_ in PLAIN[t]],[b for _,b in PLAIN[t]])[0]
+        got['bare walls seen']+=1; h=int(Q[t][3][i,1]); r=random.Random(h*7+int(Q[t][3][i,0])); u=r.choices([a for a,_ in PLAIN[t]],[b if a or not MORE else 4 if no[t,i]>=2 else 22 for a,b in PLAIN[t]])[0]
         if u is None: continue
+        if MORE and Q[t][0][i][0,1]>W[int(Q[t][3][i,0]),4]+1.75: u='yw_u' if u in('yw_a','yb_a') and 'yw_u' in Q and len(Q['yw_u'][0]) else 'htl_u'      # (an upper floor)
         q=Q[t][0][i]; l_=float(np.hypot(*(q[1]-q[0])[[0,2]])); m=max(1,round(l_/TILE[u][0]))
         if u in('mah_a','yb_a') and m>1: u='htl_u' if u=='mah_a' else 'yw_a'; m=max(1,round(l_/TILE[u][0]))
         hi=float(q[2,1]-q[1,1]); nv=1 if hi<4.7 else 2
@@ -159,4 +170,4 @@ print('fronts that got their depth',sum(cnt.values()),dict(cnt.most_common(12)),
 D['wall'],D['wid'],D['wst']={},{},{}
 for t,(v,uv,c,w,s) in Q.items():
     n=len(v); i=np.arange(n)*4; f=np.concatenate([np.stack([i,i+1,i+2],1),np.stack([i,i+2,i+3],1)]) if n else np.zeros((0,3),int); D['wall'][t]=(v.reshape(-1,3).astype(np.float32),uv.reshape(-1,2).astype(np.float32),f.astype(np.int32),c.reshape(4*n,-1).astype(np.float32)); D['wid'][t]=w; D['wst'][t]=s.astype(np.int8)
-D['units']=U; D['mahalla']=2; pickle.dump(D,open(PKL+'.new','wb'),4); os.replace(PKL+'.new',PKL)
+D['units']=U; D['mahalla']=3 if MORE else 2; pickle.dump(D,open(PKL+'.new','wb'),4); os.replace(PKL+'.new',PKL)

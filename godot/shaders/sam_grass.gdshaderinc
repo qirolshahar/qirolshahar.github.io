@@ -5,7 +5,9 @@ uniform sampler2D amb : filter_linear, repeat_disable;
 uniform vec4 amb_area;
 uniform vec3 to_u;
 uniform vec3 to_v;
+#define THROWN vec3(0.0)
 #else
+#define THROWN thrown()
 #include "res://shaders/sam_air.gdshaderinc"
 #endif
 #include "res://shaders/sam_cars.gdshaderinc"
@@ -87,6 +89,7 @@ void vertex() {
 	float sun = day_ground(textureLod(sun_map, m, 0.0).r, root, CAMERA_POSITION_WORLD);
 	vec2 am = textureLod(amb_map, m, 0.0).rg;
 	am *= am * 2.0;
+	am.r = corner(am.r);
 #endif
 	sun *= mix(1.0, sun_was.y / to_sun.y, 0.5);        // (blades stand up to a low sun)
 	vec3 cs = car_shade(root);
@@ -95,7 +98,7 @@ void vertex() {
 	float edge_on = 0.72 + 0.46 * abs(dot(vec2(-to.y, to.x), normalize(to_sun.xz)));
 	float deep = mix(0.42, 1.22, up);
 	if (wet > 0.0) base *= 1.0 - 0.30 * wet;
-	col = base * (sun_c * (sun * cs.x * (edge_on * mix(0.50, 1.18, up) + through * 1.3 * up)) + (sky_c * am.r + lamp_c * am.g) * cs.y * deep + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps * deep));
+	col = base * (sun_c * (sun * cs.x * (edge_on * mix(0.50, 1.18, up) + through * 1.3 * up)) + (sky_c * am.r + THROWN + lamp_c * am.g) * cs.y * deep + vec3(1.0, 0.93, 0.80) * (cs.z * head_lamps * deep));
 	haze = air(p, CAMERA_POSITION_WORLD);
 	VERTEX = p;
 }

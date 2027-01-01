@@ -32,7 +32,7 @@ void vertex() {
 	vec2 a = textureLod(amb_map, (wp.xz - area.xy) / area.zw, 1.0).rg;
 	a *= a * 2.0;
 	float up = 0.5 + 0.5 * nw.y;
-	li = sun_c * (sun * max(dot(nw, to_sun), 0.0) / to_sun.y) + sky_c * (a.r * (0.35 + 0.65 * up)) + lamp_c * (a.g * mix(0.5, 1.0, up) * smoothstep(9.0, 4.0, h));
+	li = sun_c * (sun * max(dot(nw, to_sun), 0.0) / to_sun.y) + sky_c * (corner(a.r) * (0.35 + 0.65 * up)) + thrown() + lamp_c * (a.g * mix(0.5, 1.0, up) * smoothstep(9.0, 4.0, h));
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
 

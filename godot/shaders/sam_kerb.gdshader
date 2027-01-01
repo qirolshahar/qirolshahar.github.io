@@ -33,9 +33,10 @@ void fragment() {
 	float sun = day_air(lit.r, wp, vec3(0.0, 0.3, 0.0), CAMERA_POSITION_WORLD);
 	vec2 a = lit.gb;
 	a *= a * 2.0;
+	a.r = corner(a.r);
 	float open = mix(0.30, 1.0, smoothstep(0.05, 0.75, h));          // little light gets under and between the wheels
 	vec3 street = (sun_c * sun + sky_c * a.r) * vec3(0.20, 0.19, 0.18);
-	vec3 sk = sky_c * a.r;
+	vec3 sk = sky_c * a.r + thrown();
 	vec3 col = base * (sun_c * sun * max(dot(n, to_sun), 0.0) / to_sun.y
 		+ open * (sk * (0.62 + 0.38 * n.y) + street * (0.5 - 0.5 * n.y) + lamp_c * a.g * (0.65 + 0.35 * n.y)));
 	// the lacquer and the panes show the sky, and the street with its houses below it

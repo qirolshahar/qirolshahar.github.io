@@ -32,6 +32,10 @@ vec3 seen(vec3 c, bool screen) {
 // a painted roof after some years in this sun: the paint pales, rust and dust come through; grain: 0..1, its blotches
 // what a wall in the shade gets: half of it blue sky, the other half the warm ground before it (else yellow brick turns green)
 const vec3 BOUNCE = vec3(1.14, 1.0, 0.85);
+// light in the shade: of the open sky as much as the place sees of it (a), and what sunlit walls and ground around throw into every corner
+// (the darkest yard between two houses still has about a tenth of the light of the street before it)
+float corner(float a) { return 0.36 + 0.64 * a; }
+vec3 thrown() { return sun_c * 0.05; }
 vec3 rusted(vec3 c, float grain) {
 	float g = dot(c, vec3(0.30, 0.59, 0.11));
 	float red = clamp((c.r - max(c.g, c.b) * 1.25) / max(c.r, 0.02), 0.0, 1.0);

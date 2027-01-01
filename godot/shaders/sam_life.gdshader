@@ -27,7 +27,7 @@ void vertex() {
 	} else {
 		float up = 0.5 + 0.5 * nw.y;
 		l.r = day_air(l.r, at, nw * 0.6, CAMERA_POSITION_WORLD);
-		li = sun_c * (l.r * max(dot(nw, to_sun), 0.0) / to_sun.y) + sky_c * BOUNCE * ((0.20 + 0.80 * l.g) * (0.72 + 0.28 * up)) + lamp_c * l.b;
+		li = sun_c * (l.r * max(dot(nw, to_sun), 0.0) / to_sun.y) + sky_c * BOUNCE * (corner(l.g) * (0.72 + 0.28 * up)) + thrown() + lamp_c * l.b;
 	}
 	wp = at;
 	haze = air(wp, CAMERA_POSITION_WORLD);

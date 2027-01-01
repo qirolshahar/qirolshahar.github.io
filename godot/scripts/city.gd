@@ -827,8 +827,8 @@ func _build_trees(nd: Dictionary) -> void:
 		if not far.has(fk):
 			far[fk] = PackedFloat32Array()
 		var fo := Vector3(X0 + (fk.x + 0.5) * 240.0, 0, Z0 + (fk.y + 0.5) * 240.0)
-		var hue: Color = [Color(0.105, 0.165, 0.030), Color(0.095, 0.150, 0.028), Color(0.085, 0.150, 0.028), Color(0.045, 0.080, 0.028),
-			Color(0.10, 0.155, 0.035), Color(0.045, 0.075, 0.035)][TWIGS[TREES[v].rstrip("012")]]
+		var hue: Color = [Color(0.105, 0.165, 0.030), Color(0.095, 0.150, 0.028), Color(0.085, 0.150, 0.028), Color(0.055, 0.099, 0.034),
+			Color(0.10, 0.155, 0.035), Color(0.061, 0.101, 0.045)][TWIGS[TREES[v].rstrip("012")]]
 		hue = Color(hue.r * (0.86 + 0.36 * a[i + 8]), hue.g * (0.96 + 0.10 * a[i + 8]), hue.b)
 		# (what is left of the row's number after the point: how much sun gets to the trunk under the crowns)
 		far[fk].append_array([sx, 0.0, 0.0, x - fo.x, 0.0, a[i + 6], 0.0, y, 0.0, 0.0, sx, z - fo.z,

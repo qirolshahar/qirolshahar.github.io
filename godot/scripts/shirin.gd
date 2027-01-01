@@ -137,7 +137,7 @@ func _plant(city: City) -> void:
 		if not far.has(fk):
 			far[fk] = PackedFloat32Array()
 		var fo := Vector3((fk.x + 0.5) * 240.0, 0, (fk.y + 0.5) * 240.0)
-		var col := Color(0.095, 0.150, 0.028) if v < 12 else Color(0.045, 0.080, 0.028)
+		var col := Color(0.095, 0.150, 0.028) if v < 12 else Color(0.055, 0.099, 0.034)
 		if gold:
 			col = Color(0.27, 0.115, 0.016).lerp(Color(0.27, 0.050, 0.016), hue * 0.6)
 		col = Color(col.r * (0.86 + 0.36 * hue), col.g * (0.96 + 0.10 * hue), col.b)
