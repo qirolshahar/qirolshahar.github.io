@@ -116,6 +116,7 @@ func setup(scene: PackedScene) -> void:
 			if hp >= 0 and skel.get_bone_name(hp) == "Bip01" and skel.get_bone_rest(hp).origin.y > 10.0:
 				_k = skel.get_bone_rest(hp).origin.y / 89.518
 	_model_y = model.position.y
+	_fall_scale = model.scale            # (somebody set back on their feet keeps their size, fallen or not)
 	for mi in Car._meshes(model):
 		(mi as GeometryInstance3D).visibility_range_end = 120.0
 		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -1,0 +1,3 @@
+# trial.py W : the places of the walls in the light picture and an even sky, to look at the houses before the real light is worked out
+import sys,pickle,numpy as np; W=sys.argv[1]; src=open(W+'/py/bake.py').read(); a=src.index('def walls_mesh('); b=src.index('def bake_walls('); D=pickle.load(open(W+'/out/full.pkl','rb')); g=dict(np=np,D=D); exec(src[a:b],g); w,P,AW,AH=g['walls_mesh'](); L=W+'/light'
+np.savez(L+'/walls_uv.npz',P=P,AW=AW,AH=AH); z=np.full((AH,AW),.62,np.float16); np.save(L+'/wall_sky.npy',z); np.save(L+'/wall_lamp.npy',z*0); np.save(L+'/wall_sun.npy',z*0); print(W[-4:],AW,AH,len(w))

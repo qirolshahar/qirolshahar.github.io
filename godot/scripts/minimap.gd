@@ -9,7 +9,7 @@ const R := 96.0                 ## radius in pixels
 const PARK := Color(0.12, 0.37, 0.31)
 const BLOCK := Color(0.13, 0.22, 0.27)
 const ROAD := Color(0.46, 0.64, 0.69)
-const LAND := Color(0.13, 0.28, 0.25)
+const LAND := Color(0.196, 0.18, 0.169)        ## open country, the ground colour of the maps drawn by outmap3.py and planmap.py
 const WATER := Color(0.25, 0.55, 0.75)
 
 var main: Node
@@ -105,9 +105,9 @@ func draw_land(on: Node2D, bare := false) -> void:
 	if not bare:
 		on.draw_rect(Rect2(City.X0 - 900.0, City.Z0 - 900.0, City.X1 - City.X0 + 1800.0, City.Z1 - City.Z0 + 1800.0), LAND)
 	_draw_hills(on, bare)
-	# the quarters round the city (v156), and the city over them
+	# the rest of the city (outmap3.py), and the town over it
 	_out = load(City.DIR + "outmap.webp")
-	on.draw_texture_rect(_out, Rect2(-3904.0, -4864.0, _out.get_width() * 4.0, _out.get_height() * 4.0), false)
+	on.draw_texture_rect(_out, Rect2(-4260.0, -6250.0, _out.get_width() * 3.0, _out.get_height() * 3.0), false)
 	_map = load(City.DIR + "map.webp")
 	on.draw_texture_rect(_map, Rect2(City.X0, City.Z0, City.X1 - City.X0, City.Z1 - City.Z0), false)
 	# the way to the railway station, a strip through the hills
@@ -115,11 +115,6 @@ func draw_land(on: Node2D, bare := false) -> void:
 	on.draw_texture_rect(_strip, Rect2(City.NORTH_X, City.NORTH_Z, _strip.get_width() * 2.0, _strip.get_height() * 2.0), false)
 	_shirin = load("res://models/shirin/map.webp")
 	on.draw_texture_rect(_shirin, Rect2(2300.0, -7300.0, _shirin.get_width() * 2.0, _shirin.get_height() * 2.0), false)
-	for k in main.city.gates:
-		var g: Transform3D = main.city.gates[k]
-		var a := g * Vector3(0, 0, 40.0)
-		var b := g * Vector3(0, 0, -6.0 if k == "mountain" else -60.0)
-		on.draw_line(Vector2(a.x, a.z), Vector2(b.x, b.z), ROAD, 13.0)
 
 
 ## Keep the actual draw list testable; mission availability is owned by Missions.
@@ -137,7 +132,7 @@ func _draw_hills(on: Node2D, bare := false) -> void:
 	if m == null:
 		return
 	if not bare:
-		on.draw_rect(Rect2(City.NORTH_X - 900.0, City.NORTH_Z - 900.0, City.X1 + 900.0 - City.NORTH_X + 900.0, City.Z0 - City.NORTH_Z + 900.0), Color(0.24, 0.20, 0.155))
+		on.draw_rect(Rect2(City.NORTH_X - 900.0, City.NORTH_Z - 900.0, City.X1 + 900.0 - City.NORTH_X + 900.0, City.Z0 - City.NORTH_Z + 900.0), LAND)
 	for w: MountainRoad.Way in [m.climb, m.loop]:
 		var pts := PackedVector2Array()
 		for i in range(0, w.line.size(), 4):

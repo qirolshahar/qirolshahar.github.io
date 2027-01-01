@@ -82,7 +82,7 @@ void fragment() {
 	float nl = max(dot(n, to_sun), 0.0) / to_sun.y;
 	vec3 col = base * (sun_c * (sun * nl) + sky_c * BOUNCE * (li.g * ao * (0.8 + 0.2 * n.y)) + thrown() * ao + lamp_c * li.b * ao);
 	// the signs over the shops shine after dark
-	if (night > 0.0 && shop == 0.0 && t.a < 0.02) col += base * night * 0.9 * smoothstep(0.110, 0.125, uv.y) * (1.0 - smoothstep(0.262, 0.277, uv.y)) * step(0.9, dot(nv, nf));
+	if (night > 0.0 && shop == 0.0 && t.a < 0.02) col += base * night * 0.16 * smoothstep(0.110, 0.125, uv.y) * (1.0 - smoothstep(0.262, 0.277, uv.y)) * step(0.9, dot(nv, nf));
 	if (t.a > 0.02) {
 		vec3 look = normalize(CAMERA_POSITION_WORLD - wp);
 		vec3 into = vec3(dot(-look, tw), -look.y, max(dot(look, nf), 0.0));

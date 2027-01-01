@@ -166,7 +166,9 @@ var _post_down := {}                            ## (none any more; the drive tes
 
 # ---------------------------------------------------------------- building
 static func beyond_city(p: Vector3) -> bool:
-	return _here != null and p.z < City.Z0 and p.z > NORTH and p.x > WEST and p.x < EAST and not City.north(p.x, p.z)
+	if _here == null or p.z >= City.Z0 or p.z <= NORTH or p.x <= WEST or p.x >= EAST or City.north(p.x, p.z):
+		return false
+	return not Quarters.here(p.x, p.z) or _here.main.city._by_hill_road(p.x, p.z) < 40.0
 
 
 ## how high the ground is under a point north of the city (for people walking and things standing there)
@@ -258,6 +260,8 @@ func _build_land(floor_: StaticBody3D) -> void:
 			for k in range(cj, j1 + 1):
 				for i in range(ci, i1 + 1):
 					var p := Vector3(_lx + i * _ls, _land[k * _ln + i], _lz + k * _ls)
+					if Quarters.here(p.x, p.z):
+						p.y -= 0.6                             # (the city's quarters have ground of their own over it)
 					var dx := _land[k * _ln + mini(i + 1, _ln - 1)] - _land[k * _ln + maxi(i - 1, 0)]
 					var dz := _land[mini(k + 1, _lm - 1) * _ln + i] - _land[maxi(k - 1, 0) * _ln + i]
 					st.set_normal(Vector3(-dx, 2.0 * _ls, -dz).normalized())

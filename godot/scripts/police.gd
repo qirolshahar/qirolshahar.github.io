@@ -114,6 +114,8 @@ func prebuild() -> void:
 		c.max_engine = 6200.0
 		add_child(c)
 		var bar := _dress(c)
+		for k in mini(2, _officer_scenes.size()):
+			Sitter.put(c, c.model_id, c.floor_y, _officer_scenes[(i + k) % _officer_scenes.size()], "drive" if k == 0 else "ride")
 		var sp := AudioStreamPlayer3D.new()
 		sp.stream = _siren
 		sp.unit_size = 18.0
@@ -134,8 +136,16 @@ func prebuild() -> void:
 	_build_heli()
 
 
+## the two in the car are seen through its windows until they get out
+static func _crew_in(c: Car, here: bool, seat := "") -> void:
+	for s in Sitter.all(c):
+		if seat == "" or s.at == seat:
+			s.visible = here
+
+
 func _park_car(u: Dictionary) -> void:
 	var c: Car = u.car
+	_crew_in(c, true)
 	(u.siren as AudioStreamPlayer3D).stop()
 	((u.bar as Array)[2] as OmniLight3D).light_energy = 0.0
 	c.linear_velocity = Vector3.ZERO
@@ -429,7 +439,7 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 	if dist > (28.0 if pc else 16.0):
 		u.v = c.linear_velocity.length()
 		u.look_t = float(u.get("look_t", 0.0)) - dt
-		if u.look_t <= 0.0 and City.inside(pos.x, pos.z):
+		if u.look_t <= 0.0 and City.streets(pos.x, pos.z):
 			u.look_t = 0.3
 			_pick_lane(u, c)
 		wp = _waypoint(pos, target, c.global_transform.basis.z, u)
@@ -513,7 +523,7 @@ func _pit(u: Dictionary, c: Car, pc: Car, dt: float) -> bool:
 ## (a new one is looked for about once a second, or when the car has left it)
 static func _waypoint(pos: Vector3, target: Vector3, fwd: Vector3, memo: Dictionary) -> Vector3:
 	var net := City.roads
-	if net == null or not City.inside(pos.x, pos.z):
+	if net == null or not City.streets(pos.x, pos.z):
 		return target
 	var now := Time.get_ticks_msec()
 	var way: PackedInt32Array = memo.get("way", PackedInt32Array())
@@ -729,6 +739,7 @@ func _officer_out(u: Dictionary) -> void:
 		var o := _spawn_cop(at, false)
 		if o.is_empty():
 			return
+		_crew_in(c, false, "drive" if i == 0 else "ride")
 		o.unit = u
 		o.st = "door"
 		o.from_l = from_l
@@ -1028,6 +1039,8 @@ func _retire(o: Dictionary) -> void:
 			return
 	u.out = false
 	var c: Car = u.car
+	if is_instance_valid(c):
+		_crew_in(c, true)
 	if is_instance_valid(c) and c.door_want > 0.5:
 		c.set_door(false)
 		main._play("door_shut", c.global_position)
@@ -1772,7 +1785,8 @@ func try_roadblock(p: Vector3, v: Vector3) -> bool:
 		# side-on across the lane, turned a little, as if pulled up in a hurry
 		var heading := side * s
 		var yaw := atan2(heading.x, heading.z) + s * 0.35
-		c.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, y + 0.35, at.z))
+		c.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, y - c.floor_y + 0.01, at.z))       # (on its tyres: it does not move)
+		_crew_in(c, false)
 		c.process_mode = Node.PROCESS_MODE_PAUSABLE
 		c.visible = true
 		c.linear_velocity = Vector3.ZERO

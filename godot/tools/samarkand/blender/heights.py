@@ -76,9 +76,25 @@ for x,z_,y,u,l in zip(*c.T,g):
     if u<.5: t[0]=v; t[1]=0
     elif v>t[0]: t[0]=v; t[1]=0
 print('cut',len(c))
+# the rest of the city (outer/plan.py, mesh.py, light.py): its houses, yard walls and trees
+if len(sys.argv)>4:
+    import pickle,cv2,shapely
+    OD=sys.argv[4]; PL=pickle.load(open(OD+'/plan.pkl','rb')); RR=pickle.load(open(OD+'/m/houses.pkl','rb'))['R']; ho={k[0]:k[3] for r in RR for k in r[4]}; gs=[h['g'] for h in PL['H']]
+    from shapely import STRtree
+    wl=np.array([c[:4] for r in RR for c in r[3]],float); ht=STRtree(gs); wt=STRtree(shapely.linestrings(wl.reshape(-1,2,2))); TR=np.fromfile(OD+'/m/trees.bin','f4').reshape(-1,8); new=PL['NEW']; shapely.prepare(new); had=len(tiles)
+    TALL=[20.6,19.1,23.4,13.0,14.2,15.9,10.6,9.0,6.4,5.7,21.2,5.3,15.3,13.8]; WIDE=[11,10,12,9,10,11,6.4,5.4,4.6,4.5,2.4,1.5,7,6.4]; bx=new.bounds
+    for j in range(int(bx[1]//T),int(bx[3]//T)+1):
+        for i in range(int(bx[0]//T),int(bx[2]//T)+1):
+            sq=shapely.box(i*T,j*T,i*T+T,j*T+T)
+            if not new.intersects(sq): continue
+            h=np.zeros((256,256),'f4'); q=lambda c:np.round((np.asarray(c)[:,:2]-[i*T,j*T])*32-8).astype('i4')
+            for k in sorted(ht.query(sq),key=lambda k:ho.get(k,3.)): cv2.fillPoly(h,[q(gs[k].exterior.coords)]+[q(c.coords) for c in gs[k].interiors],float(ho.get(k,3.)+.9),shift=4)
+            for k in wt.query(sq): a=q(wl[k].reshape(2,2)); m=np.zeros((256,256),'u1'); cv2.line(m,tuple(map(int,a[0])),tuple(map(int,a[1])),1,1,shift=4); h=np.where(m>0,np.maximum(h,2.3),h)
+            c=np.zeros((256,256),'f4'); n=np.abs(TR[:,1]-(i+.5)*T)<T/2+8; n&=np.abs(TR[:,2]-(j+.5)*T)<T/2+8
+            for t_ in TR[n]: k=int(t_[0]); cv2.circle(c,(int((t_[1]-i*T)*2),int((t_[2]-j*T)*2)),max(1,int(WIDE[k]*t_[4]*.8*2)),float(TALL[k]*t_[5]*.93),-1)
+            up=c>h; put(np.maximum(h,c),up.astype('f4'),i*T,j*T)
+    print('with the rest of the city: squares',had,'->',len(tiles),flush=True)
 far_from()
-# the houses outside, far off only
-v=np.fromfile(D+'/outside.f32','f4').reshape(-1,3); P=np.c_[(v[:,0]-X0)/FAR,(v[:,2]-Z0)/FAR,v[:,1]].astype('f8'); Z=np.full((FH,FW),-999.); raster(P,np.arange(len(P)).reshape(-1,3),FW,FH,Z); zz,xx=np.nonzero(Z>-900); h=Z[zz,xx]-land(X0+(xx+.5)*FAR,Z0+(zz+.5)*FAR); F[zz,xx,0]=np.maximum(F[zz,xx,0],code(np.maximum(h,0)))
 far=zlib.compress(F.tobytes(),9); ld=zlib.compress((np.round(LAND*50)/50).astype('f4').tobytes(),9); T_=[];B=[];o=0
 for (i,j),b in sorted(tiles.items(),key=lambda q:(q[0][1],q[0][0])): c=zlib.compress(b.tobytes(),9); T_+=[i,j,o,len(c)]; B.append(c); o+=len(c)
 open(OUT,'wb').write(struct.pack('<8i',0x484e5553,len(B),FW,FH,len(far),nx,nz,len(ld))+np.array(T_,'<i4').tobytes()+far+ld+b''.join(B)); print('HEIGHTS squares',len(B),'MB near %.1f far %.1f land %.1f'%(o/1e6,len(far)/1e6,len(ld)/1e6))

@@ -25,6 +25,9 @@ var _lamp_streaks: MultiMeshInstance3D   ## the lamps mirrored in the wet road
 var wet := 0.0
 var _tail_glints:MultiMeshInstance3D
 
+static var balls: ShaderMaterial          ## what the glow round a lamp is drawn with, for those outside the town (quarters.gd)
+static var lit := false                   ## is it night?
+
 static func lamp_tint(_p: Vector3) -> Color:
 	return Color(1.0, 0.73, 0.46)
 
@@ -42,6 +45,8 @@ func setup(m: Node) -> void:
 	_pool_mat.shader = load("res://shaders/night_pool.gdshader")
 	_halo_mat = ShaderMaterial.new()
 	_halo_mat.shader = load("res://shaders/night_halo.gdshader")
+	balls = _halo_mat
+	lit = false
 	_streak_mat = ShaderMaterial.new()
 	_streak_mat.shader = load("res://shaders/night_streak.gdshader")
 	_streak_mat.render_priority = 1
@@ -118,7 +123,7 @@ func _build_lamps() -> void:
 				gy = y
 		# Within the city, slope the light patch with the street instead of
 		# leaving a horizontal rectangle half under the terrain.
-		var slope := City.ground_basis(h.x, h.z, h.y) if City.inside(h.x, h.z) else Basis.IDENTITY
+		var slope := City.ground_basis(h.x, h.z, h.y) if City.streets(h.x, h.z) else Basis.IDENTITY
 		pools.set_instance_transform(i, Transform3D(slope * Basis.from_scale(Vector3(15.0, 1.0, 15.0)), Vector3(h.x, gy + 0.07, h.z)))
 		var tint:=lamp_tint(h)
 		pools.set_instance_color(i, tint * 0.0)          # (the lamps' light on the ground is worked out beforehand)
@@ -143,6 +148,8 @@ func _build_lamps() -> void:
 	_lamp_halos.multimesh = halos
 	_lamp_streaks = _mmi(_plane(), _streak_mat, 1)
 	_lamp_streaks.multimesh = streaks
+	for mi: MultiMeshInstance3D in [_lamp_pools, _lamp_halos, _lamp_streaks]:
+		mi.custom_aabb = AABB(Vector3(-3700, -300, -7700), Vector3(6600, 900, 9700))      # (from the south of the town to Shirin)
 	lamp_count = n
 	if main._test_mode:
 		print("NIGHTGLOW lamps=%d shops=%d" % [n, ns])
@@ -168,7 +175,34 @@ func set_night(k: float) -> void:
 	for mi in [_lamp_pools, _lamp_halos, _car_pools, _car_halos]:
 		if mi:
 			(mi as MultiMeshInstance3D).visible = on
+	if on != lit:
+		lit = on
+		for n in get_tree().get_nodes_in_group("lamp_balls"):
+			(n as Node3D).visible = on
 	_update_streaks()
+
+
+## the glow round the lamps of one square outside the town
+static func round_heads(heads: PackedVector3Array, mid: Vector3) -> MultiMeshInstance3D:
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = q
+	mm.instance_count = heads.size()
+	for i in heads.size():
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(2.6, 2.6, 2.6)), heads[i] - mid))
+		mm.set_instance_color(i, lamp_tint(heads[i]) * 0.89)
+		mm.set_instance_custom_data(i, Color(0, 0, 0, 0))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = balls
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = lit
+	mi.add_to_group("lamp_balls")
+	return mi
 
 
 ## the road is wet (0..1): the lamps show in it after dark

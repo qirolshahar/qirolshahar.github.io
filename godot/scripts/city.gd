@@ -154,6 +154,7 @@ var lots := {}                           ## kind -> {x, z, yaw, y, df, db, hw, l
 var bus_stops: Array = []                ## Transform3D of every shelter (+Z faces the road)
 var cafes: Array = []
 var shop_fronts: Array = []              ## Transform3D of lit shop windows (+Z to the street)
+var quarters: Quarters                 ## the rest of the real city, outside what is built street by street
 var gates := {}                          ## "mountain", "crash": where the ways out begin, their -Z leads out
 var relief = null                        ## (the old city's hills)
 var mats := {}                           ## every material that shows worked-out light
@@ -300,6 +301,8 @@ static func hy(x: float, z: float, near := INF) -> float:
 			if y < INF:
 				return y
 		return _tri(_rh, _rhn, _rhm, (x - _rhx) / 20.0, (z - _rhz) / 20.0)
+	if z < Z0 and Quarters.here(x, z):
+		return Quarters.height(x, z)
 	if z < Z0 and _nn > 0:
 		var a := (x - _nx) / 10.0
 		var b := (z - _nz) / 10.0
@@ -308,6 +311,8 @@ static func hy(x: float, z: float, near := INF) -> float:
 			a -= int(a)
 			b -= int(b)
 			return lerpf(lerpf(_nh[n], _nh[n + 1], a), lerpf(_nh[n + _nn], _nh[n + _nn + 1], a), b)
+	if (x <= X0 or x >= X1 or z >= Z1) and Quarters.here(x, z):
+		return Quarters.height(x, z)
 	return _tri(_h, _hn, _hm, (x - _hx) / _hs, (z - _hz) / _hs)
 
 
@@ -317,6 +322,11 @@ static func kind_at(x: float, z: float) -> int:
 	var i := int(x - X0)
 	var j := int(z - Z0)
 	return _kind[j * _w + i] if i >= 0 and j >= 0 and i < _w and j < _d and not _kind.is_empty() else 0
+
+
+## in the town or in the quarters round it: wherever its streets go
+static func streets(x: float, z: float) -> bool:
+	return inside(x, z) or Quarters.here(x, z)
 
 
 static func inside(x: float, z: float, m := 0.0) -> bool:
@@ -374,6 +384,8 @@ static func on_pavement(x: float, z: float) -> bool:
 
 ## the ground a walker stands on: pavement, lawn or street
 static func walk_y(x: float, z: float, near := INF) -> float:
+	if Quarters.here(x, z):
+		return Quarters.walk(x, z)
 	if z < Z0:
 		if in_shirin(x, z):
 			return shirin[6] + 0.14
@@ -458,6 +470,8 @@ func build() -> void:
 	name = "City"
 	var nd := _res("net").more
 	_load_land(nd)
+	Quarters.load_land()
+	nd = Quarters.with_streets(nd)
 	net = RoadNet.new()
 	net.setup(nd)
 	roads = net
@@ -487,6 +501,10 @@ func build() -> void:
 	_tick("places")
 	_build_rim(nd)
 	_tick("rim")
+	quarters = Quarters.new()
+	add_child(quarters)
+	quarters.setup(self, nd)
+	_tick("quarters")
 	grass = CityGrass.new()
 	grass.setup(self)
 	add_child(grass)
@@ -1100,7 +1118,7 @@ func _build_props(nd: Dictionary) -> void:
 		var on_roof := n.begins_with("rt")
 		var cell := 120.0 if on_roof else 60.0
 		if n.begins_with("sg_"):
-			a = signals.clear_signs(a)
+			a = signals.clear_signs(a, net)
 		var by := {}
 		var held := {}
 		for i in range(0, a.size(), 5):
@@ -1223,7 +1241,7 @@ func _build_signs(dir: String) -> void:
 	var root := Node3D.new()
 	root.name = "Signs" if dir == DIR else "SignsSouth"
 	add_child(root)
-	var m := _mat("board", {"board": _tex("boards", dir), "wall_light": _tex("l_wall", dir), "wall_lamp": _tex("l_wallamp", dir)})
+	var m := _mat("board", {"board": _tex("boards", dir), "board_glow": _tex("boards_e", dir), "wall_light": _tex("l_wall", dir), "wall_lamp": _tex("l_wallamp", dir)})
 	for i in r.meshes.size():
 		_mesh(root, r.meshes[i], r.origins[i], m).visibility_range_end = 330.0
 	if r.more.has("at"):
@@ -1345,47 +1363,33 @@ func _places(nd: Dictionary) -> void:
 
 # ---------------------------------------------------------------- where the city ends
 const RIM := 760.0
-const CRASH_OUT := 26.0        ## the test ground's gate stands this far out from the city's edge
 
 
 ## Every street that leaves is closed by a wall or by barriers, but for two: Motrid street in the north goes on to the
 ## ring road and Shirin massivi (MountainRoad), Firdavsiy street to the west goes to the test ground. Beyond lies plain
 ## country for the eye.
 func _build_rim(nd: Dictionary) -> void:
-	var ends: Array = []                    # [place on the border, way out, width, name]
-	var meet: Dictionary = {}               # where streets begin and end: the ways they leave there
+	_load_north()
+	var root := Node3D.new()
+	root.name = "Rim"
+	add_child(root)
+	mats.rim = _mat("rim", {"noise": _tex("noise")})
+	# (v157: no street ends at a wall any more, they all go on into the rest of the city, see Quarters)
 	for r: Dictionary in nd.edges:
-		var n: int = r.p.size()
-		for q: Array in [[0, 2], [n - 2, n - 4]]:
-			var c := Vector2(r.p[q[0]], r.p[q[0] + 1])
-			var k := Vector2i(c.round())
-			meet[k] = meet.get(k, []) + [(Vector2(r.p[q[1]], r.p[q[1] + 1]) - c).normalized()]
-	for r: Dictionary in nd.edges:
-		var p: PackedFloat32Array = PackedFloat32Array(r.p)
-		var on := 4.0 if String(r.n).begins_with("Motrid") else 0.0          # (the way to Shirin ends two steps before the border)
-		if on == 0.0:
-			# and so do others: a street that goes nowhere and stops right before the wall ends at a gate too
-			for q: Array in [[0, 2], [p.size() - 2, p.size() - 4]]:
-				var c := Vector2(p[q[0]], p[q[0] + 1])
-				var out := (c - Vector2(p[q[1]], p[q[1] + 1])).normalized()
-				if not inside(c.x, c.y) or inside(c.x + out.x * 9.0, c.y + out.y * 9.0):
-					continue
-				if meet[Vector2i(c.round())].any(func(d: Vector2) -> bool: return d.dot(out) > -0.7):
-					continue
-				p[q[0]] += out.x * 9.0
-				p[q[0] + 1] += out.y * 9.0
+		if not String(r.n).begins_with("Motrid"):
+			continue
+		var p := PackedFloat32Array(r.p)
 		for i in range(2, p.size(), 2):
 			var a := Vector2(p[i - 2], p[i - 1])
 			var b := Vector2(p[i], p[i + 1])
-			if on > 0.0 and i == p.size() - 2:
-				b += (b - a).normalized() * on
+			if i == p.size() - 2:
+				b += (b - a).normalized() * 4.0          # (the way to Shirin ends two steps before the border)
 			if inside(a.x, a.y) == inside(b.x, b.y):
 				continue
 			if inside(b.x, b.y):
 				var t := a
 				a = b
 				b = t
-			# (a is in the city, b is not)
 			var lo := 0.0
 			var hi := 1.0
 			for k in 12:
@@ -1395,171 +1399,21 @@ func _build_rim(nd: Dictionary) -> void:
 				else:
 					hi = m
 			var o := a.lerp(b, lo)
-			var ok := true
-			for e: Array in ends:
-				ok = ok and o.distance_to(e[0]) > maxf(8.0, (e[2] + r.w) * 0.5)
-			if ok:
-				ends.append([o, (b - a).normalized(), float(r.w), r.n])
-	_load_north()
-	var root := Node3D.new()
-	root.name = "Rim"
-	add_child(root)
-	mats.rim = _mat("rim", {"noise": _tex("noise")})
-	mats.wall = _mat("bwall", {"noise": _tex("noise")})
-	var stands: Array = []                  # open strips of the border: [x or z range on a side]
-	var shut: Array = []                    # closed streets: [place, way out, half the opening in the wall, wide]
-	for e: Array in ends:
-		var o: Vector2 = e[0]
-		var way: Vector2 = e[1]
-		var kind := ""
-		if String(e[3]).begins_with("Motrid") and o.y < -4000.0:
-			kind = "mountain"
-		elif String(e[3]).begins_with("Firdavsiy") and o.x < X0 + 5.0 and o.y > Z0:
-			kind = "crash"
-		var at := o + way * (CRASH_OUT if kind == "crash" else -0.5 if kind == "mountain" else -2.5)
-		var xf := Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), Vector3(at.x, hy(at.x, at.y), at.y))
-		if kind != "":
-			gates[kind] = xf
-			if kind == "crash":
-				_way_out(root, o, way, float(e[2]), xf)
-		elif float(e[2]) >= 7.0:
-			_barrier(root, xf, float(e[2]))
-			shut.append([o, way, float(e[2]) * 0.5 + 2.6, true])
-		else:
-			shut.append([o, way, 1.72, false])
-		stands.append([o, float(e[2]) * 0.5 + 3.2 if kind != "" else shut[-1][2], kind])
-	if not ring.is_empty():
-		# the streets to the station leave the town here: no wall across them, nor across the railway
-		for i in range(1, _rails.size()):
-			for g: PackedVector2Array in [ring]:
-				for k in g.size():
-					var c = Geometry2D.segment_intersects_segment(_rails[i - 1], _rails[i], g[k], g[(k + 1) % g.size()])
-					if c != null:
-						stands.append([c, 7.0, "rail"])
-		_fence(root, stands)
-		for k in ring.size():
-			var a := ring[k]
-			var b := ring[(k + 1) % ring.size()]
-			if a.y > Z0 - 1.5 and b.y > Z0 - 1.5 and absf(a.x - b.x) > 0.5:
-				stands.append([Vector2((a.x + b.x) * 0.5, Z0), absf(b.x - a.x) * 0.5, "strip"])
-	_wall(root, stands)
-	for e: Array in shut:
-		_close(root, e[0], e[1], e[2], e[3])
-	_country(root, nd)
+			var way := (b - a).normalized()
+			if o.y < -4000.0:
+				var at := o - way * 0.5
+				gates["mountain"] = Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), Vector3(at.x, hy(at.x, at.y), at.y))
+	# the test ground has a lot of its own by a street near the town
+	var l := Quarters.lot()
+	if l.size() == 4:
+		gates["crash"] = Transform3D(Basis(Vector3.UP, atan2(-float(l[2]), -float(l[3]))), Vector3(l[0], hy(l[0], l[1]), l[1]))
+	_country(root)
 
 
-## v156: how a street ends at the edge of the city. A lane between yards at somebody's iron gate in the wall, as lanes in a
-## mahalla do; a wide street at the blue fence of a building site, its concrete blocks before it
-func _close(root: Node3D, o: Vector2, out: Vector2, half: float, wide: bool) -> void:
-	var way := Vector2.ZERO
-	var best := 1e9
-	var lines: Array = [PackedVector2Array([Vector2(X0, Z0), Vector2(X1, Z0), Vector2(X1, Z1), Vector2(X0, Z1)]), ring]
-	lines.append_array(pockets)
-	for l: PackedVector2Array in lines:
-		for k in l.size():
-			var a := l[k]
-			var b := l[(k + 1) % l.size()]
-			var d := o.distance_to(Geometry2D.get_closest_point_to_segment(o, a, b))
-			if d < best and a.distance_to(b) > 0.05:
-				best = d
-				way = (b - a).normalized()
-	var into := way.orthogonal()
-	if into.dot(out) > 0.0:
-		into = -into
-	way = into.orthogonal()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var me := fposmod(o.x * 0.0371 + o.y * 0.0713, 1.0)
-	var face := Vector3(into.x, 0, into.y)
-	var n := ceili(half / 1.0) if wide else 1
-	for k in n:
-		var a := o + into * 0.4 + way * lerpf(-half, half, float(k) / n)
-		var b := o + into * 0.4 + way * lerpf(-half, half, float(k + 1) / n)
-		var p := Vector3(a.x, hy(a.x, a.y), a.y)
-		var q := Vector3(b.x, hy(b.x, b.y), b.y)
-		var xf := Transform3D(Basis((q - p).normalized(), Vector3.UP, face), (p + q) * 0.5)
-		var l := p.distance_to(q)
-		if wide:
-			_bit(st, xf, Vector3(0, 1.05, 0), Vector3(l, 2.7, 0.03), 8.0, me)
-			_bit(st, xf, Vector3(0, 2.42, 0.02), Vector3(l, 0.07, 0.08), 6.0, me)
-			_bit(st, xf, Vector3(-l * 0.5, 1.1, 0.03), Vector3(0.07, 2.8, 0.07), 6.0, me)
-		else:
-			_gate(st, xf, l * 0.5 - 0.27, me)
-	var mi := _mesh(root, st.commit(), Vector3.ZERO, mats.wall)
-	mi.visibility_range_end = 420.0
-	if not wide:
-		return
-	var at := o + into * 0.46
-	var xf := Transform3D(Basis(Vector3(way.x, 0, way.y), Vector3.UP, face), Vector3(at.x, hy(at.x, at.y) + 1.62, at.y))
-	st = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_bit(st, xf, Vector3.ZERO, Vector3(2.5, 0.78, 0.03), 10.0, me)
-	_bit(st, xf, Vector3(0, 0, 0.012), Vector3(2.38, 0.66, 0.03), 9.0, me)
-	_mesh(root, st.commit(), Vector3.ZERO, mats.wall).visibility_range_end = 420.0
-	var l := Label3D.new()
-	l.text = "YO‘L TA’MIRDA"
-	l.font_size = 64
-	l.pixel_size = 0.0046
-	l.modulate = Color(0.55, 0.04, 0.03)
-	l.outline_size = 0
-	l.shaded = false
-	l.double_sided = false
-	l.visibility_range_end = 120.0
-	l.transform = xf * Transform3D(Basis(), Vector3(0, 0, 0.036))
-	root.add_child(l)
-
-
-## a yard's gate between its two piers: two leaves of sheet iron with a raised pattern, a small door in one of them, spears on top
-func _gate(st: SurfaceTool, xf: Transform3D, half: float, me: float) -> void:
-	_bit(st, xf, Vector3(0, -0.14, 0), Vector3(half * 2.0, 0.40, 0.30), 4.0, me)
-	_bit(st, xf, Vector3(0, 2.33, 0), Vector3(half * 2.0, 0.08, 0.08), 6.0, me)
-	var turned := Basis(Vector3.BACK, PI * 0.25)
-	for s: float in [-1.0, 1.0]:
-		var w := half - 0.06
-		var c := s * (half * 0.5 + 0.005)
-		_bit(st, xf, Vector3(s * (half - 0.03), 1.18, 0), Vector3(0.06, 2.3, 0.09), 6.0, me)
-		_bit(st, xf, Vector3(c, 1.20, 0), Vector3(w, 2.16, 0.03), 5.0, me)
-		for e: float in [-1.0, 1.0]:
-			_bit(st, xf, Vector3(c + e * (w * 0.5 - 0.03), 1.20, 0), Vector3(0.06, 2.16, 0.075), 6.0, me)
-		for y: float in [0.15, 0.86, 2.25]:
-			_bit(st, xf, Vector3(c, y, 0), Vector3(w - 0.12, 0.06, 0.07), 6.0, me)
-		for k in 7:
-			_bit(st, xf, Vector3(c + (k - 3) * (w - 0.16) / 7.0, 0.505, 0), Vector3(0.05, 0.62, 0.055), 5.0, me)
-		var d := minf(w * 0.5 - 0.1, 0.56)
-		_bit(st, xf * Transform3D(turned, Vector3(c, 1.555, 0)), Vector3.ZERO, Vector3(d * 1.30, d * 1.30, 0.05), 5.0, me)
-		_bit(st, xf * Transform3D(turned, Vector3(c, 1.555, 0)), Vector3.ZERO, Vector3(d * 1.02, d * 1.02, 0.068), 6.0, me)
-		_bit(st, xf * Transform3D(turned, Vector3(c, 1.555, 0)), Vector3.ZERO, Vector3(d * 0.92, d * 0.92, 0.078), 5.0, me)
-		_bit(st, xf * Transform3D(turned, Vector3(c, 1.555, 0)), Vector3.ZERO, Vector3(d * 0.34, d * 0.34, 0.095), 7.0, me)
-		for e: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-			_bit(st, xf, Vector3(c + e.x * (w * 0.5 - 0.14), 1.555 + e.y * 0.54, 0), Vector3(0.11, 0.11, 0.06), 7.0, me)
-		for k in 8:
-			var x := s * (k + 0.5) * half / 8.5
-			var tall := 0.10 + 0.20 * (1.0 - absf(x) / half)
-			_bit(st, xf, Vector3(x, 2.37 + tall * 0.5, 0), Vector3(0.022, tall, 0.022), 6.0, me)
-			_bit(st, xf * Transform3D(turned, Vector3(x, 2.38 + tall, 0)), Vector3.ZERO, Vector3(0.045, 0.045, 0.02), 7.0, me)
-	_bit(st, xf, Vector3(0.10, 1.10, 0.05), Vector3(0.03, 0.26, 0.05), 7.0, me)
-	_bit(st, xf, Vector3(-0.10, 1.10, 0.05), Vector3(0.03, 0.26, 0.05), 7.0, me)
-
-
-## a straight piece for the border's material: UV in metres across and up, UV2.x what it is, UV2.y the gate's own number
-static func _bit(st: SurfaceTool, xf: Transform3D, c: Vector3, s: Vector3, kind: float, me: float) -> void:
-	var h := s * 0.5
-	st.set_uv2(Vector2(kind, me))
-	for f: Array in [[Vector3.BACK, Vector3.RIGHT, Vector3.DOWN], [Vector3.FORWARD, Vector3.LEFT, Vector3.DOWN], [Vector3.UP, Vector3.RIGHT, Vector3.BACK],
-			[Vector3.RIGHT, Vector3.FORWARD, Vector3.DOWN], [Vector3.LEFT, Vector3.BACK, Vector3.DOWN]]:
-		var o: Vector3 = c + f[0] * h
-		var u: Vector3 = f[1] * h
-		var v: Vector3 = f[2] * h
-		for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-			var p := o + u * q.x + v * q.y
-			st.set_normal((xf.basis * f[0]).normalized())
-			st.set_uv(Vector2(p.x + p.z, p.y))
-			st.add_vertex(xf * p)
-
-
-## the land north of the border (tools/shirin/gen_north.py), and the line of the road through it
-var _hill_line := PackedVector2Array()
+var _hill_line := PackedVector2Array()       ## the road to Shirin
 var _rails := PackedVector2Array()           ## the middle of the railway below the bridge on Motrid street
+
+
 func _load_north() -> void:
 	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MountainRoad.DIR + "road.json"))
 	_nx = j.north.x
@@ -1582,40 +1436,6 @@ func _by_hill_road(x: float, z: float) -> float:
 	return sqrt(d)
 
 
-## the piece of road that leads from the last of the street to the test ground's gate, level where it meets it
-func _way_out(root: Node3D, from: Vector2, way: Vector2, width: float, gate: Transform3D) -> void:
-	var side := Vector2(-way.y, way.x)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var faces := PackedVector3Array()
-	var n := 18
-	var m := 8
-	var half := width * 0.5 + 1.2
-	# (it begins well inside the border: the street's end is cut along the border, not across the street)
-	var a := -9.0
-	var b := CRASH_OUT + 0.5
-	var p: Array = []
-	for i in n + 1:
-		var s := lerpf(a, b, float(i) / n)
-		var row: Array = []
-		for j in m + 1:
-			var q := from + way * s + side * lerpf(-half, half, float(j) / m)
-			var k := smoothstep(0.0, CRASH_OUT - 10.0, s)
-			row.append(Vector3(q.x, lerpf(hy(q.x, q.y), gate.origin.y, k) + (0.004 if s > 1.0 else -0.03), q.y))
-		p.append(row)
-	st.set_color(Color(0.17, 0.17, 0.17, 1.0))
-	for i in n:
-		for j in m:
-			for v: Vector3 in [p[i][j], p[i + 1][j], p[i + 1][j + 1], p[i][j], p[i + 1][j + 1], p[i][j + 1]]:
-				st.set_normal(Vector3.UP)
-				st.set_uv(Vector2(v.x, v.z) / 5.0)
-				st.add_vertex(v)
-				faces.append(v)
-	var m2 := _mat("rim", {"noise": _tex("noise"), "skin": load("res://assets/tex/ph_asphalt_c.jpg"), "skinned": true})
-	_mesh(root, st.commit(), Vector3.ZERO, m2)
-	_still(root, faces)
-
-
 func _still(root: Node3D, faces: PackedVector3Array) -> void:
 	var b := StaticBody3D.new()
 	var sh := ConcavePolygonShape3D.new()
@@ -1627,236 +1447,7 @@ func _still(root: Node3D, faces: PackedVector3Array) -> void:
 	root.add_child(b)
 
 
-## concrete blocks across a street that is closed, red and white boards above them
-func _barrier(root: Node3D, xf: Transform3D, width: float) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := maxi(2, ceili((width + 2.0) / 2.1))
-	var body := StaticBody3D.new()
-	body.transform = xf
-	root.add_child(body)
-	for i in n:
-		var x := (i - (n - 1) * 0.5) * 2.1
-		var g := xf * Vector3(x, 0, 0)
-		var y := hy(g.x, g.z) - xf.origin.y
-		_block(st, Vector3(x, y + 0.14, 0), Vector3(2.0, 0.28, 0.62), Color(0.42, 0.41, 0.39))
-		_block(st, Vector3(x, y + 0.52, 0), Vector3(2.0, 0.50, 0.30), Color(0.46, 0.45, 0.43))
-		if i % 2 == 0:
-			for s in [-0.8, 0.8]:
-				_block(st, Vector3(x + s, y + 1.05, 0), Vector3(0.06, 0.6, 0.06), Color(0.10, 0.10, 0.10))
-			for k in 6:
-				_block(st, Vector3(x - 0.85 + k * 0.34, y + 1.22, 0.05), Vector3(0.34, 0.24, 0.04), Color(0.62, 0.04, 0.03) if k % 2 == 0 else Color(0.80, 0.80, 0.78))
-	var sh := BoxShape3D.new()
-	sh.size = Vector3(n * 2.1, 5.0, 0.6)
-	var cs := CollisionShape3D.new()
-	cs.shape = sh
-	cs.position.y = 1.6
-	body.add_child(cs)
-	var mi := _mesh(root, st.commit(), Vector3.ZERO, mats.rim)
-	mi.transform = xf
-	mi.visibility_range_end = 320.0
-
-
-static func _block(st: SurfaceTool, c: Vector3, s: Vector3, col: Color) -> void:
-	var h := s * 0.5
-	st.set_color(col)
-	for f: Array in [[Vector3.UP, Vector3.RIGHT, Vector3.BACK], [Vector3.BACK, Vector3.RIGHT, Vector3.DOWN], [Vector3.FORWARD, Vector3.LEFT, Vector3.DOWN],
-			[Vector3.RIGHT, Vector3.FORWARD, Vector3.DOWN], [Vector3.LEFT, Vector3.BACK, Vector3.DOWN]]:
-		var o: Vector3 = c + f[0] * h
-		var u: Vector3 = f[1] * h
-		var v: Vector3 = f[2] * h
-		for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-			st.set_normal(f[0])
-			st.set_uv(Vector2(0, 0))
-			st.add_vertex(o + u * q.x + v * q.y)
-
-
-## a plastered wall along the rest of the border, as round the yards of the town; solid far above the eye
-func _wall(root: Node3D, stands: Array) -> void:
-	var body := StaticBody3D.new()
-	root.add_child(body)
-	var sides := [[Vector2(X0, Z0), Vector2(X1, Z0)], [Vector2(X1, Z0), Vector2(X1, Z1)], [Vector2(X1, Z1), Vector2(X0, Z1)], [Vector2(X0, Z1), Vector2(X0, Z0)]]
-	for sd: Array in sides:
-		var a: Vector2 = sd[0]
-		var b: Vector2 = sd[1]
-		var way := (b - a).normalized()
-		var long := a.distance_to(b)
-		var into := Vector2(-way.y, way.x)
-		var cuts: Array = []
-		for s: Array in stands:
-			var t: float = (s[0] - a).dot(way)
-			if absf((s[0] - a).dot(into)) < 6.0 and t > 0.0 and t < long:
-				cuts.append([t - s[1], t + s[1], s[2]])
-		cuts.sort_custom(func(p, q): return p[0] < q[0])
-		var at := 0.0
-		cuts.append([long, long, ""])
-		for c: Array in cuts:
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			var len_: float = c[0] - at
-			if len_ > 0.5:
-				var n := ceili(len_ / 3.2)
-				for i in n:
-					var p0 := a + way * (at + len_ * i / n) + into * 0.4
-					var p1 := a + way * (at + len_ * (i + 1) / n) + into * 0.4
-					_border(st, p0, p1, Vector3(into.x, 0, into.y), at + len_ * i / n, i == n - 1)
-				_mesh(root, st.commit(), Vector3.ZERO, mats.wall).visibility_range_end = 900.0
-			if c[2] == "" or len_ > 0.5:
-				var to: float = c[1] if c[2] == "" else c[0]       # (closed streets keep the unseen wall, gates do not)
-				if to - at > 0.2:
-					var sh := BoxShape3D.new()
-					sh.size = Vector3(to - at, 80.0, 1.0)
-					var cs := CollisionShape3D.new()
-					cs.shape = sh
-					var mid := a + way * (at + to) * 0.5 - into * 0.1
-					cs.transform = Transform3D(Basis(Vector3.UP, -atan2(way.y, way.x)), Vector3(mid.x, hy(mid.x, mid.y) + 30.0, mid.y))
-					body.add_child(cs)
-			at = c[1]
-
-
-## the same wall along both sides of the station road
-func _fence(root: Node3D, stands: Array) -> void:
-	var body := StaticBody3D.new()
-	root.add_child(body)
-	_fence_round(root, body, ring, 1.0, stands)
-	for h: PackedVector2Array in pockets:
-		_fence_round(root, body, h, -1.0, stands)
-
-
-## side: 1 where the streets lie within, -1 where they lie round it
-func _fence_round(root: Node3D, body: StaticBody3D, ring: PackedVector2Array, side: float, stands: Array) -> void:
-	var turn := 0.0
-	for i in ring.size():
-		turn += ring[i].cross(ring[(i + 1) % ring.size()])
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var mid := Vector2.ZERO
-	var run := 0.0
-	var along := 0.0
-	for i in ring.size():
-		var a := ring[i]
-		var b := ring[(i + 1) % ring.size()]
-		var long := a.distance_to(b)
-		if long < 0.05 or a.y > Z0 - 1.5 and b.y > Z0 - 1.5:
-			continue
-		var way := (b - a) / long
-		var into := Vector2(-way.y, way.x) * signf(turn) * side
-		# (nothing to be seen where a street is closed by its own barrier)
-		var free: Array = [[-0.2, long + 0.2]]
-		var solid: Array = [[-0.3, long + 0.3]]      # (what holds people back also where a closed street has no wall)
-		for s: Array in stands:
-			var t: float = (s[0] - a).dot(way)
-			if absf((s[0] - a).dot(into)) > 6.0 or t < -s[1] or t > long + s[1]:
-				continue
-			var left: Array = []
-			for f: Array in free:
-				if t - s[1] > f[0]:
-					left.append([f[0], minf(f[1], t - s[1])])
-				if t + s[1] < f[1]:
-					left.append([maxf(f[0], t + s[1]), f[1]])
-			free = left
-			if s[2] == "mountain" or s[2] == "rail":
-				var rest: Array = []
-				for f: Array in solid:
-					if t - s[1] > f[0]:
-						rest.append([f[0], minf(f[1], t - s[1])])
-					if t + s[1] < f[1]:
-						rest.append([maxf(f[0], t + s[1]), f[1]])
-				solid = rest
-		for f: Array in solid:
-			var sh := BoxShape3D.new()
-			sh.size = Vector3(f[1] - f[0], 80.0, 1.0)
-			var cs := CollisionShape3D.new()
-			cs.shape = sh
-			var m: Vector2 = a + way * (f[0] + f[1]) * 0.5 - into * 0.1
-			cs.transform = Transform3D(Basis(Vector3.UP, -atan2(way.y, way.x)), Vector3(m.x, hy(m.x + into.x, m.y + into.y) + 30.0, m.y))
-			body.add_child(cs)
-		for f: Array in free:
-			var n := ceili((f[1] - f[0]) / 3.2)
-			for k in n:
-				var w0 := lerpf(f[0], f[1], float(k) / n)
-				_border(st, a + way * w0 + into * 0.4, a + way * lerpf(f[0], f[1], float(k + 1) / n) + into * 0.4, Vector3(into.x, 0, into.y), along + w0, k == n - 1)
-		if run == 0.0:
-			mid = a
-		run += long
-		along += long
-		if run > 220.0 or i == ring.size() - 1:
-			_mesh(root, st.commit(), Vector3.ZERO, mats.wall).visibility_range_end = 700.0
-			st = SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			run = 0.0
-	if run > 0.0:
-		_mesh(root, st.commit(), Vector3.ZERO, mats.wall).visibility_range_end = 700.0
-
-
-## one length of the border wall, a..b on the ground (o: its side towards the city): brick piers, plastered panels
-## between them on a concrete footing, a coping on top. UV: metres along the wall and above the ground; UV2.x what it is
-## (0 panel, 1 coping, 2 pier, 3 the coping's edge, 4 the pier's cap), UV2.y the length's own number
-func _border(st: SurfaceTool, a: Vector2, b: Vector2, o: Vector3, along: float, last: bool) -> void:
-	var ya := hy(a.x, a.y)
-	var yb := hy(b.x, b.y)
-	var q0 := Vector3(a.x, ya, a.y)
-	var q1 := Vector3(b.x, yb, b.y)
-	var l := a.distance_to(b)
-	var r := 0.27
-	var way := (q1 - q0) * Vector3(1, 0, 1)
-	way = way.normalized() if way.length() > 0.01 else Vector3.RIGHT
-	var me := fposmod(floorf(along / 3.0) * 0.618, 1.0)
-	var h := 2.3
-	var quad := func(p: Array, n: Vector3, uv: Array, kind: float) -> void:
-		for k: int in [0, 1, 2, 0, 2, 3]:
-			st.set_normal(n)
-			st.set_uv(uv[k])
-			st.set_uv2(Vector2(kind, me))
-			st.add_vertex(p[k])
-	for z: float in [1.0, -1.0]:
-		var d: Vector3 = o * 0.12 * z
-		quad.call([q0 + d - Vector3(0, 0.5, 0), q1 + d - Vector3(0, 0.5, 0), q1 + d + Vector3(0, h, 0), q0 + d + Vector3(0, h, 0)], o * z,
-			[Vector2(along, -0.5), Vector2(along + l, -0.5), Vector2(along + l, h), Vector2(along, h)], 0.0)
-		# the coping's edge
-		var e: Vector3 = o * 0.21 * z
-		quad.call([q0 + e + Vector3(0, h - 0.07, 0), q1 + e + Vector3(0, h - 0.07, 0), q1 + e + Vector3(0, h + 0.06, 0), q0 + e + Vector3(0, h + 0.06, 0)], o * z,
-			[Vector2(along, h - 0.07), Vector2(along + l, h - 0.07), Vector2(along + l, h + 0.06), Vector2(along, h + 0.06)], 3.0)
-		# its underside, where it stands out over the panel
-		quad.call([q0 + d + Vector3(0, h - 0.07, 0), q1 + d + Vector3(0, h - 0.07, 0), q1 + e + Vector3(0, h - 0.07, 0), q0 + e + Vector3(0, h - 0.07, 0)], Vector3.DOWN,
-			[Vector2(along, 0.0), Vector2(along + l, 0.0), Vector2(along + l, 0.09), Vector2(along, 0.09)], 3.0)
-	var top := Vector3(0, h + 0.06, 0)
-	quad.call([q0 + o * 0.21 + top, q1 + o * 0.21 + top, q1 - o * 0.21 + top, q0 - o * 0.21 + top], Vector3.UP,
-		[Vector2(along, 0.0), Vector2(along + l, 0.0), Vector2(along + l, 0.42), Vector2(along, 0.42)], 1.0)
-	# a brick pier where the length begins (and where the last one ends)
-	for f: Vector3 in ([q0, q1] if last else [q0]):
-		var c := [f + (-way + o) * r, f + (way + o) * r, f + (way - o) * r, f + (-way - o) * r]
-		var tall := h + 0.22
-		for t in 4:
-			var p: Vector3 = c[t]
-			var q: Vector3 = c[(t + 1) % 4]
-			var n := ((p + q) * 0.5 - f).normalized()
-			quad.call([p - Vector3(0, 0.5, 0), q - Vector3(0, 0.5, 0), q + Vector3(0, tall, 0), p + Vector3(0, tall, 0)], n,
-				[Vector2(along + t * 0.54, -0.5), Vector2(along + t * 0.54 + 0.54, -0.5), Vector2(along + t * 0.54 + 0.54, tall), Vector2(along + t * 0.54, tall)], 2.0)
-		var cap := [f + (-way + o) * (r + 0.05), f + (way + o) * (r + 0.05), f + (way - o) * (r + 0.05), f + (-way - o) * (r + 0.05)]
-		for t in 4:
-			var p: Vector3 = cap[t]
-			var q: Vector3 = cap[(t + 1) % 4]
-			var n := ((p + q) * 0.5 - f).normalized()
-			quad.call([p + Vector3(0, tall, 0), q + Vector3(0, tall, 0), q + Vector3(0, tall + 0.1, 0), p + Vector3(0, tall + 0.1, 0)], n,
-				[Vector2(0, tall), Vector2(0.64, tall), Vector2(0.64, tall + 0.1), Vector2(0, tall + 0.1)], 4.0)
-		var peak := f + Vector3(0, tall + 0.24, 0)
-		for t in 4:
-			var p: Vector3 = cap[t] + Vector3(0, tall + 0.1, 0)
-			var q: Vector3 = cap[(t + 1) % 4] + Vector3(0, tall + 0.1, 0)
-			var n := (((p + q) * 0.5 - f) * Vector3(1, 0, 1)).normalized() * 0.5 + Vector3.UP * 0.86
-			for k in 3:
-				st.set_normal(n)
-				st.set_uv([Vector2(0, 0), Vector2(0.64, 0), Vector2(0.32, 0.3)][k])
-				st.set_uv2(Vector2(4.0, me))
-				st.add_vertex([p, q, peak][k])
-
-
-## land, houses and trees outside, out to where the air hides them
-func _country(root: Node3D, nd: Dictionary) -> void:
-	var flat: Array = []
-	if gates.has("crash"):
-		flat.append([gates.crash as Transform3D, Rect2(-46.0, -72.0, 92.0, 72.5), -0.35])
+func _country(root: Node3D) -> void:
 	var out := func(x: float, z: float) -> bool: return x < X0 or x > X1 or z < Z0 or z > Z1
 	var step := 38.0
 	var nx := roundi((X1 - X0 + 2.0 * RIM) / step)
@@ -1888,17 +1479,37 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 			var x := xs[i]
 			var z := zs[j]
 			var y := hy(x, z) - 0.06
-			for f: Array in flat:
-				var l: Vector3 = (f[0] as Transform3D).affine_inverse() * Vector3(x, 0, z)
-				var r: Rect2 = (f[1] as Rect2).grow(step)
-				if r.has_point(Vector2(l.x, l.z)):
-					y = minf(y, f[0].origin.y + f[2])
+			if Quarters.here(x, z):
+				y -= 0.6                                # (the quarters' own ground lies over it)
 			verts.append(Vector3(x, y, z))
 			var s := slope_at(x, z)
 			norms.append(Vector3(-s.x, 1.0, -s.y).normalized())
 			var c: Color = tints[int(absf(sin(floorf(i / 3.0) * 12.9 + floorf(j / 2.0) * 78.2)) * 43758.5) % tints.size()]
 			c.a = 0.0
 			cols.append(c)
+	# (and never above it: between two corners the streets may fall away)
+	var sink := PackedFloat32Array()
+	sink.resize(nx * nz)
+	for j in nz - 1:
+		for i in nx - 1:
+			var k := j * nx + i
+			if zs[j + 1] <= Z0 or xs[i] >= X0 and xs[i + 1] <= X1 and zs[j + 1] <= Z1:
+				continue
+			var most := 0.0
+			for b in 5:
+				for a in 5:
+					var u := a * 0.25
+					var v := b * 0.25
+					var x := lerpf(xs[i], xs[i + 1], u)
+					var z := lerpf(zs[j], zs[j + 1], v)
+					if Quarters.here(x, z):
+						var y := verts[k].y + (verts[k + 1].y - verts[k].y) * u + (verts[k + nx + 1].y - verts[k + 1].y) * v if u > v else verts[k].y + (verts[k + nx + 1].y - verts[k + nx].y) * u + (verts[k + nx].y - verts[k].y) * v
+						most = maxf(most, y - Quarters.height(x, z) + 0.15)
+			if most > 0.0:
+				for q: int in [k, k + 1, k + nx, k + nx + 1]:
+					sink[q] = maxf(sink[q], most)
+	for k in verts.size():
+		verts[k].y -= sink[k]
 	for j in nz - 1:
 		for i in nx - 1:
 			var mx := (xs[i] + xs[i + 1]) * 0.5
@@ -1916,29 +1527,7 @@ func _country(root: Node3D, nd: Dictionary) -> void:
 	var land := ArrayMesh.new()
 	land.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	_mesh(root, land, Vector3.ZERO, mats.rim)
-	# the quarters outside, with their yards, streets and trees (Outskirts)
-	if not ResourceLoader.exists(Outskirts.FILE):
-		return
-	var r := load(Outskirts.FILE) as SamData
-	var house := _mat("out", {"noise": _tex("noise"), "front": _tex("front")})
-	var shadow := _mat("outshade")
-	for i in r.meshes.size():
-		# (a square of 400 m measured from its middle; past this the air has all but hidden it)
-		_mesh(root, r.meshes[i], r.origins[i], house if r.kinds[i] == "house" else shadow).visibility_range_end = 1700.0 if r.kinds[i] == "house" else 800.0
-	# (fruit trees, elms and poplars: what grows in a yard)
-	var rows := [9, 10, 11, 12, 11, 12, 9, 13]
-	var all: Dictionary = r.more.trees
-	for key: Vector2i in all:
-		var t: PackedFloat32Array = all[key]
-		var buf := PackedFloat32Array()
-		for i in range(0, t.size(), 5):
-			var row: int = rows[int(t[i + 4] * 7.99)]
-			var tall := t[i + 3]
-			var hue := Color(0.095, 0.150, 0.028) * lerpf(0.7, 1.25, fposmod(t[i + 4] * 77.7, 1.0))
-			buf.append_array([tall, 0.0, 0.0, t[i] - (key.x + 0.5) * 800.0, 0.0, tall, 0.0, t[i + 1], 0.0, 0.0, tall, t[i + 2] - (key.y + 0.5) * 800.0,
-				hue.r, hue.g, hue.b, float(nd.far_size[row]) / 32.0, row + 0.8, fposmod(t[i + 4] * 313.0, 1.0) * TAU, 0.8, 0.0])
-		var mi := _many(root, _card, buf, buf.size() / 20, Vector3((key.x + 0.5) * 800.0, 0, (key.y + 0.5) * 800.0), mats.far)
-		mi.custom_aabb = AABB(Vector3(-412, -80, -412), Vector3(824, 160, 824))
+	_still(root, land.get_faces())
 
 
 # ---------------------------------------------------------------- while playing

@@ -10,5 +10,5 @@ tp(){ for w in $*; do (cd $S/$w; SAMW=$S/$w $P $S/sun/tops.py -- $S/$w $S/$w/out
 tp sam2 sam sam4   # one after another: each needs the whole machine
 grep -qE 'tops .* [1-9][0-9]*$' $L && { say 'FAILED tops'; exit 1; }
 $G --headless --path $R -s $R/tools/samarkand/ground.gd -- $S/sun > $S/sun/ground.log 2>&1; say ground $?
-cd $S/sun; $P heights.py $S/sun $S/shr $S/sun/heights.dat >> $L 2>&1 && cp $S/sun/heights.dat $R/models/samarkand/heights.dat; say heights
+cd $S/sun; $P heights.py $S/sun $S/shr $S/sun/heights.dat $S/outer >> $L 2>&1 && cp $S/sun/heights.dat $R/models/samarkand/heights.dat; say heights
 $G --headless --path $R --import 2>&1 | grep -iE "script error|parse error" | head -5 >> $L; bash $S/chk.sh >> $L 2>&1; say GROUNDIN

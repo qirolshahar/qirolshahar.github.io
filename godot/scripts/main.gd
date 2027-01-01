@@ -1340,7 +1340,11 @@ func _toggle_car() -> void:
 			if t == null:
 				return
 			c = _to_physical(t)
+			if c == null:
+				return
 			c.linear_velocity = Vector3.ZERO
+			_spawn_driver(c)
+		elif Sitter.of(c):
 			_spawn_driver(c)
 		elif c.driver is JackedDriver:
 			# the owner is driving it away: out they go again
@@ -1421,6 +1425,8 @@ func _begin_entry() -> void:
 			return
 		c.linear_velocity = Vector3.ZERO
 		jack = true
+	elif Sitter.of(c) and not c.driver:
+		jack = true                   # (one the player ran into: its driver still sits in it)
 	var keys := Input.get_vector("move_left", "move_right", "move_fwd", "move_back").length() > 0.5
 	_entry = {"car": c, "phase": "walk", "t": 0.0, "jack": jack, "from": Vector3.ZERO, "free": not keys, "room": _end_room(c)}
 	_entry.end = _door_end(c, hero.global_position, _entry.room)
@@ -1528,8 +1534,10 @@ func _tick_entry(dt: float) -> void:
 	var cxf := c.global_transform
 	if _entry.phase in ["walk", "reach", "open"]:
 		hero.auto_to = cxf * _stand_local(c, 0.0) if _entry.phase != "walk" else _door_path(c, hero.global_position, _entry.room, _entry.end)
+		hero.auto_haste = false
 		if _entry.phase == "walk":
-			hero.auto_to = door if hero.global_position.distance_to(door) < 2.0 else hero.auto_to
+			hero.auto_to = door if hero.global_position.distance_to(door) < 2.0 and (cxf.affine_inverse() * hero.global_position).x * c.side > 0.0 else hero.auto_to
+			hero.auto_haste = hero.auto_to != door or hero.global_position.distance_to(door) > 1.15
 		hero.auto_face = atan2(inward.x, inward.z)
 		if _entry.phase!="walk":
 			var to_handle:=Seat.handle_world(c)-hero.global_position
@@ -1560,13 +1568,15 @@ func _tick_entry(dt: float) -> void:
 				elif d < 7.0:
 					if c.driver is JackedDriver:
 						(c.driver as JackedDriver).eject()
+					elif Sitter.of(c):
+						_spawn_driver(c)
 					_cancel_entry()
 					_seat_in(c)
 					_play("door_shut", c.global_position)
 					return
 			if (keys and _entry.free and _entry.t > 0.35) or d > 12.0 or _entry.t > 8.0 or c.linear_velocity.length() > 4.0:
 				_cancel_entry()
-			elif (d < 0.3 or (_entry.t > 3.0 and d < 1.0) or (_entry.t > 6.0 and d < 1.8)) and \
+			elif (d < 0.3 or (_entry.still > 0.2 and d < 0.75) or (_entry.t > 3.0 and d < 1.0) or (_entry.t > 6.0 and d < 1.8)) and \
 					(absf(wrapf(hero.yaw - hero.auto_face, -PI, PI)) < 0.35 or _entry.t > 6.5):
 				_entry.phase = "reach"
 				_entry.t = 0.0
@@ -1770,7 +1780,7 @@ func _leave_car(pushed: float) -> void:
 	var p := car.door_point() + (car.door_point() - car.global_position).normalized() * pushed
 	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hero.visible = true
-	hero.global_position = p + Vector3(0, 0.3, 0)
+	hero.global_position = _door_ground(car, p)          # (feet on the ground: no little drop beside the car)
 	hero.reset_physics_interpolation()
 	hero.velocity = Vector3.ZERO
 	hero.yaw = car.rotation.y + PI / 2.0
@@ -1795,11 +1805,23 @@ func _play_later(n: String, c: Node3D, after: float) -> void:
 func _spawn_driver(c: Car, drag := false) -> void:
 	if traffic._people.is_empty():
 		return
+	# whoever sat at the wheel, and nobody else
+	var sat := Sitter.of(c)
+	var who: PackedScene = sat.person if sat else traffic._people[randi() % traffic._people.size()]
 	var d := JackedDriver.new()
 	d.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(d)
-	d.start(self, c, traffic._people[randi() % traffic._people.size()], drag)
+	d.start(self, c, who, drag)
 	drivers.append(d)
+	# those who rode along get out on their own side and run
+	for s in Sitter.all(c):
+		if s.at != "drive":
+			var q := JackedDriver.new()
+			q.process_mode = Node.PROCESS_MODE_PAUSABLE
+			add_child(q)
+			q.run_from(self, c, s.person, s.at == "back")
+			drivers.append(q)
+		s.leave()
 
 
 ## the owner reached the door while the car stood still: the player is pulled out, the owner drives off
@@ -1809,6 +1831,7 @@ func driver_took_back(d: JackedDriver) -> void:
 		show_msg("Egasi mashinasini qaytarib oldi!")
 	d.car.freeze = false
 	d.car.sleeping = false
+	Sitter.put(d.car, d.car.model_id, d.car.floor_y, d.who)
 	_play("door_shut", d.car.global_position)
 
 
@@ -2149,7 +2172,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _out_of_the_ground() -> void:
 	var b: PhysicsBody3D = car if is_instance_valid(car) else hero
 	var p := b.global_position
-	if not City.inside(p.x, p.z) or p.y > City.hy(p.x, p.z, p.y) - 8.0:
+	if not City.streets(p.x, p.z) or p.y > City.hy(p.x, p.z, p.y) - 8.0:
 		return
 	b.global_position.y = City.walk_y(p.x, p.z, p.y) + (0.8 if b == car else 0.2)
 	if b == car:
@@ -2175,6 +2198,8 @@ func _physics_process(dt: float) -> void:
 			return
 	if mountain == null and _beat % 30 == 0:
 		_out_of_the_ground()
+		if city.quarters:
+			city.quarters.bounds(0.5, self)
 	Ped.player_pos = hero.global_position if car == null else Vector3(1e9, 0, 0)
 	if car:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
@@ -2507,7 +2532,8 @@ func _process(dt: float) -> void:
 	if hud_hint.text.begins_with("F — mashinaga"):
 		_hint_t = maxf(_hint_t, 1.0)
 	_p_hint.modulate.a = clampf(_hint_t, 0.0, 1.0)
-	_p_hint.visible = _hint_t > 0.0 and hud_hint.text != ""
+	# (a list of keys says nothing to somebody without a keyboard; on a phone the buttons themselves are on the screen)
+	_p_hint.visible = _hint_t > 0.0 and hud_hint.text != "" and (touch == null or hud_hint.text.count(" — ") == 1)
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
 	if _contact:
@@ -3048,7 +3074,7 @@ func _hud() -> void:
 	var cr := Label.new()   # CC-BY 4.0 asks for this credit
 	cr.text = "Motor ovozlari: CryHam, Stunt Rally 3 (engine-sim), CC-BY 4.0\n" \
 		+ "Xarita: © OpenStreetMap mualliflari, ODbL\n" \
-		+ "Relyef: OpenGeoHub GEDTM30, CC-BY 4.0; Copernicus DEM. Binolar: Overture Maps, ODbL\n" \
+		+ "Relyef: OpenGeoHub GEDTM30, CC-BY 4.0; Copernicus DEM. Binolar: Overture Maps, Microsoft, ODbL\n" \
 		+ "Amir Temur haykali: Global Digital Heritage va GDH-Afrika, CC-BY-NC 4.0"
 	cr.add_theme_font_size_override("font_size", 12)
 	cr.modulate = Color(1, 1, 1, 0.6)
@@ -4742,6 +4768,11 @@ func _bus_only(dir: String) -> void:
 			for i in 10:
 				await tree.process_frame
 			get_viewport().get_texture().get_image().save_jpg(dir + "/avtobus_odamlar.jpg", 0.85)
+			cam.global_position = b.where + b.forward() * 6.0 + b.forward().cross(Vector3.UP) * -1.6 + Vector3(0, 1.9, 0)      # (its face: route board and driver)
+			cam.look_at(b.where + b.forward() * 2.0 + Vector3(0, 1.6, 0), Vector3.UP)
+			for i in 10:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/avtobus_old.jpg", 0.9)
 			test_cam = false
 		if dwell_seen and b.dwell <= 0.0 and b.side < 0.05 and left_lane < 0.0:
 			left_lane = t
@@ -5162,6 +5193,9 @@ func _car_shots(arg: String) -> void:
 			print("CARSHOTS missing ", id)
 			continue
 		add_child(t)
+		if OS.get_environment("CREW") == "1":
+			Sitter.put(t, id, 0.0, traffic._people[(n * 3 + 1) % traffic._people.size()])
+			Sitter.put(t, id, 0.0, traffic._people[(n * 2) % traffic._people.size()], "ride")
 		var cp := base + fwd * 9.0
 		t.global_transform = Transform3D(Basis.looking_at(side, Vector3.UP), cp)
 		hero.global_position = cp - fwd * 25.0
@@ -6894,13 +6928,16 @@ func _to_physical(t: TrafficCar) -> Car:
 	var xf := t.global_transform
 	var v := t.forward() * t.speed
 	traffic.take(t)
+	if c:
+		Sitter.move(t, c)
 	t.get_parent().remove_child(t)
 	t.queue_free()
 	if c == null:
 		return null
 	c.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(c)
-	c.global_transform = Transform3D(xf.basis, xf.origin + Vector3(0, 0.3, 0))
+	# the tyres exactly where they were: it stood 30 cm too high here and came down with a hop
+	c.global_transform = Transform3D(xf.basis, xf.origin - xf.basis.y.normalized() * (c.floor_y + 0.01))
 	c.reset_physics_interpolation()
 	c.linear_velocity = v
 	cars.append(c)

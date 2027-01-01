@@ -35,6 +35,18 @@ func setup(city: Node, net: RoadNet, solid: Callable, from := [0, 0], plain: Sha
 		var d := net.way(i, s)
 		var p := net.at(i, s, e.width * 0.5 + 0.55)
 		var wide := e.lanes.size() >= 2 or e.width >= 11.5
+		# (where streets meet at a flat angle the corner lies in another one: it stands a little further back, or out)
+		var free := false
+		for q: Vector2 in [Vector2(0, 0), Vector2(2, 0), Vector2(4, 0), Vector2(0, 1), Vector2(7, 0), Vector2(0, 2), Vector2(10, 0), Vector2(4, 2), Vector2(14, 0), Vector2(0, 4), Vector2(7, 4), Vector2(20, 0), Vector2(0, 7), Vector2(26, 0), Vector2(14, 7)]:
+			if q.x > e.length * 0.5:
+				continue
+			var t := net.at(i, maxf(0.5, s - q.x), e.width * 0.5 + 0.55 + q.y)
+			if not net.in_lane(t, 1.25) and not _in_turn(net, e.b, t):
+				p = t
+				free = true
+				break
+		if not free:
+			continue                             # (no room for a post anywhere beside it)
 		# how far the arm reaches in: over the middle of one's own lanes
 		var reach := 0.0
 		if wide:
@@ -61,7 +73,8 @@ func setup(city: Node, net: RoadNet, solid: Callable, from := [0, 0], plain: Sha
 	for k: Array in put:
 		var kind: String = k[0]
 		var o := Vector3((k[1] + 0.5) * CELL, 0, (k[2] + 0.5) * CELL)
-		var light: ShaderMaterial = plain if plain else city._sheet_at(o.x, o.z).prop
+		var r0: Array = put[k][0]
+		var light: ShaderMaterial = plain if plain else city._sheet_at(o.x, o.z).prop if City.inside(r0[3], r0[11]) else Quarters.plain(city)
 		if not sheets.has(light):
 			var m := ShaderMaterial.new()
 			m.shader = load("res://shaders/sam_signal.gdshader")
@@ -87,12 +100,43 @@ func setup(city: Node, net: RoadNet, solid: Callable, from := [0, 0], plain: Sha
 	return n
 
 
+## whether a car that turns at this crossing comes by within four feet
+var _turns := {}
+
+func _in_turn(net: RoadNet, c: int, p: Vector2) -> bool:
+	if not _turns.has(c):
+		var all: Array = []
+		for i: int in net.into[c]:
+			var e := net.edges[i]
+			if e.dead or e.yard:
+				continue
+			for o: Array in e.next:
+				var q := net.edges[o[0]]
+				var ang: float = o[1]
+				if q.dead or q.yard or absf(ang) < 0.3:
+					continue
+				var l := e.lanes.size() - 1 if ang > 0.0 else 0
+				for nl in q.lanes.size():
+					var s := TrafficCar.cut(e, q, l, nl, ang)
+					var s0 := maxf(e.length - s, 0.5)
+					var s1 := minf(s, q.length * 0.45)
+					all.append(TrafficCar.bow(net.at(i, s0, e.lanes[l]), net.way(i, s0), net.at(o[0], s1, q.lanes[nl]), net.way(o[0], s1), ang))
+		_turns[c] = all
+	for w: PackedVector2Array in _turns[c]:
+		for k in w.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, w[k], w[k + 1]).distance_to(p) < 1.3:
+				return true
+	return false
+
+
 ## a road sign that would stand before a light and hide it: the first hangs on the light's own post, over the head, as it
 ## is done; there is no room for another. a: x, height, z, turn, size of each
-func clear_signs(a: PackedFloat32Array) -> PackedFloat32Array:
+func clear_signs(a: PackedFloat32Array, net: RoadNet) -> PackedFloat32Array:
 	var o := PackedFloat32Array()
 	for i in range(0, a.size(), 5):
 		var p := Vector2(a[i], a[i + 2])
+		if net.in_lane(p, 1.1):                # (at the end of a narrow strip between two streets there is no room for one)
+			continue
 		var row := a.slice(i, i + 5)
 		for q: Array in posts:
 			var r: Vector2 = p - q[0]

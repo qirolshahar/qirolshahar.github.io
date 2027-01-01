@@ -20,5 +20,4 @@ cp C/* $M/samarkand3/; for f in C/own_*.webp; do n=$(basename $f .webp); [ -f $M
 t road; cp $S/t/dag/land/{road.json,land.dat,north.dat} $M/shirin/
 t grass; $Q /home/user/oyin/godot/tools/samarkand/blender/north/grass.py $M/samarkand3/grass.dat gameD/bin/net.json $S/sam2/gameA/bin game/bin $S/t/dag/lawn.raw | tail -1
 cd /home/user/oyin/godot; $G --headless --path . --import 2>&1 | grep -iE "error" | head -5
-t outskirts; timeout 500 $G --headless --path . -s tools/samarkand/outskirts.gd 2>&1 | grep -v "^$\|Godot" | tail -3 | cut -c1-200
 $G --headless --path . --import 2>&1 | grep -iE "error" | head -5; t FINISHED

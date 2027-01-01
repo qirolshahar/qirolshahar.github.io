@@ -45,6 +45,7 @@ var aim_lock := false      ## aiming a gun: face where the camera looks, walk in
 var auto := false          ## walking by itself to auto_to (to a car door), then turning to auto_face
 var auto_to := Vector3.ZERO
 var auto_face := 0.0
+var auto_haste := false    ## ... at a jog: still on the way round the car
 var face_lock := false     ## walking by itself but keeping auto_face (stepping back from a swinging door)
 var hold := false:        ## placed by the game (climbing into a seat): no walking, no collisions
 	set(v):
@@ -254,7 +255,7 @@ func _physics_process(dt: float) -> void:
 		var to := auto_to - global_position
 		to.y = 0.0
 		var d := to.length()
-		want = to / maxf(d, 0.001) * minf(WALK if d < 2.5 else RUN, d * 3.0) if d > 0.12 else Vector3.ZERO
+		want = to / maxf(d, 0.001) * minf(RUN if auto_haste or d > 2.5 else WALK, maxf(d * 3.0, 2.2 if auto_haste else 0.0)) if d > 0.12 else Vector3.ZERO
 	var hv := Vector3(velocity.x, 0, velocity.z)
 	var hv0 := hv
 	# a sharp turn back at a run: plant the feet, slow right down and turn, rather than sliding round in a wide arc
@@ -351,7 +352,8 @@ func _physics_process(dt: float) -> void:
 		model.position.y = _model_y + off
 		_drop_on = absf(off) > 0.0005
 	# turn towards travel in an arc rather than snapping; when aiming, towards the crosshair
-	if auto and (want.length() < 0.3 or face_lock):
+	# (at the door, or held just short of it by a mirror or a kerb: turn to it now)
+	if auto and (want.length() < 0.3 or face_lock or (auto_to - global_position).slide(Vector3.UP).length() < 0.85):
 		yaw = lerp_angle(yaw, auto_face, 1.0 - exp(-9.0 * dt))
 	elif aim_lock:
 		yaw = lerp_angle(yaw, cam_yaw + PI, 1.0 - exp(-16.0 * dt))
