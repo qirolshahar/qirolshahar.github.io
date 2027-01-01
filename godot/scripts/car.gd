@@ -459,7 +459,7 @@ static func _tracker_surface(kind: int) -> ShaderMaterial:
 	if not _tracker_materials.has(kind):
 		var m := ShaderMaterial.new()
 		m.shader = preload("res://shaders/tracker_lacquer.gdshader")
-		m.set_shader_parameter("panorama", preload("res://textures/env/city_refl.jpg"))
+		m.set_shader_parameter("panorama", preload("res://textures/env/street_bulvar.webp"))
 		m.set_shader_parameter("tinted_glass", kind == 1)
 		m.set_shader_parameter("body_polish", 1.0 if kind == 0 else 0.0)
 		m.set_shader_parameter("roughness_value", 0.09 if kind == 1 else (0.26 if kind == 2 else 0.095))
@@ -476,7 +476,7 @@ static func lacquer_place(a: Texture2D, b: Texture2D, k: float) -> void:
 		(m as ShaderMaterial).set_shader_parameter("panorama", a)
 		(m as ShaderMaterial).set_shader_parameter("next_refl", b)
 		(m as ShaderMaterial).set_shader_parameter("next_k", k)
-		(m as ShaderMaterial).set_shader_parameter("strips", 0.0 if b else 1.0)
+		(m as ShaderMaterial).set_shader_parameter("strips", 1.0)
 
 
 static var _tracker_details := {}
@@ -581,8 +581,12 @@ static func tune_materials(root: Node, paint: Color, holder: Object) -> void:
 			if painted or nm.begins_with("Skin"):
 				if painted and paint.a > 0.0:
 					sm.albedo_color = paint
-				# lacquer over a glossy paint only: a matt or a rusty one keeps none
-				if sm.roughness < 0.5 and sm.roughness_texture == null:
+				# every one of them is a lacquered car. Where the author's file says "chalk" (0.5 and more, without a picture of
+				# it: a slip on its way out of another program), the paint is as smooth as on the others; an old car's worn
+				# paint (its picture says where) keeps its own and has no new coat
+				if sm.roughness_texture == null and sm.roughness >= 0.5:
+					sm.roughness = 0.28
+				if not (sm.roughness_texture and nm.contains("VAZ2101")):
 					sm.metallic = minf(sm.metallic, 0.5)
 					sm.roughness = maxf(sm.roughness, 0.2)
 					sm.clearcoat_enabled = true

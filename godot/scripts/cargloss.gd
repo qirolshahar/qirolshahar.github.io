@@ -2,6 +2,9 @@ class_name CarGloss
 ## The clear-lacquer layer on every car's paint (shaders/car_gloss.gdshader): one shared material, added as the
 ## body material's next pass. On at every quality (about 5% more draws in a busy street); CARGLOSS=0 turns it off.
 
+## where the pictures of the street were taken that the paint mirrors (tools/cars/pano.gd)
+const PLACES := {"markaz": Vector2(0, 0), "bulvar": Vector2(-336, 586), "kocha": Vector2(950, 742), "mahalla": Vector2(-275, 1496), "keng": Vector2(2045, 473),
+	"shirin": Vector2(4151.8, -5949.4), "shirin_ich": Vector2(2925.6, -6541.4)}
 static var _mat: ShaderMaterial = null
 static var _glass: ShaderMaterial = null
 static var enabled := true
@@ -24,7 +27,7 @@ static func mat() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://shaders/car_gloss.gdshader")
-		_mat.set_shader_parameter("city_refl", load("res://textures/env/city_refl.jpg"))
+		_mat.set_shader_parameter("city_refl", _now if _now else load("res://textures/env/street_bulvar.webp"))
 		# v70: toned well down from v66 (the city showed too brightly in the paint)
 		_mat.set_shader_parameter("strength", 1.0)   # v107: mixed, not added, so it can no longer glare
 		_mat.render_priority = 1
@@ -61,13 +64,54 @@ static func set_viewer(feet: Vector3, outdoor: bool) -> void:
 			(m as ShaderMaterial).set_shader_parameter("outdoor", 1.0 if outdoor else 0.0)
 
 
-## what the paint and the windows mirror: the city's streets, or (up on the mountain road) two pictures of the place
-## between which the car is, blended by k
-static func set_place(a: Texture2D = null, b: Texture2D = null, k := 0.0) -> void:
-	var city := load("res://textures/env/city_refl.jpg") as Texture2D
-	for m in [_mat, _glass]:
+static var _now: Texture2D                 ## the picture in the paint, the one that comes in over it, and how far
+static var _next: Texture2D
+static var _k := 0.0
+static var _at := ""
+static var _want := ""
+
+
+## what the paint and the windows mirror is the kind of street one is in. Another picture is read beside the game and
+## comes in over some seconds, so that nobody sees it change.
+static func follow(p: Vector3, dt: float) -> void:
+	if _mat == null:
+		return
+	if _next:
+		_k += dt / 4.0
+		if _k >= 1.0:
+			_now = _next
+			_next = null
+			_k = 0.0
+		_show()
+		return
+	var best := ""
+	var bd := INF
+	for k: String in PLACES:
+		var d := Vector2(p.x, p.z).distance_squared_to(PLACES[k]) * (0.7 if k == _at else 1.0)
+		if d < bd:
+			bd = d
+			best = k
+	if best == _at:
+		return
+	var file := "res://textures/env/street_%s.webp" % best
+	if _at == "":                                 # the first one, while the game is still loading
+		_at = best
+		_now = load(file)
+		_show()
+		return
+	if _want != best:
+		_want = best
+		ResourceLoader.load_threaded_request(file)
+	elif ResourceLoader.load_threaded_get_status(file) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		_next = ResourceLoader.load_threaded_get(file)
+		_at = best
+		_want = ""
+
+
+static func _show() -> void:
+	for m: ShaderMaterial in [_mat, _glass]:
 		if m:
-			(m as ShaderMaterial).set_shader_parameter("city_refl", a if a else city)
-			(m as ShaderMaterial).set_shader_parameter("next_refl", b)
-			(m as ShaderMaterial).set_shader_parameter("next_k", k if b else 0.0)
-	Car.lacquer_place(a if a else city, b, k if b else 0.0)
+			m.set_shader_parameter("city_refl", _now)
+			m.set_shader_parameter("next_refl", _next)
+			m.set_shader_parameter("next_k", smoothstep(0.0, 1.0, _k) if _next else 0.0)
+	Car.lacquer_place(_now, _next, smoothstep(0.0, 1.0, _k) if _next else 0.0)

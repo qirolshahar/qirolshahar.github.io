@@ -132,6 +132,7 @@ func step(dt: float) -> void:
 	var h: Node3D = main.hero
 	if h:
 		var on_foot: bool = main.car == null
+		CarGloss.follow(h.global_position, dt)
 		CarGloss.set_viewer(h.global_position if on_foot else Vector3(0, -1000, 0), not _indoor)
 
 

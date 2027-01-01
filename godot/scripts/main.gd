@@ -5172,7 +5172,7 @@ func _car_shots(arg: String) -> void:
 		if parts[i].begins_with("q"):
 			quality = int(parts[i].substr(1))
 			_apply_quality()
-		elif parts[i].begins_with("d"):
+		elif parts[i].begins_with("d") and parts[i].substr(1, 1).is_valid_int():
 			dists = Array(parts[i].substr(1).split(":")).map(func(x): return float(x))
 		else:
 			ids.append(parts[i])
