@@ -8,7 +8,7 @@ T0=time.time(); W=sys.argv[2]; os.makedirs(W,exist_ok=True); S='/tmp/claude-0/s/
 def say(*a): print('%4.0f'%(time.time()-T0),*a,flush=True)
 D=pickle.load(open(sys.argv[1],'rb')); NEW=D['NEW']; CITY=D['CITY']; SPUR=D['SPUR']; PIECE=400.
 HX,HZ,HS,HN,HM=-4300.,-6400.,20.,321,451
-H=np.fromfile(S+'outer/h20b.bin','f4').reshape(HM,HN).astype(float)
+H=np.fromfile(S+'outer/h20c.bin','f4').reshape(HM,HN).astype(float)
 gx,gz=np.meshgrid(HX+np.arange(HN)*HS,HZ+np.arange(HM)*HS); gp=shapely.points(gx,gz); inc=shapely.contains(CITY,gp)
 # the ground meets that of the sheets exactly: both nets share their corners (big/seam.py), and what had to give fades away within some fifty metres
 import scipy.sparse as sps; from scipy.sparse.linalg import spsolve
