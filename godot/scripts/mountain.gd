@@ -140,6 +140,7 @@ class Spot:
 
 var main: Node
 var loop: Way                                   ## Shirin's ring of streets
+var _ring_mat: ShaderMaterial                 ## the ring's asphalt, under Shirin's own sun and lamps
 var _kerbs: Array = []                        ## where Shirin's ring has a kerb: side, from, to
 var climb: Way                                  ## from the end of Motrid street (0) to Shirin's ring
 var join := 0.0                                 ## where on the ring it comes out
@@ -385,6 +386,9 @@ func _build_road(floor_: StaticBody3D, deck: Array) -> void:
 	var wall := StandardMaterial3D.new()
 	wall.albedo_color = Color(0.66, 0.63, 0.58)
 	wall.roughness = 0.92
+	_ring_mat = _shader("shr_road", {"asphalt": load(DIR + "asphalt.webp")}, true)
+	if shirin:
+		shirin.dress_road(_ring_mat)
 	var nl := loop.line.size()
 	for s0 in range(0, nl, 300):
 		var st := SurfaceTool.new()
@@ -433,7 +437,7 @@ func _build_road(floor_: StaticBody3D, deck: Array) -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = "Ring"
 		mi.mesh = mesh
-		mi.material_override = mat
+		mi.material_override = _ring_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = 2600.0
 		add_child(mi)
@@ -447,7 +451,7 @@ func _build_road(floor_: StaticBody3D, deck: Array) -> void:
 		wm.visibility_range_end = 1800.0
 		add_child(wm)
 	for run: Array in _kerbs:
-		_kerb(mat, int(run[0]), int(run[1]), int(run[2]))
+		_kerb(_ring_mat, int(run[0]), int(run[1]), int(run[2]))
 	# from the foot of the cloverleaf on, the wheels ride a ribbon laid along the road's own line (up the loop, over
 	# the bridge, into Shirin): the model's ramps and deck are drawn, this is what holds the car on them
 	var c0 := mini(_ground_end, climb.line.size() - 1)
@@ -582,6 +586,8 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 	root.add_child(shirin)
 	shirin.build(load(Shirin.FILE), main.city, phone)
 	shirin.solids(floor_)
+	if _ring_mat:
+		shirin.dress_road(_ring_mat)
 	# what can be stood on and run into
 	var raw := FileAccess.get_file_as_bytes(DIR + "solid.dat").to_float32_array()
 	var tris := PackedVector3Array()

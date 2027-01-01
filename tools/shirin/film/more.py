@@ -69,7 +69,7 @@ else:
     def streetlamp(c, m, h=9.2):
         p = (*c, H0); stick('near', p, (*c, H0 + h), .10, 0, (.60, .61, .63), 6, .055); stick('near', p, (*c, H0 + .7), .16, 0, (.55, .56, .58), 6, .14)
         e = c + m * 2.1; stick('near', (*c, H0 + h - .05), (*e, H0 + h + .32), .045, 0, (.60, .61, .63), 5); a = np.array([-m[1], m[0]])
-        plate(Polygon([e - a * .17 - m * .45, e + a * .17 - m * .45, e + a * .17 + m * .45, e - a * .17 + m * .45]), H0 + h + .26, H0 + h + .38, 14, (.5, .51, .53), smooth=False); LAMPS.append((*e, h + .2)); SOLID.append((Point(c).buffer(.16, 2), H0, H0 + h))
+        plate(Polygon([e - a * .17 - m * .45, e + a * .17 - m * .45, e + a * .17 + m * .45, e - a * .17 + m * .45]), H0 + h + .26, H0 + h + .38, 14, (.5, .51, .53), smooth=False); plate(Polygon([e - a * .13 - m * .38, e + a * .13 - m * .38, e + a * .13 + m * .38, e - a * .13 + m * .38]), H0 + h + .23, H0 + h + .262, 25, (1, 1, 1), smooth=False); LAMPS.append((*e, h + .2)); SOLID.append((Point(c).buffer(.16, 2), H0, H0 + h))
     Lc = LineString(loopL.coords); n_ = 0; mouth = unary_union([road.buffer(3.), LineString(RD['spur']).buffer(11.)])
     for sd in (-1, 1):
         d_ = 8. if sd < 0 else 25.

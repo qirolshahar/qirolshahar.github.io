@@ -31,6 +31,15 @@ static func local(m: Dictionary, x: float, z: float) -> Vector2:
 	return Vector2(m.iu[0] * q.x + m.iu[1] * q.y + m.iu[2], m.iv[0] * q.x + m.iv[1] * q.y + m.iv[2])
 
 
+## the ring of streets round the middle lies in the same light (scripts/mountain.gd)
+func dress_road(m: ShaderMaterial) -> void:
+	for k in _args_road:
+		m.set_shader_parameter(k, _args_road[k])
+
+
+var _args_road := {}
+
+
 func inside(x: float, z: float) -> bool:
 	var p := local(_m, x, z)
 	return p.x > -640.0 and p.x < 1740.0 and p.y > -10.0 and p.y < 1290.0
@@ -58,6 +67,7 @@ func build(r: SamData, city: City, phone: bool) -> void:
 	args.to_u = Vector3(m.iu[0], m.iu[1], m.iu[2])
 	args.to_v = Vector3(m.iv[0], m.iv[1], m.iv[2])
 	ground = _mat("shr_ground", args)
+	_args_road = args
 	var lake := _mat("north_water", {"noise": noise, "deep": Vector3(0.018, 0.092, 0.125), "rough": 1.0})
 	water.append(lake)
 	for i in r.meshes.size():

@@ -4,7 +4,7 @@ render_mode unshaded, shadows_disabled, cull_back;
 // 0 white panel 1 glass between white floors 2 white grid of flats 3 dark slab 4 curtain wall 5 gold lattice 6 silver fins 7 roof
 // 8 lit loggia 9 shop front 10 coral deck 11 diamond shell 12 concrete 13 veins of blue glass 14 rail, metal 15 train
 // 16 round towers: dark mirror glass, fine white floors 17 clipped hedge 18 blue petals of glass 19 white steel truss before blue glass 20 a shop's name
-// houses with colours of their own: 21 brick, tall windows 22 ribbons of windows with panels between 23 frames two storeys high 24 tinted glass (COLOR: the glass).
+// houses with colours of their own: 21 brick, tall windows 22 ribbons of windows with panels between 23 frames two storeys high 24 tinted glass (COLOR: the glass) 25 a lamp's glass.
 // UV2.y of 2, 3, 21..24 holds the second colour too: (its number in ACC + chance) / 16
 #include "res://shaders/shr_light.gdshaderinc"
 uniform sampler2D names : filter_linear_mipmap_anisotropic, repeat_disable;
@@ -346,6 +346,10 @@ void fragment() {
 		open = max(open, 0.55);
 		n = normalize(n + (tx * (l1 - 0.5) + ty * (l2 - 0.5)) * 1.1 * (1.0 - far));
 		self = mix(0.45, 1.0, smoothstep(0.0, 0.7, p.y));
+	} else if (kind == 25.0) {
+		// the glass of a street lamp
+		base = vec3(0.62);
+		glow = vec3(1.0, 0.80, 0.52) * 2.6 * night;
 	} else if (kind == 18.0) {
 		// petals of deep blue glass on fine white ribs
 		float clear_ = 1.0 - step(0.9, tint.r);              // the round roof over the avenue is of clear glass
