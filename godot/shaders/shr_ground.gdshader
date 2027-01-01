@@ -127,7 +127,7 @@ void fragment() {
 	float lam = max(dot(n, to_sun), 0.0) / to_sun.y;
 	float s = sun_seen(wp, n, CAMERA_POSITION_WORLD);
 	vec3 under = car_shade(wp);
-	vec3 col = base * (sun_c * lam * s * under.x + (sky_c * (a.r * (kind == 0.0 ? 0.95 : 0.72) + 0.44) + sun_c * (kind == 0.0 ? 0.115 : 0.055) * (0.35 + 0.65 * a.r)) * under.y + lamp_c * a.g * 1.6 + under.z * vec3(1.0, 0.93, 0.80));
+	vec3 col = base * (sun_c * lam * s * under.x + (sky_c * (a.r * (kind == 0.0 ? 1.10 : 0.78) + 0.52) + sun_c * (kind == 0.0 ? 0.20 : 0.085) * (0.35 + 0.65 * a.r)) * under.y + lamp_c * a.g * 1.6 + under.z * vec3(1.0, 0.93, 0.80));
 	if (wet > 0.0 && n.y > 0.6) col *= mix(1.0, 0.55, wet * step(0.5, kind));
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

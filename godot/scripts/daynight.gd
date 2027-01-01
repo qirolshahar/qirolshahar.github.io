@@ -8,6 +8,7 @@ const MODE_NAMES := ["Avto", "Kun", "Tun"]
 const SECONDS_PER_HOUR := 90.0     ## a whole day in 36 minutes
 const LAMP_RANGE := 22.0
 
+const SEEN_TOP := Color(0.400, 0.730, 0.960)
 var main: Node
 var mode := 0
 var hours := 9.4                   ## the clear morning Samarkand's light was worked out for
@@ -239,7 +240,7 @@ func apply(force: bool) -> void:
 	var see := _sky_cols(dusk, gold, wx.cloud if wx else 0.0)
 	var sees: float = wx.rain if wx and OS.get_environment("RAIN_OLD") != "1" else 0.0
 	var stand := at if e > -3.0 else City.TO_SUN
-	for c: Array in [[&"sky_now_top", see.top], [&"sky_now_hor", see.hor], [&"sky_now_gh", see.gh], [&"sky_now_gb", see.gb], [&"sky_now_cloud", see.cloud], [&"sky_now_shade", see.under],
+	for c: Array in [[&"sky_now_top", see.seen], [&"sky_now_hor", see.hor], [&"sky_now_gh", see.gh], [&"sky_now_gb", see.gb], [&"sky_now_cloud", see.cloud], [&"sky_now_shade", see.under],
 			[&"sky_now_sunlight", sun.light_color]]:
 		var l := (c[1] as Color).srgb_to_linear() * (sun.light_energy if c[0] == &"sky_now_sunlight" else 1.0)
 		RenderingServer.global_shader_parameter_set(c[0], Vector3(l.r, l.g, l.b))
@@ -298,7 +299,9 @@ func _sky_cols(dusk: float, gold: float, cq: float) -> Dictionary:
 	top = top.lerp(grey * 0.85, cq * 0.85)
 	hor = hor.lerp(grey * 1.1, cq * 0.8)
 	gh = gh.lerp(grey, cq * 0.6)
-	return {"top": top, "hor": hor, "gh": gh, "gb": gb, "cq": cq, "cover": lerpf(0.55, 0.97, cq),
+	# what one sees of the day's sky is the blue of real pictures of the town (measured: 104 182 248); its light stays as it was
+	var seen: Color = SEEN_TOP.lerp(Color(0.17, 0.36, 0.62), dusk).lerp(Color(0.008, 0.012, 0.035), night).lerp(top, cq)
+	return {"top": top, "seen": seen, "hor": hor, "gh": gh, "gb": gb, "cq": cq, "cover": lerpf(0.55, 0.97, cq),
 		"cloud": Color(0.90, 0.875, 0.84).lerp(Color(1.0, 0.68, 0.45), maxf(dusk, gold * 0.35)),
 		"under": Color(0.555, 0.585, 0.64).lerp(Color(0.50, 0.45, 0.49), dusk).lerp(Color(0.45, 0.47, 0.5), cq)}
 
