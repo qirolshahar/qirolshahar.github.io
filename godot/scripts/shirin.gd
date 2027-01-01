@@ -122,9 +122,16 @@ func _plant(city: City) -> void:
 		var yaw := k * PI / 8.0
 		var c := cos(yaw) * a[i + 5]
 		var s := sin(yaw) * a[i + 5]
-		near[cell].append_array([c, 0.0, s, p.x - o.x, 0.0, a[i + 6], 0.0, p.y, -s, 0.0, c, p.z - o.z, 1.0, 1.0, 1.0, 1.0, float(k), hue + (2.0 if gold else 0.0), sun, 2.25])
 		if v == 14:
+			# (v156) a bush is the lower part of a crown: down to the ground with it, and a second one turned in it, so that it is thick
+			for e: float in [1.0, 0.8]:
+				near[cell].append_array([c * e, 0.0, s * e, p.x - o.x, 0.0, a[i + 6] * e, 0.0, p.y - 3.1 * a[i + 6] * e, -s * e, 0.0, c * e, p.z - o.z,
+					1.0, 1.0, 1.0, 1.0, float(k), hue + (2.0 if gold else 0.0), sun, 2.25])
+				var turn := c
+				c = -s
+				s = turn
 			continue                                # (a bush is not seen from far off)
+		near[cell].append_array([c, 0.0, s, p.x - o.x, 0.0, a[i + 6], 0.0, p.y, -s, 0.0, c, p.z - o.z, 1.0, 1.0, 1.0, 1.0, float(k), hue + (2.0 if gold else 0.0), sun, 2.25])
 		var thick := snappedf(clampf(0.22 * a[i + 5] * (1.25 if v < 6 else 1.0), 0.1, 0.42), 0.04)
 		if not round_.has(thick):
 			var cy := CylinderShape3D.new()

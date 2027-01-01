@@ -2035,6 +2035,21 @@ func add_eatery(kind: String, at: Transform3D) -> void:
 	b.body = StaticBody3D.new()
 	b.root.add_child(b.body)
 	_baked(b, "cafe" if cafe else "restaurant", Vector3(8.6, 4.7, 7.2))
+	if cafe and b.baked:
+		# the coffee machine turns its back to the guests: a painted plate with the house's name on it
+		for q: Array in [[Vector3(-5.0, 1.63, -4.288), Vector3(0.82, 0.60, 0.012), "8a6530"], [Vector3(-5.0, 1.63, -4.281), Vector3(0.79, 0.57, 0.012), "17332b"]]:
+			var pl := MeshInstance3D.new()
+			var bx := BoxMesh.new()
+			bx.size = q[1]
+			var pm := StandardMaterial3D.new()
+			pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			pm.albedo_color = Color(String(q[2]))
+			bx.material = pm
+			pl.mesh = bx
+			pl.position = q[0]
+			b.root.add_child(pl)
+		_label(b.root, "QAHVA", Vector3(-5.0, 1.68, -4.27), 16, Color("d9b679"))
+		_label(b.root, "yangi qovurilgan", Vector3(-5.0, 1.53, -4.27), 6, Color("c9b893"))
 	var W := 16.0
 	var D := 12.0
 	var H := 4.6

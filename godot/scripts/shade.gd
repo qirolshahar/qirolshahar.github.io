@@ -7,6 +7,11 @@ extends Node3D
 const MOST := 110
 const CAR_FAR := 110.0
 const FOLK_FAR := 60.0
+## the hero's limbs: from one bone to the next, and how thick at both ends
+const LIMBS := [["Head", "Head", 0.095, 0.100], ["NeckTwist01", "Head", 0.062, 0.056], ["Spine02", "Spine01", 0.155, 0.140], ["Spine01", "Hip", 0.140, 0.135],
+	["L_Upperarm", "R_Upperarm", 0.066, 0.066], ["L_Upperarm", "L_Forearm", 0.060, 0.048], ["R_Upperarm", "R_Forearm", 0.060, 0.048],
+	["L_Forearm", "L_Hand", 0.046, 0.034], ["R_Forearm", "R_Hand", 0.046, 0.034], ["L_Thigh", "L_Calf", 0.095, 0.072], ["R_Thigh", "R_Calf", 0.095, 0.072],
+	["L_Calf", "L_Foot", 0.070, 0.058], ["R_Calf", "R_Foot", 0.070, 0.058], ["L_Foot", "L_ToeBase", 0.050, 0.040], ["R_Foot", "R_ToeBase", 0.050, 0.040]]
 
 var main: Node
 var _mm: MultiMesh
@@ -15,6 +20,7 @@ var _still := {}              ## a resting car -> its sheet's place
 var shown := 0
 var _on := {}                 ## a car -> how much of its shade the ground itself draws (0..1); the rest is its sheet's
 var _was := 0
+var _bones := []              ## the hero's bones, two to a limb
 
 
 func setup(m: Node) -> void:
@@ -133,7 +139,7 @@ func step() -> void:
 			_folk(n, pd.get_global_transform_interpolated().origin)
 			n += 1
 	if main.car == null and main.hero and main.hero.is_visible_in_tree() and not main.hero.hold:
-		_folk(n, main.hero.get_global_transform_interpolated().origin)
+		_hero(n, main.hero.get_global_transform_interpolated().origin)
 		n += 1
 	_on = on
 	_mm.visible_instance_count = n
@@ -153,3 +159,27 @@ func _folk(i: int, p: Vector3) -> void:
 		at.origin.y = p.y
 	_mm.set_instance_transform(i, at)
 	_mm.set_instance_custom_data(i, Color(0.35, 0.35, 1.78, 1.0))
+
+
+## the hero's own shade moves with his arms and legs
+func _hero(i: int, p: Vector3) -> void:
+	_folk(i, p)
+	var sk: Skeleton3D = main.get_node("ActorSkin").dst
+	if sk == null:
+		return
+	if _bones.is_empty():
+		for l: Array in LIMBS:
+			_bones.append([sk.find_bone("CC_Base_" + l[0]), sk.find_bone("CC_Base_" + l[1])])
+	var to := _mm.get_instance_transform(i).affine_inverse() * sk.global_transform
+	var out := PackedVector4Array()
+	for k in LIMBS.size():
+		for e in 2:
+			if _bones[k][e] < 0:
+				return
+			var b := sk.get_bone_global_pose(_bones[k][e])
+			var at := to * b.origin
+			if k == 0:
+				at += Vector3.UP * (0.07 + 0.05 * e)
+			out.append(Vector4(at.x, at.y, at.z, LIMBS[k][2 + e]))
+	_mi.material_override.set_shader_parameter("bones", out)
+	_mm.set_instance_custom_data(i, Color(0.75, 0.75, 1.95, 2.0))

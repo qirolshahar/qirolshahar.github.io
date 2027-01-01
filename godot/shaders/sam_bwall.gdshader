@@ -4,7 +4,8 @@ render_mode unshaded, shadows_disabled, cull_disabled;
 // a concrete footing, a cement coping on top. The plaster has weathered: blotches of another lime, rain run down from the
 // coping, splashed dirt at the foot, here and there a piece fallen off and the brick behind it.
 // UV: metres along the wall and above the ground; UV2.x what it is (0 panel, 1 coping, 2 pier, 3 the coping's edge,
-// 4 the pier's cap), UV2.y the length's own number.
+// 4 the pier's cap, 5 a gate's sheet iron, 6 its frame, 7 its ornament, 8 the corrugated fence of a building site, 9 a white
+// board, 10 its red edge), UV2.y the length's own number.
 #include "res://shaders/sam_air.gdshaderinc"
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 varying vec3 wp;
@@ -76,6 +77,26 @@ void fragment() {
 		base = bricks(at, j) * (1.0 + 0.18 * big);
 		base = mix(base, vec3(0.36, 0.31, 0.25), (1.0 - smoothstep(0.0, 0.45 + 0.3 * mid, up)) * 0.5);
 		shade = 1.0 - 0.15 * (1.0 - smoothstep(-0.5, 0.3, up));
+	} else if (kind >= 5.0) {
+		// oil paint on iron, each gate its own; dust and rust at the foot, where the rain splashes
+		float w = me * 7.0;
+		vec3 paint = w < 1.0 ? vec3(0.045, 0.175, 0.090) : w < 2.0 ? vec3(0.055, 0.155, 0.300) : w < 3.0 ? vec3(0.070, 0.300, 0.285) : w < 4.0 ? vec3(0.215, 0.100, 0.052)
+			: w < 5.0 ? vec3(0.240, 0.042, 0.036) : w < 6.0 ? vec3(0.235, 0.245, 0.250) : vec3(0.090, 0.215, 0.120);
+		if (kind == 7.0) paint = w < 3.0 ? vec3(0.46, 0.33, 0.09) : vec3(0.42, 0.42, 0.40);
+		if (kind == 6.0) paint *= 0.78;
+		if (kind == 8.0) {
+			float wave = at.x * 31.4159;
+			n = normalize(n + (cross(vec3(0.0, 1.0, 0.0), n)) * 0.75 * clamp(sin(wave) * 1.6, -1.0, 1.0) * (1.0 - smoothstep(0.25, 1.0, fwidth(at.x) * 8.0)));
+			paint = vec3(0.075, 0.190, 0.370);
+		}
+		if (kind == 9.0) paint = vec3(0.72, 0.72, 0.70);
+		if (kind == 10.0) paint = vec3(0.50, 0.035, 0.028);
+		base = paint * (1.0 + 0.30 * big + 0.16 * mid + 0.10 * fine);
+		if (kind < 9.0) {
+			base = mix(base, vec3(0.20, 0.085, 0.035), smoothstep(0.16, 0.30, mid + 0.5 * fine - 0.45 * up) * 0.8);
+			base = mix(base, vec3(0.34, 0.30, 0.24), (1.0 - smoothstep(0.0, 0.5 + 0.4 * mid, up)) * 0.40);
+			base += 0.05 * smoothstep(0.1, 0.5, big + mid) * (1.0 - smoothstep(1.0, 2.4, up));
+		}
 	} else {
 		// cement coping and the piers' caps, darkened by weather on top, a crack now and then
 		base = vec3(0.50, 0.49, 0.46) * (1.0 + 0.36 * big + 0.20 * mid + 0.10 * fine);

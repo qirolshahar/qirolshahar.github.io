@@ -1400,7 +1400,9 @@ func _stand_up() -> void:
 ## traffic), step round the door, duck in and sit down, swing the legs in, pull the door shut, hands to the wheel
 var _entry := {}
 var _cam_len := 4.2          ## the walking camera's distance from the head, after walls and rooms
-var _cam_yaw_prev := 0.0
+var _cam_n_prev := Vector3.ZERO
+var _cam_p_prev := Vector3.ZERO
+var _cam_go := Vector3.ZERO
 var _cam_soft := 4.2         ## the distance the room allows, eased so a doorway does not jerk the view
 var _cam_k := 1.0          ## camera blend after getting in: eases from the walking view to the chase view
 
@@ -2434,14 +2436,30 @@ func _process(dt: float) -> void:
 		soft = minf(soft, _cam_clear_len(pivot, n, full_len, ex, 0.4))
 		# and when the view is being turned, it looks a little ahead the way it turns, so swinging round into a wall
 		# eases in too instead of snapping
-		var turn := clampf(wrapf(cam_yaw - _cam_yaw_prev, -PI, PI) / maxf(dt, 0.001) * 0.2, -0.7, 0.7)
-		_cam_yaw_prev = cam_yaw
-		if absf(turn) > 0.05:
-			soft = minf(soft, _cam_clear_len(pivot, n.rotated(Vector3.UP, turn), full_len, ex, 0.3))
-		_cam_soft = lerpf(_cam_soft, soft, 1.0 - exp(-(12.0 if soft < _cam_soft else 3.0) * dt))
+		var ahead := n
+		if _cam_n_prev.is_normalized() and dt > 0.0001:
+			var ta := _cam_n_prev.angle_to(n)
+			var ax := _cam_n_prev.cross(n)
+			if ta > 0.0002 and ax.length() > 0.00001:
+				ahead = n.rotated(ax.normalized(), minf(ta / dt * 0.2, 0.7))
+		_cam_n_prev = n
+		if ahead.dot(n) < 0.9988:
+			soft = minf(soft, _cam_clear_len(pivot, ahead, full_len, ex, 0.3))
+		# and while walking, a step or two ahead, up and down stairs too: a pillar, a door jamb or the next flight about to come
+		# between is known before it does
+		var go := (pivot - _cam_p_prev) / maxf(dt, 0.001)
+		_cam_p_prev = pivot
+		_cam_go = _cam_go.lerp(go, 1.0 - exp(-12.0 * dt)) if go.length() < 14.0 else Vector3.ZERO
+		if _cam_go.length() > 0.5 and boarding == null:
+			var sd := _cam_go.normalized()
+			var far_ := _cam_clear_len(pivot, sd, _cam_go.length() * 0.30, ex, 0.3)
+			for part: float in [0.45, 1.0]:
+				if far_ * part > 0.05:
+					soft = minf(soft, _cam_clear_len(pivot + sd * far_ * part, ahead, full_len, ex, 0.3))
+		_cam_soft = lerpf(_cam_soft, soft, 1.0 - exp(-(18.0 if soft < _cam_soft else 3.0) * dt))
 		# Dampen sudden changes of the soft feeler at door jambs. The hard
 		# sweep still wins immediately, even on long frames.
-		var len_now := minf(maxf(_cam_soft, _cam_len - 13.5 * dt), hard)
+		var len_now := minf(maxf(_cam_soft, _cam_len - 20.0 * dt), hard)
 		if len_now < _cam_len:
 			_cam_len = len_now
 		else:
@@ -7279,6 +7297,8 @@ func _cam_only() -> void:
 	interiors.set_home_owned(true)
 	var all_ok := true
 	for pl in interiors.places:
+		if OS.has_environment("CAM_ONLY") and not String(pl.kind) in OS.get_environment("CAM_ONLY").split(","):
+			continue
 		var root: Node3D = pl.root
 		var half: Vector3 = pl.half
 		var dx := 0.0
@@ -7314,7 +7334,7 @@ func _cam_only() -> void:
 				d.y = 0.0
 				if d.length() < 0.5:
 					break
-				cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 0.08)
+				cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 1.0 - exp(-5.0 * get_process_delta_time()))
 				await tree.process_frame
 				t += get_process_delta_time()
 				last = _cam_sample(st, last)
@@ -7322,11 +7342,11 @@ func _cam_only() -> void:
 			if OS.has_environment("CAM_DEBUG"):
 				print("  ", pl.kind, " goal ", goal_l, " reached ", root.to_local(hero.global_position).snappedf(0.01), " half ", half)
 		# stand and look all round, level, from above and from below
-		for pitch in [0.0, -0.45, 0.35]:
-			cam_pitch = pitch
-			var t := 0.0
+		for pitch in [0.0, -0.45, 0.35, 0.0]:
+			var t := 0.0 if pitch != 0.0 or cam_pitch == 0.0 else 3.4
 			while t < 4.0:
 				cam_yaw += 1.6 * get_process_delta_time()
+				cam_pitch = move_toward(cam_pitch, pitch, 2.0 * get_process_delta_time())      # (a hand moves, it does not jump)
 				await tree.process_frame
 				t += get_process_delta_time()
 				last = _cam_sample(st, last)
@@ -7344,7 +7364,7 @@ func _cam_only() -> void:
 					d.y = 0.0
 					if d.length() < 0.5:
 						break
-					cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 0.08)
+					cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 1.0 - exp(-5.0 * get_process_delta_time()))
 					await tree.process_frame
 					t += get_process_delta_time()
 					last = _cam_sample(st, last)
@@ -7358,7 +7378,7 @@ func _cam_only() -> void:
 			d.y = 0.0
 			if d.length() < 0.6:
 				break
-			cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 0.08)
+			cam_yaw = lerp_angle(cam_yaw, atan2(-d.x, -d.z), 1.0 - exp(-5.0 * get_process_delta_time()))
 			await tree.process_frame
 			t2 += get_process_delta_time()
 			last = _cam_sample(st, last)
@@ -7401,7 +7421,7 @@ func _cam_sample(st: Dictionary, last: Vector3) -> Vector3:
 	var q := PhysicsRayQueryParameters3D.create(pivot, cp)
 	q.exclude = [hero.get_rid()]
 	var hit := space.intersect_ray(q)
-	if hit and hit.collider is StaticBody3D:
+	if hit and hit.collider is StaticBody3D and (hit.collider as Node).get_parent().name != &"Poles":      # (a thin pole may pass between)
 		st.blocked += 1
 		if OS.has_environment("CAM_DEBUG") and st.blocked < 4:
 			print("  blocked at ", cp.snappedf(0.01), " hit ", (hit.position as Vector3).snappedf(0.01), " ", (hit.collider as Node).name)
@@ -7430,7 +7450,12 @@ func _cam_sample(st: Dictionary, last: Vector3) -> Vector3:
 	if jump > 0.35:
 		st.pops += 1
 		if OS.has_environment("CAM_DEBUG") and st.pops < 6:
-			print("  pop ", snappedf(jump, 0.01), " at ", cp.snappedf(0.01))
+			var way := (cp - pivot) if cp.distance_to(pivot) > 0.05 else Vector3(sin(cam_yaw), 0.0, cos(cam_yaw))
+			var q3 := PhysicsRayQueryParameters3D.create(pivot, pivot + way.normalized() * 3.0)
+			q3.exclude = [hero.get_rid()]
+			var h3 := space.intersect_ray(q3)
+			print("  pop ", snappedf(last.x, 0.01), " to ", snappedf(rel.x, 0.01), " at ", cp.snappedf(0.01), " head ", pivot.snappedf(0.01), " yaw ", snappedf(cam_yaw, 0.01), " pitch ", snappedf(cam_pitch, 0.01),
+				" soft ", snappedf(_cam_soft, 0.01), " dt ", snappedf(get_process_delta_time(), 0.001), " ", ((h3.collider as Node).get_path() if h3 else NodePath("-")), " ", h3.get("shape", -1), " ", (h3.get("position", Vector3.ZERO) as Vector3).snappedf(0.01))
 	st.max_pop = maxf(st.max_pop, jump)
 	return rel
 
@@ -7453,8 +7478,15 @@ func _cam_clear_len(from: Vector3, n: Vector3, max_len: float, ex: Array[RID], r
 		q.transform = Transform3D(Basis(), from + n * max_len * float(r[1]))
 		q.motion = Vector3.ZERO
 		var info := space.get_rest_info(q)
+		if info.is_empty():
+			# (only just touching: a little deeper, else one does not learn what it is)
+			q.margin = 0.05
+			info = space.get_rest_info(q)
+			q.margin = 0.0
 		var obj: Object = instance_from_id(int(info.collider_id)) if not info.is_empty() else null
-		if not (obj is CharacterBody3D):
+		# (a thin pole passing between is looked past, it does not pull the camera in; only right where the camera stands)
+		var thin: bool = obj is StaticBody3D and (obj as Node).get_parent().name == &"Poles" and max_len * float(r[0]) < _cam_len - 0.3 - 2.0 * radius
+		if not (obj is CharacterBody3D) and not thin:
 			return maxf(max_len * float(r[0]) - 0.03, 0.0)
 		var ex2 := q.exclude
 		ex2.append(info.rid)

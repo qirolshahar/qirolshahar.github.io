@@ -3,7 +3,7 @@ extends CanvasLayer
 ## v139: the whole map on the whole screen (M, or a tap on the small map). Drag to move it, wheel or two fingers to come
 ## nearer, a tap sets the mark: the way there is drawn at once, and Guide shows it on the street. Tapping the mark takes it away.
 
-const BACK := Color(0.055, 0.065, 0.08)
+const BACK := Color(0.10, 0.105, 0.10)
 const CASE := Color(0.03, 0.035, 0.045)
 const STREET := [Color(0.42, 0.45, 0.49), Color(0.62, 0.66, 0.70), Color(0.93, 0.80, 0.50)]      ## lanes, streets, avenues
 const KINDS := {"bank": [Color(0.95, 0.78, 0.3), "B", "Bank"], "cafe": [Color(0.9, 0.5, 0.3), "K", "Kafe"],
@@ -430,6 +430,7 @@ func _draw_over() -> void:
 	var view := Rect2(Vector2(-60, -60), _size() + Vector2(120, 120))
 	var g: Guide = main.guide
 	# the way
+	var way := PackedVector2Array()
 	if g.pts.size() > 1:
 		var line := PackedVector2Array([_screen(_me())])
 		var last := Vector2.INF
@@ -438,6 +439,7 @@ func _draw_over() -> void:
 			if i == g.pts.size() - 1 or p.distance_to(last) > 2.5:
 				line.append(p)
 				last = p
+		way = line
 		_over.draw_polyline(line, Color(1, 1, 1, 0.95), 11.0, true)
 		_over.draw_polyline(line, g.colour(), 7.0, true)
 		var end := _screen(Vector2(g.target.x, g.target.z))
@@ -481,13 +483,19 @@ func _draw_over() -> void:
 		var d: Vector2 = n[2]
 		if d.x < 0.0:
 			d = -d
-		var box := Rect2(p - Vector2(absf(d.x) * w, absf(d.y) * w) * 0.5, Vector2(absf(d.x) * w, absf(d.y) * w)).grow(9.0)
-		var free := true
-		for b in taken:
-			free = free and not b.intersects(box)
-		if free:
-			taken.append(box)
-			_text(p, n[0], size, Color(0.97, 0.97, 0.95), d.angle())
+		# a name that would lie on the way goes beside it
+		for off: float in ([0.0] if way.is_empty() else [0.0, 17.0, -17.0, 28.0, -28.0]):
+			var q := p + d.orthogonal() * off
+			if _on_way(way, q, d, w * 0.5, size * 0.5 + 6.0):
+				continue
+			var box := Rect2(q - Vector2(absf(d.x) * w, absf(d.y) * w) * 0.5, Vector2(absf(d.x) * w, absf(d.y) * w)).grow(9.0)
+			var free := true
+			for b in taken:
+				free = free and not b.intersects(box)
+			if free:
+				taken.append(box)
+				_text(q, n[0], size, Color(0.97, 0.97, 0.95), d.angle())
+				break
 	# monuments and places
 	for q: Array in shown:
 		_over.draw_circle(q[0], 8.0, Color(0, 0, 0, 0.85))
@@ -515,6 +523,20 @@ func _draw_over() -> void:
 		var k: float = s[0]
 		_over.draw_colored_polygon(PackedVector2Array([me + Vector2(0, -15 * k).rotated(a), me + Vector2(10 * k, 11 * k).rotated(a), me + Vector2(0, 5 * k).rotated(a)]), s[1])
 		_over.draw_colored_polygon(PackedVector2Array([me + Vector2(0, -15 * k).rotated(a), me + Vector2(0, 5 * k).rotated(a), me + Vector2(-10 * k, 11 * k).rotated(a)]), s[1])
+
+
+## does the way cross a text that lies round q along d?
+func _on_way(way: PackedVector2Array, q: Vector2, d: Vector2, half: float, tall: float) -> bool:
+	var a := q - d * half
+	var b := q + d * half
+	for i in range(1, way.size()):
+		if minf(way[i].x, way[i - 1].x) > maxf(a.x, b.x) + tall or maxf(way[i].x, way[i - 1].x) < minf(a.x, b.x) - tall \
+				or minf(way[i].y, way[i - 1].y) > maxf(a.y, b.y) + tall or maxf(way[i].y, way[i - 1].y) < minf(a.y, b.y) - tall:
+			continue
+		var c := Geometry2D.get_closest_points_between_segments(a, b, way[i - 1], way[i])
+		if c[0].distance_to(c[1]) < tall:
+			return true
+	return false
 
 
 ## is there room for a text in the middle of p? then it is taken

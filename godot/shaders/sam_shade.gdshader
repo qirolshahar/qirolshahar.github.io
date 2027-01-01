@@ -4,9 +4,10 @@ render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, fog_disable
 // under each of them, darker only where the sun and the sky really reach the place.
 #include "res://shaders/sam_air.gdshaderinc"
 #include "res://shaders/sam_sheets.gdshaderinc"
+uniform vec4 bones[30];        // the hero's limbs as he stands now: both ends and how thick (CityShade)
 varying vec3 wp;
 varying vec2 q;
-varying flat vec4 box;       // half width, half length, height; to 0.4 a car, from 0.6 a person: the way between is how strong its shade is
+varying flat vec4 box;       // half width, half length, height; to 0.4 a car, from 0.6 a person, 2 the hero: the way between is how strong its shade is
 varying flat vec2 lean;      // where the shade of a point one metre up falls
 varying flat float pale;
 
@@ -37,6 +38,12 @@ float slab(vec2 at, vec2 dir, vec3 lo, vec3 hi, float soft) {      // how much o
 	return smoothstep(0.0, soft + 0.06 * n, f - n);
 }
 
+float limb(vec2 p, vec2 a, vec2 b, float ra, float rb, float soft) {
+	vec2 ab = b - a;
+	float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-5), 0.0, 1.0);
+	return 1.0 - smoothstep(-soft, soft, distance(p, a + ab * t) - mix(ra, rb, t));
+}
+
 void fragment() {
 	float shut = 0.0, dim = 1.0;
 	if (box.w < 0.5) {
@@ -46,16 +53,26 @@ void fragment() {
 		shut = slab(q, lean, vec3(-box.x, 0.17, -box.y), vec3(box.x, box.z * 0.62, box.y), 0.10);
 		shut = max(shut, slab(q, lean, vec3(-box.x * 0.80, box.z * 0.5, -box.y * 0.62), vec3(box.x * 0.80, box.z, box.y * 0.38), 0.14));
 	} else {
-		float per = length(lean);
-		vec2 way = lean / per;
-		float h = dot(q, way) / per;                 // the height of the body that shades this spot
-		float c = abs(dot(q, vec2(-way.y, way.x)));
-		float s = 0.03 + 0.03 * max(h, 0.0);
-		float legs = (1.0 - smoothstep(0.085 - s, 0.085 + s, abs(c - 0.085))) * step(h, 0.95);
-		float body = (1.0 - smoothstep(0.235 - s, 0.235 + s, c)) * smoothstep(0.78, 0.92, h) * (1.0 - smoothstep(1.42, 1.52, h));
-		vec2 hd = vec2(c, (h - 1.62) * 0.9);
-		float head = 1.0 - smoothstep(0.115 - s, 0.115 + s, length(hd));
-		shut = max(max(legs, body), head) * step(0.0, h + 0.05);
+		// v156: looked at from the sun every part of the body is round, so its shade is drawn there
+		float per = length(lean), k = sqrt(1.0 + per * per);
+		vec2 way = lean / max(per, 1e-4);
+		vec2 to = vec2(-way.y, way.x);
+		vec2 at = vec2(dot(q, to), dot(q, way) / k);
+		float s = 0.016 + 0.022 * clamp(dot(q, way) / max(per, 0.05), 0.0, 1.8);
+		if (box.w > 1.5) {
+			for (int i = 0; i < 15; i++) {
+				vec4 m = bones[i * 2], n = bones[i * 2 + 1];
+				shut = max(shut, limb(at, vec2(dot(m.xz, to), (dot(m.xz, way) + per * m.y) / k), vec2(dot(n.xz, to), (dot(n.xz, way) + per * n.y) / k), m.w, n.w, s));
+			}
+		} else {
+			float up = per / k;
+			at.x = abs(at.x);
+			shut = limb(at, vec2(0.085, 0.04 * up), vec2(0.080, 0.86 * up), 0.055, 0.085, s);
+			shut = max(shut, limb(at, vec2(0.02, 0.96 * up), vec2(0.05, 1.33 * up), 0.13, 0.135, s));
+			shut = max(shut, limb(at, vec2(0.185, 1.40 * up), vec2(0.225, 0.86 * up), 0.052, 0.040, s));
+			shut = max(shut, limb(at, vec2(0.0, 1.44 * up), vec2(0.0, 1.56 * up), 0.060, 0.055, s));
+			shut = max(shut, limb(at, vec2(0.0, 1.62 * up), vec2(0.0, 1.67 * up), 0.088, 0.098, s));
+		}
 		dim = 1.0 - 0.55 * exp(-dot(q, q) * 9.0);
 	}
 	vec3 lit = light_at(wp.xz, wp.xz, wp.y);

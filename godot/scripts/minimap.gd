@@ -17,6 +17,7 @@ var metres_per_px := 1.6
 var _inner: Control
 var _land: Node2D               ## roads, blocks, water: drawn once in metres
 var _strip: Texture2D
+var _out: Texture2D
 var _shirin: Texture2D
 var _map: Texture2D             ## (held on to: the drawing alone does not keep it)
 var _marks: Control             ## pins, icons, the police, the player
@@ -103,9 +104,12 @@ func _to_screen(p: Vector3, c: Vector3) -> Vector2:
 func draw_land(on: Node2D, bare := false) -> void:
 	if not bare:
 		on.draw_rect(Rect2(City.X0 - 900.0, City.Z0 - 900.0, City.X1 - City.X0 + 1800.0, City.Z1 - City.Z0 + 1800.0), LAND)
+	_draw_hills(on, bare)
+	# the quarters round the city (v156), and the city over them
+	_out = load(City.DIR + "outmap.webp")
+	on.draw_texture_rect(_out, Rect2(-3904.0, -4864.0, _out.get_width() * 4.0, _out.get_height() * 4.0), false)
 	_map = load(City.DIR + "map.webp")
 	on.draw_texture_rect(_map, Rect2(City.X0, City.Z0, City.X1 - City.X0, City.Z1 - City.Z0), false)
-	_draw_hills(on, bare)
 	# the way to the railway station, a strip through the hills
 	_strip = load(City.NORTH + "map.webp")
 	on.draw_texture_rect(_strip, Rect2(City.NORTH_X, City.NORTH_Z, _strip.get_width() * 2.0, _strip.get_height() * 2.0), false)

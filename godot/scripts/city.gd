@@ -1313,6 +1313,8 @@ func _places(nd: Dictionary) -> void:
 			var g: Dictionary = lots[k]
 			repair_spots.append(Vector3(g.lane[0], hy(g.lane[0], g.lane[1]) + 0.02, g.lane[1]))
 	for q: Array in nd.park:
+		if not inside(q[0], q[1]):                # (v156: beyond the border wall the cars hung in the air over the quarters there)
+			continue
 		parking_spots.append([Vector3(q[0], hy(q[0], q[1]), q[1]), float(q[2])])
 	var lp: PackedFloat32Array = nd.lamps
 	for i in range(0, lp.size(), 4):
@@ -1351,9 +1353,27 @@ const CRASH_OUT := 26.0        ## the test ground's gate stands this far out fro
 ## country for the eye.
 func _build_rim(nd: Dictionary) -> void:
 	var ends: Array = []                    # [place on the border, way out, width, name]
+	var meet: Dictionary = {}               # where streets begin and end: the ways they leave there
+	for r: Dictionary in nd.edges:
+		var n: int = r.p.size()
+		for q: Array in [[0, 2], [n - 2, n - 4]]:
+			var c := Vector2(r.p[q[0]], r.p[q[0] + 1])
+			var k := Vector2i(c.round())
+			meet[k] = meet.get(k, []) + [(Vector2(r.p[q[1]], r.p[q[1] + 1]) - c).normalized()]
 	for r: Dictionary in nd.edges:
 		var p: PackedFloat32Array = PackedFloat32Array(r.p)
 		var on := 4.0 if String(r.n).begins_with("Motrid") else 0.0          # (the way to Shirin ends two steps before the border)
+		if on == 0.0:
+			# and so do others: a street that goes nowhere and stops right before the wall ends at a gate too
+			for q: Array in [[0, 2], [p.size() - 2, p.size() - 4]]:
+				var c := Vector2(p[q[0]], p[q[0] + 1])
+				var out := (c - Vector2(p[q[1]], p[q[1] + 1])).normalized()
+				if not inside(c.x, c.y) or inside(c.x + out.x * 9.0, c.y + out.y * 9.0):
+					continue
+				if meet[Vector2i(c.round())].any(func(d: Vector2) -> bool: return d.dot(out) > -0.7):
+					continue
+				p[q[0]] += out.x * 9.0
+				p[q[0] + 1] += out.y * 9.0
 		for i in range(2, p.size(), 2):
 			var a := Vector2(p[i - 2], p[i - 1])
 			var b := Vector2(p[i], p[i + 1])
@@ -1387,6 +1407,7 @@ func _build_rim(nd: Dictionary) -> void:
 	mats.rim = _mat("rim", {"noise": _tex("noise")})
 	mats.wall = _mat("bwall", {"noise": _tex("noise")})
 	var stands: Array = []                  # open strips of the border: [x or z range on a side]
+	var shut: Array = []                    # closed streets: [place, way out, half the opening in the wall, wide]
 	for e: Array in ends:
 		var o: Vector2 = e[0]
 		var way: Vector2 = e[1]
@@ -1401,9 +1422,12 @@ func _build_rim(nd: Dictionary) -> void:
 			gates[kind] = xf
 			if kind == "crash":
 				_way_out(root, o, way, float(e[2]), xf)
-		else:
+		elif float(e[2]) >= 7.0:
 			_barrier(root, xf, float(e[2]))
-		stands.append([o, float(e[2]) * 0.5 + (2.6 if kind == "" else 3.2), kind])
+			shut.append([o, way, float(e[2]) * 0.5 + 2.6, true])
+		else:
+			shut.append([o, way, 1.72, false])
+		stands.append([o, float(e[2]) * 0.5 + 3.2 if kind != "" else shut[-1][2], kind])
 	if not ring.is_empty():
 		# the streets to the station leave the town here: no wall across them, nor across the railway
 		for i in range(1, _rails.size()):
@@ -1419,7 +1443,118 @@ func _build_rim(nd: Dictionary) -> void:
 			if a.y > Z0 - 1.5 and b.y > Z0 - 1.5 and absf(a.x - b.x) > 0.5:
 				stands.append([Vector2((a.x + b.x) * 0.5, Z0), absf(b.x - a.x) * 0.5, "strip"])
 	_wall(root, stands)
+	for e: Array in shut:
+		_close(root, e[0], e[1], e[2], e[3])
 	_country(root, nd)
+
+
+## v156: how a street ends at the edge of the city. A lane between yards at somebody's iron gate in the wall, as lanes in a
+## mahalla do; a wide street at the blue fence of a building site, its concrete blocks before it
+func _close(root: Node3D, o: Vector2, out: Vector2, half: float, wide: bool) -> void:
+	var way := Vector2.ZERO
+	var best := 1e9
+	var lines: Array = [PackedVector2Array([Vector2(X0, Z0), Vector2(X1, Z0), Vector2(X1, Z1), Vector2(X0, Z1)]), ring]
+	lines.append_array(pockets)
+	for l: PackedVector2Array in lines:
+		for k in l.size():
+			var a := l[k]
+			var b := l[(k + 1) % l.size()]
+			var d := o.distance_to(Geometry2D.get_closest_point_to_segment(o, a, b))
+			if d < best and a.distance_to(b) > 0.05:
+				best = d
+				way = (b - a).normalized()
+	var into := way.orthogonal()
+	if into.dot(out) > 0.0:
+		into = -into
+	way = into.orthogonal()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var me := fposmod(o.x * 0.0371 + o.y * 0.0713, 1.0)
+	var face := Vector3(into.x, 0, into.y)
+	var n := ceili(half / 1.0) if wide else 1
+	for k in n:
+		var a := o + into * 0.4 + way * lerpf(-half, half, float(k) / n)
+		var b := o + into * 0.4 + way * lerpf(-half, half, float(k + 1) / n)
+		var p := Vector3(a.x, hy(a.x, a.y), a.y)
+		var q := Vector3(b.x, hy(b.x, b.y), b.y)
+		var xf := Transform3D(Basis((q - p).normalized(), Vector3.UP, face), (p + q) * 0.5)
+		var l := p.distance_to(q)
+		if wide:
+			_bit(st, xf, Vector3(0, 1.05, 0), Vector3(l, 2.7, 0.03), 8.0, me)
+			_bit(st, xf, Vector3(0, 2.42, 0.02), Vector3(l, 0.07, 0.08), 6.0, me)
+			_bit(st, xf, Vector3(-l * 0.5, 1.1, 0.03), Vector3(0.07, 2.8, 0.07), 6.0, me)
+		else:
+			_gate(st, xf, l * 0.5 - 0.27, me)
+	var mi := _mesh(root, st.commit(), Vector3.ZERO, mats.wall)
+	mi.visibility_range_end = 420.0
+	if not wide:
+		return
+	var at := o + into * 0.46
+	var xf := Transform3D(Basis(Vector3(way.x, 0, way.y), Vector3.UP, face), Vector3(at.x, hy(at.x, at.y) + 1.62, at.y))
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_bit(st, xf, Vector3.ZERO, Vector3(2.5, 0.78, 0.03), 10.0, me)
+	_bit(st, xf, Vector3(0, 0, 0.012), Vector3(2.38, 0.66, 0.03), 9.0, me)
+	_mesh(root, st.commit(), Vector3.ZERO, mats.wall).visibility_range_end = 420.0
+	var l := Label3D.new()
+	l.text = "YO‘L TA’MIRDA"
+	l.font_size = 64
+	l.pixel_size = 0.0046
+	l.modulate = Color(0.55, 0.04, 0.03)
+	l.outline_size = 0
+	l.shaded = false
+	l.double_sided = false
+	l.visibility_range_end = 120.0
+	l.transform = xf * Transform3D(Basis(), Vector3(0, 0, 0.036))
+	root.add_child(l)
+
+
+## a yard's gate between its two piers: two leaves of sheet iron with a raised pattern, a small door in one of them, spears on top
+func _gate(st: SurfaceTool, xf: Transform3D, half: float, me: float) -> void:
+	_bit(st, xf, Vector3(0, -0.14, 0), Vector3(half * 2.0, 0.40, 0.30), 4.0, me)
+	_bit(st, xf, Vector3(0, 2.33, 0), Vector3(half * 2.0, 0.08, 0.08), 6.0, me)
+	var turned := Basis(Vector3.BACK, PI * 0.25)
+	for s: float in [-1.0, 1.0]:
+		var w := half - 0.06
+		var c := s * (half * 0.5 + 0.005)
+		_bit(st, xf, Vector3(s * (half - 0.03), 1.18, 0), Vector3(0.06, 2.3, 0.09), 6.0, me)
+		_bit(st, xf, Vector3(c, 1.20, 0), Vector3(w, 2.16, 0.03), 5.0, me)
+		for e: float in [-1.0, 1.0]:
+			_bit(st, xf, Vector3(c + e * (w * 0.5 - 0.03), 1.20, 0), Vector3(0.06, 2.16, 0.075), 6.0, me)
+		for y: float in [0.15, 0.86, 2.25]:
+			_bit(st, xf, Vector3(c, y, 0), Vector3(w - 0.12, 0.06, 0.07), 6.0, me)
+		for k in 7:
+			_bit(st, xf, Vector3(c + (k - 3) * (w - 0.16) / 7.0, 0.505, 0), Vector3(0.05, 0.62, 0.055), 5.0, me)
+		var d := minf(w * 0.5 - 0.1, 0.56)
+		_bit(st, xf * Transform3D(turned, Vector3(c, 1.555, 0)), Vector3.ZERO, Vector3(d * 1.30, d * 1.30, 0.05), 5.0, me)
+		_bit(st, xf * Transform3D(turned, Vector3(c, 1.555, 0)), Vector3.ZERO, Vector3(d * 1.02, d * 1.02, 0.068), 6.0, me)
+		_bit(st, xf * Transform3D(turned, Vector3(c, 1.555, 0)), Vector3.ZERO, Vector3(d * 0.92, d * 0.92, 0.078), 5.0, me)
+		_bit(st, xf * Transform3D(turned, Vector3(c, 1.555, 0)), Vector3.ZERO, Vector3(d * 0.34, d * 0.34, 0.095), 7.0, me)
+		for e: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			_bit(st, xf, Vector3(c + e.x * (w * 0.5 - 0.14), 1.555 + e.y * 0.54, 0), Vector3(0.11, 0.11, 0.06), 7.0, me)
+		for k in 8:
+			var x := s * (k + 0.5) * half / 8.5
+			var tall := 0.10 + 0.20 * (1.0 - absf(x) / half)
+			_bit(st, xf, Vector3(x, 2.37 + tall * 0.5, 0), Vector3(0.022, tall, 0.022), 6.0, me)
+			_bit(st, xf * Transform3D(turned, Vector3(x, 2.38 + tall, 0)), Vector3.ZERO, Vector3(0.045, 0.045, 0.02), 7.0, me)
+	_bit(st, xf, Vector3(0.10, 1.10, 0.05), Vector3(0.03, 0.26, 0.05), 7.0, me)
+	_bit(st, xf, Vector3(-0.10, 1.10, 0.05), Vector3(0.03, 0.26, 0.05), 7.0, me)
+
+
+## a straight piece for the border's material: UV in metres across and up, UV2.x what it is, UV2.y the gate's own number
+static func _bit(st: SurfaceTool, xf: Transform3D, c: Vector3, s: Vector3, kind: float, me: float) -> void:
+	var h := s * 0.5
+	st.set_uv2(Vector2(kind, me))
+	for f: Array in [[Vector3.BACK, Vector3.RIGHT, Vector3.DOWN], [Vector3.FORWARD, Vector3.LEFT, Vector3.DOWN], [Vector3.UP, Vector3.RIGHT, Vector3.BACK],
+			[Vector3.RIGHT, Vector3.FORWARD, Vector3.DOWN], [Vector3.LEFT, Vector3.BACK, Vector3.DOWN]]:
+		var o: Vector3 = c + f[0] * h
+		var u: Vector3 = f[1] * h
+		var v: Vector3 = f[2] * h
+		for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			var p := o + u * q.x + v * q.y
+			st.set_normal((xf.basis * f[0]).normalized())
+			st.set_uv(Vector2(p.x + p.z, p.y))
+			st.add_vertex(xf * p)
 
 
 ## the land north of the border (tools/shirin/gen_north.py), and the line of the road through it
@@ -1520,18 +1655,6 @@ func _barrier(root: Node3D, xf: Transform3D, width: float) -> void:
 	var mi := _mesh(root, st.commit(), Vector3.ZERO, mats.rim)
 	mi.transform = xf
 	mi.visibility_range_end = 320.0
-	var l := Label3D.new()
-	l.text = "YO‘L YOPIQ"
-	l.font_size = 64
-	l.pixel_size = 0.006
-	l.modulate = Color(0.9, 0.1, 0.06)
-	l.outline_modulate = Color(0.95, 0.95, 0.93)
-	l.outline_size = 14
-	l.shaded = false
-	l.double_sided = false
-	l.visibility_range_end = 90.0
-	l.transform = xf * Transform3D(Basis(), Vector3(0, 1.75, 0.12))
-	root.add_child(l)
 
 
 static func _block(st: SurfaceTool, c: Vector3, s: Vector3, col: Color) -> void:

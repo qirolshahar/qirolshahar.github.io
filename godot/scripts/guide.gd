@@ -215,6 +215,7 @@ func _streets(from: Vector3, to: Vector3, heading: Vector3, y0: float) -> Packed
 		var n := maxi(1, int((s1 - s0) / STEP))
 		for i in n + 1:
 			o.append(net.at(r[k], lerpf(s0, s1, float(i) / n), lane))
+	_ease(o, joins)
 	var y := y0
 	for p in o:
 		y = City.hy(p.x, p.y, y)
@@ -229,6 +230,35 @@ func _streets(from: Vector3, to: Vector3, heading: Vector3, y0: float) -> Packed
 		if absf(j[1]) > 0.5:
 			turns.append([at[j[0]], j[1], n])
 	return out
+
+
+## where one street goes over into the next with its lanes a few metres to the side, the way slides across instead of jumping
+func _ease(o: PackedVector2Array, joins: Array) -> void:
+	var raw := o.duplicate()
+	var s := PackedFloat32Array([0.0])
+	for i in range(1, raw.size()):
+		s.append(s[i - 1] + raw[i].distance_to(raw[i - 1]))
+	for j: Array in joins:
+		if absf(j[1]) > 0.5:
+			continue
+		var m := s[mini(int(j[0]) + 1, s.size() - 1)]
+		var i := int(j[0])
+		while i > 1 and m - s[i - 1] < 22.0:
+			i -= 1
+		while i < raw.size() - 1 and s[i] - m < 22.0:
+			var r := minf(13.0, minf(s[i], s[-1] - s[i]))
+			var sum := Vector2.ZERO
+			var all := 0.0
+			for d: int in [-1, 1]:
+				var k := i if d < 0 else i + 1
+				while k >= 0 and k < raw.size() and absf(s[k] - s[i]) < r:
+					var w := (1.0 - absf(s[k] - s[i]) / r) * (s[mini(k + 1, s.size() - 1)] - s[maxi(k - 1, 0)] + 0.01)
+					sum += raw[k] * w
+					all += w
+					k += d
+			if all > 0.0:
+				o[i] = sum / all
+			i += 1
 
 
 # ---------------------------------------------------------------- the band on the street

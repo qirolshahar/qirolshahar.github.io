@@ -31,6 +31,7 @@ void fragment() {
 	float mid = texture(noise, uv * 0.043).g - 0.5;
 	float fine = texture(noise, uv * 0.31).b - 0.5;
 	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 flat_n = cross(dFdx(wp), dFdy(wp));
 	vec3 base;
 	float w = max(fwidth(uv.x), fwidth(uv.y));
 	if (kind == 0.0) {
@@ -105,9 +106,13 @@ void fragment() {
 		vec2 f = abs(fract(uv / 0.6) - 0.5);
 		base = vec3(0.115, 0.165, 0.245) * (0.82 + 0.36 * dice(floor(uv / 0.6))) * (1.0 + 0.4 * big + 0.3 * mid) * (1.0 - 0.4 * step(0.488, max(f.x, f.y)) * smoothstep(0.2, 0.04, w));
 	} else {
+		// (upright sides: every piece is flat; one light over the whole of it, no teeth)
+		if (abs(n.y) < 0.6) n = normalize(flat_n) * sign(dot(flat_n, CAMERA_POSITION_WORLD - wp));
 		base = vec3(0.40, 0.395, 0.375) * (1.0 + 0.35 * big + 0.4 * mid + 0.3 * fine);
 		float along = dot(uv, vec2(abs(n.z) + 0.5 * n.y, abs(n.x) + 0.5 * n.y));
 		base *= 1.0 - 0.35 * clamp((0.012 - abs(fract(along) - 0.5)) / w + 0.5, 0.0, 1.0) * smoothstep(0.3, 0.05, w);
+		// along the river the lawn ends in an earthen bank below its edging, not in a concrete wall
+		if (uv.y < 60.0 && abs(n.y) < 0.6) base = mix(base, mix(vec3(0.150, 0.125, 0.080), vec3(0.085, 0.125, 0.040), smoothstep(-0.1, 0.2, fine + mid)) * (1.0 + 0.6 * fine), smoothstep(0.14, 0.24, here.y + 2.6 - wp.y + 0.10 * mid));
 	}
 	vec2 a = texture(amb, (uv - amb_area.xy) / amb_area.zw).rg;
 	float lam = max(dot(n, to_sun), 0.0) / to_sun.y;

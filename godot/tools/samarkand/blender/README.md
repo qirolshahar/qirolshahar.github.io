@@ -217,3 +217,13 @@ where the real place has them. Run again with `godot --headless --path . -s tool
   hundredth of the light of the sunlit street (a tenth to a fifteenth in reality) and the picture's contrast made them black.
 - `mahalla.py FULL.PKL walls` (once, after the plan is ready; `mahalla` becomes 3): walls that can be seen from streets, parks or yards get windows, only few
   stay bare. Plan, heights, roofs and their light stay. Then `bare.py … fix`, `placetown.sh`, `edgein.sh`, `lifein.sh`, `--import`.
+
+## v156: what was still wrong
+
+- **Cars in the air.** 454 parking places lay beyond the city's border wall, where the ground's height is not known yet while the city is built; their cars hung up to 30 m over the quarters there. `City._places` keeps only places inside.
+- **Streets that end.** Lanes now end at an iron gate in the border wall, wide streets at the blue fence of a building site (`City._close`, kinds 5-10 in `sam_bwall.gdshader`); so do streets that stop a few metres before the wall.
+- **The big map.** The quarters outside are drawn too: `../outskirts_map.gd` writes their roofs and lanes, `outmap2.py roofs.bin` makes `models/samarkand/outmap.webp` from them. Again after `outskirts.res` changes. Street names keep off the way (`citymap.gd _on_way`), and the way slides over where lanes lie to the side (`guide.gd _ease`).
+- **People's shade.** The hero's follows his arms and legs (`CityShade._hero`, `bones` in `sam_shade.gdshader`), everybody else's has shoulders, arms and a neck.
+- **Shirin.** Bushes stand on the ground; the lawn by the river ends in an earthen bank.
+- **The camera** foresees turns, steps and stairs, and looks past thin poles.
+- **Windows down in the earth.** On a slope the back of a house stands in the hill; 3820 pieces of front had their windows there. `sunk.py full.pkl layout2.json fix` (after `bare.py`) makes plain wall of them in all three plans, and windows of the 4396 doors and gates that hung in the air where the ground falls away. Then `placetown.sh`, `edgein.sh`, `lifein.sh`.
