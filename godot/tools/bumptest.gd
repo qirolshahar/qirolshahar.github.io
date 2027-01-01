@@ -63,6 +63,31 @@ func run(m: Node) -> void:
 	var tr: PackedFloat32Array = (city._res("net") as SamData).more.trees
 	for i in range(0, tr.size(), 13 * 40):
 		ram.tree.append([Vector3(tr[i + 1], City.walk_y(tr[i + 1], tr[i + 3]), tr[i + 3]), 0.0, "tree"])
+	if OS.get_environment("DIPS"):   # streets that fold: the slope changes by more than a fifth within eight metres
+		var n := 0
+		for e in City.roads.edges.size():
+			var ys := PackedFloat32Array()
+			for i in int(City.roads.edges[e].length / 2.0) + 1:
+				var g: Vector3 = City.roads.at3(e, i * 2.0)
+				ys.append(City.walk_y(g.x, g.z))
+			var i := 4
+			if OS.get_environment("DIPS").split(",").has(str(e)):
+				var way := ""
+				for k in mini(ys.size(), 60):
+					var g: Vector3 = City.roads.at3(e, k * 2.0)
+					way += " %.1f/%.1f" % [ys[k], g.y]
+				print("BUMPTEST way e%d from %s%s" % [e, City.roads.at3(e, 0.0).snappedf(1.0), way])
+			while i < ys.size() - 4:
+				var fold := (ys[i + 4] - ys[i]) / 8.0 - (ys[i] - ys[i - 4]) / 8.0
+				if absf(fold) > 0.19:
+					var g: Vector3 = City.roads.at3(e, i * 2.0)
+					print("BUMPTEST fold e%d at %d of %d m (%.0f, %.0f) w %.0f: %.0f%%" % [e, i * 2, int(City.roads.edges[e].length), g.x, g.z, City.roads.edges[e].width, fold * 100.0])
+					n += 1
+					i += 8
+				i += 1
+		print("BUMPTEST folds ", n, " in ", City.roads.edges.size(), " streets")
+		tree.quit()
+		return
 	if OS.get_environment("EDGE"):   # how a street rises and falls, metre by metre
 		var ed := City.roads.edges[int(OS.get_environment("EDGE"))]
 		var last := 0.0
@@ -208,36 +233,41 @@ func _people(tree: SceneTree) -> void:
 		say(near > 0.36, "the player %s into somebody: nearest %.2f m, sway %.2f, pushes %d" % ["runs" if run_ else "walks", near, lean, j.pushed])
 	# a car at three speeds; a traffic car
 	for kmh: float in [5.0, 30.0, 70.0]:
-		var pd: Ped = pick.call()
-		if pd == null:
-			break
-		var side := Vector3(cos(pd.yaw), 0, -sin(pd.yaw))
-		var c := Car.create("dacia_duster_2010")
-		main.add_child(c)
-		var from := pd.position - side * 6.0
-		c.global_transform = Transform3D(Basis.looking_at(-side, Vector3.UP), Vector3(from.x, City.walk_y(from.x, from.z) + 0.4, from.z))
-		c.reset_physics_interpolation()
-		main.cars.append(c)
-		for i in 20:
+		for attempt in 4:                     # (a post or a parked car stood between them: somebody else, then)
+			var pd: Ped = pick.call()
+			if pd == null:
+				break
+			var side := Vector3(cos(pd.yaw), 0, -sin(pd.yaw))
+			var c := Car.create("dacia_duster_2010")
+			main.add_child(c)
+			var from := pd.position - side * 6.0
+			c.global_transform = Transform3D(Basis.looking_at(-side, Vector3.UP), Vector3(from.x, City.walk_y(from.x, from.z) + 0.4, from.z))
+			c.reset_physics_interpolation()
+			main.cars.append(c)
+			for i in 20:
+				await tree.physics_frame
+			var inside := 0
+			var was := pd.state
+			var v := kmh / 3.6
+			var met := false
+			for i in int(clampf(9.0 / v, 0.8, 5.0) * 60.0):
+				if not met and pd.state != "knocked":           # (it goes on for whoever walks away from it)
+					var to_ := (pd.position - c.global_position).slide(Vector3.UP).normalized()
+					c.global_basis = Basis.looking_at(-to_, Vector3.UP)
+					c.linear_velocity = Vector3(to_.x * v, c.linear_velocity.y, to_.z * v)
+				met = met or c.global_position.distance_to(pd.position) < c.length * 0.5 + 0.5 and i > 60
+				await tree.physics_frame
+				var q := c.global_transform.affine_inverse() * pd.position
+				if absf(q.x) < c.half_width - 0.15 and absf(q.z) < c.length * 0.5 - 0.15 and pd.state not in ["knocked", "dead"]:
+					inside += 1
+			var reached := met or inside > 1 or pd.state == "knocked" or attempt == 3
+			if reached:
+				say(inside <= 1 and (kmh < 10.0 or pd.state == "knocked"), "a car at %d km/h meets somebody: %s -> %s, ticks inside the car %d" % [int(kmh), was, pd.state, inside])
+			main.cars.erase(c)
+			c.queue_free()
 			await tree.physics_frame
-		var inside := 0
-		var was := pd.state
-		var v := kmh / 3.6
-		var met := false
-		for i in int(clampf(9.0 / v, 0.8, 5.0) * 60.0):
-			if not met and pd.state != "knocked":           # (it goes on for whoever walks away from it)
-				var to_ := (pd.position - c.global_position).slide(Vector3.UP).normalized()
-				c.global_basis = Basis.looking_at(-to_, Vector3.UP)
-				c.linear_velocity = Vector3(to_.x * v, c.linear_velocity.y, to_.z * v)
-			met = met or c.global_position.distance_to(pd.position) < c.length * 0.5 + 0.5 and i > 60
-			await tree.physics_frame
-			var q := c.global_transform.affine_inverse() * pd.position
-			if absf(q.x) < c.half_width - 0.15 and absf(q.z) < c.length * 0.5 - 0.15 and pd.state not in ["knocked", "dead"]:
-				inside += 1
-		say(inside <= 1 and (kmh < 10.0 or pd.state == "knocked"), "a car at %d km/h meets somebody: %s -> %s, ticks inside the car %d" % [int(kmh), was, pd.state, inside])
-		main.cars.erase(c)
-		c.queue_free()
-		await tree.physics_frame
+			if reached:
+				break
 	# the player before a traffic car that cannot stop
 	var t: TrafficCar = null
 	for i in 900:
@@ -327,7 +357,9 @@ func _flow(tree: SceneTree, space: PhysicsDirectSpaceState3D) -> void:
 				for h in space.intersect_shape(q, 6):
 					if h.collider is StaticBody3D and not h.collider is AnimatableBody3D:
 						# (a bus is straight and a dip in the road is not: its box may touch the road itself, before and behind)
-						if t.length > 8.0 and str(h.collider.name).begins_with("ground"):
+						# (so may any car's where the street sags by a quarter of a metre within its own length)
+						var sag := (City.hy(t.where.x + f.x * hl, t.where.z + f.z * hl, t.where.y + 0.6) + City.hy(t.where.x - f.x * hl, t.where.z - f.z * hl, t.where.y + 0.6)) * 0.5 - City.hy(t.where.x, t.where.z, t.where.y + 0.6)
+						if (t.length > 8.0 or sag > 0.25) and "ground" in str(h.collider.name):
 							dips += 1
 							continue
 						hits.get_or_add("%s %s e%d %.1f m%s" % [h.collider.name.rstrip("0123456789"), t.where.snappedf(3.0), t.edge, t.length, " turning" if t.turning else ""], [0])[0] += 1

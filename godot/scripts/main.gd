@@ -4767,6 +4767,11 @@ func _bus_only(dir: String) -> void:
 			for i in 10:
 				await tree.process_frame
 			get_viewport().get_texture().get_image().save_jpg(dir + "/avtobus_odamlar.jpg", 0.85)
+			cam.global_position = b.where + b.forward() * 6.0 + b.forward().cross(Vector3.UP) * -1.6 + Vector3(0, 1.9, 0)      # (its face: route board and driver)
+			cam.look_at(b.where + b.forward() * 2.0 + Vector3(0, 1.6, 0), Vector3.UP)
+			for i in 10:
+				await tree.process_frame
+			get_viewport().get_texture().get_image().save_jpg(dir + "/avtobus_old.jpg", 0.9)
 			test_cam = false
 		if dwell_seen and b.dwell <= 0.0 and b.side < 0.05 and left_lane < 0.0:
 			left_lane = t

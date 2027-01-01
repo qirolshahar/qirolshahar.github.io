@@ -264,7 +264,7 @@ class Bus extends TrafficCar:
 			_door_rest = _door.basis
 		Livery.plates(self, m, MODEL)
 		var board := _mat(Color(0.03, 0.03, 0.03), 0.6, 0.0)
-		_box(Vector3(1.1, 0.17, 0.03), Vector3(0, 1.61 + dy, 1.80), board)
+		_box(Vector3(0.86, 0.14, 0.03), Vector3(-0.27, 1.63 + dy, 1.80), board)      # (on the passengers' side: the driver looks past it)
 		# where it goes, in rows of small lamps
 		var lamps := StandardMaterial3D.new()
 		lamps.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -274,10 +274,10 @@ class Bus extends TrafficCar:
 		lamps.uv1_offset = Vector3(0, float(route[2]) / 3.0, 0)
 		var face := MeshInstance3D.new()
 		var q := QuadMesh.new()
-		q.size = Vector2(1.06, 0.1325)
+		q.size = Vector2(0.83, 0.1037)
 		face.mesh = q
 		face.material_override = lamps
-		face.position = Vector3(0, 1.61 + dy, 1.818)
+		face.position = Vector3(-0.27, 1.63 + dy, 1.818)
 		add_child(face)
 		_range(face)
 		var card := _mat(Color(0.97, 0.97, 0.95), 0.6, 0.0)
