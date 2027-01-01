@@ -1069,6 +1069,7 @@ func _environment() -> void:
 	var sky := Sky.new()
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/sky.gdshader")
+	sm.set_shader_parameter("range", load("res://textures/env/range.webp"))
 	# a clear, sunny sky: deep blue overhead, paling towards a bright horizon, with fair-weather clouds
 	sm.set_shader_parameter("sky_top_color", Color(0.215, 0.475, 0.850))
 	sm.set_shader_parameter("clouds", load("res://models/samarkand/clouds.webp"))

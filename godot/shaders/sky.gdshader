@@ -18,6 +18,7 @@ uniform sampler2D clouds : filter_linear, repeat_enable;
 uniform float night = 0.0;
 uniform float storm = 0.0;   // v75: 0..1 heavy rain clouds: a low, dark, ragged deck instead of fair-weather clouds
 
+uniform sampler2D range : filter_linear, repeat_enable, hint_default_transparent;
 global uniform vec3 sky_now_top;
 global uniform vec3 sky_now_hor;
 global uniform vec3 sky_now_gh;
@@ -113,31 +114,36 @@ void sky() {
 		col = mix(col, mix(cs_, col * 0.6, night_), cover_ * 0.35 * smoothstep(0.02, 0.25, d.y));
 		col = mix(col, mix(vec3(0.22, 0.23, 0.26), col * 0.4, night_), storm_ * 0.6 * smoothstep(0.02, 0.25, d.y));
 	}
-	// far mountains on the horizon: the Zarafshan range in the south with snow on its peaks, low blue ridges elsewhere
-	if (d.y < 0.16 && d.y > -0.05) {
-		float az = atan(d.x, -d.z);
-		float north = 1.0 - smoothstep(0.2, 1.5, abs(mod(az - 2.75 + PI, TAU) - PI));
-		float r1 = (0.014 + 0.062 * north) * (0.45 + 0.75 * fbm(vec2(az * 3.1 + 11.0, 0.5)));
-		r1 += 0.012 * noise(vec2(az * 40.0, 2.0)) * (0.3 + north);
-		float r2 = (0.008 + 0.016 * north) * (0.5 + 0.7 * fbm(vec2(az * 5.3 + 3.0, 4.2)));
+	// the real mountains round Samarkand (tools/samarkand/mountains/range.py): the Zarafshan range in the south, Godun in the north, the high
+	// peaks far off in the east. Red, green: which way a slope faces; blue: how far off it is; alpha: land
+	if (d.y < 0.092 && d.y > -0.05) {
+		float az = atan(d.x, -d.z) / TAU;
+		vec4 m = textureLod(range, vec2(az, (0.092 - max(d.y, -0.0039)) / 0.096), 0.0);
 		vec3 haze = mix(hor_, gh_, 0.25);
-		if (d.y < r1) {
-			vec3 far_col = mix(vec3(0.33, 0.41, 0.55), haze, 0.87 - 0.57 * north + 0.28 * north * smoothstep(0.0, 0.06, r1 - d.y) + 0.23 * storm_);
-			// snow on the high peaks, lit on the sun's side
-			float snowline = r1 - (0.012 + 0.007 * noise(vec2(az * 60.0, 1.0))) * north;
-			float sn = smoothstep(snowline - 0.002, snowline + 0.002, d.y) * smoothstep(0.034, 0.055, r1) * smoothstep(0.5, 0.9, north);
-			far_col = mix(far_col, mix(vec3(0.93, 0.95, 1.0), haze, 0.65 * storm_), sn * 0.9 * (1.0 - 0.75 * night_));
-			// Break the snow line into ridges and shaded gullies.
-			float gully=noise(vec2(az*98.0+d.y*34.0,d.y*28.0));
-			far_col*=1.0+(gully-0.5)*0.31*north*(1.0-storm_);
-			far_col = mix(far_col, vec3(0.30, 0.32, 0.35), storm_ * 0.85);      // (behind the rain hardly to be seen)
-			col = mix(far_col, col * 0.45, night_ * 0.96);
+		if (m.a > 0.01) {
+			vec3 n = vec3(m.r * 2.0 - 1.0, 0.0, m.g * 2.0 - 1.0);
+			n.y = sqrt(max(1.0 - dot(n.xz, n.xz), 0.0));
+			n = normalize(n * vec3(1.35, 1.0, 1.35));
+			float way = m.b * 140.0;                                  // kilometres
+			float up = 0.75 + way * max(d.y, 0.0) * 0.8 + way * way / 14780.0;      // and its height above the sea
+			float grain = noise(vec2(az * 2600.0, d.y * 1900.0)) - 0.5;
+			vec3 land = mix(vec3(0.44, 0.47, 0.33), vec3(0.52, 0.48, 0.42), smoothstep(1.1, 1.9, up + grain * 0.5));
+			float snow = smoothstep(2.15, 2.55, up + grain * 0.45 + n.y * 0.5 - 0.45);
+			land = mix(land, vec3(0.97, 0.98, 1.0), snow);
+			vec3 to = seen ? sky_now_sun : (LIGHT0_ENABLED ? LIGHT0_DIRECTION : vec3(0.3, 0.8, 0.5));
+			float lit = max(dot(n, to), 0.0);
+			land *= mix(vec3(0.50, 0.56, 0.68), vec3(1.12, 1.06, 0.96), smoothstep(0.05, 0.95, lit)) * (1.0 + grain * 0.10);
+			vec3 air = mix(haze, top_, 0.30);
+			float thick = 1.0 - exp(-way / 62.0);
+			thick = mix(thick, 1.0, 0.35 * smoothstep(0.022, 0.0, d.y));      // (the dust lies low over the plain)
+			land = mix(land, air, thick);
+			land = mix(land, vec3(0.30, 0.32, 0.35), storm_ * 0.85);          // (behind the rain hardly to be seen)
+			col = mix(col, mix(land, col * 0.45, night_ * 0.96), m.a);
 		}
-		if (d.y < r2) {
-			// the far plain melts into the air: no edge between it and the last houses
-			vec3 near_col = mix(mix(vec3(0.33, 0.37, 0.40), haze, mix(0.90, 0.72, north)), hor_ * 0.90, 1.0 - smoothstep(-0.004, r2, d.y));
-			col = mix(near_col, col * 0.25, night_ * 0.85);
-		}
+		// the far plain melts into the air: no edge between it and the last houses
+		float low = 0.005 + 0.004 * noise(vec2(az * 44.0, 4.2));
+		vec3 near_col = mix(mix(vec3(0.33, 0.37, 0.40), haze, 0.80), hor_ * 0.90, 1.0 - smoothstep(-0.004, low, d.y));
+		col = mix(col, mix(near_col, col * 0.25, night_ * 0.85), 1.0 - smoothstep(low * 0.3, low * 1.6, d.y));
 	}
 	COLOR = col;
 }
