@@ -4,6 +4,8 @@ render_mode unshaded, shadows_disabled, cull_back;
 // 0 white panel 1 glass between white floors 2 white grid of flats 3 dark slab 4 curtain wall 5 gold lattice 6 silver fins 7 roof
 // 8 lit loggia 9 shop front 10 coral deck 11 diamond shell 12 concrete 13 veins of blue glass 14 rail, metal 15 train
 // 16 round towers: dark mirror glass, fine white floors 17 clipped hedge 18 blue petals of glass 19 white steel truss before blue glass 20 a shop's name
+// houses with colours of their own: 21 brick, tall windows 22 ribbons of windows with panels between 23 frames two storeys high 24 tinted glass (COLOR: the glass).
+// UV2.y of 2, 3, 21..24 holds the second colour too: (its number in ACC + chance) / 16
 #include "res://shaders/shr_light.gdshaderinc"
 uniform sampler2D names : filter_linear_mipmap_anisotropic, repeat_disable;
 varying vec3 wp;
@@ -18,6 +20,9 @@ void vertex() {
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
+const vec3 ACC[16] = vec3[16](vec3(1.24, 1.23, 1.19), vec3(0.90, 0.37, 0.19), vec3(1.16, 0.74, 0.25), vec3(0.64, 0.35, 0.165), vec3(0.16, 0.52, 0.56), vec3(0.56, 0.87, 1.20),
+	vec3(0.17, 0.18, 0.20), vec3(1.16, 0.40, 0.24), vec3(0.52, 0.68, 0.44), vec3(0.60, 0.19, 0.12), vec3(0.10, 0.19, 0.38), vec3(0.92, 0.44, 0.20), vec3(1.08, 0.84, 0.58), vec3(1.22, 1.09, 0.86),
+	vec3(0.72, 0.88, 0.30), vec3(0.42, 0.20, 0.30));
 float bar(float d, float half_, float w) { return clamp((half_ - abs(d)) / w + 0.5, 0.0, 1.0); }
 // a room seen through the glass: q metres in its cell (from the cell's left foot), c the cell's size, e the look in the wall's frame
 vec3 room(vec2 q, vec2 c, vec3 e, vec2 id, float deep, out float lit) {
@@ -87,12 +92,15 @@ void fragment() {
 	float self = 1.0;
 	float mirror = 0.16;          // how much the glass shows of what is across the way
 	float dark = 1.0;             // what one sees of the rooms by day
-	bool tower = kind == 4.0 || kind == 16.0;
+	bool tower = kind == 4.0 || kind == 16.0 || kind == 24.0;
+	vec3 second = vec3(0.585, 0.572, 0.545) * ACC[int(clamp(seed * 16.0, 0.0, 15.0))];      // the house's second colour
+	float luck = fract(seed * 16.0);
 	if (kind == 1.0 || tower || kind == 13.0) {
-		float fl = kind == 4.0 ? 4.0 : 3.9;
+		float fl = kind == 4.0 ? 4.0 : kind == 24.0 ? 3.15 : 3.9;
+		if (kind == 24.0) base = second;
 		float bay = kind == 4.0 ? 1.35 : 1.5;
 		float up = mod(p.y, fl);
-		float th = kind == 4.0 ? 0.15 : kind == 16.0 ? 0.22 : 0.50;
+		float th = kind == 4.0 ? 0.15 : kind == 24.0 ? 0.24 : kind == 16.0 ? 0.22 : 0.50;
 		float band = clamp((up - (fl - th)) / w.y + 0.5, 0.0, 1.0) + clamp((0.05 - up) / w.y + 0.5, 0.0, 1.0);
 		if (kind == 16.0) {      // fins of glass on the upper floors, more of them the higher one looks
 			float slim = bar(mod(p.x, 3.0) - 1.5, 0.06, w.x);
@@ -110,7 +118,8 @@ void fragment() {
 		inside = far > 0.99 || kind == 13.0 ? vec3(0.05) * (sky_c + sun_c * 0.2) : room(vec2(mod(p.x, 4.5), up), vec2(4.5, fl - 0.2), e, vec2(floor(p.x / 4.5), floor(p.y / fl)), 5.0, lit);
 		if (kind == 4.0 && up < 0.92) inside = vec3(0.030, 0.036, 0.042) * (sky_c + sun_c * 0.3);
 		glow = vec3(1.0, 0.72, 0.42) * 0.16 * night * home(vec2(floor(p.x / 4.5), floor(p.y / fl)) + seed * 71.0) * far;
-		gtint = kind == 13.0 ? vec3(0.42, 0.62, 1.20) : tower ? vec3(0.40, 0.54, 0.76) : vec3(0.70, 0.84, 0.98);
+		gtint = kind == 13.0 ? vec3(0.42, 0.62, 1.20) : kind == 24.0 ? tint : tower ? vec3(0.40, 0.54, 0.76) : vec3(0.70, 0.84, 0.98);
+		if (kind == 4.0 || kind == 16.0) gtint = seed < 0.34 ? vec3(0.36, 0.56, 0.88) : seed < 0.60 ? vec3(0.34, 0.62, 0.66) : seed < 0.80 ? vec3(0.46, 0.52, 0.64) : vec3(0.78, 0.58, 0.42);
 		mirror = tower ? 0.42 : kind == 13.0 ? 0.40 : 0.30;
 		// a blind let down here and there, a floor that is darker than the next: nobody furnishes two alike
 		float r3 = dice(pane * 1.3 + seed * 19.0);
@@ -118,12 +127,13 @@ void fragment() {
 		float drop_ = smoothstep(-w.y, w.y, up - (fl - th) * (0.25 + 0.6 * fract(r3 * 37.0)));
 		inside = mix(inside, vec3(0.34, 0.33, 0.31) * (sky_c * 0.5 + sun_c * 0.10), down * mix(drop_, 0.5, far) * (1.0 - night * 0.7) * (kind == 13.0 ? 0.0 : 0.8));
 		dark = mix(tower ? 0.55 : 0.75, 1.0, night) * (1.0 + 0.5 * (dice(vec2(floor(p.y / fl), floor(p.x / 13.5) + seed * 5.0)) - 0.5) * (1.0 - far * 0.7));
-	} else if (kind == 2.0 || kind == 3.0) {
-		vec2 c = kind == 2.0 ? vec2(2.9, 3.15) : vec2(3.6, 3.8);
-		vec2 h = kind == 2.0 ? vec2(1.12, 1.12) : vec2(1.66, 1.18);
+	} else if (kind == 2.0 || kind == 3.0 || kind == 21.0 || kind == 22.0 || kind == 23.0) {
+		// windows that stand back in the wall: c the field of one, h half of its opening, set how deep the glass lies
+		vec2 c = kind == 3.0 ? vec2(3.6, 3.8) : kind == 21.0 ? vec2(3.2, 3.15) : kind == 22.0 ? vec2(1.45, 3.15) : kind == 23.0 ? vec2(2.9, 6.3) : vec2(2.9, 3.15);
+		vec2 h = kind == 3.0 ? vec2(1.66, 1.18) : kind == 21.0 ? vec2(0.86, 1.20) : kind == 22.0 ? vec2(0.70, 0.98) : kind == 23.0 ? vec2(1.20, 2.78) : vec2(1.12, 1.12);
+		float set = kind == 3.0 || kind == 22.0 ? 0.20 : kind == 21.0 ? 0.30 : kind == 23.0 ? 0.55 : 0.42;
 		vec2 id = floor(p / c);
 		vec2 q = mod(p, c) - vec2(c.x * 0.5, c.y * 0.5 - 0.05);
-		float set = kind == 2.0 ? 0.42 : 0.24;                  // how far the glass stands back
 		vec2 in_ = q + e.xy / max(-e.z, 0.12) * set;
 		vec2 m = (h - abs(q)) / w;
 		float hole = clamp(m.x + 0.5, 0.0, 1.0) * clamp(m.y + 0.5, 0.0, 1.0);
@@ -131,21 +141,68 @@ void fragment() {
 		float back = clamp(m2.x + 0.5, 0.0, 1.0) * clamp(m2.y + 0.5, 0.0, 1.0);
 		vec2 up = in_ + s.xy / max(s.z, 0.08) * set;
 		glass_sun = step(abs(up.x), h.x) * step(abs(up.y), h.y);
-		float leaf = max(bar(in_.x - 0.28, 0.035, w.x), max(bar(abs(in_.x) - h.x, 0.05, w.x), bar(abs(in_.y) - h.y, 0.05, w.y)));
+		float leaf = max(bar(in_.x - (kind == 21.0 || kind == 23.0 ? 0.0 : 0.28), 0.035, w.x), max(bar(abs(in_.x) - h.x, 0.05, w.x), bar(abs(in_.y) - h.y, 0.05, w.y)));
+		if (kind == 22.0) leaf = max(bar(abs(in_.x) - h.x, 0.04, w.x), bar(abs(in_.y) - h.y, 0.05, w.y));
 		float full = h.x * h.y * 4.0 / (c.x * c.y);
 		glass = mix(hole * back * (1.0 - leaf), full * 0.86, far);
-		base = kind == 2.0 ? base * 1.02 : vec3(0.082, 0.085, 0.092) * tint;
-		vec3 reveal = base * 0.62;
-		base = mix(base, reveal, hole * (1.0 - far));
-		base = mix(base, vec3(0.09), hole * back * leaf * (1.0 - far));
+		base = kind == 3.0 ? vec3(0.082, 0.085, 0.092) : base * 1.02;
+		vec3 plain = base;
+		vec3 frame = vec3(0.09);
+		if (kind == 21.0) {
+			// brick: courses 7.5 cm high, every stone a shade of its own; a pale band at the floors, a sill under the window
+			vec2 k = vec2(p.x + 0.13 * mod(floor(p.y / 0.077), 2.0), p.y) / vec2(0.26, 0.077);
+			vec2 kw = w / vec2(0.26, 0.077);
+			float near_ = smoothstep(0.9, 0.25, kw.y);
+			float joint = max(bar(fract(k.x) - 0.5, 0.5, kw.x) * 0.0 + (1.0 - clamp((0.5 - abs(fract(k.x) - 0.5) - 0.025) / kw.x + 0.5, 0.0, 1.0)), 1.0 - clamp((0.5 - abs(fract(k.y) - 0.5) - 0.07) / kw.y + 0.5, 0.0, 1.0));
+			base *= 1.0 + (0.52 * dice(floor(k)) - 0.26) * near_ + 0.18 * fine;
+			base = mix(base, vec3(0.34, 0.32, 0.29), joint * near_ * 0.55);
+			float stone = max(bar(q.y + c.y * 0.5 - 0.06, 0.13, w.y), bar(q.y + h.y + 0.07, 0.07, w.y) * bar(q.x, h.x + 0.12, w.x));
+			base = mix(base, second, mix(stone, 0.10, far));
+			frame = vec3(0.060, 0.045, 0.035);
+		} else if (kind == 22.0) {
+			// ribbons: a panel of the second colour instead of glass here and there, set over from floor to floor
+			float pan = step(dice(vec2(floor((id.x + id.y * 1.0) / 2.0), id.y) + luck * 53.0), 0.34);
+			float ribs = 1.0 - 0.34 * bar(mod(p.x, 0.145) - 0.0725, 0.012, w.x) * smoothstep(0.10, 0.03, w.x);
+			vec3 panel = second * ribs * (0.90 + 0.20 * dice(id + 3.0)) * (1.0 + 0.25 * fine);
+			glass *= 1.0 - mix(pan, 0.34, far);
+			float rib = clamp(m.y + 0.5, 0.0, 1.0);
+			base = mix(base, panel, mix(pan * rib, full * 0.34, far));
+			hole *= 1.0 - pan;
+			float gap = bar(mod(p.x, 2.9) - 1.45, 0.010, w.x) * (1.0 - rib);
+			base *= 1.0 - 0.4 * gap;
+		} else if (kind == 23.0) {
+			// two storeys share a frame; between their windows a panel of the second colour
+			float mid = bar(in_.y, 0.42, w.y);
+			glass *= 1.0 - mix(mid, 0.15, far);
+			base = mix(base, second, mix(hole * back * mid, full * 0.15, far));
+			frame = mix(frame, second, mid);
+			base *= 1.0 - 0.30 * bar(mod(p.y, 6.3) - 0.03, 0.02, w.y) * (1.0 - hole);
+		} else if (kind == 2.0) {
+			// the second colour: a field beside every other window, or whole strips of the front, or bands under the windows
+			float side = clamp((abs(q.x) - h.x) / w.x + 0.5, 0.0, 1.0) * clamp(m.y + 0.5, 0.0, 1.0);
+			float strip = step(0.72, dice(vec2(floor(id.x / 2.0), 7.0) + seed));
+			float under = bar(q.y + h.y + 0.24, 0.24, w.y) * bar(q.x, h.x, w.x);
+			float part = luck < 0.4 ? mix(side * step(0.5, fract((id.x + id.y) * 0.5)), 0.10, far) : luck < 0.75 ? strip : mix(under, 0.12, far);
+			base = mix(base, second, part);
+			plain = mix(plain, second, strip * step(0.4, luck) * step(luck, 0.75));
+		} else {
+			base = mix(base, second * 0.8, mix(bar(q.x - c.x * 0.5, 0.10, w.x) + bar(q.x + c.x * 0.5, 0.10, w.x), 0.055, far) * step(0.5, seed * 16.0 - 6.5));
+		}
+		vec3 reveal = plain * 0.62;
+		base = mix(base, kind == 23.0 ? mix(reveal, base, back) : reveal, hole * (1.0 - far) * (1.0 - back * (kind == 23.0 ? 1.0 : 0.0)));
+		base = mix(base, frame, hole * back * leaf * (1.0 - far));
 		self = mix(1.0, 0.35, hole * (1.0 - back) * (1.0 - far));
-		pane = id * 2.0 + vec2(step(0.28, in_.x), 0.0);
-		inside = far > 0.99 ? vec3(0.045) * (sky_c + sun_c * 0.2) : room(in_ + h, h * 2.0, e, id, 4.2, lit);
+		pane = id * 2.0 + vec2(step(0.28, in_.x), kind == 23.0 ? step(0.0, in_.y) : 0.0);
+		vec2 rq = in_ + h;
+		vec2 rh = h * 2.0;
+		vec2 rid = id;
+		if (kind == 23.0) { rh.y = 2.4; rid.y = id.y * 2.0 + step(0.0, in_.y); rq.y = in_.y > 0.0 ? in_.y - 0.38 : in_.y + 2.78; }
+		if (kind == 22.0) { rh.x = 2.9; rq.x = mod(p.x + (in_.x - q.x), 2.9); rid.x = floor(p.x / 2.9); }
+		inside = far > 0.99 ? vec3(0.045) * (sky_c + sun_c * 0.2) : room(rq, rh, e, rid, 4.2, lit);
 		glow = vec3(1.0, 0.70, 0.40) * 0.17 * night * step(0.48, dice(id + seed * 71.0)) * far;
-		mirror = kind == 3.0 ? 0.34 : 0.20;
+		mirror = kind == 3.0 ? 0.34 : kind == 22.0 || kind == 23.0 ? 0.26 : 0.20;
 		gtint = kind == 3.0 ? vec3(0.66, 0.78, 0.95) : vec3(0.78, 0.88, 0.98);
 		dark = mix(kind == 3.0 ? 0.6 : 0.9, 1.0, night);
-		if (kind == 2.0 && fract(seed * 13.0) < 0.55) { float odd = step(0.80, dice(vec2(id.x, 7.0) + seed)); base = mix(base, base * vec3(0.55, 0.57, 0.60), odd * 0.8); }
 	} else if (kind == 5.0) {
 		// a net of gold-brown aluminium before blue glass
 		vec2 a = vec2(p.x / 2.6 + p.y / 5.2, p.x / 2.6 - p.y / 5.2);
@@ -289,13 +346,13 @@ void fragment() {
 		base *= 1.0 - 0.30 * joint * (1.0 - far) * step(1.6, p.y + 10.0 * step(0.5, abs(n.y)));
 	}
 	// what years of rain and dust leave: streaks under every edge, a grey foot, patches of another shade
-	if (abs(n.y) < 0.4 && (kind < 4.0 || kind == 9.0 || kind == 12.0)) {
+	if (abs(n.y) < 0.4 && (kind < 4.0 || kind == 9.0 || kind == 12.0 || (kind > 20.5 && kind < 23.5))) {
 		float run = texture(noise, vec2(p.x * 0.23 + seed * 3.0, p.y * 0.012)).g;
 		float run2 = texture(noise, vec2(p.x * 0.9, p.y * 0.03 + seed)).b;
 		base *= 1.0 - (0.26 * smoothstep(0.46, 0.80, run) + 0.14 * smoothstep(0.5, 0.8, run2) * (1.0 - far)) * (kind == 3.0 ? 0.4 : 1.0);
 		base *= mix(vec3(1.0), vec3(1.02, 0.985, 0.93), clamp(0.5 + 1.4 * grime, 0.0, 1.0));
 	}
-	float foot = kind < 10.0 && abs(n.y) < 0.4 ? 1.0 - 0.20 * exp(-p.y * 0.8) : 1.0;
+	float foot = (kind < 10.0 || kind > 20.5) && abs(n.y) < 0.4 ? 1.0 - 0.20 * exp(-p.y * 0.8) : 1.0;
 	float lam = max(dot(n, to_sun), 0.0) * seen_sun;
 	float sky = open * (0.62 + 0.38 * n.y);
 	vec3 from_low = vec3(0.30, 0.31, 0.24) * (sun_c * 0.42 + sky_c * 0.5) * (0.5 - 0.5 * n.y) * (0.35 + 0.65 * open);

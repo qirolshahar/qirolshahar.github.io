@@ -10,7 +10,7 @@ SUN = np.array([.6862, .6293, .3649]); SUN /= np.linalg.norm(SUN)
 rng = np.random.default_rng(3); T_ = np.array(plan['trees'], float)
 def crowns(n=150, big=1.):
     """leaves of the crowns as loose cards, enough for a dappled shade"""
-    tall = {14: 7, 0: 13, 1: 13, 2: 13, 6: 11, 7: 11, 8: 7, 9: 7, 10: 15, 11: 6, 12: 10, 13: 10}; out = []
+    tall = {15: 1.2, 14: 7, 0: 13, 1: 13, 2: 13, 6: 11, 7: 11, 8: 7, 9: 7, 10: 15, 11: 6, 12: 10, 13: 10}; out = []
     for u, v, h, k, s, a in T_:
         H = tall.get(int(k), 10) * s; r = H * (.36 if k != 10 else .14); q = rng.normal(size=(n, 3)); q /= np.linalg.norm(q, axis=1)[:, None]; q *= rng.uniform(.55, 1, (n, 1)) * [r, r, H * .36]; c = q + [u, v, h + H * .62]
         a_, b_ = rng.normal(size=(2, n, 3)); a_ *= .42 * big / np.linalg.norm(a_, axis=1)[:, None] * (H / 9); b_ *= .42 * big / np.linalg.norm(b_, axis=1)[:, None] * (H / 9); out.append(np.stack([c - a_ - b_, c + a_ - b_, c + b_ * 1.2], 1))

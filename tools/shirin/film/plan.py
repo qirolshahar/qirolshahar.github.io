@@ -98,13 +98,54 @@ for sx in (-1, 1):
     g2 = sup(sx * 168, 545, 46, 30, 3., 44, rot=sx * .12); hp = podium(g2, 2, [ell(sx * 186, 552, 8, 11)]); terraces(sup(sx * 150, 540, 19, 22, 2.6, 36, sx * .2), 9, hp); terraces(sup(sx * 192, 535, 13, 17, 3, 32), 5, hp, 2, 2.2)
     g3 = sup(sx * 160, 622, 50, 28, 3.4, 44, rot=-sx * .06); hp = podium(g3, 2, [ell(sx * 158, 622, 9, 7)]); terraces(sup(sx * 136, 622, 16, 19, 2.8, 36), 11, hp, 4, 2.6); terraces(sup(sx * 186, 624, 17, 18, 2.6, 36), 7, hp, 2, 2.4)
 # ---------------- quarters: white dense-grid towers, dark slabs, on lawns with yards
+# every quarter has its own family of materials, every house in it its own of them, its own shape, height, balconies and roof (v158)
+R4 = random.Random(1580); QI = 0
+CLR = dict(white=(1.24, 1.23, 1.19), cream=(1.22, 1.09, .86), terra=(.90, .37, .19), brick=(.60, .19, .12), ochre=(1.16, .74, .25), sage=(.52, .68, .44), teal=(.16, .52, .56), sky=(.56, .87, 1.20), navy=(.10, .19, .38),
+    blush=(1.16, .72, .60), coral=(1.16, .40, .24), graph=(.17, .18, .20), wood=(.64, .35, .165), sand=(1.08, .84, .58), stone=(.86, .83, .77), copper=(.92, .44, .20), lime=(.72, .88, .30), plum=(.42, .20, .30))
+ACC = ['white', 'terra', 'ochre', 'wood', 'teal', 'sky', 'graph', 'coral', 'sage', 'brick', 'navy', 'copper', 'sand', 'cream', 'lime', 'plum']     # as in shr_wall
+GLS = dict(blue=(.34, .62, 1.05), deep=(.20, .36, .74), green=(.30, .78, .66), bronze=(1.10, .66, .34), rose=(1.05, .56, .52), silver=(.80, .92, 1.04), clear=(.70, .80, .85))
+# (front, its colour, second colour, slabs, rails) : 2 set-back windows 21 brick 22 ribbons with panels 23 two-storey frames 24 tinted glass 3 dark slab
+PALS = [
+    [(2, 'white', 'terra', 'white', 'clear'), (21, 'brick', 'white', 'white', 'bronze'), (22, 'cream', 'wood', 'white', 'clear'), (24, 'blue', 'white', 'white', 'blue'), (23, 'terra', 'graph', 'terra', 'clear')],
+    [(22, 'white', 'sky', 'white', 'blue'), (2, 'sky', 'white', 'white', 'blue'), (24, 'deep', 'white', 'white', 'blue'), (23, 'white', 'teal', 'white', 'green'), (21, 'sand', 'navy', 'sand', 'blue')],
+    [(23, 'cream', 'wood', 'wood', 'clear'), (22, 'sage', 'white', 'white', 'green'), (2, 'white', 'sage', 'sage', 'clear'), (24, 'green', 'white', 'white', 'green'), (21, 'plum', 'sand', 'sand', 'bronze')],
+    [(2, 'ochre', 'white', 'white', 'bronze'), (22, 'white', 'ochre', 'ochre', 'clear'), (23, 'graph', 'copper', 'copper', 'bronze'), (24, 'bronze', 'white', 'white', 'bronze'), (21, 'terra', 'cream', 'cream', 'clear')],
+    [(22, 'blush', 'white', 'white', 'rose'), (2, 'coral', 'white', 'white', 'clear'), (23, 'white', 'coral', 'white', 'clear'), (24, 'silver', 'white', 'white', 'blue'), (21, 'brick', 'graph', 'graph', 'bronze')],
+    [(23, 'white', 'lime', 'white', 'green'), (2, 'teal', 'white', 'white', 'blue'), (22, 'graph', 'lime', 'white', 'green'), (24, 'blue', 'white', 'white', 'blue'), (21, 'cream', 'terra', 'terra', 'clear')]]
+def ringlite(p, h, out, th, tint):                                        # the edge of a floor going round a house: its face, above and below
+    o = p.buffer(out, join_style=1, quad_segs=2)
+    for r in rings(o)[:1]: walls('near', r, h - th, h, 0, tint, .3, cu=60, ch=60)
+    g = o.difference(p.buffer(-.05)); flat('near', g, h, 0, tint, seed=.3); flat('near', g, h - th, 0, tint, up=False, seed=.3)
 def flats(cx, cy, w, d, n, rot=0, k=2, tint=(1, 1, 1), low=True):
-    p = rect(cx, cy, w, d, rot); plot(p); s = R.random(); fl = 3.15; h = H0 + 4.6
-    block(p, H0, h, 9, seed=s, smooth=False); plate(p.buffer(.9, join_style=2).difference(p.buffer(-.1)), h - .5, h + .1, 0, name='mid', smooth=False)
-    a = n - R.choice([2, 3, 4]); block(p, h, h + a * fl, k, tint, seed=s, smooth=False, parapet=.9)
+    p = rect(cx, cy, w, d, rot); plot(p); s = R.random(); fl = 3.15; h = H0 + 4.6; a = n - R.choice([2, 3, 4])
+    pal = PALS[QI % len(PALS)]; i_ = flats.n % len(pal); flats.n += 1 + (R4.random() < .3); kd, c1, c2, sl, rl = pal[i_]
+    if k == 3 and R4.random() < .5: kd, c1, c2, sl, rl = R4.choice([(24, 'deep', 'white', 'white', 'blue'), (3, 'graph', 'copper', 'copper', 'bronze'), (24, 'bronze', 'white', 'white', 'bronze'), (3, 'graph', 'white', 'white', 'clear')])
+    n_ = n; n = int(round(n * R4.choice([.62, .8, .95, 1., 1.1, 1.25, 1.5]))) if kd != 24 else int(round(n * R4.uniform(1.25, 1.75))); n = max(min(n, 38), 9); a = max(n - (n_ - a) - R4.choice([0, 1, 3, 5]), 5)
+    sd_ = (ACC.index(c2) + .04 + .92 * R4.random()) / 16.; T1 = GLS[c1] if kd == 24 else CLR[c1] if kd != 3 else (1., 1., 1.); T2 = CLR[c2]; TS = CLR[sl]; TG = tuple(x * 1.05 for x in GLS[rl])
+    round_ = (kd == 24 and R4.random() < .6) or (kd in (22, 23) and R4.random() < .28 and min(w, d) > 14.5)
+    block(p, H0, h, 9, tuple(.55 * x + .35 for x in (T2 if kd != 24 else (1, 1, 1))), seed=s, smooth=False); plate(p.buffer(.9, join_style=2).difference(p.buffer(-.1)), h - .5, h + .1, 0, TS, name='mid', smooth=False)
+    body = sup(cx, cy, w / 2, d / 2, 3.4, 28) if round_ else p
+    block(body, h, h + a * fl, kd, T1, seed=sd_, smooth=round_, parapet=.9, rt=TS)
     q = AF.rotate(box(cx - w / 2 + (w * .18 if s < .5 else 0), cy - d / 2 + d * .14, cx + w / 2 - (0 if s < .5 else w * .18), cy + d / 2 - d * .14), rot, origin=(cx, cy), use_radians=True)
-    block(q, h + a * fl, h + n * fl, k, tint, seed=s, smooth=False, parapet=.9); r = AF.scale(q, .45, .5); block(r, h + n * fl, h + n * fl + 4.2, 0, seed=s, smooth=False)
+    if round_: q = AF.scale(body, .80, .80)
+    block(q, h + a * fl, h + n * fl, kd, T1, seed=sd_, smooth=round_, parapet=.9, rt=TS); r = AF.scale(q, .45, .5); block(r, h + n * fl, h + n * fl + 4.2, 0, T2, seed=s, smooth=False)
     units(p, h + a * fl - .9, 3); units(q, h + n * fl - .9, 3)
+    # the roof: a pergola, a lantern that glows at night, or a garden
+    zr = h + n * fl; top = R4.random(); b_ = q.bounds
+    if top < .34:
+        e_ = q.buffer(-.9, join_style=2); c_ = list(e_.exterior.coords)[:-1]; c_ = c_ if len(c_) < 9 else c_[::4]
+        for x, y in c_: stick('mid', (x, y, zr - .9), (x, y, zr + 3.6), .13, 0, TS, 4)
+        plate(e_.buffer(.4, join_style=2).difference(e_.buffer(-.35, join_style=2)), zr + 3.5, zr + 3.95, 0, TS, name='mid', smooth=False)
+        for f in np.linspace(.12, .88, 7): x = b_[0] + (b_[2] - b_[0]) * f; plate(box(x - .09, b_[1] + .9, x + .09, b_[3] - .9).intersection(e_), zr + 3.6, zr + 3.9, 0, TS, smooth=False)
+    elif top < .55: block(AF.scale(q, .72, .7), zr - .2, zr + 3.4, 1, (1, 1, 1), seed=sd_, smooth=False); plate(AF.scale(q, .80, .80), zr + 3.4, zr + 3.75, 0, TS, name='mid', smooth=False)
+    zl = h + a * fl - .9                                                  # trees on the step of the house, and bushes along its edge
+    st_ = p.buffer(-1.4).difference(q.buffer(.8)) if not round_ else body.buffer(-1.).difference(q.buffer(.5))
+    for g_ in polys(st_):
+        if g_.area < 14: continue
+        flat('mid', g_.buffer(-.1), zl + .06, 17, (1, 1, 1), seed=.5); gb = g_.bounds
+        for _ in range(12):
+            x, y = R4.uniform(gb[0], gb[2]), R4.uniform(gb[1], gb[3])
+            if g_.buffer(-.5).contains(Point(x, y)): ROOFT.append((x, y, zl, R4.choice([6, 8, 15, 15, 15]), R4.uniform(.30, .42)))
     P = np.array(shapely.geometry.polygon.orient(p).exterior.coords)
     for i in range(4):
         A, B = P[i], P[i + 1]; L = np.hypot(*(B - A)); t = (B - A) / L; m = np.array([t[1], -t[0]])
@@ -112,17 +153,32 @@ def flats(cx, cy, w, d, n, rot=0, k=2, tint=(1, 1, 1), low=True):
             door(A + t * L * (.5 if i % 2 == 0 else .3), t, m)
             for f in ((.2, .8) if L > 24 else (.78,)):
                 if R.random() < .8: c = A + t * L * f + m * .93; w_ = R.uniform(2.1, 2.8); board(c - t * w_, c + t * w_, h - .72, h + .08)
-    # columns of balconies: slabs and glass out of the wall
-    P = np.array(shapely.geometry.polygon.orient(p).exterior.coords)
+    if round_:                                                             # white (or coloured) edges run round every floor
+        ev = 1 if kd != 24 else R4.choice([1, 2])
+        for j in range(ev, a, ev): ringlite(body, h + j * fl, .95 if kd != 24 else .5, .30, TS)
+        for j in range(a + ev, n, ev): ringlite(q, h + j * fl, .8 if kd != 24 else .45, .30, TS)
+        return
+    if kd == 24:
+        for e in (-1, 1):                                                  # fins at its corners
+            for f in (-1, 1): plate(rect(cx + e * (w / 2 + .1), cy + f * (d / 2 + .1), .9, .9), h, h + a * fl + 2.2, 0, TS, name='mid', smooth=False)
+        return
+    way_ = R4.choice(['rows', 'shift', 'pair', 'long', 'rows'])               # balconies: one above the other, set over by half, in pairs, or along the whole front
     for i in (0, 2):
-        A, B = P[i], P[i + 1]; L = np.hypot(*(B - A)); t = (B - A) / L; m = np.array([t[1], -t[0]])
-        for f in (.2, .5, .8) if L > 24 else (.3, .7):
-            c = A + t * L * f; q4 = Polygon([c - t * 2.4, c - t * 2.4 + m * 1.5, c + t * 2.4 + m * 1.5, c + t * 2.4])
-            for j in range(1, a):
-                plate(q4, h + j * fl - .18, h + j * fl, 0, smooth=False); walls('near', [c - t * 2.4 + m * 1.45, c + t * 2.4 + m * 1.45], h + j * fl, h + j * fl + 1.05, 14, (.7, .8, .85), .3, closed=False, cu=99)
+        A, B = P[i], P[i + 1]; L = np.hypot(*(B - A)); t = (B - A) / L; m = np.array([t[1], -t[0]]); fs = (.2, .5, .8) if L > 24 else (.3, .7)
+        for j in range(1, a):
+            if way_ == 'long': spans = [(.06, .94)] if j % 2 else [(.06, .46), (.54, .94)]
+            else:
+                hw = 2.4 / L; spans = [(f - hw, f + hw) for f in fs]
+                if way_ == 'shift' and j % 2: spans = [(x + 2.9 / L, y + 2.9 / L) for x, y in spans if y + 2.9 / L < .97]
+                if way_ == 'pair' and (j // 3) % 2: spans = spans[1:] if i == 0 else spans[:-1]
+            for x, y in spans:
+                c0, c1_ = A + t * L * x, A + t * L * y; q4 = Polygon([c0, c0 + m * 1.5, c1_ + m * 1.5, c1_]); plate(q4, h + j * fl - .18, h + j * fl, 0, TS, smooth=False)
+                walls('near', [c0 + m * 1.45, c1_ + m * 1.45], h + j * fl, h + j * fl + 1.05, 14, TG, .3, closed=False, cu=99)
+flats.n = 0; ROOFT = []
 yards = []
 def quarter(x0, y0, x1, y1, tall, dark=.25, n=None):
     """towers along the edges of a block, a green yard in the middle"""
+    global QI; QI += 1; flats.n = 0
     g = box(x0, y0, x1, y1); yards.append(g); W = x1 - x0; Dp = y1 - y0; m = max(2, int(W // 46))
     for i in range(m):
         x = x0 + (i + .5) * W / m
@@ -137,6 +193,7 @@ for sx in (-1, 1):
     else: quarter(-534, 760, -462, 895, 21, .1); quarter(-534, 910, -462, 1040, 23, .2)
 for i, x in enumerate((556, 692, 828, 964, 1100, 1236, 1372, 1508)):
     b = x + 118
+    QI = i + 1
     if i in (2, 5): yards.append(box(x, 420, b, 670)); [flats(x + 16, y, 16, 34, 19, 0, 2) for y in (450, 640)]; [flats(b - 16, y, 16, 34, 21, 0, 2) for y in (450, 640)]; g = sup(x + 59, 545, 27, 24, 3, 40); hp = podium(g, 2); tower_round(x + 59, 545, 15, 14, 0, 17, hp); continue
     quarter(x, 418, b, 536, (16, 19, 0, 22, 17, 0, 20, 15)[i], .22); quarter(x, 556, b, 674, (20, 16, 0, 18, 23, 0, 16, 19)[i], .15)
 for i, x in enumerate((556, 720, 884, 1048, 1212, 1376, 1540)): quarter(x, 706, x + 140, 795, (18, 24, 20, 26, 19, 23, 17)[i], .15)
@@ -291,11 +348,12 @@ bed = []
 for i in range(420):
     q = Point(R.uniform(-330, 330), R.choice([R.uniform(430, 655), R.uniform(760, 1036), R.uniform(330, 374), R.uniform(20, 190)])); bed.append(ell(q.x, q.y, R.uniform(3, 7), R.uniform(1.2, 2.6), 12, R.uniform(0, 3)))
 s7 = unary_union(bed + [m.buffer(-1.0) for m in med if m.area > 200]).intersection(unary_union([L1] + med)).difference(unary_union([p1, g2, s6, ofoot.buffer(1)])); g0 = unary_union([L1] + med).difference(unary_union([p1, g2, s6, s7]))
-G_ = 60
+G_ = 60; PART = 'ground'; exec(open(__file__.replace('gen.py', 'more.py')).read())
 CYC = unary_union([box(-538, y0, 476, y1) for y0, y1 in ((379.4, 381.7), (424.4, 426.7), (659.4, 661.7), (746.4, 748.7))]).difference(unary_union([road.buffer(.3), box(-9, 370, 9, 760), RINGW, corr] + cross)).intersection(allw)
 for q in polys(CYC): b_ = q.bounds; [flat('ground', box(b_[0], y - .05, b_[2], y + .05), H0 + .155, 4, grid=G_) for y in (b_[1] + .05, b_[3] - .05)]
 flat('ground', sand, H0 + .15, 11, grid=G_); flat('ground', essB, H0 + .15, 12, grid=G_)
 for k, g in ((0, g0.difference(CYC)), (1, p1), (2, g2.difference(CYC)), (9, CYC), (7, s7.difference(CYC))): flat('ground', g, H0 + (.14 if k not in (3,) else 0), k, grid=G_)
+for k, g, h_ in MORE_G: flat('ground', g, H0 + h_, k, grid=G_)
 flat('ground', road.intersection(box(-560, 300, 534, 1300)), H0, 3, grid=G_)
 kerb = [r for p in polys(road.intersection(box(-560, 300, 534, 1300))) for r in rings(p)]
 kerb = [list(q.coords) for r in kerb for q in (lambda g: [g] if g.geom_type == 'LineString' else list(getattr(g, 'geoms', [])))(LineString(r).difference(corr.buffer(.4))) if q.length > .5]
@@ -355,7 +413,7 @@ def grove(cx, cy, n, aut, rr, big=1.):
     for i in range(R.randint(0, 3)):                                      # bushes at its edge
         a_ = R.uniform(0, 6.2832); d_ = rr * R.uniform(.8, 1.35); bush(cx + d_ * math.cos(a_), cy + d_ * math.sin(a_))
     return m
-def bush(u, v, s=None): return plant(u, v, 14, s or R.uniform(.13, .30), 0., 1.9)
+def bush(u, v, s=None): return plant(u, v, 15, 6. * (s or R.uniform(.13, .30)), 0., 1.9)
 def park(x0, y0, x1, y1, gap, aut=.14, n=(2, 8), lone=.34, big=1., tries=None):
     C_ = []
     for _ in range(tries or int((x1 - x0) * (y1 - y0) / (gap * gap) * 14)):
@@ -394,3 +452,4 @@ for y in range(436, 655, 22): lamp(-19, y, 4.6), lamp(19, y, 4.6)
 for i in range(14): a = i * math.pi / 7 + .2; lamp(78 * math.cos(a), 902 + 66 * math.sin(a), 4.6)
 for w, b in orange:
     c = cat(w, 12)
+PART = 'things'; exec(open(__file__.replace('gen.py', 'more.py')).read())

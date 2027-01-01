@@ -4,7 +4,7 @@ extends SceneTree
 ## OUT=dir FIT=fit.json CELL=512 SS=2 EYE=48 xvfb-run godot --path godot --rendering-method gl_compatibility -s tools/samarkand/far_trees.gd
 ## V_K_P.png: shape V from side K; P: a what light falls on, s sun (middle, cos, sin of the tree's turn), k sky
 
-const SHAPES := ["plane0", "plane1", "plane2", "arch0", "arch1", "arch2", "elm0", "elm1", "mul0", "mul1", "pop0", "jun0", "pine0", "pine1"]
+const SHAPES := ["plane0", "plane1", "plane2", "arch0", "arch1", "arch2", "elm0", "elm1", "mul0", "mul1", "pop0", "jun0", "pine0", "pine1", "", "bush"]
 const HEAD := """shader_type spatial;
 render_mode unshaded, shadows_disabled, cull_disabled;
 uniform int pass; uniform vec3 fit[16]; uniform float zoom;
@@ -62,6 +62,8 @@ func _go() -> void:
 	ws.code = HEAD + WOOD
 	var boxes := {}
 	for v in SHAPES.size():
+		if SHAPES[v] == "":
+			continue
 		var kind: String = SHAPES[v].rstrip("012")
 		var lm := ShaderMaterial.new()
 		lm.shader = ls

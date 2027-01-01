@@ -100,6 +100,15 @@ void fragment() {
 		base = vec3(dot(g, vec3(0.33))) * vec3(1.75, 0.62, 0.55) * (1.0 + 0.45 * big + 0.40 * mid);
 	} else if (kind == 10.0) {
 		base = vec3(0.500, 0.096, 0.030) * (1.0 + 0.45 * big + 0.35 * mid + 0.20 * fine);
+	} else if (kind == 13.0 || kind == 14.0) {
+		// a ball court and a playground: rubber grains, worn pale where most of the running is
+		base = kind == 13.0 ? vec3(0.050, 0.150, 0.300) : vec3(0.105, 0.270, 0.165);
+		base *= 1.0 + 0.40 * big + 0.30 * mid + 0.55 * fine * smoothstep(0.10, 0.01, w);
+		base = mix(base, vec3(dot(base, vec3(0.33))) * 1.5, 0.35 * smoothstep(0.52, 0.72, texture(noise, uv * 0.09 + 0.3).r));
+	} else if (kind == 15.0) {
+		// a bed: dark soil under chips of bark
+		vec2 ch = floor(uv * vec2(19.0, 11.0) + 3.0 * mid);
+		base = mix(vec3(0.060, 0.042, 0.028), vec3(0.190, 0.115, 0.062), dice(ch)) * (1.0 + 0.5 * big + 0.5 * fine);
 	} else if (kind == 11.0) {
 		base = vec3(0.52, 0.43, 0.29) * (1.0 + 0.30 * big + 0.35 * mid + 0.45 * fine);
 	} else if (kind == 12.0) {
@@ -118,7 +127,7 @@ void fragment() {
 	float lam = max(dot(n, to_sun), 0.0) / to_sun.y;
 	float s = sun_seen(wp, n, CAMERA_POSITION_WORLD);
 	vec3 under = car_shade(wp);
-	vec3 col = base * (sun_c * lam * s * under.x + sky_c * (a.r * 0.62 + 0.38) * under.y + lamp_c * a.g * 1.6 + under.z * vec3(1.0, 0.93, 0.80));
+	vec3 col = base * (sun_c * lam * s * under.x + (sky_c * (a.r * (kind == 0.0 ? 0.95 : 0.72) + 0.44) + sun_c * (kind == 0.0 ? 0.115 : 0.055) * (0.35 + 0.65 * a.r)) * under.y + lamp_c * a.g * 1.6 + under.z * vec3(1.0, 0.93, 0.80));
 	if (wet > 0.0 && n.y > 0.6) col *= mix(1.0, 0.55, wet * step(0.5, kind));
 	ALBEDO = seen(col * haze.a + haze.rgb, OUTPUT_IS_SRGB);
 }

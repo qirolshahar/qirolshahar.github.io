@@ -23,11 +23,11 @@ const FRONT_CELL := 80.0
 const EDGES := 560.0          ## kerb stones are drawn to here (from the middle of a piece of 240 m)
 const WIDE := 460.0           ## from here on the fronts come in large pieces
 const TREE_CELL := 60.0
-const TREES := ["plane0", "plane1", "plane2", "arch0", "arch1", "arch2", "elm0", "elm1", "mul0", "mul1", "pop0", "jun0", "pine0", "pine1", "hedge"]
+const TREES := ["plane0", "plane1", "plane2", "arch0", "arch1", "arch2", "elm0", "elm1", "mul0", "mul1", "pop0", "jun0", "pine0", "pine1", "hedge", "bush"]
 ## the houses that can be walked into, in their lots' own frame (x, z)
 const HOUSE := {"bank": Rect2(-13, -11, 26, 22), "dealer": Rect2(-11.6, -15.1, 23.2, 13.2), "home": Rect2(-10.5, -7.2, 25, 14.4), "podyezd": Rect2(-11, -8, 22, 16),
 	"shop": Rect2(-8.2, -6.2, 16.4, 12.4), "cafe": Rect2(-8.2, -6.2, 16.4, 12.4), "restaurant": Rect2(-8.2, -6.2, 16.4, 12.4), "clothes": Rect2(-8.2, -6.2, 16.4, 12.4)}
-const TWIGS := {"plane": 0, "arch": 0, "elm": 1, "mul": 2, "hedge": 2, "pine": 3, "pop": 4, "jun": 5}
+const TWIGS := {"plane": 0, "arch": 0, "elm": 1, "mul": 2, "hedge": 2, "bush": 1, "pine": 3, "pop": 4, "jun": 5}
 const BARK := {"plane": Color(1.90, 2.65, 2.85), "arch": Color(1.90, 2.65, 2.85), "elm": Color(0.62, 0.55, 0.48), "mul": Color(0.60, 0.52, 0.44),
 	"pop": Color(0.95, 0.93, 0.86), "pine": Color(0.62, 0.42, 0.30), "jun": Color(0.55, 0.45, 0.38)}
 
@@ -816,8 +816,8 @@ func _build_trees(nd: Dictionary) -> void:
 	for q: Array in fj.box:
 		fbox.append(Vector2(q[0], q[1]))
 	var bark := PackedVector3Array()
-	for n: String in TREES.slice(0, 14):
-		var c: Color = BARK[n.rstrip("012")]
+	for n: String in TREES:
+		var c: Color = BARK.get(n.rstrip("012"), Color.BLACK)
 		bark.append(Vector3(c.r, c.g * 0.69, c.b * 0.48) / 3.0)          # (bark.webp's own hue, and the picture holds it threefold)
 	mats.far = _mat("far", {"views": _tex("far"), "view_light": _tex("far_light"), "at": fat, "box": fbox, "wood": bark})
 	var near := {}

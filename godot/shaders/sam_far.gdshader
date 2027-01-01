@@ -6,12 +6,12 @@ render_mode unshaded, shadows_disabled, cull_disabled;
 #include "res://shaders/sam_weave.gdshaderinc"
 uniform sampler2D views : filter_linear_mipmap, repeat_disable;           // 16 x 9 pictures: what light falls on, shape
 uniform sampler2D view_light : filter_linear_mipmap, repeat_disable;      // sun (middle, cos, sin of the tree's turn), sky
-uniform vec4 at[14];                                                      // where a shape's first picture lies, how many sides, how high
-uniform vec3 wood[14];                                                    // the bark's colour for each shape
-uniform vec2 box[224];                                                    // from .. to in metres across, sixteen for each shape
+uniform vec4 at[16];                                                      // where a shape's first picture lies, how many sides, how high
+uniform vec3 wood[16];                                                    // the bark's colour for each shape
+uniform vec2 box[256];                                                    // from .. to in metres across, sixteen for each shape
 // as in sam_leaf: plane, elm, mulberry, pine, poplar, juniper
 const vec3 FRESH[6] = vec3[6](vec3(1.24, 1.42, 1.02), vec3(1.38, 1.58, 1.12), vec3(1.42, 1.60, 1.10), vec3(2.15, 2.28, 2.10), vec3(1.30, 1.48, 1.10), vec3(1.62, 1.84, 1.62));
-const int KIND[14] = int[14](0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 4, 5, 3, 3);
+const int KIND[16] = int[16](0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 4, 5, 3, 3, 2, 1);
 varying vec4 haze;
 varying vec3 across;                                                      // in the one picture, in the next, from the top
 varying flat vec3 cell;                                                   // column of the one, of the next, row

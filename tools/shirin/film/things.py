@@ -30,6 +30,7 @@ for e in edges:
         if e['n'] != NAME['O'] or k != 'sg_2': thing('sg', p[0], p[1], *(-d)); TH[-1] = (k, *TH[-1][1:])
 for u, y, dv in ((-205, 377.6, 1), (170, 377.6, 1), (-170, 428.4, -1), (205, 428.4, -1), (-140, 657.6, 1), (150, 750.4, -1), (430, 377.6, 1), (-440, 428.4, -1)):
     thing('st', u, y + (1.1 if dv > 0 else -1.1), 0, dv); s_ = -1 if dv > 0 else 1; thing('sg_9', u - s_ * 4.5, y + dv * 5.6, -dv * 1. if dv > 0 else 1., 0)
+for q in MORE_TH: thing(*q)
 out = []
 for k, u, v, du, dv, s in TH:
     a = world([(u, v), (u + du, v + dv)]); d = a[1] - a[0]; yaw = math.atan2(-d[0], d[1]) if k == 'st' else math.atan2(d[1], d[0]); out.append([k, round(a[0, 0], 2), round(a[0, 1], 2), round(yaw, 3), s])

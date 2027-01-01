@@ -112,7 +112,7 @@ func _plant(city: City) -> void:
 		var k := int(a[i + 4])
 		var gold := a[i + 7] >= 2.0
 		var hue := fposmod(a[i + 7], 1.0)
-		var sun := (0.6 + 0.4 * a[i + 8]) * (1.05 if v < 6 else 1.35 if v < 8 else 1.5 if v == 14 else 1.9)
+		var sun := (0.6 + 0.4 * a[i + 8]) * (1.05 if v < 6 else 1.35 if v < 8 else 1.15 if v == 15 else 1.9)
 		var cell := Vector3i(floori(p.x / City.TREE_CELL), floori(p.z / City.TREE_CELL), v)
 		var o := Vector3((cell.x + 0.5) * City.TREE_CELL, 0, (cell.y + 0.5) * City.TREE_CELL)
 		if not near.has(cell):
@@ -120,16 +120,14 @@ func _plant(city: City) -> void:
 		var yaw := k * PI / 8.0
 		var c := cos(yaw) * a[i + 5]
 		var s := sin(yaw) * a[i + 5]
-		if v == 14:
-			# (v156) a bush is the lower part of a crown: down to the ground with it, and a second one turned in it, so that it is thick
-			for e: float in [1.0, 0.8]:
-				near[cell].append_array([c * e, 0.0, s * e, p.x - o.x, 0.0, a[i + 6] * e, 0.0, p.y - 3.1 * a[i + 6] * e, -s * e, 0.0, c * e, p.z - o.z,
-					1.0, 1.0, 1.0, 1.0, float(k), hue + (2.0 if gold else 0.0), sun, 2.25])
-				var turn := c
-				c = -s
-				s = turn
-			continue                                # (a bush is not seen from far off)
 		near[cell].append_array([c, 0.0, s, p.x - o.x, 0.0, a[i + 6], 0.0, p.y, -s, 0.0, c, p.z - o.z, 1.0, 1.0, 1.0, 1.0, float(k), hue + (2.0 if gold else 0.0), sun, 2.25])
+		var fk := Vector2i(floori(p.x / 240.0), floori(p.z / 240.0))
+		if not far.has(fk):
+			far[fk] = PackedFloat32Array()
+		var fo := Vector3((fk.x + 0.5) * 240.0, 0, (fk.y + 0.5) * 240.0)
+		far[fk].append_array(City.far_tree(v, Vector3(p.x - fo.x, p.y, p.z - fo.z), yaw, Vector2(a[i + 5], a[i + 6]), hue + (2.0 if gold else 0.0), sun, 2.25, 1.0, 0.0))
+		if v == 15 or p.y > global_position.y + 6.0:
+			continue                                # (one walks through a bush; and nobody runs into a tree on a roof)
 		var thick := snappedf(clampf(0.22 * a[i + 5] * (1.25 if v < 6 else 1.0), 0.1, 0.42), 0.04)
 		if not round_.has(thick):
 			var cy := CylinderShape3D.new()
@@ -138,11 +136,6 @@ func _plant(city: City) -> void:
 			round_[thick] = cy
 		City._solid_at(trunks, round_[thick], p + Vector3.UP * 1.4)
 		City._post(p.x, p.z, thick)
-		var fk := Vector2i(floori(p.x / 240.0), floori(p.z / 240.0))
-		if not far.has(fk):
-			far[fk] = PackedFloat32Array()
-		var fo := Vector3((fk.x + 0.5) * 240.0, 0, (fk.y + 0.5) * 240.0)
-		far[fk].append_array(City.far_tree(v, Vector3(p.x - fo.x, p.y, p.z - fo.z), yaw, Vector2(a[i + 5], a[i + 6]), hue + (2.0 if gold else 0.0), sun, 2.25, 1.0, 0.0))
 	city._stand(trunks, "ShirinTrunks")
 	var root := Node3D.new()
 	root.name = "Trees"
@@ -160,7 +153,7 @@ func _plant(city: City) -> void:
 				c.near.append(mi)
 	for fk: Vector2i in far:
 		var mi := city._many(root, city._card, far[fk], far[fk].size() / 20, Vector3((fk.x + 0.5) * 240.0, 0, (fk.y + 0.5) * 240.0), city.mats.far)
-		mi.custom_aabb = AABB(Vector3(-140, -80, -140), Vector3(280, 110, 280))
+		mi.custom_aabb = AABB(Vector3(-140, -80, -140), Vector3(280, 210, 280))
 
 
 ## what one stands on and runs into: the ground itself, the orange walk, houses as blocks
