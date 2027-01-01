@@ -75,6 +75,9 @@ func _unit() -> float:
 func _buttons() -> Array:
 	var b: Array = (CAR if _in_car else FOOT).duplicate()
 	b.append(MENU)
+	if main.online and main.online.on():
+		b.append(["mic", "OVOZ", "key", KEY_V, Vector2(7.2, 2.6), 0.5])
+		b.append(["chat", "YOZISH", "key", KEY_T, Vector2(7.2, 3.9), 0.5])
 	return b
 
 

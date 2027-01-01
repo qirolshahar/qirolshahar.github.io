@@ -127,6 +127,8 @@ jobs:
             --v3-signing-enabled true --v4-signing-enabled false godot/build/QirolShahar-Android.apk
           "$BT/apksigner" verify -v godot/build/QirolShahar-Android.apk | head -4
           "$BT/zipalign" -c -p 4 godot/build/QirolShahar-Android.apk && echo "zipalign ok"
+          # playing with friends needs its own library in the APK
+          unzip -l godot/build/QirolShahar-Android.apk | grep -q "lib/arm64-v8a/libwebrtc_native"
           "$BT/aapt2" dump badging godot/build/QirolShahar-Android.apk | grep -E "^package|targetSdk|native-code|uses-permission" || true
           ls -la godot/build/QirolShahar-Android.apk
           test "$(stat -c %s godot/build/QirolShahar-Android.apk)" -lt 150000000

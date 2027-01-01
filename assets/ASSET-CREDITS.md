@@ -366,3 +366,9 @@ signs were made by us, for firms that do not exist. The furniture and things bel
 - `godot/models/samarkand*/boards.webp`, `boards_e.webp`: signs made by us in Blender (`godot/tools/samarkand/blender/boards/`). Their letters are set in
   Montserrat, Playfair Display, Oswald, Lobster, Righteous, Comfortaa, Cinzel, Rubik and Russo One (all SIL Open Font License 1.1); their emblems are from
   Material Design Icons by Pictogrammers (Apache License 2.0). The names are invented.
+
+## Playing with friends (v159)
+
+- `godot/addons/webrtc/`: webrtc-native 1.1.0 by the Godot Engine contributors (MIT), with libdatachannel and libjuice by Paul-Louis Ageneau (MPL 2.0),
+  usrsctp (BSD 3-Clause), libsrtp by Cisco (BSD 3-Clause), Mbed TLS (Apache 2.0) and plog (MIT). Their licences lie beside the libraries; the libraries
+  are those of https://github.com/godotengine/webrtc-native/releases, unchanged.

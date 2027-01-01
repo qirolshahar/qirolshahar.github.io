@@ -47,6 +47,10 @@ func _cars(focus: Vector3) -> void:
 		if t.where.distance_squared_to(focus) < far:
 			var f := t.forward()
 			_add(Transform3D(Basis(Vector3.UP.cross(f), Vector3.UP, f), t.where), t.half_width, t.length * 0.5, f * t.speed, t)
+	if main.online:
+		for t: TrafficCar in main.online.cars():
+			if t != main.online.my_ride() and t.where.distance_squared_to(focus) < far:
+				_add(t.global_transform, t.half_width, t.length * 0.5, t._fwd * t.speed, t)
 
 
 func tick(dt: float) -> void:

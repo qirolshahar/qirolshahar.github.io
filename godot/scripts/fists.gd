@@ -148,6 +148,8 @@ func _start() -> void:
 	_hit_done = false
 	guard_t = 2.2
 	thrown += 1
+	if main.online and hero == main.hero:
+		main.online.swing()
 	# lock on to the nearest person ahead (as players expect), otherwise punch where the camera looks
 	var fwd := Vector3(sin(hero.cam_yaw + PI), 0, cos(hero.cam_yaw + PI))
 	_face = atan2(fwd.x, fwd.z)
@@ -188,6 +190,8 @@ func _hit() -> void:
 	if p == null:
 		p = _target(1.25, 0.35, fwd)
 	if p == null:
+		if main.online and main.online.punch(hero.global_position, fwd):
+			landed += 1
 		return
 	landed += 1
 	p.knock(fwd * 2.5)

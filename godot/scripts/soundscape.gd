@@ -442,7 +442,7 @@ func _tick_passing(dt: float, car: Car) -> void:
 	if _pass_t <= 0.0:
 		_pass_t = 0.3
 		var best: Array = []
-		for tc in main.traffic.cars:
+		for tc in (main.traffic.cars + main.online.cars() if main.online else main.traffic.cars):
 			var t: TrafficCar = tc
 			if not t.visible:
 				continue

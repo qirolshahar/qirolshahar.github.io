@@ -51,7 +51,7 @@ jobs:
           "$GODOT" --headless --path . --export-release "Linux" build/QirolShahar.x86_64 2>&1 | tail -5
           chmod +x build/QirolShahar.x86_64
           cd build
-          tar -czf QirolShahar-Godot-Linux.tar.gz QirolShahar.x86_64
+          tar -czf QirolShahar-Godot-Linux.tar.gz QirolShahar.x86_64 libwebrtc_native.linux.template_release.x86_64.so
           ls -la
       - name: Check the exported Linux game starts and passes its self-test
         timeout-minutes: 15
@@ -64,6 +64,7 @@ jobs:
           cd "$RUNNER_TEMP/linux"
           test -x QirolShahar.x86_64
           ./QirolShahar.x86_64 --headless -- --selftest 2>&1 | tee selftest.log
+          grep -q 'SELFTEST friends library true' selftest.log
           grep -q 'RENDERTEST ok=true' selftest.log
           grep -q 'SELFTEST walked' selftest.log
           timeout 300 xvfb-run -a ./QirolShahar.x86_64 --audio-driver Dummy --windowed --resolution 1280x720 --quit-after 240 2>&1 | tee start.log

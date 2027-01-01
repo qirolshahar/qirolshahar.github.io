@@ -49,7 +49,7 @@ jobs:
           "$GODOT" --headless --path godot --export-release "Linux" build/QirolShahar.x86_64 2>&1 | tail -5
           chmod +x godot/build/QirolShahar.x86_64
           cd godot/build
-          tar -czf QirolShahar-Godot-Linux.tar.gz QirolShahar.x86_64
+          tar -czf QirolShahar-Godot-Linux.tar.gz QirolShahar.x86_64 libwebrtc_native.linux.template_release.x86_64.so
           ls -la
       - name: Check the exported Linux game starts and passes its self-test
         timeout-minutes: 15
@@ -63,6 +63,7 @@ jobs:
           cd "$RUNNER_TEMP/linux"
           test -x QirolShahar.x86_64
           ./QirolShahar.x86_64 --headless -- --selftest 2>&1 | tee selftest.log
+          grep -q 'SELFTEST friends library true' selftest.log
           grep -q 'RENDERTEST ok=true' selftest.log
           grep -q 'SELFTEST walked' selftest.log
           # a first start as on a Chromebook: a window, software OpenGL, the start-up checks of the shipped game
@@ -88,7 +89,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: QirolShahar-Windows-test
-          path: godot/build/QirolShahar.exe
+          path: |
+            godot/build/QirolShahar.exe
+            godot/build/libwebrtc_native.windows.template_release.x86_64.dll
           if-no-files-found: error
           retention-days: 7
       - name: Check test range physics and render game footage
@@ -166,7 +169,8 @@ jobs:
           cd godot/build
           # the folder "reklama" beside the game takes pictures for the advertising screens (OQI.txt says how)
           mkdir -p reklama && cp ../reklama/OQI.txt reklama/
-          zip -qr QirolShahar-Godot-Windows.zip QirolShahar.exe reklama
+          # (the .dll carries the friends' voices and moves: playing together needs it beside the game)
+          zip -qr QirolShahar-Godot-Windows.zip QirolShahar.exe libwebrtc_native.windows.template_release.x86_64.dll reklama
           ls -la
           # GitHub takes no file of 2 GB or more; stop here, before --clobber takes away the version people download
           test "$(stat -c %s QirolShahar-Godot-Windows.zip)" -lt 2147483648

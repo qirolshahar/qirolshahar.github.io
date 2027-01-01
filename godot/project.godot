@@ -12,6 +12,10 @@ boot_splash/show_image=true
 boot_splash/image="res://ui/qirol_shahar_loading.png"
 run/flush_stdout_on_print=true
 
+[audio]
+
+driver/enable_input=true
+
 [display]
 
 window/size/viewport_width=1920

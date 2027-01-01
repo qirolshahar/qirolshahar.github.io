@@ -68,6 +68,7 @@ var police: Police
 var sound: Soundscape
 var radio: Radio
 var voices: Voices
+var online: Online                    ## playing with friends
 var interiors: Interiors
 var money := 500
 var dealer: Node3D = null      ## the car dealer downtown (dealer.gd)
@@ -322,8 +323,14 @@ func _ready() -> void:
 	police.busted.connect(func():
 		voices.busted(hero.global_position)
 		_respawn("QO'LGA OLINDINGIZ"))
-	police.wasted.connect(func(): _respawn("O'LDINGIZ"))
+	police.wasted.connect(func():
+		if online and _big_t <= 0.0:
+			online.fell()
+		_respawn("O'LDINGIZ"))
 	_hud()
+	online = Online.new()
+	add_child(online)
+	online.setup(self)
 	get_viewport().size_changed.connect(_viewport_resized)
 	_load_settings()
 	_apply_quality()
@@ -2095,6 +2102,16 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if is_instance_valid(_lab):
 		return
+	if online and online.typing:
+		return
+	if online and online.on() and e is InputEventKey and e.pressed and not e.echo and not menu.visible and not online.panel.visible and not _warming:
+		if e.physical_keycode == KEY_V:
+			online.mic(not online.voice.mic_on)
+			return
+		if e.physical_keycode == KEY_T:
+			online.chat()
+			get_viewport().set_input_as_handled()
+			return
 	if car and e is InputEventKey and e.pressed and not e.echo and not get_tree().paused and not _warming:
 		if e.physical_keycode==KEY_B:
 			car.toggle_club()
@@ -2131,8 +2148,14 @@ func _unhandled_input(e: InputEvent) -> void:
 	if arrested and not e.is_action_pressed("menu"):
 		return
 	if e.is_action_pressed("menu"):
+		if online and online.panel.visible:
+			online.show_panel(false)
+			_show_menu(false)
+			return
 		_show_menu(not menu.visible)
 	elif e.is_action_pressed("enter") and not menu.visible:
+		if online and car == null and _entry.is_empty() and _exit.is_empty() and online.try_ride():
+			return
 		if car:
 			_begin_exit()
 		else:
@@ -2158,6 +2181,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			interiors.try_sit(hero.global_position)
 	elif e.is_action_pressed("horn") and car:
 		_play("horn", car.global_position)
+		if online:
+			online.horn()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_R and car and not menu.visible:
 		radio.next()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F3:
@@ -2205,6 +2230,9 @@ func _physics_process(dt: float) -> void:
 	if car:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
 		var st := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+		if Hero.deaf:
+			th = 0.0
+			st = 0.0
 		car.tune = engine_level
 		if arrested or _entry.get("phase","")=="shut":
 			# Player has sat down, but is still pulling the door shut.
@@ -2215,7 +2243,7 @@ func _physics_process(dt: float) -> void:
 		hero.reset_physics_interpolation()
 		# bumping a traffic car turns it into a real one that can be pushed and wrecked
 		for b in car.get_colliding_bodies():
-			if b is TrafficCar and not b.has_meta("bus"):
+			if b is TrafficCar and not b.has_meta("bus") and not b.has_meta("friend"):
 				_to_physical(b)
 		sound.car_physics(car, dt)
 	else:
@@ -2455,6 +2483,8 @@ func _process(dt: float) -> void:
 		var n := arm / maxf(full_len, 0.001)
 		var soft := minf(full_len, (interiors.keep_camera_in(pivot, want) - pivot).length())
 		var ex: Array[RID] = [hero.get_rid()]
+		if online and online.my_ride():
+			ex.append(online.my_ride().get_rid())
 		if boarding != null and is_instance_valid(boarding):
 			ex.append(boarding.get_rid())
 		var hard := _cam_clear_len(pivot, n, full_len, ex, 0.12)
@@ -2520,6 +2550,10 @@ func _process(dt: float) -> void:
 			hud_hint.text = ""
 		else:
 			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD  Yurish    Shift  Yugurish    N  Yomg‘irli tun    Esc  Menyu")
+		if online and online.riding:
+			hud_hint.text = "F — tushish"
+		elif online and online.lift_near():
+			hud_hint.text = "F — doʻst mashinasiga oʻtirish"
 	if photo_lens==2:_sync_focus()
 	if show_fps:
 		hud_fps.text = "%d FPS · %d%% 3D" % [Engine.get_frames_per_second(), roundi(get_viewport().scaling_3d_scale * 100.0)]
@@ -2939,6 +2973,13 @@ func _hud() -> void:
 	resume.text = "Davom etish"
 	resume.pressed.connect(func(): _show_menu(false))
 	box.add_child(resume)
+	var mates := Button.new()
+	mates.text = "Doʻstlar bilan oʻynash"
+	mates.pressed.connect(func():
+		_show_menu(false)
+		online.show_panel(true)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
+	box.add_child(mates)
 	# v125: the test ground, as a picture one cannot miss
 	var places := HBoxContainer.new()
 	places.add_theme_constant_override("separation", 10)
@@ -3205,6 +3246,8 @@ func _fit_menu() -> void:
 
 
 func _show_menu(on: bool) -> void:
+	if online and online.panel.visible:
+		online.panel.visible = false
 	if on and photo_lens!=0:_set_lens(0)
 	if on:
 		_refresh_menu()
@@ -3278,6 +3321,7 @@ func _selftest() -> void:
 		await tree.physics_frame
 	Input.action_release("move_fwd")
 	var p1 := hero.global_position
+	print("SELFTEST friends library ", OnlineLink.possible())
 	print("SELFTEST walked ", snappedf(p0.distance_to(p1), 0.01), " m on floor=", hero.is_on_floor(), " y=", snappedf(p1.y, 0.01),
 		" mm_frame=", hero.mm.i if hero.mm else -1.0, " loco=", hero.loco != null)
 	# city life: cars move, stop at lights, people walk and cross

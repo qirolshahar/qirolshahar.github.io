@@ -164,6 +164,9 @@ func _fill_list() -> void:
 		_list.remove_child(c)
 		c.queue_free()
 	var here := _me()
+	if main.online:
+		for q: Array in main.online.marks():
+			_place(q[2], q[0], q[1])
 	var near := {}
 	for pl in main.interiors.places:
 		var p: Vector3 = (pl.root as Node3D).global_position
@@ -526,6 +529,14 @@ func _draw_over() -> void:
 			_over.draw_colored_polygon(PackedVector2Array([p + Vector2(0, 2.0 if r > 12.0 else -2.0), top + Vector2(r * 0.93, r * 0.4), top + Vector2(-r * 0.93, r * 0.4)]), q[1])
 			_over.draw_circle(top, r, q[1])
 		_over.draw_circle(top, 4.5, Color(1, 1, 1))
+	# friends
+	if main.online:
+		for q: Array in main.online.marks():
+			var p := _screen(Vector2(q[0].x, q[0].z))
+			_over.draw_circle(p, 10.0, Color(0, 0, 0, 0.85))
+			_over.draw_circle(p, 8.0, q[1])
+			_over.draw_circle(p, 3.0, Color(1, 1, 1))
+			_text(p + Vector2(0, 21), q[2], 16, (q[1] as Color).lerp(Color.WHITE, 0.4))
 	# the player
 	var me := _screen(_me())
 	var f: Vector3 = main.car.global_transform.basis.z if main.car else -main.cam.global_transform.basis.z

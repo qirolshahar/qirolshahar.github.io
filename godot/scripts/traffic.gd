@@ -286,6 +286,11 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 			ob_r.append(cc.length * 0.5)
 			ob_w.append(cc.half_width)
 			ob_o.append(cc)
+	for fc: TrafficCar in (get_parent().online.cars() if get_parent().online else []):
+		ob_p.append(fc.where)                 # (a friend's car)
+		ob_r.append(fc.length * 0.5)
+		ob_w.append(fc.half_width)
+		ob_o.append(fc)
 	if player_car:
 		ob_p.append(player_car.global_position)
 		ob_r.append(player_car.length * 0.5)

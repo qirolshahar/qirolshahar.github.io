@@ -222,6 +222,9 @@ func _draw_movers(c: Vector3) -> void:
 			var at := _to_screen(pc.global_position, c)
 			if at.distance_to(Vector2(R, R)) < R - 4.0:
 				_marks.draw_circle(at, 4.0, Color(0.95, 0.2, 0.2) if int(main._time * 4.0) % 2 == 0 else Color(0.25, 0.45, 1.0))
+	if main.online:
+		for f: Array in main.online.marks():
+			_pin(_to_screen(f[0], c), f[1])
 	# the player: an arrow pointing where they face
 	var face := _heading
 	if main.car:

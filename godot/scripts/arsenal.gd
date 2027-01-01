@@ -436,7 +436,7 @@ func _shoot() -> void:
 	var start := from + fwd * (from.distance_to(hero.global_position + Vector3(0, 1.4, 0)) + 0.3)
 	var to := start + fwd * 300.0
 	var q := PhysicsRayQueryParameters3D.create(start, to)
-	q.exclude = [hero.get_rid()]
+	q.exclude = [hero.get_rid()] + (main.online.bodies() if main.online else [])      # (friends are met by their capsules below)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	var end := to
 	var nrm := Vector3.UP
@@ -468,6 +468,13 @@ func _shoot() -> void:
 		hit_officer = true
 		best_t = inside_hit.get_meta("hit_t")
 		main.police.crime(2)
+	# friends: their own game takes what it costs them
+	var fr: Dictionary = main.online.shoot(start, fwd, best_t) if main.online else {}
+	if not fr.is_empty():
+		best = null
+		hit_officer = true
+		best_t = fr.t
+		main.online.hit(fr.who, kind)
 	var mz := _muzzle_world()
 	_flash.global_transform = mz
 	_flash.rotate_object_local(Vector3.BACK, _rng.randf() * TAU)
@@ -501,11 +508,20 @@ func _shoot() -> void:
 			h.rotate_object_local(Vector3.BACK, _rng.randf() * TAU)
 			h.visible = true
 	_tracer(mz.origin, end)
+	if main.online:
+		main.online.shot(kind, end)
 	recoil = minf(recoil + (0.035 if kind == 2 else 0.05), 0.12)
 	_kick = 1.0
 	_kick_side = _rng.randf_range(-1.0, 1.0)
 	main._play("rifle" if kind == 2 else "pistol", mz.origin)
 	shot_fired.emit(hero.global_position)
+
+
+## a friend's shot, as it is seen and heard from here
+func shot_of(k: int, from: Vector3, to: Vector3) -> void:
+	if from.distance_to(to) > 0.5:
+		_tracer(from, to)
+	main._play("rifle" if k == 2 else "pistol", from)
 
 
 func _tracer(a: Vector3, b: Vector3) -> void:

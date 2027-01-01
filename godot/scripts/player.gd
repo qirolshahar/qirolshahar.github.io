@@ -134,6 +134,7 @@ func _fit_model() -> void:
 # Keep the original photographs, alpha cutouts and bone weights. Share one
 # surface per imported material across the whole pedestrian pool.
 static var _outfits := {}
+static var deaf := false            ## the player is writing to friends: the letters are not steps
 static var _damp := 0.0
 
 static func set_dampness(value: float) -> void:
@@ -245,8 +246,8 @@ func _physics_process(dt: float) -> void:
 		if feet:feet.reset()
 		_stop_armed = false
 		return
-	var input := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
-	var sprint := Input.is_action_pressed("sprint")
+	var input := Vector2.ZERO if deaf else Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
+	var sprint := not deaf and Input.is_action_pressed("sprint")
 	var speed := WALK if walk_mode or aim_lock or (InputMap.has_action("walk") and Input.is_action_pressed("walk")) else (SPRINT if sprint else RUN)
 	# camera-relative direction
 	var basis := Basis(Vector3.UP, cam_yaw)
@@ -301,7 +302,7 @@ func _physics_process(dt: float) -> void:
 			_jump_wait -= dt
 			if _jump_wait < 0.0:
 				velocity.y = JUMP_V
-		elif Input.is_action_just_pressed("jump") and not hold:
+		elif Input.is_action_just_pressed("jump") and not hold and not deaf:
 			if hv.length() > 2.2 or loco == null:
 				velocity.y = JUMP_V * 0.95
 				if loco:
