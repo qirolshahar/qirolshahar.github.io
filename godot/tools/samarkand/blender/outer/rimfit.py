@@ -24,21 +24,29 @@ for e in json.load(open('m/net.json'))['edges']+json.load(open(S_+'sam4/gameD/bi
         if len(c)>w: qa.append(c[:-w]); qb.append(c[w:])
 qa=np.concatenate(qa); qb=np.concatenate(qb); inn=lambda q:(q[:,0]>HX+2)&(q[:,0]<HX+HS*(HN-1)-2)&(q[:,1]>HZ+2)&(q[:,1]<HZ+HS*(HM-1)-2)
 k=inn(qa)&inn(qb)&(~shapely.contains_xy(CITY,qa[:,0],qa[:,1])|~shapely.contains_xy(CITY,qb[:,0],qb[:,1])); qa,qb=qa[k],qb[k]; U=sp.diags(1/np.hypot(*(qb-qa).T))@(W(qb[:,0],qb[:,1])-W(qa[:,0],qa[:,1])); U=U.tocsr(); STEEP=.14
+# and how far a street leans to one side: a wide one hardly at all
+va,vb,vw,vc=[],[],[],[]
+for e in json.load(open('m/net.json'))['edges']+json.load(open(S_+'sam4/gameD/bin/net.json'))['edges']:
+    l=shapely.LineString(np.array(e['p'],float).reshape(-1,2)); w=max(5.,float(e.get('w',6.)))
+    if l.length<8 or e.get('u',0): continue
+    s=np.arange(2.,l.length-1.,6.); c=shapely.get_coordinates(shapely.line_interpolate_point(l,s)); c2=shapely.get_coordinates(shapely.line_interpolate_point(l,s+1.)); d=c2-c; d/=np.maximum(np.hypot(*d.T),1e-6)[:,None]; o=np.c_[-d[:,1],d[:,0]]*w/2
+    va.append(c-o); vb.append(c+o); vw.append(np.full(len(c),w)); vc.append(np.full(len(c),.05 if int(e.get('k',1))>=3 else .09))
+va,vb,vw,vc=(np.concatenate(q) for q in(va,vb,vw,vc)); k=inn(va)&inn(vb)&~(shapely.contains_xy(CITY,va[:,0],va[:,1])&shapely.contains_xy(CITY,vb[:,0],vb[:,1])); va,vb,vw,vc=va[k],vb[k],vw[k],vc[k]; V=(sp.diags(1/vw)@(W(vb[:,0],vb[:,1])-W(va[:,0],va[:,1]))).tocsr()
 R=np.load('rim.npy'); M=W(R[:,0],R[:,1]); y=R[:,2]
 jj,ii=np.divmod(np.arange(n),HN); pt=shapely.points(HX+ii*HS,HZ+jj*HS); near=~shapely.dwithin(D['SPUR'],pt,45.); deep=shapely.contains(CITY.buffer(-45),pt); free=near&~deep&~shapely.dwithin(D['LOT']['yard'],pt,30.); dist=shapely.distance(CITY,pt)
 h0=np.where(free&(abs(H-median_filter(H,7)).ravel()>2.5),median_filter(H,7).ravel(),H.ravel()); stay=np.where(dist<60,.002,.002+.03*np.clip((dist-60)/110,0,1))
 g=np.arange(n).reshape(HM,HN); a=g[:,1:-1].ravel(); b=g[1:-1].ravel()
 def second(c,o): m=len(c); return sp.coo_matrix((np.r_[np.ones(m),-2*np.ones(m),np.ones(m)],(np.tile(np.arange(m),3),np.r_[c-o,c,c+o])),shape=(m,n)).tocsr()
 L=sp.vstack([second(a,1),second(b,HN)]).tocsr(); pa=np.r_[g[:,:-1].ravel(),g[:-1].ravel()]; pb=np.r_[g[:,1:].ravel(),g[1:].ravel()]; ne=len(pa); Gr=sp.coo_matrix((np.r_[-np.ones(ne),np.ones(ne)],(np.tile(np.arange(ne),2),np.r_[pa,pb])),shape=(ne,n)).tocsr()/HS; Gr=Gr[free[pa]|free[pb]]
-k=np.asarray(abs(M[:,free]).sum(1)).ravel()>0; M=M[k]; y=y[k]; k=np.asarray(abs(F[:,free]).sum(1)).ravel()>0; F=F[k]; X=X[k]; U=U[np.asarray(abs(U[:,free]).sum(1)).ravel()>0]
-def say(t,h): f=F@h; e=M@h-y; s=Gr@h; print(t,'rim 50/90/99 %',np.percentile(abs(e),(50,90,99)).round(2),'over 1 m',(abs(e)>1).sum(),'folds over .15',(abs(f)>.15).sum(),'most',abs(f).max().round(2),'steeper than .5',(abs(s)>.5).sum(),'most',abs(s).max().round(2),'streets steeper than .15',(abs(U@h)>.151).sum(),'most',abs(U@h).max().round(2))
+k=np.asarray(abs(M[:,free]).sum(1)).ravel()>0; M=M[k]; y=y[k]; k=np.asarray(abs(F[:,free]).sum(1)).ravel()>0; F=F[k]; X=X[k]; U=U[np.asarray(abs(U[:,free]).sum(1)).ravel()>0]; k=np.asarray(abs(V[:,free]).sum(1)).ravel()>0; V=V[k]; vc=vc[k]
+def say(t,h): q=abs(V@h); print('   lean 50/90/99 %',np.percentile(q,(50,90,99)).round(3),'of the wide ones',np.percentile(q[vc<.06],(50,90,99)).round(3)); f=F@h; e=M@h-y; s=Gr@h; print(t,'rim 50/90/99 %',np.percentile(abs(e),(50,90,99)).round(2),'over 1 m',(abs(e)>1).sum(),'folds over .15',(abs(f)>.15).sum(),'most',abs(f).max().round(2),'steeper than .5',(abs(s)>.5).sum(),'most',abs(s).max().round(2),'streets steeper than .15',(abs(U@h)>.151).sum(),'most',abs(U@h).max().round(2))
 def fit(h0,free,first=6.):
-    wf=np.zeros(len(X)); ws=np.zeros(Gr.shape[0]); wu=np.zeros(U.shape[0]); LIM,CAP=.11,.42; base=h0.copy(); base[free]=0; h=h0
+    wf=np.zeros(len(X)); ws=np.zeros(Gr.shape[0]); wu=np.zeros(U.shape[0]); wv=np.zeros(V.shape[0]); LIM,CAP=.11,.42; base=h0.copy(); base[free]=0; h=h0
     for it in range(60):
         e=M@h-y if it else np.zeros(len(y)); we=first/(1+(e/.35)**2)**.5 if it else np.full(len(y),first)
-        f=F@h; s=Gr@h; wf=wf*.95+np.maximum(abs(f)/LIM-1,0)*3; ws=ws*.95+np.maximum(abs(s)/CAP-1,0)*4; ts=np.sign(s)*CAP*.9; u=U@h; wu=wu*.96+np.maximum(abs(u)/STEEP-1,0)*12; tu=np.sign(u)*STEEP*.97
-        A=sp.diags(stay[free])+.02*(L[:,free].T@L[:,free])+M[:,free].T@sp.diags(we)@M[:,free]+F[:,free].T@sp.diags(wf*64)@F[:,free]+Gr[:,free].T@sp.diags(ws*64)@Gr[:,free]+U[:,free].T@sp.diags(wu*200)@U[:,free]
-        r=stay[free]*h0[free]-.02*(L[:,free].T@(L@base))+M[:,free].T@(we*(y-M@base))-F[:,free].T@(wf*64*(F@base))+Gr[:,free].T@(ws*64*(ts-Gr@base))+U[:,free].T@(wu*200*(tu-U@base)); h=base.copy(); h[free]=spsolve(A.tocsc(),r)
+        f=F@h; s=Gr@h; wf=wf*.95+np.maximum(abs(f)/LIM-1,0)*3; ws=ws*.95+np.maximum(abs(s)/CAP-1,0)*4; ts=np.sign(s)*CAP*.9; u=U@h; wu=wu*.96+np.maximum(abs(u)/STEEP-1,0)*12; tu=np.sign(u)*STEEP*.97; v=V@h; wv=np.minimum(wv*.95+np.maximum(abs(v)/vc-1,0)*1.5,40.); tv=np.sign(v)*vc*.9
+        A=sp.diags(stay[free])+.02*(L[:,free].T@L[:,free])+M[:,free].T@sp.diags(we)@M[:,free]+F[:,free].T@sp.diags(wf*64)@F[:,free]+Gr[:,free].T@sp.diags(ws*64)@Gr[:,free]+U[:,free].T@sp.diags(wu*200)@U[:,free]+V[:,free].T@sp.diags(wv*40)@V[:,free]
+        r=stay[free]*h0[free]-.02*(L[:,free].T@(L@base))+M[:,free].T@(we*(y-M@base))-F[:,free].T@(wf*64*(F@base))+Gr[:,free].T@(ws*64*(ts-Gr@base))+U[:,free].T@(wu*200*(tu-U@base))+V[:,free].T@(wv*40*(tv-V@base)); h=base.copy(); h[free]=spsolve(A.tocsc(),r)
         if it>4 and (abs(F@h)>LIM*1.2).sum()==0 and (abs(Gr@h)>CAP*1.25).sum()==0 and (abs(U@h)>.1502).sum()==0: break
     return h
 say('before',H.ravel()); h=fit(h0,free); say('by the rim alone',h)

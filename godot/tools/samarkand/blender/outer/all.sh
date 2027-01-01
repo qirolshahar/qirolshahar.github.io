@@ -1,5 +1,5 @@
 # the whole chain: streets and houses -> what the game loads
-S=/tmp/claude-0/s/512271166213/scratchpad; cd $S/outer; P="$S/bl/venv/bin/python -W ignore"; set -e; cp $(dirname $(realpath $0))/*.py .
+S=/tmp/claude-0/s/512271166213/scratchpad; D0=$(dirname "$(realpath "$0")"); cd $S/outer; P="$S/bl/venv/bin/python -W ignore"; set -e; cp "$D0"/*.py .
 [ "$1" = plan ] && $P plan.py raw.pkl plan0.pkl | tail -n 3
 $P fit.py plan0.pkl plan.pkl | tail -n 1
 $P mesh.py plan.pkl m | tee mesh.log | tail -n 1 | cut -c1-200

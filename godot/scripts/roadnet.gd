@@ -17,6 +17,7 @@ class Edge:
 	var cum := PackedFloat32Array()
 	var length := 0.0
 	var lanes := PackedFloat32Array()      ## how far right of the middle each lane runs, inner first
+	var fit := PackedFloat32Array()        ## every 3 m: how far the inner and the outer lane move over there (lanes.json); empty: nowhere
 	var width := 8.0
 	var rank := 1
 	var speed := 10.0
@@ -110,6 +111,8 @@ func setup(d: Dictionary) -> void:
 		into[e.b].append(i)
 		_spread(_grid, e.pts, i)
 	_shut_steps()
+	if not OS.has_environment("RAWLANES"):
+		_fit_lanes()
 	_shut_ends()
 	for z: Array in d.zebras:
 		zebras.append({"a": Vector2(z[0], z[1]), "b": Vector2(z[2], z[3]), "lit": int(z[4]), "phase": int(z[5]), "cross": int(z[6])})
@@ -392,10 +395,38 @@ static func _way(pts: PackedVector2Array, cum: PackedFloat32Array, s: float) -> 
 func at(e: int, s: float, off := 0.0) -> Vector2:
 	var q := edges[e]
 	var p := _along(q.pts, q.cum, s)
+	if not q.fit.is_empty():
+		off += _over(q, s, off)
 	if off != 0.0:
 		var d := _way(q.pts, q.cum, s)
 		p += Vector2(-d.y, d.x) * off
 	return p
+
+
+## how far a lane moves over at a place where kerbs or a strip stand in the street's lanes
+static func _over(q: Edge, s: float, off: float) -> float:
+	var a := clampf((s - 1.5) / 3.0, 0.0, q.fit.size() / 2 - 1.0)
+	var i := mini(int(a), q.fit.size() / 2 - 2)
+	a -= i
+	var lo := lerpf(q.fit[i * 2], q.fit[i * 2 + 2], a)
+	var hi := lerpf(q.fit[i * 2 + 1], q.fit[i * 2 + 3], a)
+	var l0 := q.lanes[0]
+	var w := q.lanes[-1] - l0
+	return lo + hi if w < 0.1 else lerpf(lo, hi, clampf((off - l0) / w, 0.0, 1.0))
+
+
+## lanes.json (tools/samarkand/lanes_fit.gd): streets whose lanes do not fit between their kerbs everywhere
+func _fit_lanes() -> void:
+	var n := 0
+	for r: Dictionary in JSON.parse_string(FileAccess.get_file_as_string("res://models/samarkand/lanes.json")):
+		var q := edges[int(r.e)] if int(r.e) < edges.size() else null
+		if q == null or q.pts[0].distance_to(Vector2(r.x, r.z)) > 0.5 or absf(q.length - r.l) > 0.5 or r.f.size() < 4:
+			n += 1
+			continue
+		q.lanes = PackedFloat32Array(r.o)
+		q.fit = PackedFloat32Array(r.f)
+	if n > 0:
+		push_error("lanes.json does not belong to these streets (%d): run tools/samarkand/lanes_fit.gd again" % n)
 
 
 func way(e: int, s: float) -> Vector2:

@@ -48,7 +48,12 @@ for a,b,c in zip(x,z,h):
     r=rng.random()
     k=(8 if r<.45 else 9) if c<6.2 and r<.9 else (6 if r<.42 else 7 if r<.8 else 10 if r<.93 else 12) if c<12 else (10 if r<.5 else 0 if r<.65 else 1 if r<.8 else 6)
     s=np.clip(c/TALL[k],.5,1.25); w=s*rng.uniform(.88,1.06); T.append((k,a,b,rng.integers(16),w,s,rng.uniform(.15,.85),ROW[k]))
-T=np.array(T,'f4'); say('trees',len(T)); 
+T=np.array(T,'f4')
+import json as _j; from shapely.geometry import LineString as _L; _n=[]       # no trunk where the cars drive
+for e in _j.load(open(W+'/net.json'))['edges']+_j.load(open(S+'sam4/gameD/bin/net.json'))['edges']:
+    for o_ in e.get('lo',[0.]):
+        g_=_L(np.array(e['p'],float).reshape(-1,2)); g_=g_ if abs(o_)<.05 else g_.offset_curve(-o_); _n+=[] if g_.is_empty else [g_]
+_b=np.unique(shapely.STRtree(_n).query(shapely.points(T[:,1:3].astype('f8')),predicate='dwithin',distance=1.3)[0]); T=np.delete(T,_b,0); say('trees',len(T),'taken out of the lanes',len(_b)); 
 # ---- shade
 tr=np.zeros((NZ,NX),'f4')
 for q_ in T:
