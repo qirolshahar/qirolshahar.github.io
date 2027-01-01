@@ -331,7 +331,7 @@ static func _rel_xform(n: Node, ancestor: Node) -> Transform3D:
 
 static var _mat_cache := {}
 ## past this many metres a car is drawn as its one-draw far copy (cars_far/, tools/make_car_proxies.gd)
-const FAR_FROM := 32.0
+static var FAR_FROM := float(OS.get_environment("CARFAR")) if OS.has_environment("CARFAR") else 32.0      # (tests set it)
 ## and past this many it throws no shadow
 const SHADE_TO := 70.0
 static var _shade_mat: ShaderMaterial = null
@@ -353,7 +353,16 @@ static func attach_far(model: Node3D, id: String, paint: Color, meshes: Array) -
 	var p := MeshInstance3D.new()
 	p.name = "Far"
 	p.mesh = mesh
-	p.material_override = far_mat(shown_paint(id.get_file(), paint))
+	# the metal and the smoothness of the near car's own paint go with it, and the same lacquer lies over it
+	var metal := 0.3
+	var rough := 0.28
+	for mi: MeshInstance3D in meshes:
+		for s in mi.mesh.get_surface_count():
+			var o := mi.get_surface_override_material(s) as StandardMaterial3D
+			if o and o.has_meta("paint") and o.metallic_texture == null:
+				metal = snappedf(o.metallic, 0.05)
+				rough = snappedf(o.roughness, 0.05)
+	p.material_override = far_mat(shown_paint(id.get_file(), paint), metal, rough)
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.visibility_range_begin = FAR_FROM
 	p.visibility_range_begin_margin = 3.0
@@ -406,13 +415,16 @@ static func detach_far(far: MeshInstance3D, meshes: Array) -> void:
 	far.queue_free()
 
 
-static func far_mat(paint: Color) -> ShaderMaterial:
-	var key := paint.to_html()
+static func far_mat(paint: Color, metal := 0.3, rough := 0.28) -> ShaderMaterial:
+	var key := "%s|%.2f|%.2f" % [paint.to_html(), metal, rough]
 	if not _far_mats.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = preload("res://shaders/car_far.gdshader")
 		m.set_shader_parameter("paint", paint)
 		m.set_shader_parameter("night", night_k)
+		m.set_shader_parameter("metal", metal)
+		m.set_shader_parameter("rough", rough)
+		m.next_pass = CarGloss.far()
 		_far_mats[key] = m
 	return _far_mats[key]
 

@@ -2,8 +2,8 @@
 """Far copies of the cars, first half: what can be seen of a car from outside, with the colour of its pictures at every
 corner, thinned to about 9 000 triangles. Read by tools/make_car_proxies.gd, which writes cars_far/NAME.res.
   python3 tools/fleet/far.py OUTDIR [NAME ...]          needs numpy, Pillow, gcc and node with meshoptimizer (NODE_PATH)
-The alpha of a corner says what it belongs to: 1.0 a colour of its own, 0.75 the same but glossy (a wrapped or printed body,
-glass), 0.5 the car's paint, 0.25 a tail lamp, 0.1 a headlight."""
+The alpha of a corner says what it belongs to: 1.0 a colour of its own, 0.75 the same but glossy (a wrapped or printed body),
+0.7 glass, 0.9 bare metal, 0.5 the car's paint, 0.25 a tail lamp, 0.1 a headlight."""
 import sys, os, io, ctypes, subprocess, json, numpy as np
 from PIL import Image
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(os.path.dirname(HERE)); sys.path.insert(0,HERE)
@@ -54,22 +54,25 @@ def one(name,out,L):
                 g=pics[e['index']]; h,w=g.shape[:2]; c=np.minimum(1,c+lin(g[np.minimum((uv[:,1]*h).astype(int),h-1),np.minimum((uv[:,0]*w).astype(int),w-1),:3])*lin(m.get('emissiveFactor',[1,1,1])))
             if clear or m.get('alphaMode')=='MASK': al=q[:,3]*f[3]; keep=al[I].mean(1)>0.3
         elif clear and not glass: keep=np.full(len(I),f[3]>0.25)
-        kind=1.0
+        kind=1.0; r_=b.get('metallicRoughnessTexture'); shiny=None
+        if r_ is not None:                                              # which corners of it are bare metal
+            if r_['index'] not in pics: pics[r_['index']]=picture(s,r_['index'])
+            a=pics[r_['index']]; h,w=a.shape[:2]; uv=A[:,3:5]%1.0; q=a[np.minimum((uv[:,1]*h).astype(int),h-1),np.minimum((uv[:,0]*w).astype(int),w-1)]; shiny=(q[:,2]*b.get('metallicFactor',1.0)>0.6)&(q[:,1]*rough<0.6)
         if nm in('Body','Body_Alt') and t is None: kind=0.5; c[:]=1
         elif nm.startswith('Skin'): kind=0.75 if rough<0.5 or 'metallicRoughnessTexture' in b else 1.0
         elif nm.startswith('Lamp_Red'): kind=0.25; c=np.maximum(c*0.8,lin([0.36,0.03,0.03])) if not t else c
         elif nm.startswith('Lamp_White'): kind=0.1
         elif glass:
-            kind=0.75; a=f[3] if clear else 1.0; dark=lin([0.055,0.07,0.085]); c=c*min(1,a)*0.55+dark*(1-0.5*a)
+            kind=0.7; a=f[3] if clear else 1.0; dark=lin([0.055,0.07,0.085]); c=c*min(1,a)*0.55+dark*(1-0.5*a)
             if max(f[:3])-min(f[:3])>0.3: c=np.tile(lin(np.array(f[:3])*0.9),(len(P),1)); kind=0.25 if f[0]>2.5*max(f[1],f[2]) else 1.0      # the coloured lens of a lamp
-        if 'metallicRoughnessTexture' not in b and b.get('metallicFactor',1.0)>0.7 and kind in(0.75,1.0) and not glass: c=c*0.5          # bare metal shows the street, which is darker than the sky
-        if glass and f[3]<0.95 and clear and kind==0.75:                                  # the lens of a lamp is left out: what is behind it is what one sees
+        if 'metallicRoughnessTexture' not in b and b.get('metallicFactor',1.0)>0.7 and kind==1.0 and not glass: kind=0.9          # bare metal shows the street, which is darker than the sky
+        if glass and f[3]<0.95 and clear and kind==0.7:                                  # the lens of a lamp is left out: what is behind it is what one sees
             from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
             _,w=np.unique(np.round(P/0.0015).astype(np.int64),axis=0,return_inverse=True); w=w.reshape(-1); m_=w.max()+1; _,l=connected_components(coo_matrix((np.ones(len(I)*2),(np.r_[w[I[:,0]],w[I[:,1]]],np.r_[w[I[:,1]],w[I[:,2]]])),shape=(m_,m_)),False); l=l[w]; hi=np.full(l.max()+1,-9.0); np.maximum.at(hi,l,P[:,1]); I=I[hi[l[I[:,0]]]>0.66*TOP]
         if keep is not None and not glass: I=I[keep]
         if not len(I): continue
         # paint is one colour in the shader: here only the shape
-        V.append(np.hstack([P,A[:,:3],enc(c),np.full((len(P),1),kind)])); T.append(I+base); K.append(np.full(len(I),wheel)); base+=len(P)
+        V.append(np.hstack([P,A[:,:3],enc(c),np.where(shiny,.9,kind)[:,None] if kind==1.0 and shiny is not None else np.full((len(P),1),kind)])); T.append(I+base); K.append(np.full(len(I),wheel)); base+=len(P)
     V=np.vstack(V).astype(np.float32); T=np.vstack(T).astype(np.int32); K=np.concatenate(K); n0=len(T)
     d=eyes(); seen=np.zeros((len(T),2),np.int32); Q=np.ascontiguousarray(V[T][:,:,:3].reshape(-1),np.float32)
     L.look(Q.ctypes.data_as(ctypes.c_void_p),len(T),d.ctypes.data_as(ctypes.c_void_p),len(d),ctypes.c_float(0.0055),seen.ctypes.data_as(ctypes.c_void_p))

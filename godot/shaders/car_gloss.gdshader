@@ -18,9 +18,17 @@ uniform float overcast = 0.0;
 varying vec3 surface_pos;
 varying float open_sky;            // how much sky this spot sees (tools/fleet/bake.c): nothing mirrors down in a gap
 
+uniform bool far_copy = false;     // the one-draw copy (car_far.gdshader): the alpha of a corner says what it is
+varying flat float pane;
 void vertex() {
 	surface_pos = VERTEX;
 	open_sky = COLOR.r;
+	pane = window_glass ? 1.0 : 0.0;
+	if (far_copy) {
+		float k = COLOR.a;
+		open_sky = k > 0.4 && k < 0.95 ? 1.0 : 0.0;
+		pane = k > 0.66 && k < 0.72 ? 1.0 : 0.0;
+	}
 }
 uniform float outdoor = 1.0;     // 1 when the player is outside, 0 indoors (no city mirrored in a room)
 uniform vec3 viewer = vec3(0.0, -1000.0, 0.0);   // the player's feet (far away while driving)
@@ -61,15 +69,15 @@ void fragment() {
 	vec3 r = reflect(-v, n);
 	float ndv = clamp(dot(n, v), 0.0, 1.0);
 	// paint: clear coat over metal flake reflects a little more face-on than bare lacquer, and the falloff is broader
-	float fres = window_glass ? 0.04 + 0.96 * pow(1.0 - ndv, 5.0) : 0.14 + 0.86 * pow(1.0 - ndv, 4.0);
+	float fres = pane > 0.5 ? 0.04 + 0.96 * pow(1.0 - ndv, 5.0) : 0.14 + 0.86 * pow(1.0 - ndv, 4.0);
 	vec2 uv = vec2(atan(r.x, -r.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(r.y, -1.0, 1.0)) / 3.1415927);
 	// Broader paint reflections at normal incidence, crisp at grazing angles.
 	// a mirror-like coat: the horizon line runs crisp along the doors, softer only where the panel faces you
-	float blur=window_glass?0.68:mix(0.25,1.25,ndv);
+	float blur=pane>0.5?0.68:mix(0.25,1.25,ndv);
 	blur+=smoothstep(12.0,52.0,length(VERTEX))*1.15;
 	vec3 city = textureLod(city_refl, uv, max(0.45,blur-0.44*film)).rgb;
 	if (next_k > 0.0) city = mix(city, textureLod(next_refl, uv, max(0.45,blur-0.44*film)).rgb, next_k);
-	if(window_glass){
+	if(pane>0.5){
 		city*=mix(vec3(0.80,0.94,0.93),vec3(1.0),fres);
 		fres+=0.052*(1.0-fres);
 	}

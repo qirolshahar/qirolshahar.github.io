@@ -7,6 +7,7 @@ const PLACES := {"markaz": Vector2(0, 0), "bulvar": Vector2(-336, 586), "kocha":
 	"shirin": Vector2(4151.8, -5949.4), "shirin_ich": Vector2(2925.6, -6541.4)}
 static var _mat: ShaderMaterial = null
 static var _glass: ShaderMaterial = null
+static var _far: ShaderMaterial = null
 static var enabled := true
 static var wetness := 0.0
 static var cloud_cover := 0.0
@@ -14,7 +15,7 @@ static var cloud_cover := 0.0
 static func set_weather(wet: float, cloud: float) -> void:
 	wetness = wet
 	cloud_cover = cloud
-	for material in [_mat, _glass]:
+	for material in [_mat, _glass, _far]:
 		if material:
 			material.set_shader_parameter("wetness", wet)
 			material.set_shader_parameter("overcast", cloud)
@@ -48,9 +49,20 @@ static func glass() -> ShaderMaterial:
 	return _glass
 
 
+## and over the one-draw copies of cars further off, whose corners say what is paint, what glass and what metal
+static func far() -> ShaderMaterial:
+	var m := mat()
+	if m == null:
+		return null
+	if _far == null:
+		_far = m.duplicate() as ShaderMaterial
+		_far.set_shader_parameter("far_copy", true)
+	return _far
+
+
 ## daylight 1 .. night 0 (the street mirrored at night is mostly dark, with the lamps' glow)
 static func set_light(day: float) -> void:
-	for m in [_mat, _glass]:
+	for m in [_mat, _glass, _far]:
 		if m:
 			(m as ShaderMaterial).set_shader_parameter("light_k", lerpf(0.32, 1.0, day))
 
@@ -58,7 +70,7 @@ static func set_light(day: float) -> void:
 ## where the player stands (their faint reflection up close; none while driving) and whether they are indoors,
 ## where the cars mirror a plain room, not the city
 static func set_viewer(feet: Vector3, outdoor: bool) -> void:
-	for m in [_mat, _glass]:
+	for m in [_mat, _glass, _far]:
 		if m:
 			(m as ShaderMaterial).set_shader_parameter("viewer", feet)
 			(m as ShaderMaterial).set_shader_parameter("outdoor", 1.0 if outdoor else 0.0)
@@ -109,7 +121,7 @@ static func follow(p: Vector3, dt: float) -> void:
 
 
 static func _show() -> void:
-	for m: ShaderMaterial in [_mat, _glass]:
+	for m: ShaderMaterial in [_mat, _glass, _far]:
 		if m:
 			m.set_shader_parameter("city_refl", _now)
 			m.set_shader_parameter("next_refl", _next)
