@@ -284,6 +284,8 @@ func _paint(c: Control) -> void:
 			label = "OTISH"
 		var lines := label.split("\n")
 		var size := fs if r > u * 0.55 else int(fs * 0.85)
+		for k in lines.size():          # (the longest word keeps clear of the ring)
+			size = mini(size, int(size * r * 1.68 / maxf(font.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, 1.0)))
 		for k in lines.size():
 			var y := at.y + (k - (lines.size() - 1) * 0.5) * size * 1.05 + size * 0.35
 			c.draw_string(font, Vector2(at.x - r, y), lines[k], HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, size,

@@ -2532,7 +2532,8 @@ func _process(dt: float) -> void:
 	if hud_hint.text.begins_with("F — mashinaga"):
 		_hint_t = maxf(_hint_t, 1.0)
 	_p_hint.modulate.a = clampf(_hint_t, 0.0, 1.0)
-	_p_hint.visible = _hint_t > 0.0 and hud_hint.text != ""
+	# (a list of keys says nothing to somebody without a keyboard; on a phone the buttons themselves are on the screen)
+	_p_hint.visible = _hint_t > 0.0 and hud_hint.text != "" and (touch == null or hud_hint.text.count(" — ") == 1)
 	hud_stars.text = police.hud_text()
 	hud_money.text = "$%d" % money
 	if _contact:
