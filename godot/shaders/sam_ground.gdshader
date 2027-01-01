@@ -7,7 +7,7 @@ uniform sampler2DArray tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sun_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D amb_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
-uniform sampler2D edge_map : filter_linear, repeat_disable;        // beside the walls: grey, metres to the edge of the concrete along them (128: there, 64 to a metre); alpha, how trodden
+uniform sampler2D edge_map : filter_linear, repeat_disable;        // beside the walls: grey, metres to the edge of the concrete along them (128: there, 64 to a metre); alpha, how trodden (and from 192 up in grey how much of it is lawn)
 uniform vec4 area = vec4(-1200.0, -980.0, 2540.0, 2180.0);
 uniform float size[26];
 uniform bool roof = false;
@@ -32,18 +32,32 @@ void fragment() {
 	float v2 = texture(noise, wp.zx * 0.093).r;
 	vec2 m = (wp.xz - area.xy) / area.zw;
 	vec2 beside = roof || (l != 8 && l != 7) ? vec2(1.0, 0.0) : textureLod(edge_map, m, 0.0).ra;
-	if (l == 8 && !roof) {
-		// weeds and dry grass on the bare ground of yards and lots; where people walk and cars turn it is dust and gravel
-		float trod = beside.g;
-		vec3 grit = dec(texture(tex, vec3(UV / size[5] * 0.83, 5.0)).rgb);
-		base = mix(base, mix(base, grit, 0.55) * vec3(1.02, 0.99, 0.94), trod * smoothstep(0.30, 0.62, v2 * 0.6 + v * 0.4));
-		float w = smoothstep(0.44, 0.62, v * 0.55 + v2 * 0.30 + texture(noise, wp.xz * 0.031 + 0.21).r * 0.30 - 0.02 - 0.16 * trod);
-		w *= 1.0 - 0.72 * trod;
-		vec3 gr = dec(texture(tex, vec3(UV / size[7] * 1.13, 7.0)).rgb);
-		gr = mix(gr, vec3(dot(gr, vec3(0.30, 0.59, 0.11))) * vec3(0.84, 1.02, 0.62), 0.74) * 0.80;
-		base = mix(base * vec3(0.96, 0.97, 1.0), mix(gr * 0.80, base * vec3(0.92, 0.98, 0.80), 0.40), w * 0.85);
-	} else if (l == 7) {
-		base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.08, 0.58), 0.38) * vec3(0.66, 0.78, 0.68);
+	if ((l == 8 || l == 7) && !roof) {
+		// lawn and bare earth grow into each other in tufts: how much of it is lawn is in the same picture (lawn.py), farther than a metre from a wall
+		float lawn = l == 7 ? 1.0 : 0.0;
+		float e = beside.r * 255.0;
+		if (e > 191.5) {
+			float n = texture(noise, wp.xz * 0.031 + 0.21).r;
+			lawn = smoothstep(0.36, 0.64, (e - 192.0) / 63.0 + (v2 - 0.5) * 0.55 + (n - 0.5) * 0.45);
+		}
+		vec3 earth = base;
+		if (lawn < 0.99) {
+			if (l == 7) earth = dec(texture(tex, vec3(UV / size[8], 8.0)).rgb);
+			// weeds and dry grass on the bare ground of yards and lots; where people walk and cars turn it is dust and gravel
+			float trod = beside.g;
+			vec3 grit = dec(texture(tex, vec3(UV / size[5] * 0.83, 5.0)).rgb);
+			earth = mix(earth, mix(earth, grit, 0.55) * vec3(1.02, 0.99, 0.94), trod * smoothstep(0.30, 0.62, v2 * 0.6 + v * 0.4));
+			float w = smoothstep(0.44, 0.62, v * 0.55 + v2 * 0.30 + texture(noise, wp.xz * 0.031 + 0.21).r * 0.30 - 0.02 - 0.16 * trod);
+			w *= 1.0 - 0.72 * trod;
+			vec3 gr = dec(texture(tex, vec3(UV / size[7] * 1.13, 7.0)).rgb);
+			gr = mix(gr, vec3(dot(gr, vec3(0.30, 0.59, 0.11))) * vec3(0.84, 1.02, 0.62), 0.74) * 0.80;
+			earth = mix(earth * vec3(0.96, 0.97, 1.0), mix(gr * 0.80, earth * vec3(0.92, 0.98, 0.80), 0.40), w * 0.85);
+		}
+		if (lawn > 0.01) {
+			if (l == 8) base = dec(texture(tex, vec3(UV / size[7], 7.0)).rgb);
+			base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 1.08, 0.58), 0.38) * vec3(0.66, 0.78, 0.68);
+		}
+		base = mix(earth, base, lawn);
 	}
 	if (beside.r < 0.75) {
 		// the strip of concrete that keeps the rain off the foot of a house: cast by hand, cracked across every few metres
