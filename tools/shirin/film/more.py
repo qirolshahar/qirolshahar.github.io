@@ -53,7 +53,6 @@ if PART == 'ground':
     beds = unary_union(beds)
     new_ = unary_union([ringpave, rubber, blobs, court, courtb, beds]); g0 = g0.difference(new_); s7 = s7.difference(new_); ringpave = ringpave.difference(unary_union([p1, g2, beds, s6]))
     MORE_G = [(2, ringpave, .14), (14, rubber, .15), (10, blobs, .15), (13, court, .15), (14, courtb, .15), (15, beds, .16), (4, marks, .158)]
-    for g in polys(ringpave): [flat('ground', LineString(r).buffer(.06).difference(ringpave.buffer(-.01)), H0 + .15, 8, grid=G_) for r in rings(g)]
 else:
     # trees that stood where something is now make way
     tk = unary_union([ringpave.buffer(.5), rubber.buffer(1.5), blobs.buffer(1.), court.buffer(1.5), courtb.buffer(1.2), beds.buffer(.1)]); shapely.prepare(tk); n0 = len(TREES)
@@ -68,8 +67,8 @@ else:
     for u, v in MORE_LAMP: post(u, v)
     # the ring's lamps lean over the road from behind the kerb
     def streetlamp(c, m, h=9.2):
-        p = (*c, H0); stick('near', p, (*c, H0 + h), .10, 0, (.35, .36, .38), 6, .055); stick('near', p, (*c, H0 + .7), .16, 0, (.33, .34, .36), 6, .14)
-        e = c + m * 2.1; stick('near', (*c, H0 + h - .05), (*e, H0 + h + .32), .045, 0, (.35, .36, .38), 5); a = np.array([-m[1], m[0]])
+        p = (*c, H0); stick('near', p, (*c, H0 + h), .10, 0, (.60, .61, .63), 6, .055); stick('near', p, (*c, H0 + .7), .16, 0, (.55, .56, .58), 6, .14)
+        e = c + m * 2.1; stick('near', (*c, H0 + h - .05), (*e, H0 + h + .32), .045, 0, (.60, .61, .63), 5); a = np.array([-m[1], m[0]])
         plate(Polygon([e - a * .17 - m * .45, e + a * .17 - m * .45, e + a * .17 + m * .45, e - a * .17 + m * .45]), H0 + h + .26, H0 + h + .38, 14, (.5, .51, .53), smooth=False); LAMPS.append((*e, h + .2)); SOLID.append((Point(c).buffer(.16, 2), H0, H0 + h))
     Lc = LineString(loopL.coords); n_ = 0; mouth = unary_union([road.buffer(3.), LineString(RD['spur']).buffer(11.)])
     for sd in (-1, 1):

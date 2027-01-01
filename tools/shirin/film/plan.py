@@ -100,10 +100,10 @@ for sx in (-1, 1):
 # ---------------- quarters: white dense-grid towers, dark slabs, on lawns with yards
 # every quarter has its own family of materials, every house in it its own of them, its own shape, height, balconies and roof (v158)
 R4 = random.Random(1580); QI = 0
-CLR = dict(white=(1.24, 1.23, 1.19), cream=(1.22, 1.09, .86), terra=(.90, .37, .19), brick=(.60, .19, .12), ochre=(1.16, .74, .25), sage=(.52, .68, .44), teal=(.16, .52, .56), sky=(.56, .87, 1.20), navy=(.10, .19, .38),
+CLR = dict(white=(1.24, 1.23, 1.19), cream=(1.22, 1.09, .86), terra=(.90, .37, .19), brick=(.60, .19, .12), ochre=(1.20, .76, .36), sage=(.52, .68, .44), teal=(.16, .52, .56), sky=(.56, .87, 1.20), navy=(.10, .19, .38),
     blush=(1.16, .72, .60), coral=(1.16, .40, .24), graph=(.17, .18, .20), wood=(.64, .35, .165), sand=(1.08, .84, .58), stone=(.86, .83, .77), copper=(.92, .44, .20), lime=(.72, .88, .30), plum=(.42, .20, .30))
 ACC = ['white', 'terra', 'ochre', 'wood', 'teal', 'sky', 'graph', 'coral', 'sage', 'brick', 'navy', 'copper', 'sand', 'cream', 'lime', 'plum']     # as in shr_wall
-GLS = dict(blue=(.34, .62, 1.05), deep=(.20, .36, .74), green=(.30, .78, .66), bronze=(1.10, .66, .34), rose=(1.05, .56, .52), silver=(.80, .92, 1.04), clear=(.70, .80, .85))
+GLS = dict(blue=(.34, .62, 1.05), deep=(.20, .36, .74), green=(.30, .78, .66), bronze=(1.02, .76, .54), rose=(1.04, .72, .68), silver=(.80, .92, 1.04), clear=(.70, .80, .85))
 # (front, its colour, second colour, slabs, rails) : 2 set-back windows 21 brick 22 ribbons with panels 23 two-storey frames 24 tinted glass 3 dark slab
 PALS = [
     [(2, 'white', 'terra', 'white', 'clear'), (21, 'brick', 'white', 'white', 'bronze'), (22, 'cream', 'wood', 'white', 'clear'), (24, 'blue', 'white', 'white', 'blue'), (23, 'terra', 'graph', 'terra', 'clear')],

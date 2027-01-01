@@ -126,7 +126,7 @@ def lay(k, g): ORDER.append((k, g))
 TREES = []; LAMPS = []                                         # (u, v, h, kind, size, autumn) ; (u, v, h of the head)
 def tree(u, v, k, s=1., aut=0., h=H0): TREES.append((u, v, h + .1, k, s * {0: .5, 1: .55, 2: .46, 12: .62, 13: .7}.get(k, 1.), aut))
 def lamp(u, v, h=9., name='near'):
-    stick(name, (u, v, H0), (u, v, H0 + h), .09, 0, (.35, .36, .38), 5, .06); stick(name, (u - .7, v, H0 + h), (u + .7, v, H0 + h), .10, 14, (.8, .8, .8), 4); LAMPS.append((u, v, h))
+    stick(name, (u, v, H0), (u, v, H0 + h), .09, 0, (.60, .61, .63), 5, .06); stick(name, (u - .7, v, H0 + h), (u + .7, v, H0 + h), .10, 14, (.8, .8, .8), 4); LAMPS.append((u, v, h))
 exec(open(__file__.replace('gen.py', 'plan.py')).read())
 # ---------------------------------------------------------------- out
 def join(name):

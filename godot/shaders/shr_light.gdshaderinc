@@ -36,8 +36,11 @@ vec3 around(vec3 r, float seed) {
 	float cell = floor(az * 2.3);
 	float tall = 0.05 + 0.20 * dice(vec2(cell, 3.0)) * dice(vec2(cell, 9.0));
 	vec3 town = (sun_c * 0.20 + sky_c * 0.42) * (0.55 + 0.5 * dice(vec2(cell, 5.0))) * 0.86;
+	float hue_ = dice(vec2(cell, 21.0));
+	town *= hue_ < 0.35 ? vec3(1.15, 1.12, 1.05) : hue_ < 0.55 ? vec3(1.05, 0.72, 0.52) : hue_ < 0.75 ? vec3(0.62, 0.86, 1.15) : hue_ < 0.9 ? vec3(1.20, 0.98, 0.66) : vec3(0.66, 0.95, 0.88);
+	town *= 0.80 + 0.34 * smoothstep(0.35, 0.65, abs(fract(r.y * 70.0) - 0.5) * 2.0);
 	town += vec3(1.0, 0.66, 0.32) * 0.22 * night * step(0.6, dice(vec2(cell * 7.0, 4.0)));
-	sky = mix(town, sky, smoothstep(tall - 0.004, tall + 0.004, r.y));
+	sky = mix(town, sky, smoothstep(tall - 0.008, tall + 0.008, r.y));
 	vec3 low = vec3(0.075, 0.095, 0.045) * (sun_c * 0.5 + sky_c);
 	low = mix(low, vec3(0.30, 0.29, 0.27) * (sun_c * 0.6 + sky_c), step(0.55, dice(vec2(floor(az * 1.3), 2.0))) * 0.6);
 	return mix(low, sky, smoothstep(-0.02, 0.015, r.y));

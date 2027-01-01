@@ -392,7 +392,11 @@ func _build_road(floor_: StaticBody3D, deck: Array) -> void:
 		var sw := SurfaceTool.new()
 		sw.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var rows := 0
-		for i in range(s0, mini(s0 + 300, nl) + 1, 2):
+		var upto := mini(s0 + 300, nl)
+		for i_ in range(s0, upto + 2, 2):
+			var i := mini(i_, upto)                       # (an odd number of points: the last step is a short one, or the ring stays open)
+			if i == upto and i_ > upto and (upto - s0) % 2 == 0:
+				break
 			var j := i % nl
 			var c := loop.line[j]
 			var r := loop.right_at(j)
