@@ -1,12 +1,12 @@
 extends SceneTree
-# lays asphalt into the gaps seams.py found: a strip from the open edge over to the next asphalt, a hair lower than both
+# lays asphalt into the seams seams.py found: a strip from the open edge over and down to the next asphalt
 func _init() -> void:
 	for d in ["samarkand", "samarkand2", "samarkand3"]:
 		var path := "res://models/%s/city.res" % d
 		var r = load(path)
 		var h := FileAccess.get_file_as_bytes("%s/%s_h.bin" % [OS.get_environment("OUT"), d]).to_float32_array()
 		var want := {}
-		for i in range(0, h.size(), 7):
+		for i in range(0, h.size(), 9):
 			for q in 2:
 				want[Vector2i(roundi(h[i + q * 2] * 100.0), roundi(h[i + q * 2 + 1] * 100.0))] = true
 		var done := 0
@@ -29,15 +29,14 @@ func _init() -> void:
 						if want.has(key) and not (at.has(key) and e != Vector2i.ZERO):
 							at[key] = k
 			var was := done
-			for g in range(0, h.size(), 7):
+			for g in range(0, h.size(), 9):
 				var ka = at.get(Vector2i(roundi(h[g] * 100.0), roundi(h[g + 1] * 100.0)))
 				var kb = at.get(Vector2i(roundi(h[g + 2] * 100.0), roundi(h[g + 3] * 100.0)))
 				if ka == null or kb == null or ka == kb:
 					continue
-				var w := Vector3(h[g + 4], 0, h[g + 5]) * (h[g + 6] + 0.03)
-				var low := Vector3(0, -0.003, 0)
+				var w := Vector3(h[g + 4], 0, h[g + 5]) * h[g + 6]
 				var f := v.size()
-				v.append_array([v[ka] + low, v[kb] + low, v[kb] + w + low, v[ka] + w + low])
+				v.append_array([v[ka], v[kb], v[kb] + w - Vector3(0, h[g + 8], 0), v[ka] + w - Vector3(0, h[g + 7], 0)])
 				for k: int in [ka, kb, kb, ka]:
 					n.append(n[ka])
 					c.append(c[k])
@@ -57,5 +56,5 @@ func _init() -> void:
 			w2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, m.surface_get_format(0) & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
 			w2.surface_set_material(0, m.surface_get_material(0))
 			r.meshes[i] = w2
-		print(d, " seams ", h.size() / 7, " filled ", done, " saved ", ResourceSaver.save(r, path, ResourceSaver.FLAG_COMPRESS) if done else "-")
+		print(d, " seams ", h.size() / 9, " filled ", done, " saved ", ResourceSaver.save(r, path, ResourceSaver.FLAG_COMPRESS) if done else "-")
 	quit()

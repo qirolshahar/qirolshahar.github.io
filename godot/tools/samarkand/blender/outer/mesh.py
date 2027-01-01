@@ -8,12 +8,12 @@ T0=time.time(); W=sys.argv[2]; os.makedirs(W,exist_ok=True); S='/tmp/claude-0/s/
 def say(*a): print('%4.0f'%(time.time()-T0),*a,flush=True)
 D=pickle.load(open(sys.argv[1],'rb')); NEW=D['NEW']; CITY=D['CITY']; SPUR=D['SPUR']; PIECE=400.
 HX,HZ,HS,HN,HM=-4300.,-6400.,20.,321,451
-H=np.fromfile(S+'outer/h20c.bin','f4').reshape(HM,HN).astype(float)
+H=np.fromfile(S+'outer/h20d.bin','f4').reshape(HM,HN).astype(float)
 gx,gz=np.meshgrid(HX+np.arange(HN)*HS,HZ+np.arange(HM)*HS); gp=shapely.points(gx,gz); inc=shapely.contains(CITY,gp)
 # the ground meets that of the sheets exactly: both nets share their corners (big/seam.py), and what had to give fades away within some fifty metres
 import scipy.sparse as sps; from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
-SF=np.load(S+'outer/seamfix.npz'); fx=SF['fix']; df=np.where(fx,SF['val']-H,0.); n_=HN*HM; id_=np.arange(n_).reshape(HM,HN); rr,cc=[],[]
+SF=np.load(S+'outer/seamfix2.npz'); fx=SF['fix']; df=np.where(fx,SF['val']-H,0.); n_=HN*HM; id_=np.arange(n_).reshape(HM,HN); rr,cc=[],[]
 for a_,b__ in((id_[:,:-1],id_[:,1:]),(id_[:-1],id_[1:])): rr+=[a_.ravel(),b__.ravel()]; cc+=[b__.ravel(),a_.ravel()]
 rr=np.concatenate(rr); cc=np.concatenate(cc); AD=sps.csr_matrix((np.ones(len(rr)),(rr,cc)),shape=(n_,n_)); LP=sps.diags(np.asarray(AD.sum(1)).ravel()+(HS/150.)**2)-AD; f_=fx.ravel(); fr=~f_; x_=df.ravel().copy(); x_[fr]=spsolve(LP[fr][:,fr].tocsc(),-(LP[fr][:,f_]@x_[f_])); H+=x_.reshape(H.shape); inc=inc|fx; say('seam: given',int(fx.sum()),'moved most',round(float(np.abs(x_[fr]).max()),2))
 ds=shapely.distance(SPUR,gp); sp=np.array(SPUR.coords); k=np.clip((80-ds)/48,0,1); k=k*k*(3-2*k)
