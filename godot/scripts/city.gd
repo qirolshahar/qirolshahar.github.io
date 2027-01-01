@@ -819,7 +819,7 @@ func _build_trees(nd: Dictionary) -> void:
 	for n: String in TREES:
 		var c: Color = BARK.get(n.rstrip("012"), Color.BLACK)
 		bark.append(Vector3(c.r, c.g * 0.69, c.b * 0.48) / 3.0)          # (bark.webp's own hue, and the picture holds it threefold)
-	mats.far = _mat("far", {"views": _tex("far"), "view_light": _tex("far_light"), "at": fat, "box": fbox, "wood": bark})
+	mats.far = _mat("far", {"views": _tex("far"), "view_light": _tex("far_light"), "first_at": fat, "frame_box": fbox, "wood": bark})
 	var near := {}
 	var far := {}
 	var bodies := {}

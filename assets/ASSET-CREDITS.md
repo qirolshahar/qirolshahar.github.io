@@ -279,7 +279,7 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   textures marble_cliff_05, aerial_rocks_02, rocky_trail, gravel_floor_03, asphalt_02; sky kiara_8_sunset.
 - The city of Samarkand (v125, `godot/models/samarkand/`, built by `godot/tools/samarkand/`): laid out, textured and lit by us in Blender.
   - Streets, buildings, crossings, trees along the streets: © OpenStreetMap contributors (https://www.openstreetmap.org/copyright), Open Database Licence (ODbL) 1.0.
-  - Heights of the ground: Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/; Tilezen, Mapzen; made from SRTM and other open height data).
+  - Heights of the ground: Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/; Tilezen, Mapzen; made from SRTM and other open height data). v158: the same tiles give the mountains on the horizon (tools/samarkand/mountains).
   - Heights of the ground (v129): GEDTM30 by OpenLandMap / OpenGeoHub, CC-BY 4.0 (https://zenodo.org/records/15689805), and Copernicus DEM GLO-30
     (© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved).
     Rises and falls are drawn 1.5 times stronger than measured.

@@ -6,9 +6,9 @@ render_mode unshaded, shadows_disabled, cull_disabled;
 #include "res://shaders/sam_weave.gdshaderinc"
 uniform sampler2D views : filter_linear_mipmap, repeat_disable;           // 16 x 9 pictures: what light falls on, shape
 uniform sampler2D view_light : filter_linear_mipmap, repeat_disable;      // sun (middle, cos, sin of the tree's turn), sky
-uniform vec4 at[16];                                                      // where a shape's first picture lies, how many sides, how high
+uniform vec4 first_at[16];                                                      // where a shape's first picture lies, how many sides, how high
 uniform vec3 wood[16];                                                    // the bark's colour for each shape
-uniform vec2 box[256];                                                    // from .. to in metres across, sixteen for each shape
+uniform vec2 frame_box[256];                                                    // from .. to in metres across, sixteen for each shape
 // as in sam_leaf: plane, elm, mulberry, pine, poplar, juniper
 const vec3 FRESH[6] = vec3[6](vec3(1.24, 1.42, 1.02), vec3(1.38, 1.58, 1.12), vec3(1.42, 1.60, 1.10), vec3(2.15, 2.28, 2.10), vec3(1.30, 1.48, 1.10), vec3(1.62, 1.84, 1.62));
 const int KIND[16] = int[16](0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 4, 5, 3, 3, 2, 1);
@@ -39,13 +39,13 @@ void vertex() {
 	to = normalize(to + vec3(1e-4, 0.0, 0.0));
 	vec3 side = vec3(to.z, 0.0, -to.x);
 	int v = int(INSTANCE_CUSTOM.x);
-	vec4 a = at[v];
+	vec4 a = first_at[v];
 	float b = mod((atan(-to.z, to.x) - INSTANCE_CUSTOM.y) / 6.2831853 * a.z + a.z * 4.0, a.z);
 	float k0 = min(floor(b), a.z - 1.0);
 	float k1 = mod(k0 + 1.0, a.z);
 	mixv = smoothstep(0.38, 0.62, b - k0);
-	vec2 b0 = box[v * 16 + int(k0)];
-	vec2 b1 = box[v * 16 + int(k1)];
+	vec2 b0 = frame_box[v * 16 + int(k0)];
+	vec2 b1 = frame_box[v * 16 + int(k1)];
 	float x = mix(min(b0.x, b1.x), max(b0.y, b1.y), VERTEX.x + 0.5);
 	up = mix(-0.1, a.w, VERTEX.y);
 	across = vec3((x - b0.x) / (b0.y - b0.x), (x - b1.x) / (b1.y - b1.x), 1.0 - VERTEX.y);

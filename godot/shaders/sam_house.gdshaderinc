@@ -10,8 +10,8 @@ float dice(vec2 p) {
 	return fract((q.x + q.y) * q.z);
 }
 
-// dust, rain and old paint: `along` and `up` in metres on the wall, `foot`: the wall stands on the ground here
-vec3 weather(vec3 base, float along, float up, float seed, float foot, float flat_part) {
+// dust, rain and old paint: `along` and `up` in metres on the wall, `on_ground`: the wall stands on the ground here
+vec3 weather(vec3 base, float along, float up, float seed, float on_ground, float flat_part) {
 	vec2 at = vec2(along, up) + seed * vec2(37.0, 11.0);
 	float big = texture(noise, at * 0.021).r - 0.5;
 	float mid = texture(noise, at * vec2(0.093, 0.071) + 0.31).g - 0.5;
@@ -22,11 +22,11 @@ vec3 weather(vec3 base, float along, float up, float seed, float foot, float fla
 	base *= 1.0 + 0.34 * big + 0.22 * mid + 0.16 * grain;                                      // no paint is one colour for long
 	base = mix(base, base * vec3(0.60, 0.545, 0.47), soot);
 	base = mix(base, vec3(dot(base, vec3(0.33))) * vec3(1.03, 0.97, 0.86), 0.10);
-	if (foot > 0.0) {
+	if (on_ground > 0.0) {
 		float h = up + 0.55 * mid + 0.35 * fine;
 		float low = 1.0 - smoothstep(0.10, 0.85, h);
-		base = mix(base, vec3(0.150, 0.125, 0.092) * (0.8 + 0.8 * grain) + base * 0.42, low * 0.62 * foot);     // splashes and dust from the pavement
-		base *= mix(1.0, 0.62, (1.0 - smoothstep(0.0, 0.10, up)) * foot);
+		base = mix(base, vec3(0.150, 0.125, 0.092) * (0.8 + 0.8 * grain) + base * 0.42, low * 0.62 * on_ground);     // splashes and dust from the pavement
+		base *= mix(1.0, 0.62, (1.0 - smoothstep(0.0, 0.10, up)) * on_ground);
 	}
 	return base;
 }
