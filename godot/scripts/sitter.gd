@@ -12,6 +12,7 @@ const SALOONS := ["chevrolet_cobalt_2014", "chevrolet_gentra", "daewoo_nexia_2",
 	"hyundai_tucson_2015", "dacia_duster_2010", "generic_sedan_1990", "chevrolet_tahoe_2007"]
 
 static var _mesh := {}
+const FLOOR_PAN := 0.2                ## a car's floor above the road
 static var _mats := {}
 
 var person: PackedScene
@@ -41,6 +42,28 @@ static func _dress_of(sc: PackedScene) -> Array:
 		_mats[n] = out
 		m.free()
 	return _mats[n]
+
+
+## In a low car the feet of somebody sitting so upright would come out under the sills: whatever of them is lower than the
+## car's floor (low: how high that is above the hips) is pressed up to it, out of sight in the footwell.
+static func _feet_in(m: Mesh, b: Basis, low: float, key: String) -> Mesh:
+	var up := Vector3(b.x.y, b.y.y, b.z.y)
+	if up.dot(Vector3(0, m.get_aabb().position.y, 0)) >= low:
+		return m
+	if not _mesh.has(key):
+		var out := ArrayMesh.new()
+		for i in m.get_surface_count():
+			var a := m.surface_get_arrays(i)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			for j in v.size():
+				var h := up.dot(v[j])
+				if h < low:
+					v[j].y += (low - h) * 0.95 / up.y
+			a[Mesh.ARRAY_VERTEX] = v
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+			out.surface_set_material(i, m.surface_get_material(i))
+		_mesh[key] = out
+	return _mesh[key]
 
 
 ## put somebody into car (a Car or a TrafficCar) of model id, whose tyres stand at floor_y in its frame
@@ -83,6 +106,7 @@ static func put(car: Node3D, id: String, floor_y: float, sc: PackedScene, seat :
 	elif seat == "drive":
 		hip.y += clampf(p[1] - p[3] - WHEEL_UP, 0.0, minf(0.05, room - top))       # (the hands up to a high wheel)
 	s.transform = Transform3D(Basis(Vector3.RIGHT, -tilt).scaled(Vector3.ONE * k), hip + Vector3.UP * floor_y)
+	s.mesh = _feet_in(s.mesh, s.transform.basis, FLOOR_PAN - hip.y, "%s %s %s" % [key, id, seat])
 	car.add_child(s)
 	return s
 

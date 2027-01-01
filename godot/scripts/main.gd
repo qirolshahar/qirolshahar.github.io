@@ -1537,7 +1537,7 @@ func _tick_entry(dt: float) -> void:
 		hero.auto_haste = false
 		if _entry.phase == "walk":
 			hero.auto_to = door if hero.global_position.distance_to(door) < 2.0 and (cxf.affine_inverse() * hero.global_position).x * c.side > 0.0 else hero.auto_to
-			hero.auto_haste = hero.auto_to != door or hero.global_position.distance_to(door) > 1.6
+			hero.auto_haste = hero.auto_to != door or hero.global_position.distance_to(door) > 1.15
 		hero.auto_face = atan2(inward.x, inward.z)
 		if _entry.phase!="walk":
 			var to_handle:=Seat.handle_world(c)-hero.global_position
@@ -1576,7 +1576,7 @@ func _tick_entry(dt: float) -> void:
 					return
 			if (keys and _entry.free and _entry.t > 0.35) or d > 12.0 or _entry.t > 8.0 or c.linear_velocity.length() > 4.0:
 				_cancel_entry()
-			elif (d < 0.3 or (_entry.still > 0.25 and d < 0.6) or (_entry.t > 3.0 and d < 1.0) or (_entry.t > 6.0 and d < 1.8)) and \
+			elif (d < 0.3 or (_entry.still > 0.2 and d < 0.75) or (_entry.t > 3.0 and d < 1.0) or (_entry.t > 6.0 and d < 1.8)) and \
 					(absf(wrapf(hero.yaw - hero.auto_face, -PI, PI)) < 0.35 or _entry.t > 6.5):
 				_entry.phase = "reach"
 				_entry.t = 0.0
@@ -5187,6 +5187,9 @@ func _car_shots(arg: String) -> void:
 			print("CARSHOTS missing ", id)
 			continue
 		add_child(t)
+		if OS.get_environment("CREW") == "1":
+			Sitter.put(t, id, 0.0, traffic._people[(n * 3 + 1) % traffic._people.size()])
+			Sitter.put(t, id, 0.0, traffic._people[(n * 2) % traffic._people.size()], "ride")
 		var cp := base + fwd * 9.0
 		t.global_transform = Transform3D(Basis.looking_at(side, Vector3.UP), cp)
 		hero.global_position = cp - fwd * 25.0

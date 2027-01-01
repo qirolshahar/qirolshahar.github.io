@@ -358,3 +358,11 @@ signs were made by us, for firms that do not exist. The furniture and things bel
   Concrete Wall 008, Wood Textured Concrete, Concrete Floor Worn 001, Rectangular Paving, Japanese Cedar Planks, Wood Planks Grey,
   Dry River Pebbles, Rock Wall 10, Gravelly Sand, Asphalt 02, Asphalt 04.
 - `godot/models/samarkand/clouds.webp`: made by us (`tools/sky/bake_clouds.py`).
+
+## Lettering and name boards (v157)
+
+- `godot/fonts/Rubik-SemiBold.ttf` (the game's own writing) by The Rubik Project Authors, `godot/fonts/Montserrat-ExtraBold.ttf` by The Montserrat
+  Project Authors: SIL Open Font License 1.1 (`godot/fonts/OFL-LICENSE.txt`).
+- `godot/models/samarkand*/boards.webp`, `boards_e.webp`: signs made by us in Blender (`godot/tools/samarkand/blender/boards/`). Their letters are set in
+  Montserrat, Playfair Display, Oswald, Lobster, Righteous, Comfortaa, Cinzel, Rubik and Russo One (all SIL Open Font License 1.1); their emblems are from
+  Material Design Icons by Pictogrammers (Apache License 2.0). The names are invented.

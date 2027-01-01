@@ -1241,7 +1241,7 @@ func _build_signs(dir: String) -> void:
 	var root := Node3D.new()
 	root.name = "Signs" if dir == DIR else "SignsSouth"
 	add_child(root)
-	var m := _mat("board", {"board": _tex("boards", dir), "wall_light": _tex("l_wall", dir), "wall_lamp": _tex("l_wallamp", dir)})
+	var m := _mat("board", {"board": _tex("boards", dir), "board_glow": _tex("boards_e", dir), "wall_light": _tex("l_wall", dir), "wall_lamp": _tex("l_wallamp", dir)})
 	for i in r.meshes.size():
 		_mesh(root, r.meshes[i], r.origins[i], m).visibility_range_end = 330.0
 	if r.more.has("at"):

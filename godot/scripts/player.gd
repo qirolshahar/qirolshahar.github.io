@@ -353,7 +353,7 @@ func _physics_process(dt: float) -> void:
 		_drop_on = absf(off) > 0.0005
 	# turn towards travel in an arc rather than snapping; when aiming, towards the crosshair
 	# (at the door, or held just short of it by a mirror or a kerb: turn to it now)
-	if auto and (want.length() < 0.3 or face_lock or (auto_to - global_position).slide(Vector3.UP).length() < 0.34):
+	if auto and (want.length() < 0.3 or face_lock or (auto_to - global_position).slide(Vector3.UP).length() < 0.85):
 		yaw = lerp_angle(yaw, auto_face, 1.0 - exp(-9.0 * dt))
 	elif aim_lock:
 		yaw = lerp_angle(yaw, cam_yaw + PI, 1.0 - exp(-16.0 * dt))

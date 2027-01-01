@@ -52,7 +52,7 @@ void fragment() {
 	bool sign = l < 8;                               // a sign that shines after dark
 	bool shop = sign || (l > 8 && l < 14);           // lit inside by day too
 	float row = fract(1.0 - UV.y);
-	if (night > 0.0 && sign && t.a < 0.02) col += base * night * 0.9 * step(0.115, row) * step(row, 0.27);
+	if (night > 0.0 && sign && t.a < 0.02) col += base * night * 0.16 * step(0.115, row) * step(row, 0.27);
 	if (t.a > 0.02) {
 		vec3 look = normalize(CAMERA_POSITION_WORLD - wp);
 		vec3 into = vec3(dot(-look, side), -look.y, max(dot(look, nw), 0.0));
