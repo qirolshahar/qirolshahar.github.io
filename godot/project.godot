@@ -25,6 +25,10 @@ window/stretch/mode.mobile="canvas_items"
 window/handheld/orientation=4
 window/vsync/vsync_mode=2
 
+[gui]
+
+theme/custom_font="res://fonts/ui.tres"
+
 [physics]
 3d/physics_engine="Jolt Physics"
 

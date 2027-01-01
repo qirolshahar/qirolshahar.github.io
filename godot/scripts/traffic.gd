@@ -7,8 +7,8 @@ extends Node3D
 const NOT_DRIVEN := ["audi_q7_2015", "generic_sedan_1998", "volvo_ex30_2024", "fiat_ducato_2014"]
 const TAXI_IDS := ["chevrolet_cobalt_2014", "daewoo_nexia_2", "toyota_corolla_2014"]
 const VAN_IDS := ["mercedes_sprinter_2006", "iveco_daily_2019"]
-const PEOPLE := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_f02", "rb_m07", "rb_p02", "rb_m02", "rb_f09",
-	"rb_m17", "rb_f11", "rb_m05", "rb_f07", "rb_m14", "rb_p03", "rb_g1"]
+const PEOPLE := ["rb_f05", "rb_m03", "rb_f06", "rb_m15", "rb_f02", "rb_m07", "rb_m02", "rb_f09",
+	"rb_m17", "rb_f11", "rb_m05", "rb_f07", "rb_m14"]           # (nobody in uniform: the police have their own people, police.gd)
 
 var light := false
 var car_count := 30
@@ -97,6 +97,7 @@ func _new_pooled_car() -> void:
 			dress = Livery.ADS[_rng.randi() % Livery.ADS.size()]
 	var t := TrafficCar.make(id, col, _car_scenes[id], dress)
 	add_child(t)
+	Sitter.crew(t, id, _people, _rng, dress == "taxi")
 	t.net = net
 	_park_car(t)
 

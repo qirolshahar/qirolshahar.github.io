@@ -33,11 +33,14 @@ func setup(tr: Traffic, bus_stops: Array, is_light: bool) -> void:
 		var sc := load("res://assets/%s/%s.glb" % ["people_sd" if is_light else "people", n]) as PackedScene
 		if sc:
 			_people.append(sc)
-	var routes := [["12", "REGISTON"], ["7", "SIYOB BOZORI"], ["21", "TOG' YO'LI"]]
+	var routes := [["12", "REGISTON", 0], ["7", "SIYOB BOZORI", 1], ["21", "TOG' YO'LI", 2]]
 	for k in (1 if is_light else 2):
 		var b := Bus.new()
 		b.mgr = self
 		b.build(routes[k % routes.size()])
+		var men := _people.filter(func(q: PackedScene) -> bool: return Sitter.known(q) and not Sitter._name_of(q).begins_with("rb_f"))
+		if not men.is_empty():
+			Sitter.put(b, Bus.MODEL, 0.0, men[(k * 3 + 1) % men.size()])
 		traffic.add_child(b)
 		b.global_position = Traffic.AWAY + Vector3(-60.0 - k * 20.0, 0, 0)
 		b.where = b.global_position
@@ -261,9 +264,22 @@ class Bus extends TrafficCar:
 			_door_rest = _door.basis
 		Livery.plates(self, m, MODEL)
 		var board := _mat(Color(0.03, 0.03, 0.03), 0.6, 0.0)
-		_box(Vector3(1.1, 0.15, 0.03), Vector3(0, 1.61 + dy, 1.80), board)
-		var sign_f := _text("%s  %s" % [route[0], route[1]], Vector3(0, 1.61 + dy, 1.82), 0.0, 24, Color(1.0, 0.62, 0.12))
-		sign_f.modulate = Color(1.0, 0.62, 0.12)
+		_box(Vector3(1.1, 0.17, 0.03), Vector3(0, 1.61 + dy, 1.80), board)
+		# where it goes, in rows of small lamps
+		var lamps := StandardMaterial3D.new()
+		lamps.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lamps.albedo_texture = load("res://textures/bus_routes.webp")
+		lamps.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		lamps.uv1_scale = Vector3(1, 1.0 / 3.0, 1)
+		lamps.uv1_offset = Vector3(0, float(route[2]) / 3.0, 0)
+		var face := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(1.06, 0.1325)
+		face.mesh = q
+		face.material_override = lamps
+		face.position = Vector3(0, 1.61 + dy, 1.818)
+		add_child(face)
+		_range(face)
 		var card := _mat(Color(0.97, 0.97, 0.95), 0.6, 0.0)
 		_box(Vector3(0.34, 0.24, 0.01), Vector3(0.35, 1.36 + dy, -2.815), card)
 		var bn := _text(route[0], Vector3(0.35, 1.36 + dy, -2.822), PI, 48, Color(0.05, 0.05, 0.05))

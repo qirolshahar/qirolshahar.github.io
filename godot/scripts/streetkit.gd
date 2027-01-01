@@ -337,7 +337,7 @@ static func shelter_mesh(ad: Material) -> ArrayMesh:
 	# Shared illuminated fascia. Build the lettering once per shelter mesh.
 	var title:=TextMesh.new()
 	title.text="AVTOBUS  BEKATI"
-	title.font=load("res://fonts/NotoSans-Bold.ttf") as Font
+	title.font=load("res://fonts/Montserrat-ExtraBold.ttf") as Font
 	if not title.font: title.font=ThemeDB.fallback_font
 	title.font_size=64
 	title.pixel_size=0.0031

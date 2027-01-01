@@ -18,6 +18,11 @@ func run(m: Node) -> void:
 	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
 	for i in 30:
 		await tree.physics_frame
+	if OS.get_environment("CARS"):
+		await load("res://tools/cartest.gd").new().run(self, main)
+		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
+		tree.quit()
+		return
 	# ---- 1. every kind of thing has something hard where it is seen
 	var kinds := {}
 	var a: Dictionary = city._res("props").more

@@ -6,7 +6,7 @@ extends Node3D
 var _batch:Dictionary={}
 var _m:Dictionary={}
 var _collider:StaticBody3D
-const FONT=preload("res://fonts/NotoSans-Bold.ttf")
+const FONT=preload("res://fonts/Montserrat-ExtraBold.ttf")
 const TEX="res://assets/tex/"
 const PROPS="res://assets/props/"
 

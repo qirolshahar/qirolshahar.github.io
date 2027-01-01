@@ -32,9 +32,9 @@ for (const [name,dest] of ['concrete_c','concrete_n','concrete_r'].map(n=>[n,'te
   if(!fs.existsSync(out)||!fs.readFileSync(out).equals(raw))fs.writeFileSync(out,raw);
 }
 
-// v154: GitHub takes no file of 2 GB or more, so nothing goes along that the game never opens: two policemen nobody
-// calls (rb_s1, rb_s2), the old city's paving, fronts and posters, the first walk. They stay with the browser game.
-const people=list('assets/people').filter(f=>f.endsWith('.glb')&&!/^rb_s[12]\./.test(f));
+// v154: GitHub takes no file of 2 GB or more, so nothing goes along that the game never opens: three people in uniform nobody
+// calls (rb_s1, rb_s2, rb_g1), the old city's paving, fronts and posters, the first walk. They stay with the browser game.
+const people=list('assets/people').filter(f=>f.endsWith('.glb')&&!/^rb_(s[12]|g1)\./.test(f));
 for(const f of people)add('assets/people/'+f,'people/'+f);
 /* pedestrians: standard-resolution crowd for Compatibility, HD for Forward+ */
 for(const f of people)if(!f.startsWith('party-'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
@@ -54,6 +54,23 @@ for(const f of list('assets/music'))if(/\.(mp3|ogg)$/.test(f))jobs.push([path.jo
 
 /* A tyre modelled as two side walls only (the Malibu's) gets the running surface between them: a wheel that has come
    off in a crash is seen from every side. */
+/* Five of the published cars have their wheel on the right. Here one drives on the left seat: the whole car is turned
+   over in a mirror (across its length, z), so that it is the same car as it is sold for our roads. */
+const RIGHT_HAND=['generic_hatchback_2011','generic_sedan_1999','generic_wagon_1980','honda_prelude_1983','mini_countryman_2017'];
+function mirror(doc){
+  const done=new Set();
+  const flip=(a,also)=>{if(!a||done.has(a))return;done.add(a);const el=[];
+    for(let i=0;i<a.getCount();i++){a.getElement(i,el);el[2]=-el[2];if(also)el[3]=-el[3];a.setElement(i,el);}};
+  for(const mesh of doc.getRoot().listMeshes())for(const p of mesh.listPrimitives()){
+    flip(p.getAttribute('POSITION'));flip(p.getAttribute('NORMAL'));flip(p.getAttribute('TANGENT'),true);
+    const ix=p.getIndices();if(!ix)throw Error('a part without indices');
+    if(done.has(ix))continue;done.add(ix);const a=ix.getArray();
+    for(let i=0;i+2<a.length;i+=3){const t=a[i+1];a[i+1]=a[i+2];a[i+2]=t;}ix.setArray(a);}
+  const other=n=>n==='D_L'?'D_R':n==='D_R'?'D_L':/^[WH]_\d_[01]$/.test(n)?n.slice(0,-1)+(1-+n.slice(-1)):n;
+  for(const n of doc.getRoot().listNodes()){
+    const t=n.getTranslation(),q=n.getRotation();
+    n.setTranslation([t[0],t[1],-t[2]]);n.setRotation([-q[0],-q[1],q[2],q[3]]);n.setName(other(n.getName()));}
+}
 function treads(doc){
   const buffer=doc.getRoot().listBuffers()[0];let added=0;
   const attr=(data,type)=>doc.createAccessor().setArray(data).setType(type).setBuffer(buffer);
@@ -174,6 +191,7 @@ for(const [src,dst] of jobs){
     const doc=await io.readBinary(buf);
     for(const e of doc.getRoot().listExtensionsUsed())if(e instanceof KHRDracoMeshCompression)e.dispose();
     const car=path.basename(path.dirname(dst))==='vehicles';
+    if(car&&RIGHT_HAND.includes(f_(dst).replace('.glb','')))mirror(doc);
     if(car){const t=treads(doc);if(t)console.log(`${f_(dst)}: ${t} tyres given a tread`);}
     if(car)join(doc,f_(dst).replace('.glb',''));
     fs.writeFileSync(dst,car&&doc.getRoot().listTextures().length?await outside(doc,dst):await io.writeBinary(doc));dec++;

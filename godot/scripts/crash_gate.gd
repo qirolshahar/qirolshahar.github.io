@@ -111,16 +111,24 @@ func _box(at: Vector3, size: Vector3, mat: Material, solid := false) -> void:
 		add_child(body)
 
 func _sign(value: String, at: Vector3, px: float, font: int, color: Color) -> void:
-	var tag := Label3D.new()
-	tag.text = value
-	tag.font_size = font
-	tag.pixel_size = px
-	tag.modulate = color
-	tag.outline_size = 1
-	tag.no_depth_test = false
-	tag.shaded = false
-	tag.position = at
-	add_child(tag)
+	# raised letters, lit from within
+	var t := TextMesh.new()
+	t.text = value
+	t.font = preload("res://fonts/Montserrat-ExtraBold.ttf")
+	t.font_size = font
+	t.pixel_size = px * 0.92
+	t.depth = 0.07
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.3
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = 0.45
+	t.material = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = t
+	mi.position = at
+	add_child(mi)
 
 func _panel(p: Vector2, sz: Vector2, mat: Material, height: float) -> void:
 	var st := _tool(mat)
