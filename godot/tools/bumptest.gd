@@ -68,6 +68,11 @@ func run(m: Node) -> void:
 			last = y
 		tree.quit()
 		return
+	if OS.get_environment("RIDE"):
+		await _ride(tree)
+		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
+		tree.quit()
+		return
 	if OS.get_environment("LANES"):
 		_lanes(space)
 		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
@@ -373,6 +378,70 @@ func _lanes(space: PhysicsDirectSpaceState3D) -> void:
 	k.sort_custom(func(x, y): return found[x][0] > found[y][0])
 	for x: String in k.slice(0, 400):
 		print("BUMPTEST      ", x, " x", found[x][0], " at ", (found[x][1] as Vector3).snappedf(0.1), " lane ", found[x][2])
+
+
+## RIDE=1: 144 km/h through the quarters for a minute and a half, along their streets. Is there ground below all the way, and how long does a
+## picture take when new squares come? (run with nothing else on the computer, or the times say nothing)
+func _ride(tree: SceneTree) -> void:
+	var net := City.roads
+	var e := -1
+	for i in net.edges.size():
+		var ed := net.edges[i]
+		if not ed.dead and ed.width > 9.0 and ed.length > 60.0 and ed.pts[0].x > 1500.0 and Quarters.here(ed.pts[0].x, ed.pts[0].y):
+			e = i
+			break
+	var s := 0.0
+	var been := {}
+	var ms: Array = []
+	var air := 0
+	var gone := 0.0
+	main.hero.set_physics_process(false)
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var g := net.at3(e, 0.0, net.edges[e].lanes[0])
+	g.y = City.walk_y(g.x, g.z)
+	main.hero.global_position = g + Vector3.UP * 0.1
+	for i in 120:
+		await tree.process_frame
+	var t := Time.get_ticks_usec()
+	var clock := t
+	while Time.get_ticks_usec() - clock < 90000000:
+		await tree.process_frame
+		var now := Time.get_ticks_usec()
+		var dt := (now - t) / 1e6
+		t = now
+		ms.append(dt * 1000.0)
+		s += 40.0 * minf(dt, 0.1)
+		gone += 40.0 * minf(dt, 0.1)
+		while s > net.edges[e].length:
+			s -= net.edges[e].length
+			been[e] = int(been.get(e, 0)) + 1
+			var best := -1
+			for o: Array in net.edges[e].next:
+				var q := net.edges[o[0]]
+				if q.dead or o[0] == net.edges[e].rev:
+					continue
+				if best < 0 or int(been.get(o[0], 0)) * 10.0 - q.width < int(been.get(best, 0)) * 10.0 - net.edges[best].width:
+					best = o[0]
+			e = best if best >= 0 else net.edges[e].rev
+			if e < 0:
+				break
+		if e < 0:
+			break
+		g = net.at3(e, s, net.edges[e].lanes[0])
+		g.y = City.walk_y(g.x, g.z)
+		main.hero.global_position = g + Vector3.UP * 0.1
+		if ms.size() % 20 == 0:
+			var r := PhysicsRayQueryParameters3D.create(g + Vector3.UP * 2.0, g - Vector3.UP * 3.0, 1)
+			r.hit_back_faces = true
+			if space.intersect_ray(r).is_empty():
+				air += 1
+				if air < 8:
+					print("BUMPTEST    no ground at ", g.snappedf(0.1), " street ", e, " here ", Quarters.here(g.x, g.z), " walk ", City.walk_y(g.x, g.z))
+	ms.sort()
+	var n := ms.size()
+	print("BUMPTEST ride: %d m, %d pictures; half of them under %.1f ms, 99 of 100 under %.1f ms, the longest %.0f ms; over 50 ms: %d" % [gone, n, ms[n / 2], ms[int(n * 0.99)], ms[-1],
+		ms.filter(func(x: float) -> bool: return x > 50.0).size()])
+	say(air == 0, "ride: ground below all the way (%d places without)" % air)
 
 
 ## a car's body round every corner the traffic may take (the very curve of TrafficCar, from every lane into every lane)

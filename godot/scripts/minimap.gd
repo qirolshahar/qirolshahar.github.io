@@ -9,7 +9,7 @@ const R := 96.0                 ## radius in pixels
 const PARK := Color(0.12, 0.37, 0.31)
 const BLOCK := Color(0.13, 0.22, 0.27)
 const ROAD := Color(0.46, 0.64, 0.69)
-const LAND := Color(0.13, 0.28, 0.25)
+const LAND := Color(0.196, 0.18, 0.169)        ## open country, the ground colour of the maps drawn by outmap3.py and planmap.py
 const WATER := Color(0.25, 0.55, 0.75)
 
 var main: Node
@@ -132,7 +132,7 @@ func _draw_hills(on: Node2D, bare := false) -> void:
 	if m == null:
 		return
 	if not bare:
-		on.draw_rect(Rect2(City.NORTH_X - 900.0, City.NORTH_Z - 900.0, City.X1 + 900.0 - City.NORTH_X + 900.0, City.Z0 - City.NORTH_Z + 900.0), Color(0.24, 0.20, 0.155))
+		on.draw_rect(Rect2(City.NORTH_X - 900.0, City.NORTH_Z - 900.0, City.X1 + 900.0 - City.NORTH_X + 900.0, City.Z0 - City.NORTH_Z + 900.0), LAND)
 	for w: MountainRoad.Way in [m.climb, m.loop]:
 		var pts := PackedVector2Array()
 		for i in range(0, w.line.size(), 4):

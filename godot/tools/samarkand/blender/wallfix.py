@@ -5,7 +5,10 @@ import sys,os,json,pickle,time,numpy as np
 from scipy import ndimage as nd
 F,I=sys.argv[1:3]; t0=time.time(); D=pickle.load(open(F,'rb')); W=np.asarray(D['walls'],float); G=json.load(open(F.replace('full.pkl','layout2.json')))['land']; H=np.array(G['h'],float); P=np.load(I+'/walls_uv.npz')['P']
 for n in('sun','sky'):
-    if not os.path.exists(f'{I}/wall_{n}0.npy'): os.link(f'{I}/wall_{n}.npy',f'{I}/wall_{n}0.npy')
+    u,v=f'{I}/wall_{n}.npy',f'{I}/wall_{n}0.npy'      # worked out anew since: that is the one to mend
+    if not os.path.exists(v) or os.path.getmtime(u)>os.path.getmtime(v)+1:
+        if os.path.exists(v): os.remove(v)
+        os.link(u,v)
 s=np.load(I+'/wall_sun0.npy').astype(np.float32); k=np.load(I+'/wall_sky0.npy').astype(np.float32); lab=np.full(s.shape,-1,np.int32); n0=n1=0
 def land(x,z):
     u=np.clip((x-G['x0'])/G['step'],0,H.shape[1]-1.001); v=np.clip((z-G['z0'])/G['step'],0,H.shape[0]-1.001); i,j=u.astype(int),v.astype(int); a,b=u-i,v-j; return H[j,i]*(1-a)*(1-b)+H[j,i+1]*a*(1-b)+H[j+1,i]*(1-a)*b+H[j+1,i+1]*a*b
@@ -22,5 +25,5 @@ for _ in range(2):      # the grain of the sky's light, within one wall only
         for dx in(-1,0,1): g=float((2-abs(dx))*(2-abs(dy))); d=np.roll(k,(dy,dx),(0,1)); e=(np.roll(lab,(dy,dx),(0,1))==lab)&(np.abs(d-k)<.30*k+.05); a+=g*e*d; b+=g*e
     k=a/np.maximum(b,1e-6)
 k=k+.13*np.exp(-k/.22)      # in the depth of narrow lanes: sunlit ground and walls throw back more than the few bounces of the sum
-for n,v in(('sun',s),('sky',k)): np.save(f'{I}/wall_{n}_.npy',v.astype(np.float16)); os.replace(f'{I}/wall_{n}_.npy',f'{I}/wall_{n}.npy')
+for n,v in(('sun',s),('sky',k)): np.save(f'{I}/wall_{n}_.npy',v.astype(np.float16)); os.replace(f'{I}/wall_{n}_.npy',f'{I}/wall_{n}.npy'); t=os.path.getmtime(f'{I}/wall_{n}.npy'); os.utime(f'{I}/wall_{n}0.npy',(t,t))
 print('done',round(time.time()-t0),'s')
