@@ -73,6 +73,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # GitHub takes no file of 2 GB or more; stop here, before --clobber takes away the version people download
+          test "$(stat -c %s godot/build/QirolShahar-Godot-Linux.tar.gz)" -lt 2147483648
           # --clobber removes the old file first, so a broken transfer is tried again
           for i in 1 2 3; do
             gh release upload godot-latest godot/build/QirolShahar-Godot-Linux.tar.gz --clobber && break

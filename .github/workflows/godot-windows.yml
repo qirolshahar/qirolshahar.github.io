@@ -168,6 +168,8 @@ jobs:
           mkdir -p reklama && cp ../reklama/OQI.txt reklama/
           zip -qr QirolShahar-Godot-Windows.zip QirolShahar.exe reklama
           ls -la
+          # GitHub takes no file of 2 GB or more; stop here, before --clobber takes away the version people download
+          test "$(stat -c %s QirolShahar-Godot-Windows.zip)" -lt 2147483648
           if ! gh release view godot-latest >/dev/null 2>&1; then
             gh release create godot-latest --title "Qirol Shahar - Godot (Windows)" --notes "Yangi Godot 4 kompyuter versiyasi." --prerelease
           fi

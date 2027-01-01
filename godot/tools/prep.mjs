@@ -32,18 +32,19 @@ for (const [name,dest] of ['concrete_c','concrete_n','concrete_r'].map(n=>[n,'te
   if(!fs.existsSync(out)||!fs.readFileSync(out).equals(raw))fs.writeFileSync(out,raw);
 }
 
-for(const f of list('assets/people'))if(f.endsWith('.glb'))add('assets/people/'+f,'people/'+f);
+// v154: GitHub takes no file of 2 GB or more, so nothing goes along that the game never opens: two policemen nobody
+// calls (rb_s1, rb_s2), the old city's paving, fronts and posters, the first walk. They stay with the browser game.
+const people=list('assets/people').filter(f=>f.endsWith('.glb')&&!/^rb_s[12]\./.test(f));
+for(const f of people)add('assets/people/'+f,'people/'+f);
 /* pedestrians: standard-resolution crowd for Compatibility, HD for Forward+ */
-for(const f of list('assets/people'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
+for(const f of people)if(!f.startsWith('party-'))jobs.push([path.join(R,'assets/people',f),path.join(OUT,'people_sd',f)]);
 for(const f of list('assets/weapons'))if(f.endsWith('.glb'))jobs.push([path.join(R,'assets/weapons',f),path.join(OUT,'weapons',f)]);
 for(const f of list('assets/props'))if(f.endsWith('.glb')&&!OLD.test(f))jobs.push([path.join(R,'assets/props',f),path.join(OUT,'props',f)]);
 // The prop GLBs reference external CC0 Poly Haven texture triplets by relative URI.
 for(const f of list('assets/props/textures'))if(f.endsWith('.jpg')&&!OLD.test(f))add('assets/props/textures/'+f);
 for(const f of ['linden.glb','poplar.glb','linden_bark.jpg','poplar_bark.jpg','linden_leaf.webp','poplar_leaf.webp','grass_tuft.webp'])if(fs.existsSync(path.join(R,'assets/trees',f)))add('assets/trees/'+f,'trees/'+f);
-for(const f of ['asphalt_c.jpg','asphalt_n.jpg','pave_c.jpg','pave_n.jpg','ph_asphalt_c.jpg','ph_asphalt_n.jpg','ph_pave_c.jpg','ph_pave_n.jpg','grass_c.jpg','shops_c.jpg','shops_e.jpg','sky_env.jpg'])add('assets/tex/'+f,'tex/'+f);
-/* photographed facades: the sheds of the crash range */
-for(const f of ['lf0_c','lf0_n','lf1_c','lf1_n','f2_c','f2_n','bk0_c','bk0_n'])add('assets/tex/'+f+'.jpg','tex/'+f+'.jpg');
-for(const f of list('assets/decals'))if(/\.(webp|png|jpg)$/.test(f))add('assets/decals/'+f,'decals/'+f);
+for(const f of ['ph_asphalt_c.jpg','ph_asphalt_n.jpg'])add('assets/tex/'+f,'tex/'+f);
+for(const f of list('assets/decals'))if(/\.(webp|png|jpg)$/.test(f)&&!/^bb_/.test(f))add('assets/decals/'+f,'decals/'+f);
 for(const f of list('assets/sfx/fx'))add('assets/sfx/fx/'+f,'sfx/'+f);
 add('assets/sfx/step_stone01.mp3','sfx/step_stone01.mp3');
 /* voices (ElevenLabs lines: police, people, shop staff, taxi passengers, street talk) and the owner's song for the radio */
