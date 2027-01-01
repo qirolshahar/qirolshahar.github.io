@@ -3,20 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b75ygoo1h1y2j"
-path="res://.godot/imported/outmap.webp-d1edd64fb3c3c368c86cd496fc332d9d.ctex"
+path.bptc="res://.godot/imported/outmap.webp-d1edd64fb3c3c368c86cd496fc332d9d.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://models/samarkand/outmap.webp"
-dest_files=["res://.godot/imported/outmap.webp-d1edd64fb3c3c368c86cd496fc332d9d.ctex"]
+dest_files=["res://.godot/imported/outmap.webp-d1edd64fb3c3c368c86cd496fc332d9d.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0

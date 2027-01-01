@@ -61,7 +61,7 @@ static func tall(c: Node3D) -> float:
 static func _under(xf: Transform3D) -> Transform3D:
 	var p := xf.origin
 	var up := Vector3.UP
-	if City.inside(p.x, p.z):
+	if City.streets(p.x, p.z):
 		var s := City.slope_at(p.x, p.z, p.y + 0.8)
 		up = Vector3(-s.x, 1.0, -s.y).normalized()
 	elif p.z < City.Z0:
@@ -105,7 +105,7 @@ func step() -> void:
 		var hl: float = c.length * 0.49
 		var h := tall(c)
 		var id := c.get_instance_id()
-		var want: bool = first < exact and e[0] < 1600.0 and (City.inside(xf.origin.x, xf.origin.z) or xf.origin.z < City.Z0)
+		var want: bool = first < exact and e[0] < 1600.0 and (City.streets(xf.origin.x, xf.origin.z) or xf.origin.z < City.Z0)
 		if want:
 			first += 1
 		var k: float = _on.get(id, 1.0 if e[0] < 0.0 else 0.0)
@@ -155,7 +155,7 @@ func step() -> void:
 
 func _folk(i: int, p: Vector3) -> void:
 	var at := _under(Transform3D(Basis(), p))
-	if p.y < at.origin.y or not City.inside(p.x, p.z):
+	if p.y < at.origin.y or not City.streets(p.x, p.z):
 		at.origin.y = p.y
 	_mm.set_instance_transform(i, at)
 	_mm.set_instance_custom_data(i, Color(0.35, 0.35, 1.78, 1.0))

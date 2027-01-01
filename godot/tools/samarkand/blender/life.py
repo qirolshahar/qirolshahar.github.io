@@ -6,6 +6,8 @@
 import sys,json,math,pickle,random,collections,os,numpy as np,cv2
 from PIL import Image
 from scipy.spatial import cKDTree
+from shapely.geometry import Point as SP_
+CRN=pickle.load(open('/tmp/claude-0/s/512271166213/scratchpad/big/corners.pkl','rb')) if os.path.exists('/tmp/claude-0/s/512271166213/scratchpad/big/corners.pkl') else []
 Image.MAX_IMAGE_PIXELS=None
 S='/tmp/claude-0/s/512271166213/scratchpad/'; M='/home/user/oyin/godot/models/'; OUT=sys.argv[1]; os.makedirs(OUT,exist_ok=True); SUN=np.array((.6862,.6293,.3649)); CELL=60.
 ONLY=os.environ.get('ONLY','')
@@ -155,6 +157,7 @@ for gd,pk,lay,lights,base in [q for q in SHEETS if ONLY in q[1]]:
         # the trellis
         if edge>3.2 and rank<2 and r.random()<.30 or edge>4.5 and r.random()<.10:
             half=max(wd/2+.25,1.25); deep=min(2.5,edge-.7); pts=np.array([(at+d*x*half+o*z)[[0,2]] for x in(-1,-.5,0,.5,1) for z in(.95,1.5,deep)])
+            if any(c_.contains(SP_(*q)) for c_ in CRN for q in pts): continue      # (a car turns here)
             if TW.query(pts)[0].min()>.8 and TT.query(pts)[0].min()>1.3 and min(road(*q)[0] for q in pts)>.5 and deep>1.6 and max(s2:=[abs(hgt(*q)-yb) for q in pts])<.8:
                 H=2.75; p=Put(at[0],at[2],ground(*(at+o*1.2)[[0,2]],H),r.random()); col=(.045,.13,.17) if r.random()<.5 else GREEN if r.random()<.5 else IRON; Y=yb+H
                 for x in(-1,1):

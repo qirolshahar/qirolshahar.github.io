@@ -208,25 +208,44 @@ func path_y(k: int, s: float) -> float:
 	return lerpf(q.high[i], q.high[i + 1], clampf((s - q.cum[i]) / maxf(q.cum[i + 1] - q.cum[i], 0.01), 0.0, 1.0))
 
 
-## The streets that leave the city are closed where it ends (City builds the barriers): no car of the town turns into a
-## street that only leads there, and none comes from there.
+## Streets that only lead out into the fields, or end somewhere: no car of the town turns into one, and none comes from there.
 func _shut_ends() -> void:
-	for e in edges:
+	var from: Array = []                 # which streets lead into each
+	from.resize(edges.size())
+	var open := PackedInt32Array()       # how many ways each leads on
+	open.resize(edges.size())
+	var shut: Array[int] = []
+	for i in edges.size():
+		var e := edges[i]
+		if e.yard:
+			continue
 		for p in e.pts:
-			if not e.yard and not City.inside(p.x, p.y, 10.0):
+			if not City.streets(p.x, p.y):
 				e.dead = true
-	var again := true
-	while again:
-		again = false
-		for e in edges:
-			if e.dead or e.yard:
-				continue
-			var open := false
-			for n: Array in e.next:
-				open = open or not edges[n[0]].dead
-			if not open:
-				e.dead = true
-				again = true
+				break
+		if e.dead:
+			shut.append(i)
+	for i in edges.size():
+		if edges[i].dead or edges[i].yard:
+			continue
+		for n: Array in edges[i].next:
+			if not edges[n[0]].dead:
+				open[i] += 1
+				if from[n[0]] == null:
+					from[n[0]] = []
+				from[n[0]].append(i)
+		if open[i] == 0:
+			edges[i].dead = true
+			shut.append(i)
+	while not shut.is_empty():
+		var k: int = shut.pop_back()
+		if from[k] == null:
+			continue
+		for i: int in from[k]:
+			open[i] -= 1
+			if open[i] == 0 and not edges[i].dead:
+				edges[i].dead = true
+				shut.append(i)
 	for e in edges:
 		if not e.dead:
 			e.next = e.next.filter(func(n: Array) -> bool: return not edges[n[0]].dead)
@@ -299,6 +318,24 @@ func edges_near(p: Vector3, r: float) -> Array:
 
 func paths_near(p: Vector3, r: float) -> Array:
 	return _near(_pgrid, Vector2(p.x, p.z), r)
+
+
+## whether somebody who keeps to a lane passes within r of this place
+func in_lane(p: Vector2, r: float) -> bool:
+	for i: int in _near(_grid, p, 14.0):
+		var e := edges[i]
+		if e.dead:
+			continue
+		var c := _closest(e.pts, e.cum, p)
+		if c.y > e.width * 0.5 + r:
+			continue
+		var w := _way(e.pts, e.cum, c.x)
+		var side := (p - _along(e.pts, e.cum, c.x)).dot(Vector2(-w.y, w.x))
+		var past := Vector2(c.y, 0).length() - absf(side)        # (beyond its end it is not beside it)
+		for l in e.lanes:
+			if absf(side - l) < r and past < 1.8:
+				return true
+	return false
 
 
 static func _seg(cum: PackedFloat32Array, s: float) -> int:

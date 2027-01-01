@@ -34,20 +34,5 @@ func _go() -> void:
 					cut.append_array([p.x, p.y, y, 1.0 if u.up else 0.0])
 	FileAccess.open(dir + "/under.f32", FileAccess.WRITE).store_buffer(cut.to_byte_array())
 	FileAccess.open(dir + "/ground.f32", FileAccess.WRITE).store_buffer(h.to_byte_array())
-	var r := load(Outskirts.FILE) as SamData
-	var f := FileAccess.open(dir + "/outside.f32", FileAccess.WRITE)
-	for i in r.meshes.size():
-		if r.kinds[i] == "house":
-			var s := r.meshes[i].surface_get_arrays(0)
-			var v: PackedVector3Array = s[Mesh.ARRAY_VERTEX]
-			var o := PackedVector3Array()
-			for k: int in s[Mesh.ARRAY_INDEX]:
-				o.append(v[k] + r.origins[i])
-			f.store_buffer(o.to_byte_array())
-	f.close()
-	var t := PackedFloat32Array()
-	for k in r.more.trees:
-		t.append_array(r.more.trees[k])
-	FileAccess.open(dir + "/trees.f32", FileAccess.WRITE).store_buffer(t.to_byte_array())
-	print("GROUND ", nx, " x ", nz, " trees ", t.size() / 5, " cut ", cut.size() / 4)
+	print("GROUND ", nx, " x ", nz, " cut ", cut.size() / 4)
 	quit()

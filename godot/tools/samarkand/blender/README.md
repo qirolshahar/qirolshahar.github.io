@@ -174,7 +174,6 @@ run again whenever the fronts change.
   the verge is. Lossless on purpose: packed in blocks, the edges turn into waves.
 - `life.py` → `life.res` (`build.gd life`): yellow gas pipes on their posts, gutters and downpipes, number plates, benches, vine trellises, ditches with
   their slabs, wires from the poles to the houses; its light is worked out from the baked maps beside it. Drawn by `sam_life.gdshader`, near by only.
-- the quarters outside (`outskirts.gd`) wear the town's own fronts (`sam_out.gdshader`: `WEAR`, `MEAN`).
 
 ## v150: the sun goes its way
 
@@ -204,13 +203,6 @@ Order after the plan: `mahalla.py` → `bare.py … fix` → `relawn.py` for eac
 - `slabs.py`: squares of grey concrete slabs become a kind of their own beside the warm tiles.
 - The evening sky follows the clouds evenly (`DayNight._sky_cols`): `--suntest` found that it turned pink at a stroke whenever clouds gathered.
 
-## v153: the quarters outside the three sheets
-
-`outmap.py TILES outmap.png` measures, from pictures from above, how closely the land outside is built (alpha), the colour of its roofs, and where
-trees and lawns are; only one number every 8 m is kept and the file itself stays out of the repository. `scripts/outskirts.gd` lays the quarters by it:
-plots along lanes first, then houses wall to wall in what is left (`_take` keeps them from standing in one another), trodden soil between them, and parks
-where the real place has them. Run again with `godot --headless --path . -s tools/samarkand/outskirts.gd`, then `--import`.
-
 ## v154: light in the shade, windows in the walls one can see
 
 - `shaders/sam_air.gdshaderinc`: `corner()` and `thrown()` are the light every shader of the town puts into its shade. Before, the darkest yards had a
@@ -221,9 +213,38 @@ where the real place has them. Run again with `godot --headless --path . -s tool
 ## v156: what was still wrong
 
 - **Cars in the air.** 454 parking places lay beyond the city's border wall, where the ground's height is not known yet while the city is built; their cars hung up to 30 m over the quarters there. `City._places` keeps only places inside.
-- **Streets that end.** Lanes now end at an iron gate in the border wall, wide streets at the blue fence of a building site (`City._close`, kinds 5-10 in `sam_bwall.gdshader`); so do streets that stop a few metres before the wall.
-- **The big map.** The quarters outside are drawn too: `../outskirts_map.gd` writes their roofs and lanes, `outmap2.py roofs.bin` makes `models/samarkand/outmap.webp` from them. Again after `outskirts.res` changes. Street names keep off the way (`citymap.gd _on_way`), and the way slides over where lanes lie to the side (`guide.gd _ease`).
 - **People's shade.** The hero's follows his arms and legs (`CityShade._hero`, `bones` in `sam_shade.gdshader`), everybody else's has shoulders, arms and a neck.
 - **Shirin.** Bushes stand on the ground; the lawn by the river ends in an earthen bank.
 - **The camera** foresees turns, steps and stairs, and looks past thin poles.
 - **Windows down in the earth.** On a slope the back of a house stands in the hill; 3820 pieces of front had their windows there. `sunk.py full.pkl layout2.json fix` (after `bare.py`) makes plain wall of them in all three plans, and windows of the 4396 doors and gates that hung in the air where the ground falls away. Then `placetown.sh`, `edgein.sh`, `lifein.sh`.
+
+## v157: the city does not end
+
+No street ends at a gate or a fence any more. The three sheets are the part built by hand; round them, and up to Shirin, stands the rest of the real city
+(`outer/`, `scripts/quarters.gd`, `models/samarkand/outer.dat`, `outer_light.webp`, `outer_soft.webp`, `outmap.webp`), 760 m beyond the sheets and 620 m
+to both sides of the road to Shirin. What lies further out is left open country.
+
+- `outer/`: `get.sh` fetches the open map (OpenStreetMap) and Microsoft's building footprints, `read.py` -> `raw.pkl`, then `all.sh plan`: `plan.py` (streets with their widths, every
+  footprint, storeys; `towers.py`: 28 new blocks of flats no map has yet, measured from above), `mesh.py` (houses, yard walls), `ground.py` (asphalt, kerbs, yards, water, rails,
+  paint; one drives on the same triangles), `netout.py` (the net for traffic, hung on to the city's own), `poles.py`, `light.py` (crowns where the height of all that grows has one;
+  sun, sky and lamps), `pack.py` (one file, 400 m squares), `webp.py`, `outmap3.py` (big map and minimap).
+- `quarters.gd` reads squares as one comes near, draws far ones plain, and after a jump waits for the near ones.
+- `big/`: real buildings where the sheets had small invented houses or nothing. `find.py` lists footprints hardly covered by houses of the plan (`cand.pkl`, `one.pkl`),
+  `verdicts.json` says what each of them is (looked at one by one in the picture from above) and which mapped houses had too few storeys.
+  `raise.py SHEET` (once, on the finished plan; `raised` in it says so) puts them up.
+- **No house where there is none.** Half of the houses invented for v138 to fill the blocks stood where the real place has trees, a yard or parked cars. `shift.py` measures how the
+  picture from above lies off the map (about 3 m), `empty.py` how much of a real roof and of green lies under each of them, `raise.py SHEET clear` takes 6800 of them away, puts
+  3000 real footprints (small ones too) and the real trees (measured crowns) in their place, and closes the gap with a yard wall only where both neighbours stand on the street.
+  `greens.py SHEET` adds the trees that show in the picture but are too low or too new for the measured crowns; `raise.py SHEET front` takes yard walls away that stand before a large
+  building. Then `roofhue.py full.pkl`, `again.py full.pkl`, `mahalla.py full.pkl walls`, `bare.py … fix`, `sunk.py … fix`; `step.sh trial` builds it all with an even light for a first look;
+  at last the light anew: `bakeall.sh`, `lightin.sh`, `groundin.sh`. `mapbig.py` draws the houses into the small map. `after.py "x,z …" R` draws mapped, kept and added houses over the picture.
+- **Nothing in the way.** `fit.py`: houses of the outer quarters give way to those of the sheets and to every lane. `raise.py SHEET trim` cuts new houses back from the streets;
+  `lanes.py` and `corner.py TURNS.log` turn what the tests found into ways that must be free, `raise.py SHEET open` clears them (also give the log's lines to `postcut.py`,
+  for posts). `twice.py SHEET fix`: numbers that stand in one another. `move.py full.pkl`: shops and their rooms follow a front that was built anew. `treeway.py SHEET fix`: trees.
+  After each of them `again.py … free`, `bare.py … fix`, `sunk.py … fix`, `step.sh trial`.
+- **One ground.** The town and the hills were measured from two different models of the earth, up to 29 m apart along the town's northern border. `relief.py` lets the one go over into
+  the other within 400 m; `under.py` keeps the hills' ground below the quarters and writes `models/shirin/land.dat` (run after `all.sh`); `seam.py` takes the exact heights of the
+  sheets' edges. No street of the quarters is steeper than 15 %.
+- Traffic lights and signs look for a place no car comes by, on the way or while turning (`signals.gd`, `RoadNet.in_lane`); where there is none the post is left out.
+- Tests (`tools/bumptest.gd`): `CROSS=1` drives every street across the old border (obstacles, steps, holes), `OUTER=1` a car's body along every lane of the quarters,
+  `LANES=1` and `TURNS=1` now cover the whole net.

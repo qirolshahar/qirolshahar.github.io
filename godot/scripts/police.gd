@@ -429,7 +429,7 @@ func _drive_unit(u: Dictionary, dt: float) -> void:
 	if dist > (28.0 if pc else 16.0):
 		u.v = c.linear_velocity.length()
 		u.look_t = float(u.get("look_t", 0.0)) - dt
-		if u.look_t <= 0.0 and City.inside(pos.x, pos.z):
+		if u.look_t <= 0.0 and City.streets(pos.x, pos.z):
 			u.look_t = 0.3
 			_pick_lane(u, c)
 		wp = _waypoint(pos, target, c.global_transform.basis.z, u)
@@ -513,7 +513,7 @@ func _pit(u: Dictionary, c: Car, pc: Car, dt: float) -> bool:
 ## (a new one is looked for about once a second, or when the car has left it)
 static func _waypoint(pos: Vector3, target: Vector3, fwd: Vector3, memo: Dictionary) -> Vector3:
 	var net := City.roads
-	if net == null or not City.inside(pos.x, pos.z):
+	if net == null or not City.streets(pos.x, pos.z):
 		return target
 	var now := Time.get_ticks_msec()
 	var way: PackedInt32Array = memo.get("way", PackedInt32Array())

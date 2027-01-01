@@ -26,7 +26,7 @@ func run(m: Node) -> void:
 			continue
 		var l: PackedFloat32Array = a[n]
 		if n.begins_with("sg_"):
-			l = city.signals.clear_signs(l)
+			l = city.signals.clear_signs(l, city.net)
 		for i in range(0, l.size(), 5):
 			kinds.get_or_add("sg_" if n.begins_with("sg_") else "bd" if n.begins_with("bd") else n, []).append([Vector3(l[i], l[i + 1], l[i + 2]), l[i + 3], n])
 	for t: Array in JSON.parse_string(FileAccess.get_file_as_string("res://models/shirin/life.json")).things:
@@ -70,6 +70,17 @@ func run(m: Node) -> void:
 		return
 	if OS.get_environment("LANES"):
 		_lanes(space)
+		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
+		tree.quit()
+		return
+	main.city.quarters.pinned = OS.get_environment("CROSS") or OS.get_environment("OUTER")
+	if OS.get_environment("CROSS"):
+		await _cross(space, tree)
+		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
+		tree.quit()
+		return
+	if OS.get_environment("OUTER"):
+		await _outer(space, tree)
 		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
 		tree.quit()
 		return
@@ -356,15 +367,140 @@ func _lanes(space: PhysicsDirectSpaceState3D) -> void:
 						if OS.get_environment("LANES") == "all":
 							var c := space.collide_shape(q, 2)
 							print("BUMPTEST      > e%d lane %.2f s %.0f " % [e, l, s], q.transform.origin.snappedf(0.1), " ", h.collider.name, " touches ", c[1].snappedf(0.1) if c.size() > 1 else c)
-						found.get_or_add("e%d %s" % [e, h.collider.name.rstrip("0123456789")], [0, (a + b) * 0.5, l, absf(b.y - a.y)])[0] += 1
+						found.get_or_add("e%d %s/%s" % [e, h.collider.get_parent().name, h.collider.name.rstrip("0123456789")], [0, (a + b) * 0.5, l, absf(b.y - a.y)])[0] += 1
 	say(found.is_empty(), "lanes: %d places of a car looked at, something solid in %d streets" % [n, found.size()])
 	var k := found.keys()
 	k.sort_custom(func(x, y): return found[x][0] > found[y][0])
-	for x: String in k.slice(0, 40):
+	for x: String in k.slice(0, 400):
 		print("BUMPTEST      ", x, " x", found[x][0], " at ", (found[x][1] as Vector3).snappedf(0.1), " lane ", found[x][2])
 
 
 ## a car's body round every corner the traffic may take (the very curve of TrafficCar, from every lane into every lane)
+## all lanes of the rest of the city, hundred metres by hundred metres, with everything there as hard as it is for somebody who drives there
+func _outer(space: PhysicsDirectSpaceState3D, tree: SceneTree) -> void:
+	var net := City.roads
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.6, 0.7, 2.0)
+	var at := {}
+	for e in net.edges.size():
+		var ed := net.edges[e]
+		if ed.dead:
+			continue
+		for l: float in ed.lanes:
+			var s := 1.0
+			while s < ed.length - 1.0:
+				var g := net.at3(e, s, l)
+				if Quarters.here(g.x, g.z):
+					at.get_or_add(Vector2i(floori(g.x / 100.0), floori(g.z / 100.0)), []).append([e, s, l])
+				s += 2.0
+	var n := 0
+	var shut := {}
+	var steep := {}
+	for c: Vector2i in at:
+		main.city.quarters.follow(Vector2(c) * 100.0 + Vector2(50, 50), true)
+		await tree.physics_frame
+		await tree.physics_frame
+		for q: Array in at[c]:
+			n += 1
+			var a := net.at3(q[0], q[1] - 1.0, q[2])
+			var b := net.at3(q[0], q[1] + 1.0, q[2])
+			a.y = City.hy(a.x, a.z)
+			b.y = City.hy(b.x, b.z)
+			var f := (b - a).normalized()
+			if f.length() < 0.5:
+				continue
+			var o := PhysicsShapeQueryParameters3D.new()
+			o.shape = box
+			var sd := Vector3.UP.cross(f).normalized()
+			o.transform = Transform3D(Basis(sd, f.cross(sd), f), (a + b) * 0.5 + Vector3.UP * 1.0)
+			o.collision_mask = 1
+			for h in space.intersect_shape(o, 4):
+				if h.collider is StaticBody3D and not h.collider is AnimatableBody3D and h.collider.name != &"Floor":      # (how steep it is, is looked at below)
+					var k := "e%d %s/%s" % [q[0], h.collider.get_parent().name, String(h.collider.name).rstrip("0123456789")]
+					shut.get_or_add(k, [0, (a + b) * 0.5, q[2]])[0] += 1
+			if absf(f.y) > 0.3:
+				steep.get_or_add(q[0], [0, (a + b) * 0.5, f.y])[0] += 1
+	say(shut.is_empty(), "the rest of the city: %d places of a car looked at, something solid in %d streets, steeper than 30%% %d" % [n, shut.size(), steep.size()])
+	for k: String in shut:
+		print("BUMPTEST      ", k, " x", shut[k][0], " at ", (shut[k][1] as Vector3).snappedf(0.1), " lane ", snappedf(shut[k][2], 0.01))
+	for k: int in steep:
+		print("BUMPTEST      steep e", k, " x", steep[k][0], " at ", (steep[k][1] as Vector3).snappedf(0.1), " ", snappedf(steep[k][2], 0.01))
+
+
+## every street that leaves what is built street by street for the rest of the city: can a car go on there, is the ground one?
+func _cross(space: PhysicsDirectSpaceState3D, tree: SceneTree) -> void:
+	var net := City.roads
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.7, 0.7, 2.0)
+	var n := 0
+	var shut := 0
+	var steps := 0
+	var holes := 0
+	for e in net.edges.size():
+		var ed := net.edges[e]
+		if ed.dead or ed.length < 4.0:
+			continue
+		var was := 0
+		var s := 0.0
+		while s <= ed.length:
+			var g := net.at3(e, s)
+			var now := 1 if City.inside(g.x, g.z) else 2 if Quarters.here(g.x, g.z) else 0
+			if was + now == 3 and was != now:
+				n += 1
+				for w in 6:
+					main.city.quarters.follow(Vector2(g.x, g.z), true)
+					await tree.physics_frame
+				await tree.physics_frame
+				await tree.physics_frame
+				for l: float in ed.lanes:
+					var t := maxf(1.0, s - 40.0)
+					while t < minf(ed.length - 1.0, s + 40.0):
+						var a := net.at3(e, t - 1.0, l)
+						var b := net.at3(e, t + 1.0, l)
+						var m := (a + b) * 0.5
+						var want := City.hy(m.x, m.z)
+						var r := PhysicsRayQueryParameters3D.create(Vector3(m.x, want + 2.2, m.z), Vector3(m.x, want - 3.0, m.z), 1)
+						var h := space.intersect_ray(r)
+						var at := "e%d lane %.1f (%.1f, %.1f)" % [e, l, m.x, m.z]
+						if h.is_empty():
+							holes += 1
+							r.from.y = want + 60.0
+							r.to.y = want - 60.0
+							var far := space.intersect_ray(r)
+							print("BUMPTEST      no ground ", at, " should be ", snappedf(want, 0.1), " is ", snappedf(far.position.y, 0.1) if far else NAN, " ", far.collider.name if far else &"", " in the sheet " if City.north(m.x, m.z) else " ", "quarter ", Quarters.here(m.x, m.z), " ", snappedf(Quarters.height(m.x, m.z), 0.1))
+						else:
+							var y: float = h.position.y
+							var f := (b - a)
+							f.y = 0.0
+							f = f.normalized()
+							var q := PhysicsShapeQueryParameters3D.new()
+							q.shape = box
+							q.transform = Transform3D(Basis(Vector3.UP.cross(f).normalized(), Vector3.UP, f), Vector3(m.x, maxf(y, want) + 1.05, m.z))
+							q.collision_mask = 1
+							for hit in space.intersect_shape(q, 4):
+								if hit.collider is StaticBody3D and not hit.collider is AnimatableBody3D and hit.collider.name != &"Floor":
+									shut += 1
+									print("BUMPTEST      something solid ", at, " ", hit.collider.name, " of ", hit.collider.get_parent().name)
+						t += 2.0
+					# the seam itself, a hand's breadth at a time
+					var last := INF
+					t = maxf(0.0, s - 3.0)
+					while t < minf(ed.length, s + 3.0):
+						var m := net.at3(e, t, l)
+						var want := City.hy(m.x, m.z)
+						var h := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(m.x, want + 2.2, m.z), Vector3(m.x, want - 3.0, m.z), 1))
+						var y: float = h.position.y if h else INF
+						if y < INF and last < INF and absf(y - last) > 0.13:
+							steps += 1
+							print("BUMPTEST      a step of %.2f m e%d lane %.1f (%.1f, %.1f) " % [y - last, e, l, m.x, m.z], h.collider.name)
+						last = y
+						t += 0.2
+			if now:
+				was = now
+			s += 1.0
+	say(n > 20 and shut == 0 and steps == 0 and holes == 0, "streets that go on into the rest of the city: %d; solid in the way %d, steps %d, holes %d" % [n, shut, steps, holes])
+
+
 func _turns(space: PhysicsDirectSpaceState3D) -> void:
 	var net := City.roads
 	var box := BoxShape3D.new()

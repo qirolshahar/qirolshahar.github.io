@@ -285,6 +285,9 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
     Rises and falls are drawn 1.5 times stronger than measured.
   - Which building stands where and what it is (v129): © OpenStreetMap contributors (ODbL 1.0) and Overture Maps Foundation (https://overturemaps.org; its building
     outlines contain Microsoft's, ODbL 1.0; its places CDLA-Permissive 2.0). The names on shops, hotels and restaurants are invented by us.
+  - The rest of the city up to Shirin (v157, `outer.dat`): streets, lanes, crossings, traffic lights and named buildings © OpenStreetMap contributors (ODbL 1.0); the outlines
+    of the houses the map has not got: Microsoft Global ML Building Footprints (https://github.com/microsoft/GlobalMLBuildingFootprints, ODbL 1.0). Some of them stand in the
+    town itself too. The derived shapes in `outer.dat`, `city.bin` and the plans are offered under the ODbL as well. A few new blocks of flats were measured by us.
   - Registan, Gur-e Amir, Bibi-Khanym, Ruhobod and Oqsaroy (v129, `mon.res`, `mon.webp`): built and tiled anew by us in Blender (`montile.py`, `monkit.py`,
     `monbuild.py`). No mesh and no picture of a scan is in them; where they stand and how large they are was checked against the scans used until v128 and against photographs.
   - Statue of Amir Temur: "Samarkand Timor Throne Statue" by Global Digital Heritage and GDH-Afrika (https://sketchfab.com/GlobalDigitalHeritage),

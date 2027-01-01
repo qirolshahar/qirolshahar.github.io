@@ -136,7 +136,7 @@ func _aim() -> void:
 
 # ---------------------------------------------------------------- the way
 func _in_hills(p: Vector3) -> bool:
-	return main.hills != null and p.z < City.Z0 and not City.inside(p.x, p.z)
+	return main.hills != null and p.z < City.Z0 and MountainRoad.beyond_city(p)
 
 
 func _way_to(from: Vector3, to: Vector3) -> PackedVector3Array:

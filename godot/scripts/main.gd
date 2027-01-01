@@ -2149,7 +2149,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _out_of_the_ground() -> void:
 	var b: PhysicsBody3D = car if is_instance_valid(car) else hero
 	var p := b.global_position
-	if not City.inside(p.x, p.z) or p.y > City.hy(p.x, p.z, p.y) - 8.0:
+	if not City.streets(p.x, p.z) or p.y > City.hy(p.x, p.z, p.y) - 8.0:
 		return
 	b.global_position.y = City.walk_y(p.x, p.z, p.y) + (0.8 if b == car else 0.2)
 	if b == car:
@@ -2175,6 +2175,8 @@ func _physics_process(dt: float) -> void:
 			return
 	if mountain == null and _beat % 30 == 0:
 		_out_of_the_ground()
+		if city.quarters:
+			city.quarters.bounds(0.5, self)
 	Ped.player_pos = hero.global_position if car == null else Vector3(1e9, 0, 0)
 	if car:
 		var th := Input.get_action_strength("move_fwd") - Input.get_action_strength("move_back")
@@ -3048,7 +3050,7 @@ func _hud() -> void:
 	var cr := Label.new()   # CC-BY 4.0 asks for this credit
 	cr.text = "Motor ovozlari: CryHam, Stunt Rally 3 (engine-sim), CC-BY 4.0\n" \
 		+ "Xarita: © OpenStreetMap mualliflari, ODbL\n" \
-		+ "Relyef: OpenGeoHub GEDTM30, CC-BY 4.0; Copernicus DEM. Binolar: Overture Maps, ODbL\n" \
+		+ "Relyef: OpenGeoHub GEDTM30, CC-BY 4.0; Copernicus DEM. Binolar: Overture Maps, Microsoft, ODbL\n" \
 		+ "Amir Temur haykali: Global Digital Heritage va GDH-Afrika, CC-BY-NC 4.0"
 	cr.add_theme_font_size_override("font_size", 12)
 	cr.modulate = Color(1, 1, 1, 0.6)

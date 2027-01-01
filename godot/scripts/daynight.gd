@@ -340,6 +340,9 @@ func _place_lights() -> void:
 	var near: Array = []
 	if lit:
 		var heads: PackedVector3Array = main.city.lamp_heads
+		if main.city.quarters and not City.inside(focus.x, focus.z, 70.0):
+			heads = heads.duplicate()
+			heads.append_array(main.city.quarters.heads_near(focus))
 		var r2 := 70.0 * 70.0
 		for p in heads:
 			var d := p.distance_squared_to(focus)

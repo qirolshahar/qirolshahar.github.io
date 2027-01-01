@@ -348,7 +348,18 @@ func _street_mesh() -> ArrayMesh:
 			if e.rev > i or e.pts.size() < 2 or e.away:
 				continue
 			var k := 0 if e.yard or e.rank <= 1 else 2 if e.rank >= 4 else 1
-			if lay == 0 or lay == k + 1:
+			if (lay == 0 or lay == k + 1) and k == 0 and not City.inside(e.pts[0].x, e.pts[0].y):
+				# (the thousands of lanes outside the town: without the round joints)
+				var h := e.width * 0.5 + (2.2 if lay == 0 else 0.6)
+				for j in range(1, e.pts.size()):
+					var d := (e.pts[j] - e.pts[j - 1]).normalized() * minf(h, 2.0)
+					var w := Vector2(-d.y, d.x).normalized() * h
+					var p := e.pts[j - 1] - d
+					var q := e.pts[j] + d
+					v.append_array([p - w, p + w, q - w, p + w, q + w, q - w])
+					for o in 6:
+						c.append(STREET[0] if lay else CASE)
+			elif lay == 0 or lay == k + 1:
 				var line := e.pts.duplicate()
 				if net.cross_at[e.a].distance_to(line[0]) < 45.0:
 					line.insert(0, net.cross_at[e.a])
@@ -364,7 +375,7 @@ func _street_mesh() -> ArrayMesh:
 				continue
 			r = maxf(r, e.width * 0.5)
 			k = maxi(k, 0 if e.yard or e.rank <= 1 else 2 if e.rank >= 4 else 1)
-		if r > 0.0:
+		if r > 0.0 and (k > 0 or City.inside(net.cross_at[j].x, net.cross_at[j].y)):
 			_disc(v, c, net.cross_at[j], r + 1.4, STREET[k])
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
