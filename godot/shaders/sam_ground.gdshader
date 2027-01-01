@@ -94,24 +94,25 @@ void fragment() {
 		// the edges of the leaves' shade are finer than the map
 		float edge = flat_ ? 4.0 * sun * (1.0 - sun) * clamp(1.6 - d / 45.0, 0.0, 1.0) : 0.0;
 		if (edge > 0.02) {
-			float f = texture(noise, wp.xz * 0.61 + 0.37).r;
-			sun = mix(sun, smoothstep(0.36, 0.64, sun + (f - 0.5) * 1.1), edge);
+			// (round soft spots, as the sun makes through leaves, not the ragged edge of the noise itself)
+			float f = textureLod(noise, wp.xz * 0.61 + 0.37, 3.0).r * 0.65 + textureLod(noise, wp.zx * 1.37 + 0.11, 2.5).r * 0.35;
+			sun = mix(sun, smoothstep(0.30, 0.70, sun + (f - 0.5) * 1.9), edge * 0.9);
 		}
 		micro = mix(1.0, t.a * 2.0, clamp(1.3 - d / 60.0, 0.0, 1.0));
 		if (d < 140.0) cs = car_shade(wp);
 	}
 	if (l == 10 && !roof) {
-		// kerb stones: grey cast concrete a metre long, laid with open joints, each a little different, worn at the
-		// upper edge and black with dust where it meets the road
+		// kerb stones: pale cast concrete a metre long, laid with open joints, each a little different, worn at the
+		// upper edge and brown with dust where it meets the road
 		float at = UV.x;
 		float w_ = fwidth(at);
 		float j = abs(fract(at + 0.5) - 0.5);
 		float near = clamp(1.25 - w_ * 5.0, 0.0, 1.0);
 		float stone = fract(sin(floor(at) * 12.9898 + floor(wp.x * 0.05) * 3.1) * 43758.5453);
-		base = mix(base, vec3(dot(base, vec3(0.33))), 0.6) * vec3(0.60, 0.61, 0.62) * (0.86 + 0.28 * mix(0.5, stone, near));
+		base = mix(base, vec3(dot(base, vec3(0.33))), 0.6) * vec3(0.72, 0.71, 0.68) * (0.84 + 0.32 * mix(0.5, stone, near));
 		base *= 1.0 - 0.72 * near * (1.0 - smoothstep(0.006, 0.013 + w_, j));
 		if (flat_) base *= 1.0 + 0.30 * (1.0 - smoothstep(0.012, 0.034, UV.y));
-		else base *= mix(0.42, 0.88, smoothstep(0.015, 0.085, UV.y));
+		else base = mix(vec3(0.200, 0.172, 0.132) * (0.8 + 0.4 * v2), base * 0.94, smoothstep(0.0, 0.10, UV.y - 0.03 - 0.07 * v2));
 	}
 	if (!flat_) {
 		float nl = max(dot(nw, to_sun), 0.0) / to_sun.y;

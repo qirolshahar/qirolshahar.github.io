@@ -4304,7 +4304,7 @@ func _street(p := Vector3(-20, 0, 250), long := 130.0) -> Transform3D:
 		push_error("no straight street of %d m" % long)
 		return Transform3D(Basis(), city.spawn_point)
 	var e: RoadNet.Edge = net.edges[best]
-	var at := City.lift(net.at3(best, 9.0, e.lanes[e.lanes.size() - 1]))
+	var at := net.place(best, 9.0, e.lanes[e.lanes.size() - 1])
 	var f := net.way(best, 9.0)
 	return Transform3D(Basis(Vector3.UP, atan2(f.x, f.y)), at)
 

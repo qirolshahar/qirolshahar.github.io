@@ -400,7 +400,7 @@ func _by_kerb(at: Vector3, n: int) -> Array:
 			continue
 		var s := 20.0
 		while s < e.length - 20.0:
-			var p := net.at3(i, s, e.lanes[e.lanes.size() - 1])
+			var p := net.place(i, s, e.lanes[e.lanes.size() - 1])
 			found.append([_flat_d(p, at), p])
 			s += 12.0
 	found.sort_custom(func(a, b): return a[0] < b[0])
@@ -410,7 +410,7 @@ func _by_kerb(at: Vector3, n: int) -> Array:
 		for o: Vector3 in out:
 			ok = ok and _flat_d(o, f[1]) > 45.0
 		if ok:
-			out.append(City.lift(f[1] + Vector3(0, 0.02, 0)))
+			out.append(f[1] + Vector3(0, 0.02, 0))
 			if out.size() == n:
 				break
 	return out
@@ -526,7 +526,7 @@ func _stop_near(from: Vector3, dmin: float, dmax: float) -> Array:
 		if on.is_empty():
 			continue
 		var e := City.roads.edges[on[0]]
-		var p := City.lift(City.roads.at3(int(on[0]), float(on[1]), e.lanes[e.lanes.size() - 1]) + Vector3(0, 0.02, 0))
+		var p := City.roads.place(int(on[0]), float(on[1]), e.lanes[e.lanes.size() - 1]) + Vector3(0, 0.02, 0)
 		var d := _flat_d(p, from)
 		if d > dmin and d < dmax:
 			return [p, t]

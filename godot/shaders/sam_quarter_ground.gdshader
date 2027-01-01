@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode unshaded, shadows_disabled, cull_back;
 // The ground of the rest of the city (Quarters). UV2.y what it is: 0 asphalt, 1 pavement, 2 the strip before the walls of a small
-// street, 3 yards, 4 grass and fields, 5 water, 6 ballast, 7 a kerb's face, 8 paint, 9 a kerb's top, 10 and 11 rails. UV: along and up (7 and more).
+// street, 3 yards, 4 grass and fields, 5 water, 6 ballast, 7 a kerb's face, 8 paint, 9 a kerb's top, 10 and 11 rails, 12 the street beside a kerb (UV.y: metres from it). UV: along and up (7 and more).
 #include "res://shaders/sam_air.gdshaderinc"
 #include "res://shaders/sam_cars.gdshaderinc"
 #include "res://shaders/sam_quarter.gdshaderinc"
@@ -38,7 +38,7 @@ void fragment() {
 	vec3 base;
 	float gloss = 0.0;
 	float micro = 1.0;
-	if (l == 0) {
+	if (l == 0 || l == 12) {
 		vec4 t = texture(tex, vec3(g / 3.0, 0.0));
 		base = dec(t.rgb);
 		micro = mix(1.0, t.a * 2.0, clamp(1.3 - d / 60.0, 0.0, 1.0));
@@ -47,6 +47,19 @@ void fragment() {
 		base *= (0.90 + 0.22 * v) * (0.90 + 0.20 * v2);
 		base = mix(base, vec3(0.135, 0.120, 0.098), smoothstep(0.50, 0.72, v3 * 0.7 + v2 * 0.3) * 0.40);
 		gloss = 0.035;
+		if (l == 12) {
+			// a drift of pale dust against the kerb, now wide, now gone, dark in the very corner, dry leaves here and there
+			float wide = texture(noise, g * 0.037 + 0.3).r;
+			float f = texture(noise, g * 2.7).r;
+			float n_ = texture(noise, g * 0.47).b;
+			float near_ = clamp(1.0 - UV.y / min(0.16 + 1.05 * smoothstep(0.25, 0.80, wide), 0.95), 0.0, 1.0);
+			float dust = smoothstep(0.0, 0.75, near_ * (0.55 + 0.9 * f)) * (0.35 + 0.60 * smoothstep(0.2, 0.7, n_));
+			vec3 sand = vec3(0.262, 0.232, 0.184) * (0.72 + 0.40 * n_) * (0.86 + 0.28 * f);
+			float leaf = smoothstep(0.69, 0.73, texture(noise, g.yx * 2.1 + 0.4).g) * step(UV.y, 0.55) * step(0.38, wide) * 0.85;
+			sand = mix(sand, mix(vec3(0.20, 0.115, 0.030), vec3(0.105, 0.060, 0.028), n_), leaf);
+			float in_ = 1.0 - smoothstep(0.010, 0.045, UV.y);
+			base = mix(base, sand * (1.0 - 0.55 * in_), max(max(dust, leaf), in_ * 0.75));
+		}
 	} else if (l == 1) {
 		vec4 t = texture(tex, vec3(g / 2.2, 4.0));
 		base = dec(t.rgb) * (0.80 + 0.30 * v) * (0.88 + 0.20 * v2);
@@ -85,9 +98,9 @@ void fragment() {
 		float j = abs(fract(UV.x + 0.5) - 0.5);
 		float stone = fract(sin(floor(UV.x) * 12.9898 + floor(g.x * 0.05) * 3.1) * 43758.5453);
 		base = pic(10, UV / 2.0 + stone);
-		base = mix(base, vec3(grey(base)), 0.6) * vec3(0.60, 0.61, 0.62) * (0.86 + 0.28 * mix(0.5, stone, near));
+		base = mix(base, vec3(grey(base)), 0.6) * vec3(0.72, 0.71, 0.68) * (0.84 + 0.32 * mix(0.5, stone, near));
 		base *= 1.0 - 0.72 * near * (1.0 - smoothstep(0.006, 0.013 + w, j));
-		if (l == 7) base *= mix(0.42, 0.88, smoothstep(0.03, 0.12, UV.y));
+		if (l == 7) base = mix(vec3(0.200, 0.172, 0.132) * (0.8 + 0.4 * v2), base * 0.94, smoothstep(0.0, 0.10, UV.y - 0.05 - 0.07 * v2));
 	} else if (l == 8) {
 		base = vec3(0.60, 0.60, 0.57) * (0.62 + 0.55 * texture(noise, g * 0.47).b);
 		base = mix(base, vec3(0.13), smoothstep(0.52, 0.64, texture(noise, g * 1.3).r) * 0.6);

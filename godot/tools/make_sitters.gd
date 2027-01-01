@@ -13,7 +13,10 @@ func _initialize() -> void:
 	await process_frame
 	DirAccess.make_dir_recursive_absolute(OUT)
 	var total := 0
-	for n: String in Traffic.PEOPLE + Police.OFFICERS:
+	# (the hero too: that is how a friend looks at the wheel; ONLY=name for one of them)
+	for n: String in Traffic.PEOPLE + Police.OFFICERS + ["qahramon"]:
+		if OS.has_environment("ONLY") and OS.get_environment("ONLY") != n:
+			continue
 		var sc := load("res://assets/people/%s.glb" % n) as PackedScene
 		if sc == null:
 			print("no ", n)

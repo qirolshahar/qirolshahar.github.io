@@ -311,7 +311,7 @@ func _spawn_unit() -> void:
 			break
 		var i: int = near[_rng.randi() % near.size()]
 		var e := net.edges[i]
-		if e.yard or e.length < 26.0 or e.width < 5.0:
+		if e.yard or e.dead or e.length < 26.0 or e.width < 5.0:
 			continue
 		var s := _rng.randf_range(10.0, e.length - 10.0)
 		var at := net.at3(i, s, _lane_of(e))
@@ -321,7 +321,7 @@ func _spawn_unit() -> void:
 		# on its way to the player, neither on top of them nor blocks away
 		if far < 75.0 or far > 150.0 or fwd.dot(p - at) < 0.0:
 			continue
-		var pos := City.lift(at)
+		var pos := net.place(i, s, _lane_of(e))
 		if _in_view(pos):
 			continue
 		var free := true

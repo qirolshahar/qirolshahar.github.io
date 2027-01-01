@@ -117,8 +117,13 @@ class Under:
 		return Vector2(cum[i] + v.dot(t), v.dot(Vector2(-t.y, t.x)))
 
 	func at(a: PackedFloat32Array, s: float) -> float:
-		var k := clampf(s / cum[-1] * (cum.size() - 1), 0.0, cum.size() - 1.001)
-		return lerpf(a[int(k)], a[int(k) + 1], k - int(k))
+		# (its points do not lie evenly: taken as if they did, whoever drove a ramp hung up to 25 cm over the asphalt)
+		var i := clampi(int(s / cum[-1] * (cum.size() - 1)), 0, cum.size() - 2)
+		while i > 0 and cum[i] > s:
+			i -= 1
+		while i < cum.size() - 2 and cum[i + 1] < s:
+			i += 1
+		return lerpf(a[i], a[i + 1], clampf((s - cum[i]) / maxf(cum[i + 1] - cum[i], 0.001), 0.0, 1.0))
 
 	## the floor at a point for somebody at the height `near`; INF: the ordinary street
 	func floor_at(p: Vector2, near: float) -> float:
@@ -569,6 +574,10 @@ func _make_patches() -> void:
 		var k := Vector2i(int(q.i), int(q.j))
 		_patch_area[k] = Vector4(q.x, q.z, j.size[0], j.size[1])
 		_pn = Vector2i(maxi(_pn.x, k.x + 1), maxi(_pn.y, k.y + 1))
+		if _patches.is_empty():
+			var t := _tex("l_sun", NORTH)
+			if absf(t.get_width() * 0.4 - j.size[0]) > 1.0 or absf(t.get_height() * 0.4 - j.size[1]) > 1.0:
+				push_error("the station road's light and the table of its pieces (patches.json) are not of the same making")
 		_patches[k] = _sheet(NORTH, _patch_area[k])
 		_grounds.append_array([_patches[k].ground, _patches[k].paint])
 
@@ -1376,6 +1385,10 @@ func _places(nd: Dictionary) -> void:
 			repair_spots.append(Vector3(g.lane[0], hy(g.lane[0], g.lane[1]) + 0.02, g.lane[1]))
 	for q: Array in nd.park:
 		if not inside(q[0], q[1]):                # (v156: beyond the border wall the cars hung in the air over the quarters there)
+			continue
+		# (v159: nor on the slopes that lead under a crossroads, nor where the cars that drive by would graze it)
+		var spot := Vector2(q[0], q[1])
+		if _below(q[0], q[1], -INF) or net.in_lane(spot, 1.85):
 			continue
 		parking_spots.append([Vector3(q[0], hy(q[0], q[1]), q[1]), float(q[2])])
 	var lp: PackedFloat32Array = nd.lamps

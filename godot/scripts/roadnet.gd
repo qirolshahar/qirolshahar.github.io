@@ -109,6 +109,7 @@ func setup(d: Dictionary) -> void:
 		edges.append(e)
 		into[e.b].append(i)
 		_spread(_grid, e.pts, i)
+	_shut_steps()
 	_shut_ends()
 	for z: Array in d.zebras:
 		zebras.append({"a": Vector2(z[0], z[1]), "b": Vector2(z[2], z[3]), "lit": int(z[4]), "phase": int(z[5]), "cross": int(z[6])})
@@ -206,6 +207,37 @@ func path_y(k: int, s: float) -> float:
 	var q := paths[k]
 	var i := clampi(q.cum.bsearch(s) - 1, 0, q.high.size() - 2)
 	return lerpf(q.high[i], q.high[i + 1], clampf((s - q.cum[i]) / maxf(q.cum[i + 1] - q.cum[i], 0.01), 0.0, 1.0))
+
+
+## A stub of the map that runs against a bridge from the side, or over a bank: whoever drove it would leap from one level to the other.
+func _shut_steps() -> void:
+	for u in City.unders:
+		var m := u.box.get_center()
+		var seen := {}
+		var x := u.box.position.x
+		while x <= u.box.end.x + 60.0:
+			var z := u.box.position.y
+			while z <= u.box.end.y + 60.0:
+				for i: int in edges_near(Vector3(x, 0, z), 60.0):
+					seen[i] = true
+				z += 60.0
+			x += 60.0
+		for i: int in seen:
+			var e := edges[i]
+			if e.yard or e.dead or e.lanes.is_empty() or m.distance_to(e.pts[0]) > 900.0:
+				continue
+			var near := -INF if dips(i) else INF
+			var was := INF
+			var s := 0.0
+			while s <= e.length:
+				var p := at(i, s, e.lanes[-1])
+				var y := City.hy(p.x, p.y, near)
+				if was < INF and absf(y - was) > 1.2:
+					e.dead = true
+					break
+				was = y
+				near = y + 0.4
+				s += 1.0
 
 
 ## Streets that only lead out into the fields, or end somewhere: no car of the town turns into one, and none comes from there.
@@ -399,6 +431,12 @@ static func _closest(pts: PackedVector2Array, cum: PackedFloat32Array, p: Vector
 func dips(i: int) -> bool:
 	var e := edges[i]
 	return e.low or into[e.a].any(func(k): return edges[k].low) or e.next.any(func(k): return edges[k[0]].low)
+
+
+## a place on a street at the street's own level: where one runs below another, not up on the other
+func place(i: int, s: float, off := 0.0) -> Vector3:
+	var p := at(i, s, off)
+	return Vector3(p.x, City.hy(p.x, p.y, -INF if dips(i) else INF), p.y)
 
 
 ## the street nearest to a point: [edge, metres along, metres right of its middle]; of its two ways the one on whose

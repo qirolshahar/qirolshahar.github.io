@@ -20,7 +20,7 @@ D['A']=D['A'].union(WAY_); NEWR=NEW.union(RIM_)
 HOLE=HOLE.difference(CITY.buffer(2.5)).difference(CITY.buffer(14).difference(SPUR.buffer(half-3.5)));      # (beside the Shirin road's first metres a street crosses: no gap there)
 Z=NEW.union(RIM_).difference(HOLE).intersection(D['ZONE'].buffer(3)).difference(D['LOT']['slab'])                     # (a step in under the edge of the city's own ground)
 parts=lambda g:[q for q in getattr(g,'geoms',[g]) if q.geom_type=='Polygon' and q.area>.05]
-ASPH,PAVE,STRIP,SOIL,GRASS,WATER,BALLAST,KERB,PAINT,KTOP=range(10)
+ASPH,PAVE,STRIP,SOIL,GRASS,WATER,BALLAST,KERB,PAINT,KTOP=range(10); DUST=12
 # which triangle of the land
 i,j=np.meshgrid(np.arange(HN-1),np.arange(HM-1)); i=i.ravel(); j=j.ravel(); x=HX+i*HS; z=HZ+j*HS
 t1=np.stack([x,z,x+HS,z,x,z+HS],1).reshape(-1,3,2); t2=np.stack([x+HS,z,x+HS,z+HS,x,z+HS],1).reshape(-1,3,2); t=np.concatenate([t1,t2])
@@ -89,6 +89,8 @@ shapely.prepare(PV); mid=(a+b)/2; o=shapely.contains(PV,shapely.points(mid+nn*.0
 shapely.prepare(AS); on=shapely.contains(AS,shapely.points(mid+nn*.25)); inn=shapely.contains(NEW.buffer(-.5),shapely.points(mid)); ya,yb=hy(*a.T),hy(*b.T); n3=np.stack([nn[:,0],0*nn[:,0],nn[:,1]],1)
 quads(a[inn],b[inn],(ya-.05)[inn],(yb-.05)[inn],(ya+.142)[inn],(yb+.142)[inn],a[inn],b[inn],n3[inn],KERB,s[inn],(s+l)[inn],0.,.19)
 k=on&inn; quads(a[k],b[k],(ya+.147)[k],(yb+.147)[k],(ya+.147)[k],(yb+.147)[k],(a-nn*.16)[k],(b-nn*.16)[k],np.tile([0,1.,0],(k.sum(),1)),KTOP,s[k],(s+l)[k],0.,.16); say('kerb',round(l[k].sum()))
+# the dust that wind and wheels leave along a kerb: a band of the street .95 m wide, drawn over the asphalt (the shader lets it run out)
+quads(a[k],b[k],(ya+.006)[k],(yb+.006)[k],hy(*(a+nn*.95)[k].T)+.006,hy(*(b+nn*.95)[k].T)+.006,(a+nn*.95)[k],(b+nn*.95)[k],np.tile([0,1.,0],(k.sum(),1)),DUST,s[k],(s+l)[k],0.,.95)
 # paint: the middle of the streets, lanes, zebras where wide streets meet
 sl=np.array([q['l'] for q in ST],object); tr=STRtree(sl)
 def lines(g): return [q for q in getattr(g,'geoms',[g]) if q.geom_type=='LineString' and q.length>.5]
