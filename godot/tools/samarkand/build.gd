@@ -2,6 +2,8 @@ extends SceneTree
 ## The city worked out in Blender -> meshes the game can load at once.
 ## godot --headless --path godot -s tools/samarkand/build.gd -- <folder with bin/ and tree/> <out folder>
 
+const Pack := preload("res://tools/samarkand/light_pack.gd")     # (bytes in CUSTOM do not reach the light renderer)
+
 var _f: FileAccess
 var _out := "res://models/samarkand/"
 
@@ -151,7 +153,7 @@ func _trees(src: String) -> void:
 				fl |= Mesh.ARRAY_CUSTOM_RGBA8_UNORM << (Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT + j * Mesh.ARRAY_FORMAT_CUSTOM_BITS)
 			var m := ArrayMesh.new()
 			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, fl)
-			out.shapes[n + "_" + w] = m
+			out.shapes[n + "_" + w] = Pack.packed(m)
 			if n == "mul0" and w == "leaf":
 				# a piece of hedge: one card in six, larger
 				var idx := PackedInt32Array()
@@ -166,7 +168,7 @@ func _trees(src: String) -> void:
 				a[Mesh.ARRAY_INDEX] = idx
 				var hm := ArrayMesh.new()
 				hm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, fl)
-				out.shapes["hedge_leaf"] = hm
+				out.shapes["hedge_leaf"] = Pack.packed(hm)
 	print("TREES ", ResourceSaver.save(out, _out + "trees.res", ResourceSaver.FLAG_COMPRESS), " ", out.shapes.size())
 
 
@@ -206,7 +208,7 @@ func _life(src: String) -> void:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
 		out.kinds.append("life")
 		out.origins.append(Vector3(r.o[0], 0.0, r.o[1]))
-		out.meshes.append(m)
+		out.meshes.append(Pack.packed(m))
 	for k: String in ["drops", "posts", "seats"]:
 		out.more[k] = _bytes(d[k]).to_float32_array()
 	print("LIFE ", ResourceSaver.save(out, _out + "life.res", ResourceSaver.FLAG_COMPRESS), " ", out.meshes.size())

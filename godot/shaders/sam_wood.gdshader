@@ -18,7 +18,7 @@ varying float up;
 varying flat float gone;
 void vertex() {
 	gone = smoothstep(near_r * 0.86, near_r, distance(CAMERA_POSITION_WORLD.xz, MODEL_MATRIX[3].xz));
-	sun = of_sixteen(floor(INSTANCE_CUSTOM.x + 0.5), CUSTOM0, CUSTOM1, CUSTOM2, CUSTOM3) * (INSTANCE_CUSTOM.w > 1.5 ? min(INSTANCE_CUSTOM.z, 1.0) * 0.85 : INSTANCE_CUSTOM.z) / to_sun.y;      // (Shirin's crowns are given more sun than there is: not their wood)
+	sun = of_sixteen(floor(INSTANCE_CUSTOM.x + 0.5), CUSTOM0) * (INSTANCE_CUSTOM.w > 1.5 ? min(INSTANCE_CUSTOM.z, 1.0) * 0.85 : INSTANCE_CUSTOM.z) / to_sun.y;      // (Shirin's crowns are given more sun than there is: not their wood)
 	sk = 0.16 + 0.84 * COLOR.r;
 	up = VERTEX.y;
 	float wide = step(1.5, INSTANCE_CUSTOM.w);         // out on Shirin's lawns: no map of light lies there, and light comes in from all round

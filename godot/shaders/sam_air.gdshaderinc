@@ -109,12 +109,15 @@ float past_houses(float baked, vec3 p, vec3 eye) {
 	else if (in_far(p.xz)) s = smoothstep(-1.5, 1.5, p.y - sheet_height(p.xz, sun_far, 1).x);
 	return mix(baked, s, turned);
 }
+// four numbers of six bits each in one float (the light renderer hands over no more than the first byte of four)
+float one_of(float v, int i) {
+	const vec4 up = vec4(1.0, 0.015625, 0.000244140625, 0.000003814697265625);
+	return mod(floor(v * up[i]), 64.0) / 63.0;
+}
 // a tree's light is known for sixteen turns of it: the one it stands in, and as far on as the sun has gone round
-float of_sixteen(float k, vec4 a, vec4 b, vec4 c, vec4 d) {
+float of_sixteen(float k, vec4 a) {
 	k = mod(k + turn_by * 2.546479 + 16.0, 16.0);
-	int i = int(k);
+	int i = int(k) & 15;
 	int j = (i + 1) & 15;
-	vec4 p = i < 4 ? a : i < 8 ? b : i < 12 ? c : d;
-	vec4 q = j < 4 ? a : j < 8 ? b : j < 12 ? c : d;
-	return mix(p[i & 3], q[j & 3], k - float(i));
+	return mix(one_of(a[i >> 2], i & 3), one_of(a[j >> 2], j & 3), fract(k));
 }

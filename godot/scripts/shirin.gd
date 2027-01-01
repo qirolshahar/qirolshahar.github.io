@@ -95,8 +95,6 @@ func life_mat(folk: bool) -> ShaderMaterial:
 func _plant(city: City) -> void:
 	var a: PackedFloat32Array = _m.trees
 	var shapes: Dictionary = city._res("trees").shapes
-	var row := [0, 1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-	var sizes: Array = (load(City.DIR + "net.res") as SamData).more.far_size
 	var white := Image.create(1, 1, false, Image.FORMAT_RGB8)
 	white.fill(Color(0.8, 0.8, 0.8))
 	var plain := ImageTexture.create_from_image(white)
@@ -144,11 +142,7 @@ func _plant(city: City) -> void:
 		if not far.has(fk):
 			far[fk] = PackedFloat32Array()
 		var fo := Vector3((fk.x + 0.5) * 240.0, 0, (fk.y + 0.5) * 240.0)
-		var col := Color(0.095, 0.150, 0.028) if v < 12 else Color(0.055, 0.099, 0.034)
-		if gold:
-			col = Color(0.27, 0.115, 0.016).lerp(Color(0.27, 0.050, 0.016), hue * 0.6)
-		col = Color(col.r * (0.86 + 0.36 * hue), col.g * (0.96 + 0.10 * hue), col.b)
-		far[fk].append_array([a[i + 5], 0.0, 0.0, p.x - fo.x, 0.0, a[i + 6], 0.0, p.y, 0.0, 0.0, a[i + 5], p.z - fo.z, col.r, col.g, col.b, float(sizes[row[v]]) / 32.0, row[v] + 0.6, 0.0, sun, 0.25])      # (its picture is not turned with it: the sunny side would turn away from the sun)
+		far[fk].append_array(City.far_tree(v, Vector3(p.x - fo.x, p.y, p.z - fo.z), yaw, Vector2(a[i + 5], a[i + 6]), hue + (2.0 if gold else 0.0), sun, 2.25, 1.0, 0.0))
 	city._stand(trunks, "ShirinTrunks")
 	var root := Node3D.new()
 	root.name = "Trees"

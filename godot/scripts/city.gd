@@ -28,7 +28,7 @@ const TREES := ["plane0", "plane1", "plane2", "arch0", "arch1", "arch2", "elm0",
 const HOUSE := {"bank": Rect2(-13, -11, 26, 22), "dealer": Rect2(-11.6, -15.1, 23.2, 13.2), "home": Rect2(-10.5, -7.2, 25, 14.4), "podyezd": Rect2(-11, -8, 22, 16),
 	"shop": Rect2(-8.2, -6.2, 16.4, 12.4), "cafe": Rect2(-8.2, -6.2, 16.4, 12.4), "restaurant": Rect2(-8.2, -6.2, 16.4, 12.4), "clothes": Rect2(-8.2, -6.2, 16.4, 12.4)}
 const TWIGS := {"plane": 0, "arch": 0, "elm": 1, "mul": 2, "hedge": 2, "pine": 3, "pop": 4, "jun": 5}
-const BARK := {"plane": Color(1.05, 1.0, 0.92), "arch": Color(1.05, 1.0, 0.92), "elm": Color(0.62, 0.55, 0.48), "mul": Color(0.60, 0.52, 0.44),
+const BARK := {"plane": Color(1.90, 2.65, 2.85), "arch": Color(1.90, 2.65, 2.85), "elm": Color(0.62, 0.55, 0.48), "mul": Color(0.60, 0.52, 0.44),
 	"pop": Color(0.95, 0.93, 0.86), "pine": Color(0.62, 0.42, 0.30), "jun": Color(0.55, 0.45, 0.38)}
 
 ## the lie of the land, what lies where (0 land, 1 street, 2 pavement, 3 lawn, 4 house, 5 yard road) and how high it is
@@ -808,7 +808,18 @@ func _build_trees(nd: Dictionary) -> void:
 	mats.leaf = leaf
 	mats.wood = wood
 	south.wood = wood_s
-	mats.far = _mat("far", {"views": _tex("far"), "rows": float(nd.far_n)})
+	var fj: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "far.json"))
+	var fat := PackedVector4Array()
+	var fbox := PackedVector2Array()
+	for q: Array in fj.at:
+		fat.append(Vector4(q[0], q[1], q[2], q[3]))
+	for q: Array in fj.box:
+		fbox.append(Vector2(q[0], q[1]))
+	var bark := PackedVector3Array()
+	for n: String in TREES.slice(0, 14):
+		var c: Color = BARK[n.rstrip("012")]
+		bark.append(Vector3(c.r, c.g * 0.69, c.b * 0.48) / 3.0)          # (bark.webp's own hue, and the picture holds it threefold)
+	mats.far = _mat("far", {"views": _tex("far"), "view_light": _tex("far_light"), "at": fat, "box": fbox, "wood": bark})
 	var near := {}
 	var far := {}
 	var bodies := {}
@@ -845,13 +856,7 @@ func _build_trees(nd: Dictionary) -> void:
 		if not far.has(fk):
 			far[fk] = PackedFloat32Array()
 		var fo := Vector3(X0 + (fk.x + 0.5) * 240.0, 0, Z0 + (fk.y + 0.5) * 240.0)
-		var hue: Color = [Color(0.105, 0.165, 0.030), Color(0.095, 0.150, 0.028), Color(0.085, 0.150, 0.028), Color(0.055, 0.099, 0.034),
-			Color(0.10, 0.155, 0.035), Color(0.061, 0.101, 0.045)][TWIGS[TREES[v].rstrip("012")]]
-		hue = Color(hue.r * (0.86 + 0.36 * a[i + 8]), hue.g * (0.96 + 0.10 * a[i + 8]), hue.b)
-		# (what is left of the row's number after the point: how much sun gets to the trunk under the crowns)
-		far[fk].append_array([sx, 0.0, 0.0, x - fo.x, 0.0, a[i + 6], 0.0, y, 0.0, 0.0, sx, z - fo.z,
-			hue.r, hue.g, hue.b, float(nd.far_size[int(a[i + 11])] if int(a[i + 11]) < nd.far_size.size() else 20.0) / 32.0,
-			a[i + 11] + 0.1 + 0.8 * _trunk_sun(x, z), a[i + 12], a[i + 9], a[i + 10]])
+		far[fk].append_array(far_tree(v, Vector3(x - fo.x, y, z - fo.z), a[i + 4], Vector2(sx, a[i + 6]), a[i + 8], a[i + 9], a[i + 10], _trunk_sun(x, z), 0.0 if v >= 11 else 1.35))
 		var rad := snappedf(clampf(0.22 * sx * (1.25 if v < 6 else 1.0), 0.1, 0.42), 0.04)
 		if not shapes.has(rad):
 			var cy := CylinderShape3D.new()
@@ -884,6 +889,13 @@ func _build_trees(nd: Dictionary) -> void:
 		var buf: PackedFloat32Array = far[fk]
 		var mi := _many(root, _card, buf, buf.size() / 20, Vector3(X0 + (fk.x + 0.5) * 240.0, 0, Z0 + (fk.y + 0.5) * 240.0), mats.far)
 		mi.custom_aabb = AABB(Vector3(-132, -60, -132), Vector3(264, 110, 264))
+
+
+## a tree's picture for mats.far, as its numbers go into a multimesh: the shape in TREES, its turn, across and up, the number its hue
+## comes from, sun and lamps as the real one gets them, the sun at its foot, how high it is limed
+static func far_tree(v: int, at: Vector3, yaw: float, size: Vector2, hue: float, sun: float, lamps: float, foot: float, lime: float) -> PackedFloat32Array:
+	return PackedFloat32Array([size.x, 0.0, 0.0, at.x, 0.0, size.y, 0.0, at.y, 0.0, 0.0, size.x, at.z, hue, 1.0, lime, 1.0,
+		v + 0.1 + 0.8 * foot, yaw, sun, lamps])
 
 
 func _wood(k: String, dir: String, on: Dictionary) -> ShaderMaterial:

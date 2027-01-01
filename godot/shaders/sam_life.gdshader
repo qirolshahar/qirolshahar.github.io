@@ -15,8 +15,8 @@ void vertex() {
 	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	nw = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	code = int(COLOR.a * 255.0 + 0.5);
-	own = CUSTOM0.a;
-	vec3 l = CUSTOM0.rgb;
+	own = one_of(CUSTOM0.r, 3);
+	vec3 l = vec3(one_of(CUSTOM0.r, 0), one_of(CUSTOM0.r, 1), one_of(CUSTOM0.r, 2));
 	l.gb *= l.gb * 2.0;
 	if (code < 100) {
 		float w = TIME * 1.7 + at.x * 0.9 + at.z * 0.7 + own * 6.28;

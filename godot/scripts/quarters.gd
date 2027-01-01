@@ -157,10 +157,8 @@ func setup(c: City, nd: Dictionary) -> void:
 		q.mid = (Vector2(q.k) + Vector2(0.5, 0.5)) * PIECE
 		q.info = e
 		squares[q.k] = q
-	_far_size = nd.far_size
 
 
-var _far_size: Array = []
 
 
 ## things of the street in the open: the town's own stand in its worked-out light, out here there is none for them
@@ -384,13 +382,9 @@ func _far_trees(q: Square) -> void:
 		return
 	var buf := PackedFloat32Array()
 	for i in range(0, t.size(), 9):
-		var kind: String = City.TREES[int(t[i])].rstrip("012")
-		var hue: Color = [Color(0.105, 0.165, 0.030), Color(0.095, 0.150, 0.028), Color(0.085, 0.150, 0.028), Color(0.055, 0.099, 0.034),
-			Color(0.10, 0.155, 0.035), Color(0.061, 0.101, 0.045)][City.TWIGS[kind]]
-		var row := int(t[i + 8])
-		buf.append_array([t[i + 5], 0.0, 0.0, t[i + 1] - q.mid.x, 0.0, t[i + 6], 0.0, t[i + 2], 0.0, 0.0, t[i + 5], t[i + 3] - q.mid.y,
-			hue.r * (0.86 + 0.36 * t[i + 7]), hue.g * (0.96 + 0.10 * t[i + 7]), hue.b, float(_far_size[row]) / 32.0,
-			row + 0.7, t[i + 4] * TAU / 16.0, 1.0, 0.05])
+		var v := int(t[i])
+		buf.append_array(City.far_tree(v, Vector3(t[i + 1] - q.mid.x, t[i + 2], t[i + 3] - q.mid.y), t[i + 4] * TAU / 16.0, Vector2(t[i + 5], t[i + 6]),
+			t[i + 7], 1.0, 0.05, 0.75, 0.0 if v >= 11 else 1.35))
 	var mi := city._many(q.node, city._card, buf, buf.size() / 20, Vector3.ZERO, city.mats.far)
 	mi.custom_aabb = AABB(Vector3(-212, -90, -212), Vector3(424, 130, 424))
 
