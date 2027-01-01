@@ -57,6 +57,11 @@ q=gt.query(ce,predicate='within')[0]; rc[q]=GRASS
 out.append((rest[k],rc[k],np.arange(len(rest))[k]))
 G=np.concatenate([o[0] for o in out]); C=np.concatenate([o[1] for o in out]); say('pieces',len(G))
 G,ix=shapely.get_parts(G,return_index=True); C=C[ix]; k=(shapely.get_type_id(G)==3)&(shapely.area(G)>.01); G=G[k]; C=C[k]
+# the town's edge, and six metres beyond it, are lines of the net: between them the land bends to meet the town (hem, below)
+for w_ in(.2,6.):
+    K_=CITY.buffer(w_,join_style='mitre'); K_=K_.simplify(.02); shapely.prepare(K_); x_=shapely.intersects(G,K_.boundary)&~shapely.covers(K_,G); I_=shapely.intersection(G[x_],K_); O_=shapely.difference(G[x_],K_)
+    G=np.concatenate([G[~x_],I_,O_]); C=np.concatenate([C[~x_],C[x_],C[x_]]); G,ix=shapely.get_parts(G,return_index=True); C=C[ix]; k=(shapely.get_type_id(G)==3)&(shapely.area(G)>.004); G=G[k]; C=C[k]
+say('pieces cut at the town',len(G))
 nv=shapely.get_num_coordinates(G); tri=(nv==4)&(shapely.get_num_interior_rings(G)==0)
 T=shapely.constrained_delaunay_triangles(G[~tri]); T,ix=shapely.get_parts(T,return_index=True); C=np.concatenate([C[tri],C[~tri][ix]]); G=np.concatenate([G[tri],T])
 V=shapely.get_coordinates(G).reshape(-1,4,2)[:,:3]; ar=np.abs((V[:,1,0]-V[:,0,0])*(V[:,2,1]-V[:,0,1])-(V[:,1,1]-V[:,0,1])*(V[:,2,0]-V[:,0,0]))/2; k=ar>1e-4; V=V[k]; C=C[k]; say('triangles',len(V),{int(c):int((C==c).sum()) for c in np.unique(C)})
@@ -67,8 +72,8 @@ def hem(p,top=None,wide=6.):                     # (top: there the highest count
     q=shapely.points(p); d=shapely.distance(CITY,q); on=np.nonzero(d<wide)[0]; o=np.zeros(len(p))
     if len(on)==0: return o
     b=shapely.get_coordinates(shapely.shortest_line(q[on],HEM_)).reshape(-1,2,2)[:,1]; b=np.where((d[on]<=0)[:,None],p[on],b); i,t=TR_.query(shapely.points(b),predicate='intersects'); h=HW_[t,0,1]-(HN_[t,0]*(b[i,0]-HW_[t,0,0])+HN_[t,2]*(b[i,1]-HW_[t,0,2]))/HN_[t,1]; y=np.full(len(on),1e9); np.minimum.at(y,i,h)
-    if top is not None: k=(h<y[i]+.6)&top[on][i]; np.maximum.at(y,i[k],h[k])
-    e=y-hy0(b[:,0],b[:,1]); e=np.where(abs(e)<.7,np.sign(e)*np.maximum(abs(e)-.05,0),0); o[on]=e*(1-d[on]/wide); return o
+    if top is not None: k=(h<y[i]+.9)&top[on][i]; np.maximum.at(y,i[k],h[k])
+    e=y-hy0(b[:,0],b[:,1]); e=np.where(abs(e)<1.2,np.sign(e)*np.maximum(abs(e)-.05,0),0); o[on]=e*(1-d[on]/wide); return o
 HEM_=CITY.buffer(.2,join_style='mitre').boundary; shapely.prepare(HEM_)
 up=np.array([0.,.14,.012,0.,0.,-.35,.03,0,0,0]); Y=hy(V[...,0],V[...,1]); he_=hem(V.reshape(-1,2),np.repeat(C==0,3)).reshape(-1,3); Y+=he_; say('corners laid on the town',int((he_!=0).sum()),'most',float(abs(he_).max().round(2))); e=shapely.points(V.reshape(-1,2)); dz=shapely.distance(D['ZONE'].boundary,e).reshape(-1,3); dc=shapely.contains(CITY.buffer(-.3),e).reshape(-1,3)
 def hy(x,z): x=np.asarray(x,float); z=np.asarray(z,float); return hy0(x,z)+hem(np.stack([x.ravel(),z.ravel()],1)).reshape(x.shape)
