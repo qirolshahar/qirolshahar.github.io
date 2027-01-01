@@ -78,6 +78,18 @@ func run(m: Node) -> void:
 		await tree.process_frame
 		_look(here, there)
 		dn.hours = 7.6
+	if OS.get_environment("SUN_COST") != "":   # what the view over the city's edge costs, from a street and from a roof
+		for v: Array in [["street", Vector3(-880, -5, -960), Vector3(-880, -5, -1200)], ["centre", here, there], ["roofs", Vector3(-880, 40, -850), Vector3(-880, 0, -1300)], ["west", Vector3(-1150, 8, 300), Vector3(-1500, 4, 300)]]:
+			for i in 12:
+				_look(v[1], v[2])
+				await tree.process_frame
+			var t := Time.get_ticks_usec()
+			for i in 12:
+				_look(v[1], v[2])
+				await tree.process_frame
+			print("SUNTEST view %s: %.0f ms, %.2f million triangles, %d draws" % [v[0], (Time.get_ticks_usec() - t) / 12000.0, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+		tree.quit()
+		return
 	if OS.get_environment("SUN_EVE") != "":   # one evening, slowly: what makes the sky change
 		dn.hours = 18.24
 		for i in 24:

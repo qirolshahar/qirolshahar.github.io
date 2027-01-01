@@ -6,3 +6,5 @@
 # videos and tables that the crash range writes when the game runs from the source
 /Qirol Test/
 __pycache__/
+# worked out from satellite pictures (reference only): make it again with outmap.py
+/tools/samarkand/blender/outmap.png

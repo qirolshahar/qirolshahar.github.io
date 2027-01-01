@@ -203,3 +203,10 @@ Order after the plan: `mahalla.py` → `bare.py … fix` → `relawn.py` for eac
 - `young.py`: young trees of parks and lawns, where the picture from above shows them (looked at only for their places).
 - `slabs.py`: squares of grey concrete slabs become a kind of their own beside the warm tiles.
 - The evening sky follows the clouds evenly (`DayNight._sky_cols`): `--suntest` found that it turned pink at a stroke whenever clouds gathered.
+
+## v153: the quarters outside the three sheets
+
+`outmap.py TILES outmap.png` measures, from pictures from above, how closely the land outside is built (alpha), the colour of its roofs, and where
+trees and lawns are; only one number every 8 m is kept and the file itself stays out of the repository. `scripts/outskirts.gd` lays the quarters by it:
+plots along lanes first, then houses wall to wall in what is left (`_take` keeps them from standing in one another), trodden soil between them, and parks
+where the real place has them. Run again with `godot --headless --path . -s tools/samarkand/outskirts.gd`, then `--import`.

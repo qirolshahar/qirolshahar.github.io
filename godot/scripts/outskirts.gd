@@ -6,6 +6,8 @@ extends RefCounted
 ## for every square of 400 m what stands there, the shadows it throws, and where its trees are.
 
 const FILE := "res://models/samarkand/outskirts.res"
+const MAP := "res://tools/samarkand/blender/outmap.png"
+const MAP0 := Vector2(-3200, -4400)
 const CELL := 20.0
 const REGION := 240.0                        ## metres in which the streets run one way
 const PIECE := 400.0
@@ -58,6 +60,10 @@ var _x0 := 0.0
 var _z0 := 0.0
 var _nx := 0
 var _nz := 0
+var _map: Image
+var _taken := PackedByteArray()              ## every 1.8 m: does something stand there
+var _tw := 0
+var _th := 0
 var _p: Piece
 var _s: Piece
 var _o := Vector2.ZERO                       ## the plot's middle, its way along the street and away from it
@@ -74,9 +80,17 @@ func grow(c: City) -> SamData:
 	lie.seed = 5
 	lie.frequency = 1.0 / 300.0
 	lie.fractal_octaves = 2
-	for rj in ceili(_nz * CELL / REGION):
-		for ri in ceili(_nx * CELL / REGION):
-			_region(Vector2(_x0 + (ri + 0.5) * REGION, _z0 + (rj + 0.5) * REGION), lie)
+	_map = Image.load_from_file(ProjectSettings.globalize_path(MAP)) if FileAccess.file_exists(MAP) else null
+	if _map == null:
+		push_warning("no outmap.png: the quarters are laid by chance alone")
+	_tw = ceili(_nx * CELL / 1.8)
+	_th = ceili(_nz * CELL / 1.8)
+	_taken.resize(_tw * _th)
+	for turn in 3:
+		for rj in ceili(_nz * CELL / REGION):
+			for ri in ceili(_nx * CELL / REGION):
+				_region(ri, rj, lie, turn)
+	_soil()
 	var out := SamData.new()
 	for k: Vector2i in houses:
 		out.kinds.append("house")
@@ -142,46 +156,170 @@ func _free(p: Vector2, r: float) -> bool:
 	return City.slope_at(p.x, p.y).length() < 0.27
 
 
-func _region(mid: Vector2, lie: FastNoiseLite) -> void:
+## v153: how closely the real place is built (0..1; -1: nobody knows) and what colour its roofs have, told every 8 m
+## (tools/samarkand/blender/outmap.png, made by outmap.py there; not in the repository: it comes from a picture that is not ours)
+func _built(p: Vector2) -> float:
+	var b := _seen(p)
+	# (no picture at hand: the city goes on, but for the bare hills of Afrosiab in the north-east)
+	return b if b >= 0.0 or _map == null or p.x > 800.0 and p.y < -1150.0 else 0.66
+
+
+func _seen(p: Vector2) -> float:
+	if _map == null:
+		return -1.0
+	var i := floori((p.x - MAP0.x) / 8.0)
+	var j := floori((p.y - MAP0.y) / 8.0)
+	if i < 0 or j < 0 or i >= _map.get_width() or j >= _map.get_height():
+		return -1.0
+	var a := _map.get_pixel(i, j).a8
+	return -1.0 if a == 0 else (a - 1) / 254.0
+
+
+## trees and lawns in the real place
+func _park(p: Vector2) -> bool:
+	return _seen(p) >= 0.0 and _seen(p) < 0.36 and _map.get_pixel(floori((p.x - MAP0.x) / 8.0), floori((p.y - MAP0.y) / 8.0)).b8 == 0
+
+
+func _roof(p: Vector2, other: Color) -> Color:
+	if _seen(p) < 0.0:
+		return other
+	var c := _map.get_pixel(floori((p.x - MAP0.x) / 8.0), floori((p.y - MAP0.y) / 8.0))
+	var m := (c.r + c.g + c.b) / 3.0
+	if m < 0.28:
+		return SLATE[rng.randi() % SLATE.size()]
+	# (the air between the eye up there and the roof has taken some of its colour)
+	c = Color(maxf(m + (c.r - m) * 1.75, 0.05), maxf(m + (c.g - m) * 1.75, 0.05), maxf(m + (c.b - m) * 1.75, 0.05)).srgb_to_linear()
+	return Color(c.r, c.g, c.b) * 0.80
+
+
+func _centre(i: int, j: int) -> Vector2:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(Vector2i(i, j))
+	return Vector2(_x0 + (i + 0.5 + r.randf_range(-0.22, 0.22)) * REGION, _z0 + (j + 0.5 + r.randf_range(-0.22, 0.22)) * REGION)
+
+
+## every place belongs to the quarter whose middle is nearest: no strip of bare land is left between two of them
+func _mine(p: Vector2, ri: int, rj: int) -> bool:
+	var best := _centre(ri, rj).distance_squared_to(p)
+	for j in range(rj - 1, rj + 2):
+		for i in range(ri - 1, ri + 2):
+			if (i != ri or j != rj) and _centre(i, j).distance_squared_to(p) < best:
+				return false
+	return true
+
+
+## is this piece of ground (half its width and depth) still free? then it is taken
+func _take(p: Vector2, u: Vector2, w: Vector2, a: float, b: float, lane := 0.0) -> bool:
+	var at := PackedInt32Array()
+	var x := -a + 0.9
+	while x < a:
+		var z := -b + 0.9 - lane
+		while z < b:
+			var q := p + u * x + w * z
+			var i := int((q.x - _x0) / 1.8)
+			var j := int((q.y - _z0) / 1.8)
+			if i < 0 or j < 0 or i >= _tw or j >= _th:
+				return false
+			if _taken[j * _tw + i]:
+				if z > -b and absf(x) < a - 1.0:
+					return false
+			at.append(j * _tw + i)
+			z += 1.8
+		x += 1.8
+	for k in at:
+		_taken[k] = 1
+	return true
+
+
+func _region(ri: int, rj: int, lie: FastNoiseLite, turn: int) -> void:
+	var mid := _centre(ri, rj)
 	var near := _away(mid)
 	if near > City.RIM or near <= 0.0 and _away(mid + Vector2(120, 120)) <= 0.0 and _away(mid - Vector2(120, 120)) <= 0.0 \
 			and _away(mid + Vector2(120, -120)) <= 0.0 and _away(mid - Vector2(120, -120)) <= 0.0:
 		return
 	# the streets run along the city's edge near by, any way further out
+	rng.seed = hash(Vector3i(ri, rj, 417))
 	var up := Vector2(_away(mid + Vector2(60, 0)) - _away(mid - Vector2(60, 0)), _away(mid + Vector2(0, 60)) - _away(mid - Vector2(0, 60)))
 	var w := up.normalized() if up.length() > 30.0 and near < 330.0 else Vector2.from_angle(rng.randf() * TAU)
 	var u := Vector2(-w.y, w.x)
-	var flats := rng.randf() < 0.10 and near > 50.0 and near < 460.0
+	var real := _built(mid)
+	var flats := near > 50.0 and near < 460.0 and (rng.randf() < 0.10 if real < 0.0 else real > 0.18 and real < 0.42 and rng.randf() < 0.5)
+	rng.seed = hash(Vector3i(ri, rj, turn))
 	var half := REGION * 0.5 - 9.0
 	if flats:
+		if turn > 0:
+			return
 		for j in range(-3, 4):
 			for i in range(-2, 3):
 				var p := mid + u * (i * 52.0) + w * (j * 40.0)
-				if absf(p.x - mid.x) < half - 18.0 and absf(p.y - mid.y) < half - 18.0 and _free(p, 27.0) and rng.randf() < 0.9:
+				if absf(p.x - mid.x) < half - 18.0 and absf(p.y - mid.y) < half - 18.0 and _free(p, 27.0) and rng.randf() < 0.9 and _take(p, u, w, 24.0, 12.0):
 					_start(p, u, w)
 					_flat_block()
 		return
+	if turn > 0:
+		# whatever is left between the plots: in the real place the houses stand wall to wall
+		var size := 11.0 if turn == 1 else 7.4
+		var n := ceili(190.0 / size)
+		for j in range(-n, n + 1):
+			for i in range(-n, n + 1):
+				var p := mid + u * (i * size) + w * (j * size)
+				if _built(p) < 0.36 or not _mine(p, ri, rj) or _away(p) > City.RIM - 30.0 or not _free(p, size * 0.62) or rng.randf() < 0.06:
+					continue
+				if turn == 2 and _away(p) > 330.0:
+					continue
+				if _take(p, u, w, size * 0.5, size * 0.5):
+					_start(p, u, w)
+					_small(size)
+		return
 	var pair := 2.0 * DEEP + LANE
-	for j in range(-5, 6):
+	for j in range(-6, 7):
 		for side: float in [1.0, -1.0]:
-			for i in range(-11, 12):
+			for i in range(-13, 14):
 				var p := mid + u * (i * WIDE) + w * (j * pair + side * (LANE + DEEP) * 0.5)
-				if absf(p.x - mid.x) > half or absf(p.y - mid.y) > half or posmod(i, 9) == 4:
+				if posmod(i, 9) == 4 or not _mine(p, ri, rj):
 					continue
 				var d := _away(p)
 				if d > City.RIM - 30.0 or d < 9.0:
 					continue
 				var thick := lie.get_noise_2d(p.x, p.y) * 0.5 + 0.5
 				var lives := rng.randf() < 0.94 if d < 130.0 else thick > lerpf(0.38, 0.72, minf((d - 130.0) / 480.0, 1.0)) and rng.randf() < 0.92
+				var b := _built(p)
+				if b >= 0.0:
+					lives = b > 0.38
 				if not lives:
 					# a garden, or a field with a tree at its edge
-					if rng.randf() < 0.045 and _free(p, 4.0):
-						_tree(p, rng.randf_range(0.55, 0.95))
+					var park := _park(p)
+					if rng.randf() < (0.80 if park else 0.06) and _free(p, 4.0):
+						_tree(p + Vector2(rng.randf_range(-5.0, 5.0), rng.randf_range(-5.0, 5.0)), rng.randf_range(0.6, 1.1))
+					if park and _free(p, 13.0):
+						_start(p, u * side, w * side)
+						var h := Vector2(WIDE, pair * 0.5) * 0.5
+						_quad([_g(-h.x, -h.y), _g(h.x, -h.y), _g(h.x, h.y), _g(-h.x, h.y)], Vector3.UP, Color(0.085, 0.115, 0.032) * rng.randf_range(0.85, 1.15),
+							[-h, Vector2(h.x, -h.y), h, Vector2(-h.x, h.y)], YARD)
 					continue
-				if not _free(p, 12.0):
+				if not _free(p, 12.0) or not _take(p, u * side, w * side, WIDE * 0.5, DEEP * 0.5, LANE * 0.5):
 					continue
 				_start(p, u * side, w * side)
-				_plot(d)
+				_plot(d, b >= 0.0)
+
+
+## trodden ground under the quarters: what shows between two houses is no field
+func _soil() -> void:
+	var step := 20.0
+	for j in _nz:
+		for i in _nx:
+			var p := Vector2(_x0 + (i + 0.5) * step, _z0 + (j + 0.5) * step)
+			if _d[j * _nx + i] > 520.0 or _built(p) < 0.34 or not _free(p, 14.2):
+				continue
+			_start(p, Vector2.RIGHT, Vector2.DOWN)
+			_u = Vector2.RIGHT
+			var t := 0.9 + rng.randf() * 0.2
+			var low := Vector3(0, -0.07, 0)
+			for k in 4:
+				var x := -10.0 + 10.0 * (k % 2)
+				var z := -10.0 + 10.0 * (k / 2)
+				_quad([_g(x, z) + low, _g(x + 10.0, z) + low, _g(x + 10.0, z + 10.0) + low, _g(x, z + 10.0) + low], Vector3.UP, Color(0.235, 0.215, 0.185) * t,
+					[Vector2(x, z), Vector2(x + 10.0, z), Vector2(x + 10.0, z + 10.0), Vector2(x, z + 10.0)], YARD)
 
 
 func _start(p: Vector2, u: Vector2, w: Vector2) -> void:
@@ -318,21 +456,35 @@ func _flat_block() -> void:
 			_tree(q, rng.randf_range(0.6, 0.95))
 
 
-func _plot(d: float) -> void:
+## a house over its whole ground, wall to wall with its neighbours
+func _small(size: float) -> void:
 	count[0] += 1
 	var t := 0.84 + rng.randf() * 0.30
 	var paint: Color = PAINT[rng.randi() % PAINT.size()] * t
-	var tiles: Color = (METAL[rng.randi() % METAL.size()] if rng.randf() < 0.72 else SLATE[rng.randi() % SLATE.size()]) * (0.85 + rng.randf() * 0.3)
+	var tiles := _roof(_o, SLATE[rng.randi() % SLATE.size()] * t)
+	var h := size * 0.5
+	if size < 9.0:
+		_house(-h, -h, h, h, rng.randf_range(2.5, 3.1), 0.0 if rng.randf() < 0.5 else rng.randf_range(0.7, 1.1), 0.2, paint, tiles)
+	else:
+		_house(-h, -h, h, h - rng.randf_range(0.0, 2.4), rng.randf_range(3.0, 3.7) if rng.randf() < 0.82 else 6.3, rng.randf_range(1.1, 1.8), 0.35, paint, tiles)
+
+
+func _plot(d: float, real := false) -> void:
+	count[0] += 1
+	var t := 0.84 + rng.randf() * 0.30
+	var paint: Color = PAINT[rng.randi() % PAINT.size()] * t
+	var tiles: Color = (METAL[rng.randi() % METAL.size()] if rng.randf() < 0.30 else SLATE[rng.randi() % SLATE.size()]) * (0.85 + rng.randf() * 0.3)
+	tiles = _roof(_o, tiles)
 	var fence: Color = (PAINT[2 + rng.randi() % 5] as Color) * (0.78 + rng.randf() * 0.3)
 	var a := WIDE * 0.5
 	var b := DEEP * 0.5
 	# the ground: the yard and half of the street before it
 	var floor_ := Color(0.27, 0.245, 0.205) * t if rng.randf() < 0.55 else Color(0.29, 0.28, 0.26) * t
 	_quad([_g(-a, -b), _g(a, -b), _g(a, b), _g(-a, b)], Vector3.UP, floor_, [Vector2(-a, -b), Vector2(a, -b), Vector2(a, b), Vector2(-a, b)], YARD)
-	if d < 300.0:
+	if d < (480.0 if real else 300.0):
 		_quad([_g(-a, -b - LANE * 0.5), _g(a, -b - LANE * 0.5), _g(a, -b), _g(-a, -b)], Vector3.UP, Color(0.155, 0.148, 0.138),
 			[Vector2(-a, 0), Vector2(a, 0), Vector2(a, LANE * 0.5), Vector2(-a, LANE * 0.5)], STREET)
-	var near := d < 160.0
+	var near := d < (300.0 if real else 160.0)
 	var way := rng.randf()
 	var gate: Color = [Color(0.055, 0.10, 0.075), Color(0.10, 0.055, 0.035), Color(0.045, 0.075, 0.115), Color(0.13, 0.125, 0.12), Color(0.17, 0.10, 0.05)][rng.randi() % 5]
 	if way < 0.34:
@@ -361,12 +513,13 @@ func _plot(d: float) -> void:
 	else:
 		# a new house of two floors
 		var x := rng.randf_range(0.8, 2.8)
-		_house(-a + 0.2, -b + 0.3, x, 0.6, 6.5, 2.0, 0.5, PAINT[[0, 1, 5, 8][rng.randi() % 4]] * t, METAL[rng.randi() % METAL.size()])
+		_house(-a + 0.2, -b + 0.3, x, 0.6, 6.5, 2.0, 0.5, PAINT[[0, 1, 5, 8][rng.randi() % 4]] * t, _roof(_o, METAL[rng.randi() % METAL.size()]))
 		_upright(Vector2(x, -b), Vector2(x + 0.8, -b), 2.6, paint, FENCE)
 		_upright(Vector2(x + 0.8, -b), Vector2(x + 4.1, -b), 2.6, gate, GATE)
 		_upright(Vector2(x + 4.1, -b), Vector2(a, -b), 2.6, paint, FENCE)
 	if near:
 		_upright(Vector2(a, -b), Vector2(a, b), 2.1, fence, FENCE)
-	_upright(Vector2(-a, b), Vector2(a, b), 2.1, fence, FENCE)
+	if d < 420.0 or not real:
+		_upright(Vector2(-a, b), Vector2(a, b), 2.1, fence, FENCE)
 	if rng.randf() < 0.36:
 		_tree(_o + _u * rng.randf_range(-4.0, 5.0) + _w * rng.randf_range(1.0, 5.5) * (-0.6 if way >= 0.60 and way < 0.86 else 1.0), rng.randf_range(0.42, 0.78))
