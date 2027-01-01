@@ -650,7 +650,7 @@ func _mesh(parent: Node3D, m: Mesh, at: Vector3, mat: Material) -> MeshInstance3
 	return mi
 
 
-func _many(parent: Node3D, m: Mesh, buf: PackedFloat32Array, n: int, at: Vector3, mat: Material) -> MultiMeshInstance3D:
+static func _group(m: Mesh, buf: PackedFloat32Array, n: int) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -658,8 +658,18 @@ func _many(parent: Node3D, m: Mesh, buf: PackedFloat32Array, n: int, at: Vector3
 	mm.mesh = m
 	mm.instance_count = n
 	mm.buffer = buf
+	return mm
+
+
+## many of one shape. `asleep`: only what it takes to make it is kept until its cell comes near (see _show); the whole town has over 70000
+## of these, and a graphics driver gives out a limited number of places (v158: the strong renderer stopped there)
+func _many(parent: Node3D, m: Mesh, buf: PackedFloat32Array, n: int, at: Vector3, mat: Material, asleep := false) -> MultiMeshInstance3D:
 	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
+	if asleep:
+		mi.visible = false
+		_sleeping[mi] = [m, buf, n]
+	else:
+		mi.multimesh = _group(m, buf, n)
 	mi.position = at
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -667,6 +677,30 @@ func _many(parent: Node3D, m: Mesh, buf: PackedFloat32Array, n: int, at: Vector3
 	mi.set_meta("keep", true)
 	parent.add_child(mi)
 	return mi
+
+
+var _sleeping := {}                              # MultiMeshInstance3D -> [mesh, numbers, how many]
+
+func _show(n: GeometryInstance3D, on: bool) -> void:
+	if n is MultiMeshInstance3D and _sleeping.has(n):
+		var row: Array = _sleeping[n]
+		(n as MultiMeshInstance3D).multimesh = _group(row[0], row[1], row[2]) if on else null
+	n.visible = on
+
+
+## one of a group somewhere else: now, and when the group wakes the next time
+func _move_one(mi: MultiMeshInstance3D, i: int, to: Transform3D) -> void:
+	if _sleeping.has(mi):
+		var row: Array = _sleeping[mi]
+		var b: PackedFloat32Array = row[1]
+		for k in 3:
+			b[i * 20 + k * 4] = to.basis.x[k]
+			b[i * 20 + k * 4 + 1] = to.basis.y[k]
+			b[i * 20 + k * 4 + 2] = to.basis.z[k]
+			b[i * 20 + k * 4 + 3] = to.origin[k]
+		row[1] = b
+	if mi.multimesh:
+		mi.multimesh.set_instance_transform(i, to)
 
 
 func _cell(d: Dictionary, x: float, z: float, size: float) -> Dictionary:
@@ -730,8 +764,7 @@ func _build_city(dir: String, on: Dictionary) -> void:
 			var m: Mesh = r.shapes.get("%s_%d" % [r.fronts[f], lod], r.shapes.get("%s_0" % r.fronts[f]))
 			if m == null:
 				continue
-			var mi := _many(root, m, r.unit_buffer[i], r.unit_count[i], o, fronts[f])
-			mi.visible = false
+			var mi := _many(root, m, r.unit_buffer[i], r.unit_count[i], o, fronts[f], true)
 			(c.near if lod == 0 else c.mid).append(mi)
 
 
@@ -875,8 +908,7 @@ func _build_trees(nd: Dictionary) -> void:
 			var m: Mesh = r.shapes.get("%s_%s" % [TREES[key.z], w])
 			if m == null:
 				continue
-			var mi := _many(root, m, buf, buf.size() / 20, o, leaf[kind] if w == "leaf" else _wood_at(o.x, o.z)[kind])
-			mi.visible = false
+			var mi := _many(root, m, buf, buf.size() / 20, o, leaf[kind] if w == "leaf" else _wood_at(o.x, o.z)[kind], true)
 			c.near.append(mi)
 	_card = ArrayMesh.new()
 	var q := []
@@ -1070,12 +1102,13 @@ func break_off(b: StaticBody3D, shape: int, v: Vector3, hit: float) -> float:
 	rb.add_child(cs)
 	var hide_ := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -900, 0))
 	for q: Array in t.shown:
-		var mm := (q[0] as MultiMeshInstance3D).multimesh
-		var c := mm.get_instance_custom_data(q[1])
+		var row: Array = _sleeping[q[0]]
+		var was: PackedFloat32Array = row[1]
+		var c := Color(was[q[1] * 20 + 16], was[q[1] * 20 + 17], was[q[1] * 20 + 18], was[q[1] * 20 + 19])
 		if rb.get_child_count() < 2:
 			var s := t.size
-			_many(rb, mm.mesh, PackedFloat32Array([s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 1.0, 1.0, 1.0, 1.0, c.r, c.g, c.b, c.a]), 1, Vector3.ZERO, (q[0] as MultiMeshInstance3D).material_override)
-		mm.set_instance_transform(q[1], hide_)
+			_many(rb, row[0], PackedFloat32Array([s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 1.0, 1.0, 1.0, 1.0, c.r, c.g, c.b, c.a]), 1, Vector3.ZERO, (q[0] as MultiMeshInstance3D).material_override)
+		_move_one(q[0], q[1], hide_)
 	add_child(rb)
 	rb.global_transform = Transform3D(Basis(Vector3.UP, -t.yaw), t.at + Vector3.UP * 0.12)
 	rb.reset_physics_interpolation()
@@ -1101,7 +1134,7 @@ func mend(focus: Vector3) -> void:
 		var s := sin(t.yaw) * t.size
 		for q: Array in t.shown:
 			var mi := q[0] as MultiMeshInstance3D
-			mi.multimesh.set_instance_transform(q[1], Transform3D(Basis(Vector3(c, 0.0, s), Vector3(0.0, t.size, 0.0), Vector3(-s, 0.0, c)), t.at - mi.position))
+			_move_one(mi, q[1], Transform3D(Basis(Vector3(c, 0.0, s), Vector3(0.0, t.size, 0.0), Vector3(-s, 0.0, c)), t.at - mi.position))
 		_down.remove_at(i)
 	for i in range(_flying.size() - 1, -1, -1):
 		if (_flying[i] as Node3D).global_position.distance_squared_to(focus) > 40000.0:
@@ -1157,8 +1190,7 @@ func _build_props(nd: Dictionary) -> void:
 				var m: Mesh = r.shapes.get("%s_%d" % [n, lod])
 				if m == null:
 					continue
-				var mi := _many(root, m, by[k], by[k].size() / 20, o, _sheet_at(o.x, o.z).prop)
-				mi.visible = false
+				var mi := _many(root, m, by[k], by[k].size() / 20, o, _sheet_at(o.x, o.z).prop, true)
 				for q: Array in held.get(k, []):
 					(q[0] as Thing).shown.append([mi, q[1]])
 				if n.begins_with("fl"):
@@ -1620,9 +1652,9 @@ func _set_cell(c: Dictionary, to: int) -> void:
 		return
 	c.is = to
 	for n: GeometryInstance3D in c.near:
-		n.visible = to == 0
+		_show(n, to == 0)
 	for n: GeometryInstance3D in c.mid:
-		n.visible = to == 1
+		_show(n, to == 1)
 	for n: GeometryInstance3D in c.far:
 		n.visible = to == 2 and not n.has_meta("away")
 
