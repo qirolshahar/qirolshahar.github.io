@@ -31,7 +31,8 @@ for e in json.load(open('m/net.json'))['edges']+json.load(open(S_+'sam4/gameD/bi
     if l.length<8 or e.get('u',0): continue
     s=np.arange(2.,l.length-1.,6.); c=shapely.get_coordinates(shapely.line_interpolate_point(l,s)); c2=shapely.get_coordinates(shapely.line_interpolate_point(l,s+1.)); d=c2-c; d/=np.maximum(np.hypot(*d.T),1e-6)[:,None]; o=np.c_[-d[:,1],d[:,0]]*w/2
     va.append(c-o); vb.append(c+o); vw.append(np.full(len(c),w)); vc.append(np.full(len(c),.05 if int(e.get('k',1))>=3 else .09))
-va,vb,vw,vc=(np.concatenate(q) for q in(va,vb,vw,vc)); k=inn(va)&inn(vb)&~(shapely.contains_xy(CITY,va[:,0],va[:,1])&shapely.contains_xy(CITY,vb[:,0],vb[:,1])); va,vb,vw,vc=va[k],vb[k],vw[k],vc[k]; V=(sp.diags(1/vw)@(W(vb[:,0],vb[:,1])-W(va[:,0],va[:,1]))).tocsr()
+va,vb,vw,vc=(np.concatenate(q) for q in(va,vb,vw,vc)); k=inn(va)&inn(vb)&(shapely.distance(CITY,shapely.points((va+vb)/2))>28);      # (beside the town its own edge says how high)
+va,vb,vw,vc=va[k],vb[k],vw[k],vc[k]; V=(sp.diags(1/vw)@(W(vb[:,0],vb[:,1])-W(va[:,0],va[:,1]))).tocsr()
 R=np.load('rim.npy'); M=W(R[:,0],R[:,1]); y=R[:,2]
 jj,ii=np.divmod(np.arange(n),HN); pt=shapely.points(HX+ii*HS,HZ+jj*HS); near=~shapely.dwithin(D['SPUR'],pt,45.); deep=shapely.contains(CITY.buffer(-45),pt); free=near&~deep&~shapely.dwithin(D['LOT']['yard'],pt,30.); dist=shapely.distance(CITY,pt)
 h0=np.where(free&(abs(H-median_filter(H,7)).ravel()>2.5),median_filter(H,7).ravel(),H.ravel()); stay=np.where(dist<60,.002,.002+.03*np.clip((dist-60)/110,0,1))

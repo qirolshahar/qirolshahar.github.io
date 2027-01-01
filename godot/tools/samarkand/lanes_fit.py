@@ -3,9 +3,11 @@
 import json,sys
 SLOPE=.16            # a car moves over by this much of the way it goes
 LEAST=2.75           # closer than this two lanes do not lie side by side: then there is one lane less
+SKIP={2591}          # moving over there brings the lane to a lamp post: a low kerb at a crossing is the lesser thing
 out=[]; gone=0; tight=[]
 for p in sys.argv[1:-1]:
     for q in json.load(open(p)):
+        if q['e'] in SKIP: continue
         o=q['o']; k=q['k']; L=q['l']; kept=list(o)
         def span(ls):                                            # where the inner and the outer lane may be at each place
             a=[]

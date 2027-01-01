@@ -60,7 +60,18 @@ G,ix=shapely.get_parts(G,return_index=True); C=C[ix]; k=(shapely.get_type_id(G)=
 nv=shapely.get_num_coordinates(G); tri=(nv==4)&(shapely.get_num_interior_rings(G)==0)
 T=shapely.constrained_delaunay_triangles(G[~tri]); T,ix=shapely.get_parts(T,return_index=True); C=np.concatenate([C[tri],C[~tri][ix]]); G=np.concatenate([G[tri],T])
 V=shapely.get_coordinates(G).reshape(-1,4,2)[:,:3]; ar=np.abs((V[:,1,0]-V[:,0,0])*(V[:,2,1]-V[:,0,1])-(V[:,1,1]-V[:,0,1])*(V[:,2,0]-V[:,0,0]))/2; k=ar>1e-4; V=V[k]; C=C[k]; say('triangles',len(V),{int(c):int((C==c).sum()) for c in np.unique(C)})
-up=np.array([0.,.14,.012,0.,0.,-.35,.03,0,0,0]); Y=hy(V[...,0],V[...,1]); e=shapely.points(V.reshape(-1,2)); dz=shapely.distance(D['ZONE'].boundary,e).reshape(-1,3); dc=shapely.contains(CITY.buffer(-.3),e).reshape(-1,3)
+# the last metres before the town are laid on the town's own ground (its solid triangles, from edgecut.gd): the land's squares of 20 m cannot follow it everywhere
+HW_=np.concatenate([np.fromfile('/tmp/claude-0/s/512271166213/scratchpad/cut/'+s_+'_solid_tri.bin','f4').reshape(-1,11)[:,2:].reshape(-1,3,3).astype(float) for s_ in('samarkand','samarkand2','samarkand3')]); HN_=np.cross(HW_[:,1]-HW_[:,0],HW_[:,2]-HW_[:,0]); k=(abs(HN_[:,1])>.5*np.linalg.norm(HN_,axis=1))&(abs(HN_[:,1])>1e-4); HW_,HN_=HW_[k],HN_[k]; TR_=STRtree(shapely.polygons(HW_[:,:,[0,2]]))
+hy0=hy
+def hem(p,top=None,wide=6.):                     # (top: there the highest counts, asphalt on asphalt)
+    q=shapely.points(p); d=shapely.distance(CITY,q); on=np.nonzero(d<wide)[0]; o=np.zeros(len(p))
+    if len(on)==0: return o
+    b=shapely.get_coordinates(shapely.shortest_line(q[on],HEM_)).reshape(-1,2,2)[:,1]; b=np.where((d[on]<=0)[:,None],p[on],b); i,t=TR_.query(shapely.points(b),predicate='intersects'); h=HW_[t,0,1]-(HN_[t,0]*(b[i,0]-HW_[t,0,0])+HN_[t,2]*(b[i,1]-HW_[t,0,2]))/HN_[t,1]; y=np.full(len(on),1e9); np.minimum.at(y,i,h)
+    if top is not None: k=(h<y[i]+.6)&top[on][i]; np.maximum.at(y,i[k],h[k])
+    e=y-hy0(b[:,0],b[:,1]); e=np.where(abs(e)<.7,np.sign(e)*np.maximum(abs(e)-.05,0),0); o[on]=e*(1-d[on]/wide); return o
+HEM_=CITY.buffer(.2,join_style='mitre').boundary; shapely.prepare(HEM_)
+up=np.array([0.,.14,.012,0.,0.,-.35,.03,0,0,0]); Y=hy(V[...,0],V[...,1]); he_=hem(V.reshape(-1,2),np.repeat(C==0,3)).reshape(-1,3); Y+=he_; say('corners laid on the town',int((he_!=0).sum()),'most',float(abs(he_).max().round(2))); e=shapely.points(V.reshape(-1,2)); dz=shapely.distance(D['ZONE'].boundary,e).reshape(-1,3); dc=shapely.contains(CITY.buffer(-.3),e).reshape(-1,3)
+def hy(x,z): x=np.asarray(x,float); z=np.asarray(z,float); return hy0(x,z)+hem(np.stack([x.ravel(),z.ravel()],1)).reshape(x.shape)
 Y+=up[C][:,None]; Y-=np.where((dz<.3)&(shapely.distance(CITY,e).reshape(-1,3)>4),.6,0)+np.where(dc,.09,0)
 N=np.cross(np.stack([V[:,1,0]-V[:,0,0],Y[:,1]-Y[:,0],V[:,1,1]-V[:,0,1]],1),np.stack([V[:,2,0]-V[:,0,0],Y[:,2]-Y[:,0],V[:,2,1]-V[:,0,1]],1)); s=np.sign(N[:,1:2]); N*=s; N/=np.linalg.norm(N,axis=1,keepdims=True)
 fl=s[:,0]>0                                                                                         # (Godot wants them clockwise from above)
