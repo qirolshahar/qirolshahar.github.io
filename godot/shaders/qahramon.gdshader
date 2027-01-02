@@ -33,11 +33,11 @@ void fragment() {
 		float u = UV.x * 420.0;
 		float fade = 1.0 - smoothstep(0.18, 0.55, fwidth(u));
 		float edge = smoothstep(0.012, 0.03, UV.y);
-		b.x += sin(u * 6.2831853) * 0.17 * fade * edge;
+		b.x += sin(u * 6.2831853) * 0.24 * fade * edge;
 		float lint = texture(grain, UV * vec2(9.0, 6.0)).r - 0.5;
 		float ao = t.r;
-		vec3 c = vec3(0.80, 0.79, 0.775) * mix(vec3(0.42, 0.43, 0.46), vec3(1.0), smoothstep(0.12, 0.92, ao));
-		c *= 1.0 - 0.10 * (0.5 + 0.5 * cos(u * 6.2831853)) * fade * edge + lint * 0.05 * near;
+		vec3 c = vec3(0.70, 0.69, 0.672) * mix(vec3(0.42, 0.43, 0.46), vec3(1.0), smoothstep(0.12, 0.92, ao));
+		c *= 1.0 - 0.16 * (0.5 + 0.5 * cos(u * 6.2831853)) * fade * edge + lint * 0.05 * near;
 		ALBEDO = c * (1.0 - 0.22 * wet);
 		NORMAL_MAP = b;
 		NORMAL_MAP_DEPTH = 1.0 + 0.5 * sway;
@@ -47,7 +47,7 @@ void fragment() {
 	} else if (kind == 3) {
 		float twill = texture(grain, UV * vec2(23.0, 31.0)).r - 0.5;
 		b.xy += twill * 0.10 * near;
-		ALBEDO = t.rgb * (1.0 + twill * 0.30 * near) * (1.0 - 0.35 * wet);
+		ALBEDO = t.rgb * vec3(1.03, 1.0, 0.95) * (1.0 + twill * 0.30 * near) * (1.0 - 0.35 * wet);
 		NORMAL_MAP = b;
 		NORMAL_MAP_DEPTH = 1.1 + 0.4 * sway * loose;
 		ROUGHNESS = 0.88 - 0.35 * wet;
@@ -60,13 +60,14 @@ void fragment() {
 		float hairy = 1.0 - smoothstep(0.02, 0.11, v);          // beard, brows, ink: matt
 		b.xy += g * 0.045 * near * (1.0 - eye);
 		vec3 c = t.rgb * (1.0 + g * 0.06 * near * (1.0 - eye));
+		c = mix(mix(vec3(v), c, 0.80) * vec3(0.95, 0.99, 1.02), c, eye);     // v161: skin, not terracotta
 		ALBEDO = c * (1.0 - 0.07 * wet);
 		NORMAL_MAP = b;
 		NORMAL_MAP_DEPTH = eye > 0.5 ? 0.0 : 0.9;
 		ROUGHNESS = mix(mix(0.52, 0.72, hairy) + g * 0.12 - 0.22 * wet, 0.06, eye);
 		SPECULAR = mix(0.36 - 0.16 * hairy, 0.5, eye);
 		// light that has gone through the skin comes back warm, most where it is seen at a slant
-		EMISSION = c * vec3(1.0, 0.62, 0.45) * (0.028 + 0.075 * pow(1.0 - face, 3.0)) * (1.0 - hairy * 0.8) * (1.0 - eye);
-		BACKLIGHT = c * vec3(0.22, 0.06, 0.03) * (1.0 - eye);
+		EMISSION = c * vec3(1.0, 0.72, 0.58) * (0.028 + 0.075 * pow(1.0 - face, 3.0)) * (1.0 - hairy * 0.8) * (1.0 - eye);
+		BACKLIGHT = c * vec3(0.16, 0.06, 0.035) * (1.0 - eye);
 	}
 }

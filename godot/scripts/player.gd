@@ -116,6 +116,8 @@ func swap_model(name: String) -> Node3D:
 	var use_mm := OS.get_environment("MOVE_MM") == "1" or not Loco.rb
 	mm = Mocap.Player.new(skel) if skel and use_mm and Mocap.ready and OS.get_environment("MOVE_OLD") != "1" else null
 	feet = FootLock.new(skel) if skel and (mm or Loco.rb) else null
+	if feet and skel.find_bone("LeftForeArmTwist2") >= 0:
+		feet.toe_min = -0.003      # the hero's own legs: his soles are at 0 (mo/qomat.dat)
 	loco = Loco.Player.new(skel, true) if skel and Loco.ready else null
 	_posture=GestureLayer.new(skel) if skel and loco else null
 	body = QahramonFizika.add(skel) if skel else {}
@@ -486,6 +488,7 @@ func _process(dt: float) -> void:
 		_weight_shift(dt, hv.length(), ground)
 		if feet:
 			feet.weight = 1.0 if ground else 0.0
+			feet.solid = is_on_floor() and not hold
 			feet.tick(dt, global_position.y,hv.length())
 			feet.terrain(dt, global_position.y + lift)
 		if not body.is_empty():

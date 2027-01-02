@@ -82,6 +82,7 @@ static func load_data() -> bool:
 	_hdm_jumps(sk, xf, up_s, metres)
 	_hdm_walk(sk, xf, up_s, metres)
 	inst.free()
+	_qomat()
 	# the run's average pose, for the sprint
 	var rc: Dictionary = clips["Run"]
 	for b in nb:
@@ -99,6 +100,32 @@ static func load_data() -> bool:
 			clips[name]["mean"] = mean_pose(clips[name])
 	ready = clips.has("Idle") and clips.has("Walk")
 	return ready
+
+
+## v161: the stand, the walks and the runs worked over (tools/qahramon/qomat.gd): upright, knees straight when they
+## carry, soles on the ground, arms hanging, left and right alike. One set for the library's people, one fitted to
+## the hero's own legs (own_clips). QOMAT=0 plays the capture as it was.
+static var own_clips := {}
+const OWN_PACE := {"Walk": 1.08, "WalkB": 1.08, "WalkC": 1.08, "Run": 1.07, "Sprint": 1.19}
+
+static func _qomat() -> void:
+	own_clips = clips
+	const FILE := "res://mo/qomat.dat"
+	if not rb or OS.get_environment("QOMAT") == "0" or not FileAccess.file_exists(FILE):
+		return
+	var fa := FileAccess.open_compressed(FILE, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	var d = fa.get_var() if fa else null
+	if not d is Dictionary or d.get("bones") != bones:
+		push_warning("qomat.dat does not fit the clips: make it again")
+		return
+	own_clips = clips.duplicate()
+	own_clips.merge(d.hero, true)
+	# measured with the foot lock off: his planted foot runs back quicker than the clip's own speed says, most of all
+	# sprinting (3.7 steps a second): longer, calmer steps
+	for k: String in OWN_PACE:
+		if own_clips.has(k):
+			own_clips[k].speed = float(own_clips[k].speed) * float(OWN_PACE[k])
+	clips.merge(d.lib, true)
 
 
 static func mean_pose(c: Dictionary) -> Array:
@@ -547,6 +574,7 @@ static func sprint_q(b: int, q: Quaternion, k: float) -> Quaternion:
 ## Plays the clips on one skeleton.
 class Player:
 	var skel: Skeleton3D
+	var lib: Dictionary = Loco.clips
 	var idx := PackedInt32Array()
 	var use := PackedInt32Array()
 	var hips := -1
@@ -588,6 +616,10 @@ class Player:
 
 	func _init(s: Skeleton3D, full: bool, walk_name := "Walk") -> void:
 		skel = s
+		# the hero's skeleton alone has these: his own set, the loose swing already worked in
+		var own := s.find_bone("LeftForeArmTwist2") >= 0 and Loco.own_clips != Loco.clips
+		if own:
+			lib = Loco.own_clips
 		for b in Loco.nb:
 			idx.append(s.find_bone(Loco.bones[b]))
 		var set_: PackedInt32Array = Loco.lite
@@ -597,17 +629,17 @@ class Player:
 			if idx[b] >= 0:
 				use.append(b)
 		hips = idx[Loco.hips_b] if Loco.hips_b >= 0 else -1
-		walk = Loco.clips.get(walk_name, Loco.clips["Walk"])
+		walk = lib.get(walk_name, lib["Walk"])
 		if full:
 			fmap = Loco.finger_map(s)
-			walk_b = Loco.clips.get("WalkB", {})
-			walk_c = Loco.clips.get("WalkC", {})
+			walk_b = lib.get("WalkB", {})
+			walk_c = lib.get("WalkC", {})
 			smooth = true
-			if OS.get_environment("LOOSE") != "0":
+			if OS.get_environment("LOOSE") != "0" and not own:
 				for b in Loco.nb:
 					lg.append(float(Loco.LOOSE.get(Loco.bones[b], 1.0)))
 		phase = randf()
-		idle_t = randf() * float(Loco.clips["Idle"].len)
+		idle_t = randf() * float(lib["Idle"].len)
 		idle_delay=2.8+fmod(s.get_instance_id()%171,7.9)
 
 	## A seated or externally held actor must not inherit a running, jumping,
@@ -664,7 +696,7 @@ class Player:
 	func tick(dt: float, speed: float, on_floor: bool, up_v := 0.0) -> void:
 		if not Loco.ready:
 			return
-		var run: Dictionary = Loco.clips["Run"]
+		var run: Dictionary = lib["Run"]
 		var vw: float = walk.speed
 		var vr: float = run.speed
 		# how much is walking, running, sprinting
@@ -708,7 +740,7 @@ class Player:
 			w_run = lerpf(w_run, rk, 1.0 - exp(-8.0 * dt))
 			sprint = lerpf(sprint, sk_, 1.0 - exp(-6.0 * dt))
 		# one phase for every gait: the cycle's natural length at its natural speed, scaled to the real speed
-		var spr: Dictionary = Loco.clips.get("Sprint", {})
+		var spr: Dictionary = lib.get("Sprint", {})
 		var cyc := lerpf(wlen, float(run.len), w_run)
 		var nat := lerpf(vw, vr * (1.0 + 0.3 * sprint), w_run)
 		if not spr.is_empty():
@@ -716,7 +748,7 @@ class Player:
 			nat = lerpf(vw, lerpf(vr, maxf(float(spr.speed), vr), sprint), w_run)
 		var rate := clampf(speed / maxf(nat, 0.1), 0.55, 1.7) if speed > 0.25 else 0.6
 		phase = fposmod(phase + dt * rate / cyc, 1.0)
-		idle_t = fmod(idle_t + dt, float(Loco.clips["Idle"].len))
+		idle_t = fmod(idle_t + dt, float(lib["Idle"].len))
 		# the jump's parts
 		var air_target := 0.0
 		match jump:
@@ -740,7 +772,7 @@ class Player:
 		if jump > 0:
 			air_k = jump
 		land_t += dt
-		var lc: Dictionary = Loco.clips.get("Jump land", {})
+		var lc: Dictionary = lib.get("Jump land", {})
 		if not lc.is_empty():
 			var land_len := float(lc.len) * (0.55 if speed > 1.0 else 0.9)
 			land_w = land_amt * clampf(1.0 - land_t / land_len, 0.0, 1.0) if land_t < land_len else 0.0
@@ -759,32 +791,32 @@ class Player:
 		_pose(speed, up_v)
 
 	func _pose(speed: float, up_v: float) -> void:
-		var idle: Dictionary = Loco.clips["Idle"]
-		var run: Dictionary = Loco.clips["Run"]
+		var idle: Dictionary = lib["Idle"]
+		var run: Dictionary = lib["Run"]
 		var ph_w := fposmod(phase + float(walk.ph0), 1.0)
 		var wb := w_style if not walk_b.is_empty() else 0.0
 		var ph_b := fposmod(phase + float(walk_b.get("ph0", 0.0)), 1.0)
 		var wc := w_c if wb > 0.01 and not walk_c.is_empty() else 0.0
 		var ph_c := fposmod(phase + float(walk_c.get("ph0", 0.0)), 1.0)
 		var ph_r := fposmod(phase + float(run.ph0), 1.0)
-		var spr: Dictionary = Loco.clips.get("Sprint", {})
+		var spr: Dictionary = lib.get("Sprint", {})
 		var ph_s := fposmod(phase + float(spr.get("ph0", 0.0)), 1.0)
 		var air: Dictionary = {}
 		var air_time := 0.0
 		if air_w > 0.01:
 			match air_k:
 				1:
-					air = Loco.clips["Jump start"]
+					air = lib["Jump start"]
 					air_time = 0.1 + jump_t
 				2:
-					air = Loco.clips["Jump (in air)"]
+					air = lib["Jump (in air)"]
 					air_time = clampf(0.15 + jump_t * 0.6, 0.0, 0.7)
 				3:
-					air = Loco.clips["Running jump"]
+					air = lib["Running jump"]
 					air_time = clampf(0.16 + jump_t * 0.95, 0.16, 0.66)
-		var lc: Dictionary = Loco.clips["Jump land"]
-		var scan:Dictionary=Loco.clips.get("Look around",{})
-		var hands:Dictionary=Loco.clips.get("Talk with gestures",{})
+		var lc: Dictionary = lib["Jump land"]
+		var scan:Dictionary=lib.get("Look around",{})
+		var hands:Dictionary=lib.get("Talk with gestures",{})
 		var scan_w:=expression*0.75*smoothstep(0.0,0.62,attention_time)*(1.0-smoothstep(5.3,6.0,attention_time))
 		var sides := side.length() > 0.05 and w_run < 0.5
 		for b in use:
@@ -849,8 +881,8 @@ class Player:
 	func _side_q(fwd_q: Quaternion, b: int) -> Quaternion:
 		var q := fwd_q
 		if side.y > 0.05:
-			q = q.slerp(Loco.loop_q(Loco.clips["Walk backwards"], phase + float(Loco.clips["Walk backwards"].ph0), b), clampf(side.y, 0.0, 1.0))
+			q = q.slerp(Loco.loop_q(lib["Walk backwards"], phase + float(lib["Walk backwards"].ph0), b), clampf(side.y, 0.0, 1.0))
 		if absf(side.x) > 0.05:
-			var c: Dictionary = Loco.clips["Strafe right" if side.x > 0.0 else "Strafe left"]
+			var c: Dictionary = lib["Strafe right" if side.x > 0.0 else "Strafe left"]
 			q = q.slerp(Loco.loop_q(c, phase + float(c.ph0), b), clampf(absf(side.x), 0.0, 1.0))
 		return q

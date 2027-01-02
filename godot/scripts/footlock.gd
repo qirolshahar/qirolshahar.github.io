@@ -12,6 +12,8 @@ const MAX_PULL := 0.22    ## a pin further than this from the animated foot is d
 
 var skel: Skeleton3D
 var legs := []            ## per side: {up, knee, foot, toe, lock, w, pin: Vector3, last: Vector3, on}
+var toe_min := -INF       ## how low over the floor the ball of the foot may come (-INF: as the clip has it)
+var solid := false        ## on the ground though the lock is off (landing, aiming)
 var weight := 1.0         ## the caller fades the whole thing (in the air, sitting, in a car)
 
 
@@ -90,10 +92,15 @@ func reset() -> void:
 
 ## ground_y: the floor's height under the character (world); call after the animation has posed the skeleton
 func tick(dt: float, ground_y: float, speed := 0.0) -> void:
+	var xf := skel.global_transform
 	if weight < 0.01 or dt <= 0.0:
 		reset()
+		if solid and toe_min > -1.0:
+			for l in legs:      # landing from a jump: bent deep, but on the ground, not in it
+				var low_ := clampf(toe_min - ((xf * skel.get_bone_global_pose(l.toe).origin).y - ground_y), 0.0, 0.08)
+				if low_ > 0.002:
+					_reach(l, xf.affine_inverse() * (xf * skel.get_bone_global_pose(l.foot).origin + Vector3.UP * low_))
 		return
-	var xf := skel.global_transform
 	for l in legs:
 		var foot_g := xf * skel.get_bone_global_pose(l.foot).origin
 		var toe_g := xf * skel.get_bone_global_pose(l.toe).origin
@@ -128,7 +135,11 @@ func tick(dt: float, ground_y: float, speed := 0.0) -> void:
 			if float(l.step) >= 1.0:
 				l.step = -1.0
 		l.w = move_toward(l.w, 1.0 if l.on else 0.0, dt / (0.06 if l.on else 0.14))
+		# the ball of the foot never goes into the ground (pushing off in a run it did, by a shoe's sole)
+		var dip := clampf(toe_min - (toe_g.y - ground_y), 0.0, 0.06) * weight
 		if l.w <= 0.001:
+			if dip > 0.002:
+				_reach(l, xf.affine_inverse() * (foot_g + Vector3.UP * dip))
 			continue
 		# reach for the pin sideways and forwards; the height stays the animation's (heel and toe roll)
 		# Transition the load from the heel onto the ball of the foot.
@@ -142,6 +153,7 @@ func tick(dt: float, ground_y: float, speed := 0.0) -> void:
 		var contact:=1.0-smoothstep(0.064,0.13,toe_g.y-ground_y)
 		contact*=1.0-running*smoothstep(0.055,0.169,foot_g.distance_to(target))
 		target = foot_g.lerp(target, l.w * weight * contact)
+		target.y += dip
 		if target.distance_to(foot_g) > 0.002:
 			_reach(l, xf.affine_inverse() * target)
 

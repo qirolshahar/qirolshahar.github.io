@@ -4,6 +4,24 @@ S='/tmp/claude-0/s/512271166213/scratchpad/hum/'; OUT=sys.argv[1] if len(sys.arg
 def bone(n,p,a,b,out):   # X along the bone
     x=un(b-a); z=un(out-x*(out@x)); y=np.cross(z,x); M=np.eye(4); M[:3,0]=x; M[:3,1]=y; M[:3,2]=z; M[:3,3]=a; names.append(n); par.append(names.index(p)); G.append(M)
 parts={k:dict(np.load(S+f'out/part_{k}.npz')) for k in('head','skin','vest','cloth','hair','metal')}
+# v161: clothes that sit on him: the jeans drawn in at the hips and thighs, the vest's hem lying on them instead of standing off like a skirt
+from scipy.spatial import cKDTree
+BN=np.zeros_like(r['V']); bf=np.load(S+'out/body.npz'); bf=bf['F'][bf['G_body']]; fn=np.cross(r['V'][bf[:,2]]-r['V'][bf[:,0]],r['V'][bf[:,3]]-r['V'][bf[:,1]]); [np.add.at(BN,bf[:,c],fn) for c in range(4)]; BN/=np.maximum(np.linalg.norm(BN,axis=1),1e-12)[:,None]; bu=np.unique(bf); bt=cKDTree(r['V'][bu])
+def gap(P):
+    dd,ii=bt.query(P,k=10); wi=1/(dd+.004)**2; wi/=wi.sum(1)[:,None]; ii=bu[ii]; n=(BN[ii]*wi[...,None]).sum(1); n/=np.linalg.norm(n,axis=1)[:,None]; return (((P[:,None]-r['V'][ii])*BN[ii]).sum(2)*wi).sum(1),n
+for k_ in('cloth','vest'):
+    P=parts[k_]['P']; y=P[:,1]; g_,n_=gap(P); h_=n_*[1,0,1]; hl=np.linalg.norm(h_,axis=1); h_/=np.maximum(hl,.35)[:,None]
+    if k_=='cloth': on=parts[k_]['UV'][:,1]<1398/2048; f_=np.interp(y,[.12,.30,.45,.60,.78,.88,1.0],[1,.84,.70,.56,.46,.40,.45]); new=.006+(g_-.006)*f_; w_=on*(1-(1-ss(.0,.045,abs(P[:,0])))*ss(.68,.76,y)*ss(.90,.84,y))
+    else: new=.0118+(g_-.017)*.45; w_=ss(1.13,1.02,y)
+    mv=np.clip(g_-new,0,.02)*w_; c_=np.exp(-(P[:,0]/.055)**2)*(P[:,2]<-.02)*ss(.78,.84,y)   # over the seat the cloth spans, it does not follow the body in
+    for yy in np.arange(.78,1.14,.02): q_=abs(y-yy)<=.0101; sd=q_&(P[:,2]<-.02)&(abs(P[:,0])>.055)&(abs(P[:,0])<.11); mv[q_]=(mv*(1-c_)+c_*(mv[sd].mean() if sd.any() else 0))[q_]
+    parts[k_]['P']=P-h_*mv[:,None]; print(k_,'drawn in by',mv.mean().round(4),mv.max().round(4))
+# the scan's vest is crumpled at the middle of its hem behind (points a millimetre apart, turned every way): laid smooth on a fitted sheet
+P=parts['vest']['P']; N=un(parts['vest']['N']); q=(abs(P[:,0])<.075)&(P[:,2]<-.05)&(P[:,1]<1.0); s=q&(N[:,2]<-.5)&(abs(P[:,0])>.022)
+f=lambda a:np.c_[np.ones(len(a)),a[:,0],a[:,0]**2,a[:,1]-.95,(a[:,1]-.95)**2,a[:,0]**2*(a[:,1]-.95)]
+co=np.linalg.lstsq(f(P[s]),P[s][:,2],rcond=None)[0]; z_=f(P)@co; w_=np.where(q,ss(.045,.022,abs(P[:,0]))*ss(.995,.965,P[:,1]),0); d=P[:,2]-z_; lay=np.where(d>.0035,np.minimum(d,.004),0)
+nz=un(np.c_[co[1]+2*co[2]*P[:,0]+2*co[5]*P[:,0]*(P[:,1]-.95),co[3]+2*co[4]*(P[:,1]-.95)+co[5]*P[:,0]**2,-np.ones(len(P))]); print('hem smoothed',(w_>.5).sum(),'points, off by',abs(d[w_>.5]).max().round(4))
+P[:,2]+=(z_+lay-P[:,2])*w_; parts['vest']['N']=un(N*(1-w_)[:,None]+np.where((lay>0)[:,None],N,nz)*w_[:,None])
 P=parts['vest']['P']; cz=P[:,2].mean()
 for i in np.where((P[:,1]<1.02)&(abs(P[:,0])<.075)&(P[:,2]<cz))[0]:   # the cloth spans the seat, it does not sink between
     k=(abs(P[:,1]-P[i,1])<.014)&(abs(P[:,0])<.09)&(P[:,2]<cz); P[i,2]+=np.exp(-(P[i,0]/.04)**2)*min(P[k,2].min()+.0015-P[i,2],0)
@@ -23,7 +41,9 @@ for s,sg in(('Left',1),('Right',-1)):
         for k in range(n): W[:,names.index(f'{tag}_{s[0]}{k}')]+=w*(np.where(i0==k,1-t,0)+np.where((i0+1)%n==k,t,0))
 from scipy.spatial import cKDTree
 V_=parts['vest']['P']; dd,ii=cKDTree(V_).query(P,k=4); wi=1/(dd+.002)**2; wi/=wi.sum(1)[:,None]; VW=(parts['vest']['Wf'][ii]*wi[...,None]).sum(1); k_=np.where(shoe,0,ss(.905,.950,y)); W=W*(1-k_)[:,None]+VW*k_[:,None]   # the waistband goes with the vest that hangs over it
-q=np.where(shoe,0,ss(.918,.946,y))*.0075; P-=un(parts['cloth']['N']*[1,0,1])*q[:,None]
+q=np.where(shoe,0,ss(.918,.946,y))*.0055; P-=un(parts['cloth']['N']*[1,0,1])*q[:,None]
+vn=un(parts['vest']['N'])   # under the vest's hem nothing of the jeans comes through
+for _ in range(3): dd,ii=cKDTree(V_).query(P,k=5); o_=((P[:,None]-V_[ii])*vn[ii]).sum(2).max(1); P-=vn[ii[:,0]]*[1,0,1]*(np.clip(o_+.0035,0,.012)*(~shoe)*ss(.935,.952,y)*(dd[:,0]<.03))[:,None]
 parts['cloth']['Wf']=W; parts['cloth']['C']=np.c_[np.where(shoe,0,np.maximum(ss(.55,.12,y),.35*ss(.86,.70,y))),np.zeros((len(P),2)),np.ones(len(P))]
 # socks: between the shoe and the trouser leg, where the foot bends away from the cloth
 from PIL import Image

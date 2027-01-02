@@ -16,7 +16,7 @@ const SETS := [
 
 ## returns {qol, jonli, nafas, inersiya, sim} (any may be missing) so the player can tune them by speed
 ## v152: the rebuilt hero's clothes: the vest's hem (a ring of eight), four strips round each trouser leg, two on each thigh
-const CLOTH := [["Etak_%d", 8, 2.6, 0.42, 0.12], ["Pocha_L%d", 4, 5.0, 0.55, 0.10], ["Pocha_R%d", 4, 5.0, 0.55, 0.10], ["Son_L%d", 2, 4.0, 0.5, 0.05], ["Son_R%d", 2, 4.0, 0.5, 0.05]]
+const CLOTH := [["Etak_%d", 8, 5.5, 0.62, 0.10], ["Pocha_L%d", 4, 5.0, 0.55, 0.10], ["Pocha_R%d", 4, 5.0, 0.55, 0.10], ["Son_L%d", 2, 4.0, 0.5, 0.05], ["Son_R%d", 2, 4.0, 0.5, 0.05]]
 static func add(skel: Skeleton3D) -> Dictionary:
 	var out := {}
 	if skel.find_bone("Zanjir_1") < 0:
@@ -69,7 +69,7 @@ static func _body(sim: SpringBoneSimulator3D, skel: Skeleton3D) -> void:
 	var ax := QahramonAxes.of(skel)
 	if ax.is_empty():
 		return
-	for e in [["Hips", ax.left, Vector3(0, 0, 0), 12.6, 39.0], ["LeftUpLeg", Vector3.ZERO, Vector3(19.0, 0, 0), 10.2, 50.0], ["RightUpLeg", Vector3.ZERO, Vector3(19.0, 0, 0), 10.2, 50.0]]:
+	for e in [["Hips", ax.left, Vector3(0, 0, 0), 11.0, 35.0], ["LeftUpLeg", Vector3.ZERO, Vector3(23.0, 0, 0), 9.0, 42.0], ["RightUpLeg", Vector3.ZERO, Vector3(23.0, 0, 0), 9.0, 42.0]]:
 		var b := skel.find_bone(e[0])
 		var c := SpringBoneCollisionCapsule3D.new()
 		c.radius = e[3]
