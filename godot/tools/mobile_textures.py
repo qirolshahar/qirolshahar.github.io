@@ -22,7 +22,10 @@ SMALL = ("assets/vehicles/", "assets/people/", "assets/people_sd/", "assets/prop
 ## (two textures, about 6 MB compressed), or the tattoos smear
 HERO = ("assets/people/qahramon_",)
 ## v166: the sunlight on the ground and on the walls is a picture of the whole town: at 1024 px a shadow was 2.5 m to the dot
-LIGHT = ("l_sun.webp.import", "l_wall.webp.import")
+LIGHT = ("l_sun.webp.import", "l_wall.webp.import", "l_edge.png.import")
+## v168: these are not pictures but measures (how thick a cloud is, where a mountain ends): squeezed, they showed squares in the sky.
+## They stay as they are, at most so wide
+EXACT = {"models/samarkand/clouds.webp.import": 2048, "textures/env/range.webp.import": 4096, "models/samarkand/noise.webp.import": 512}
 scenes = 0
 
 changed = 0
@@ -53,7 +56,8 @@ for dirpath, dirs, files in os.walk(root):
             continue
         seen += 1
         lim = LIMIT * 2 if rel.startswith(HERO) or name in LIGHT else (LIMIT // 2 if rel.startswith(SMALL) else LIMIT)
-        new = re.sub(r"^compress/mode=0$", "compress/mode=2", text, flags=re.M)
+        lim = EXACT.get(rel, lim)
+        new = text if rel in EXACT else re.sub(r"^compress/mode=0$", "compress/mode=2", text, flags=re.M)
         new = re.sub(r"^process/size_limit=\d+$", "process/size_limit=%d" % lim, new, flags=re.M)
         if "process/size_limit=" not in new:
             new = new.replace("[params]\n", "[params]\n\nprocess/size_limit=%d\n" % lim, 1)
@@ -62,5 +66,6 @@ for dirpath, dirs, files in os.walk(root):
                 f.write(new)
             changed += 1
 
+assert all(os.path.exists(os.path.join(root, e)) for e in EXACT), "a picture that is to stay exact is gone"
 print("MOBILE TEXTURES %d of %d textures set to GPU-compressed, at most %d px (%d for cars, people, props); %d scenes "
       "without shadow meshes" % (changed, seen, LIMIT, LIMIT // 2, scenes))
