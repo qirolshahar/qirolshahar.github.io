@@ -1,3 +1,4 @@
-v168
-Telefonda osmon tiniq, daraxtlar va uylar toʻgʻri koʻrinadi, xotira ancha kam ishlatiladi.
+v169
+Telefonda “Orqaga” ishorasi oʻyinni yopib yubormaydi: menyu ochiladi.
+Telefonda osmon tiniq, uylar va daraxtlar toʻgʻri koʻrinadi, xotira ancha kam ishlatiladi.
 Yoʻldagi mashina tushib ketadigan joylar tuzatildi.

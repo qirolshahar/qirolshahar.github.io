@@ -128,6 +128,9 @@ jobs:
           # fetched by the game at its first start
           URL="https://github.com/${{ github.repository }}/releases/download/godot-latest/$PACK"
           python3 -I godot/tools/apk_split.py godot/build/QirolShahar-full.apk godot/build/small.apk "$URL" "$SIZE" "$PACK"
+          # v169: the app takes every change of the phone's settings itself: Android's reopening of its window ended the game
+          python3 -I godot/tools/apk_manifest.py godot/build/small.apk godot/build/small2.apk
+          mv godot/build/small2.apk godot/build/small.apk
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
           "$BT/zipalign" -p -f 4 godot/build/small.apk godot/build/QirolShahar-Android.apk
@@ -167,7 +170,7 @@ jobs:
           target: google_apis
           disk-size: 8G
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash godot/tools/apk_install_test.sh godot/build/QirolShahar-Android.apk
       - name: What it looked like there

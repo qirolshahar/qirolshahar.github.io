@@ -345,6 +345,7 @@ func _shot_test(dir: String) -> void:
 		await get_tree().process_frame
 	var let_go := _pressed.is_empty()
 	# v169: the phone's Back right after a thumb does nothing; later it opens the menu, closes it, closes the map
+	_busy_ms = Time.get_ticks_msec()
 	var back: Array[bool] = [await _fake_back() and not main.menu.visible]
 	await get_tree().create_timer(0.9).timeout
 	back.append(await _fake_back() and main.menu.visible)
