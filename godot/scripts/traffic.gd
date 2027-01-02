@@ -106,6 +106,8 @@ func _park_car(t: TrafficCar) -> void:
 	# (not PROCESS_MODE_DISABLED: that takes the body out of physics, and on return the physics state would
 	# put the car back where it was parked)
 	t.visible = false
+	t.collision_layer = 0                 # (it goes there in one tick: whatever it touches now must not be taken along)
+	t.collision_mask = 0
 	t.global_position = AWAY + Vector3(_car_pool.size() * 8.0, 0, 0)
 	t.where = t.global_position
 	_car_pool.append(t)
@@ -171,6 +173,8 @@ func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
 		if not clear:
 			continue
 		var t: TrafficCar = _car_pool.pop_at(_rng.randi() % _car_pool.size())
+		t.collision_layer = 1
+		t.collision_mask = 1
 		t.visible = true
 		t.place(i, s)
 		cars.append(t)
@@ -229,6 +233,13 @@ func _spawn_ped(focus: Vector3, look: Vector3, near_ok: bool) -> void:
 ## solids: other things cars must not drive into (positions)
 ## off-screen cars and people sleep (tests switch it off to compare)
 var sleep_unseen := OS.get_environment("QS_NOSLEEP") == ""
+
+
+static func _close(about: PackedVector3Array, p: Vector3) -> bool:
+	for q in about:
+		if q.distance_squared_to(p) < 2000.0:
+			return true
+	return false
 
 
 ## a ball at p with radius r is at least partly inside the camera's view
@@ -317,10 +328,16 @@ func step(dt: float, focus: Vector3, look: Vector3, player_car: Car, hero_pos: V
 	if cam0 and sleep_unseen:
 		planes = cam0.get_frustum()
 	var cpos := cam0.global_position if cam0 else focus
+	# (one that sleeps goes on in leaps, and would strike whatever it meets with the speed of the leap: near the police and
+	# near any other car under way it is awake, seen or not)
+	var about := PackedVector3Array()
+	for c: Car in get_tree().get_nodes_in_group(&"car"):
+		if not c.freeze and c.linear_velocity.length_squared() > 1.0:
+			about.append(c.global_position)
 	for i in range(cars.size() - 1, -1, -1):
 		var t := cars[i]
 		if not planes.is_empty():
-			var awake := t.where.distance_squared_to(focus) < 1600.0 or seen(planes, t.where + Vector3(0, 0.8, 0), t.length * 0.5 + 4.0)
+			var awake := t.where.distance_squared_to(focus) < 1600.0 or _close(about, t.where) or seen(planes, t.where + Vector3(0, 0.8, 0), t.length * 0.5 + 4.0)
 			if awake and t.asleep:
 				t.wake()
 				t._apply()

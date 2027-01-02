@@ -4,8 +4,7 @@ render_mode unshaded, shadows_disabled;
 // sun, sky and air.
 #include "res://shaders/sam_air.gdshaderinc"
 #include "res://shaders/shr_bridge.gdshaderinc"
-uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
-uniform sampler2DArray stuff : filter_linear_mipmap_anisotropic, repeat_enable;
+#include "res://shaders/steppe.gdshaderinc"
 uniform float angle = -0.38;
 varying vec3 wp;
 varying vec3 wn;
@@ -33,6 +32,8 @@ void fragment() {
 	float edge = min(min(f.x, 1.0 - f.x) * 190.0, min(f.y, 1.0 - f.y) * 62.0);
 	c = mix(vec3(0.46, 0.40, 0.31), c, smoothstep(1.0, 2.6, edge));
 	c = c * c;
+	float hill = by_hill(wp.xz);
+	if (hill > 0.0) c = mix(c, steppe(wp), hill);
 	// the river's edge: wet gravel, washed pebbles and sand, then grass and reed before the fields begin
 	vec2 br = on_bridge(wp);
 	float w = from_water(br);

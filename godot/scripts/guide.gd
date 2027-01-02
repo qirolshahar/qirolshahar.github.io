@@ -161,15 +161,13 @@ func _way_to(from: Vector3, to: Vector3) -> PackedVector3Array:
 func _hill(a: MountainRoad.Spot, b: MountainRoad.Spot) -> PackedVector3Array:
 	var o := PackedVector3Array()
 	var h: MountainRoad = main.hills
-	var legs: Array = [[a.way, a.s, b.way, b.s]]
-	if a.way != b.way:
-		legs = [[a.way, a.s, a.way, h.climb.length if a.way == h.climb else h.join], [b.way, h.climb.length if b.way == h.climb else h.join, b.way, b.s]]
-	for l: Array in legs:
+	for l: Array in h.route(a, b):
 		var w: MountainRoad.Way = l[0]
-		var g: float = w.gap(l[1], l[3])
+		var g: float = w.gap(l[1], l[2])
 		var n := maxi(1, int(absf(g) / STEP))
 		for k in n + 1:
-			o.append(w.at(float(l[1]) + g * k / n, w.wide(float(l[1]) + g * k / n) * 0.45 * signf(g)) + Vector3(0, 0.07, 0))
+			var at: float = float(l[1]) + g * k / n
+			o.append(w.at(at, (w.lane_at(at) if int(at) < w.lanes.size() else w.wide(at) * 0.45) * signf(g)) + Vector3(0, 0.07, 0))
 	return o
 
 

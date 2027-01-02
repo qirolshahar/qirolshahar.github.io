@@ -1896,6 +1896,9 @@ var crash_gate: Node3D
 var jostle: Jostle                    ## people and cars are solid to each other
 var _mend_t := 0.0
 var shade: CityShade                  ## the cars' and people's shade on the city's ground
+var tyres: Tyres                      ## smoke and black lines behind the player's car
+var _driven: Car = null               ## the car the player drove last step
+var _over_t := 0.0                    ## seconds it has lain on its side or roof
 var hills: MountainRoad               ## v140: the real road north to Shirin massivi (v125 had a mountain here)
 var mountain: MountainRoad = null    ## the same, but only while the player is out there
 var _lab_card: Button
@@ -1994,6 +1997,10 @@ func _install_crash_gate() -> void:
 	hills.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(hills)
 	hills.setup(self)
+	tyres = Tyres.new()
+	tyres.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(tyres)
+	tyres.setup(self, quality <= 0 or OS.has_feature("mobile"))
 
 
 func _open_lab_gate() -> void:
@@ -2212,6 +2219,23 @@ func _out_of_the_ground() -> void:
 	b.reset_physics_interpolation()
 
 
+## a car that has come to lie on its side or roof is put back on its wheels where it is
+func _set_upright(c: Car) -> void:
+	var p := c.global_position
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.5, p + Vector3.DOWN * 8.0)
+	q.exclude = [c.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var floor_at: Vector3 = hit.position if hit else p
+	var ahead := c.global_basis.z
+	ahead.y = 0.0
+	if ahead.length() < 0.2:
+		ahead = c.global_basis.y * Vector3(1, 0, 1)
+	c.linear_velocity = Vector3.ZERO
+	c.angular_velocity = Vector3.ZERO
+	c.global_transform = Transform3D(Basis.looking_at(-ahead.normalized(), Vector3.UP), Vector3(p.x, floor_at.y - c.floor_y + 0.25, p.z))
+	c.reset_physics_interpolation()
+
+
 func _physics_process(dt: float) -> void:
 	if _boot_building:
 		return
@@ -2236,6 +2260,16 @@ func _physics_process(dt: float) -> void:
 			th = 0.0
 			st = 0.0
 		car.tune = engine_level
+		if _driven != car:
+			if is_instance_valid(_driven):
+				_driven.drift_k = 0.0
+			_driven = car
+		car.drift_k = 1.0
+		car.pulling_off = th > 0.9 and car._sport and car.speed_kmh() < 26.0
+		_over_t = _over_t + dt if car.global_basis.y.y < 0.35 and car.linear_velocity.length() < 2.5 else 0.0
+		if _over_t > 1.4:
+			_over_t = 0.0
+			_set_upright(car)
 		if arrested or _entry.get("phase","")=="shut":
 			# Player has sat down, but is still pulling the door shut.
 			car.drive(dt, 0.0, 0.0, true)
@@ -7131,6 +7165,14 @@ func _interior_shots(dir: String) -> void:
 	tree.quit()
 
 
+## tests: no car of the traffic within 260 m of a place
+func _no_traffic(p: Vector3) -> void:
+	for t in traffic.cars.duplicate():
+		if (t as Node3D).global_position.distance_to(p) < 260.0:
+			traffic.cars.erase(t)
+			traffic._park_car(t)
+
+
 ## Development check (godot -- --damagetest[=dir]): a car runs into a wall three times. A parking knock (15 km/h)
 ## leaves no mark; 45 km/h crumples the front, buckles the bonnet, leaves the bumper hanging, puts a headlight
 ## out, cracks the windscreen and splits the radiator; 62 km/h tears the bumper off. A side knock at a front wheel
@@ -7171,7 +7213,9 @@ func _damage_only(dir: String) -> void:
 	var hits: Array = []
 	var dm: Node = c.get_node("Damage")
 	var after_bump := {}
-	for run in [15.0, 45.0, 62.0]:
+	var after_fifty := {}
+	for run in [15.0, 50.0, 51.0, 52.0, 92.0]:
+		_no_traffic(start)
 		c.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), start)
 		c.linear_velocity = Vector3.ZERO
 		c.angular_velocity = Vector3.ZERO
@@ -7183,6 +7227,8 @@ func _damage_only(dir: String) -> void:
 		var hit_at := -1
 		for i in 480:
 			var t0 := Time.get_ticks_usec()
+			if run > 80.0 and i == 4:
+				c.linear_velocity = d * run / 3.6
 			var kmh := c.speed_kmh()
 			peak = maxf(peak, kmh)
 			c.drive(1.0 / 60.0, (1.0 if kmh < run else 0.0) if hit_at < 0 else -0.3, 0.0, false)
@@ -7197,6 +7243,11 @@ func _damage_only(dir: String) -> void:
 		if run == 15.0:
 			after_bump = {"damage": snappedf(c.damage, 0.001), "bumper": dm._ends.get("f", {"state": "ok"}).state,
 				"lamps": dm._lamps.size()}
+		elif run == 52.0:
+			# three crashes at 50: bent, but neither smoke nor steam, straight wheels and all but all of its power
+			after_fifty = {"wear": snappedf(maxf(c.engine_wear, c.damage * 0.6), 0.01), "damage": snappedf(c.damage, 0.01), "steam": dm._steam != null and dm._steam.emitting,
+				"smoke": c._smoke != null and c._smoke.emitting, "bent": dm._bent.size(), "front": dm._ends.get("f", {"state": "ok"}).state}
+	res.after_fifty = after_fifty
 	var moved := 0
 	var deepest := 0.0
 	for p in dm._parts:
@@ -7263,7 +7314,7 @@ func _damage_only(dir: String) -> void:
 	for w in c._wheels:
 		if w.use_as_steering and w.position.x > 0.0:
 			fw = w
-	dm._hits.append([Vector3(c.half_width, c.floor_y + 0.5, (fw.get_meta("axle_local") as Vector3).z - 0.35), 14.0])
+	dm._hits.append([Vector3(c.half_width, c.floor_y + 0.5, (fw.get_meta("axle_local") as Vector3).z - 0.35), 19.0])
 	for i in 40:
 		await tree.process_frame
 	res.bent = dm._bent.size()
@@ -7331,14 +7382,23 @@ func _damage_only(dir: String) -> void:
 	var b := Car.create("dacia_duster_2010")
 	add_child(b)
 	var s2: Vector3 = road.origin + Vector3(0, 0.7, 0)
+	_no_traffic(s2)
 	b.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), s2)
 	b.reset_physics_interpolation()
 	for i in 30:
 		b.drive(1.0 / 60.0, 0.0, 0.0, false)
 		await tree.physics_frame
 	for i in 900:
+		if i % 10 == 0:
+			_no_traffic(b.global_position)
+		var vb := b.linear_velocity
 		b.drive(1.0 / 60.0, 1.0, 0.0, false)
 		await tree.physics_frame
+		if b.linear_velocity.distance_to(vb) > 3.0:               # (something has struck it: what?)
+			var by := []
+			for o in b.get_colliding_bodies():
+				by.append([o.name, o.get_class(), o.get_parent().name, snappedf(o.global_position.distance_to(b.global_position), 0.1)])
+			print("STRUCK at ", i, " ", vb.snappedf(0.1), " -> ", b.linear_velocity.snappedf(0.1), " by ", by)
 		if b.speed_kmh() > 80.0:
 			break
 	var v0 := b.speed_kmh()
@@ -7349,6 +7409,8 @@ func _damage_only(dir: String) -> void:
 	var prev_v := b.linear_velocity.length()
 	var frames := 0
 	for i in 600:
+		if i % 10 == 0:
+			_no_traffic(b.global_position)
 		b.drive(1.0 / 60.0, -1.0, 0.0, false)
 		await tree.physics_frame
 		var vv := b.linear_velocity.length()
@@ -7364,7 +7426,8 @@ func _damage_only(dir: String) -> void:
 	res.brake = {"from_kmh": int(v0), "dist_m": snappedf(dist, 0.1), "time_s": snappedf(frames / 60.0, 0.01),
 		"yaw_deg": snappedf(rad_to_deg(yaw0.angle_to(b.global_transform.basis.z)), 0.1)}
 	b.queue_free()
-	var ok: bool = res.dented > 20 and res.deepest > 0.1 and ends.has("f") and ends.f == "off" \
+	var ok: bool = after_fifty.wear < 0.4 and not after_fifty.steam and not after_fifty.smoke and after_fifty.bent == 0 \
+		and res.dented > 20 and res.deepest > 0.1 and ends.has("f") and ends.f == "off" \
 		and res.parking_knock.bumper == "ok" and res.parking_knock.damage < 0.03 and res.parking_knock.lamps == 0 \
 		and res.lamps.values().has("off") and res.glass_front.has("front_cracked") and res.steam \
 		and res.bent >= 1 and res.pull > 0.0 and res.glass_side.has("side_gone") and res.fire and res.burnt \
@@ -8092,13 +8155,35 @@ func _mountain_test(dir: String) -> void:
 	test_cam = true
 	hud_layer.visible = OS.get_environment("HUD") == "1"
 	var i := 0
-	for shot in OS.get_environment("MTN").split(";"):
+	for q in OS.get_environment("MTN_PROBE").split(";", false):        # "x,z;…": what lies there
+		var xz := q.split_floats(",")
+		hero.global_position = Vector3(xz[0] + 9.0, -60.0, xz[1])
+		hills.pass_.finish()
+		if cam:
+			cam.global_position = hero.global_position + Vector3(0, 3, 6)
+		for k in 60:
+			await get_tree().physics_frame
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(xz[0], 90.0, xz[1]), Vector3(xz[0], -120.0, xz[1]))
+		ray.exclude = [hero.get_rid()]
+		var out := "PROBE " + q
+		for k in 4:
+			var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+			if hit.is_empty():
+				break
+			out += "  %.3f %s" % [hit.position.y, str((hit.collider as Node).get_path()).trim_prefix("/root/Main/")]
+			ray.exclude = ray.exclude + [hit.rid]
+		print(out)
+	for shot in OS.get_environment("MTN").split(";", false):
 		var ab := shot.split(":")
 		var a := ab[0].split_floats(",")
 		var b := ab[1].split_floats(",")
-		var w := [hills.climb, hills.loop]
+		var w := [hills.climb, hills.loop, hills.pass_.up, hills.pass_.ring]
 		hero.global_position = (w[int(a[0])] as MountainRoad.Way).at(a[1], 3.0) + Vector3.UP * 0.2
 		await get_tree().create_timer(0.6).timeout
+		if ab.size() > 2 and absf(daynight.hours - float(ab[2])) > 0.01:          # ("…:hour")
+			daynight.hours = float(ab[2])
+			daynight.set_mode(0)
+			await get_tree().create_timer(4.0).timeout
 		cam.fov = float(OS.get_environment("FOV")) if OS.get_environment("FOV") != "" else 50.0
 		cam.global_position = (w[int(a[0])] as MountainRoad.Way).at(a[1], a[2]) + Vector3.UP * a[3]
 		cam.look_at((w[int(b[0])] as MountainRoad.Way).at(b[1], b[2]) + Vector3.UP * b[3])
@@ -8196,6 +8281,95 @@ func _mtn_alone() -> void:
 ## --mountain=test: in the player's own car from Motrid street to Shirin's ring of streets without a stop or a loading
 ## screen (the ring road, the cloverleaf, the bridge), a lap, a slide, out over the field, the speed
 ## camera, the police, the Apache only at five stars, and back into the city
+## v162: from the end of the town's road up to the mountain's loop, once round it, and then over the edge
+func _mountain_ring(res: Dictionary) -> bool:
+	var tree := get_tree()
+	var hz := float(Engine.physics_ticks_per_second)
+	var m := hills
+	var h := m.pass_
+	m.put(car, h.up, 200.0, MountainRoad.LANE)
+	h.finish()
+	var goal := MountainRoad.Spot.new(h.ring, Vector3(fposmod(h.join + 60.0, h.ring.length), 0, 0))
+	var t := 0.0
+	var low := 9.0
+	var high := -9.0
+	var edge := -99.0
+	var slow := 99.0
+	var bump := 0.0
+	var vy := 0.0
+	var at_ := ""
+	while t < 110.0:
+		_mtn_pilot(24.0, goal)
+		await tree.physics_frame
+		t += 1.0 / hz
+		var w := m.place(car.global_position, m.here)
+		var d := car.global_position.y - w.at().y
+		low = minf(low, d)
+		high = maxf(high, d)
+		if absf(car.linear_velocity.y - vy) > bump and t > 1.0:
+			bump = absf(car.linear_velocity.y - vy)
+			at_ = "%s %d" % ["up" if w.way == h.up else "ring", int(w.s)]
+		vy = car.linear_velocity.y
+		if t > 6.0:
+			slow = minf(slow, car.linear_velocity.length())
+		if w.way == h.up:
+			edge = maxf(edge, absf(w.off) - h.up.wide(w.s))
+		if w.way == h.ring and absf(h.ring.gap(w.s, goal.s)) < 8.0:
+			break
+	res.up = [snappedf(t, 0.1), snappedf(low, 0.01), snappedf(high, 0.01), snappedf(edge, 0.1), snappedf(slow, 0.1), snappedf(bump, 0.01), at_, snappedf(car.damage, 0.01), h._post_down.size()]
+	var gone := 0.0
+	var s0 := m.here.s
+	var worst := 0.0
+	var fast := 0.0
+	t = 0.0
+	low = 9.0
+	high = -9.0
+	bump = 0.0
+	while gone < h.ring.length - 20.0 and t < 150.0:
+		_mtn_pilot(26.0)
+		await tree.physics_frame
+		t += 1.0 / hz
+		var w := m.place(car.global_position, m.here)
+		if w.way == h.ring:
+			gone += h.ring.gap(s0, w.s)
+			s0 = w.s
+			worst = maxf(worst, absf(w.off - MountainRoad.LANE))
+			low = minf(low, car.global_position.y - w.at().y)
+			high = maxf(high, car.global_position.y - w.at().y)
+			if absf(car.linear_velocity.y - vy) > bump:
+				bump = absf(car.linear_velocity.y - vy)
+				at_ = "ring %d" % int(w.s)
+		vy = car.linear_velocity.y
+		fast = maxf(fast, car.speed_kmh())
+	res.lap = [int(gone), int(t), snappedf(worst, 0.1), snappedf(low, 0.01), snappedf(high, 0.01), int(fast), snappedf(bump, 0.01), at_, snappedf(car.damage, 0.01), h._post_down.size()]
+	# a post met on the way, and over the edge
+	m.put(car, h.ring, 800.0, 0.0)
+	var out := h.ring.right_at(800)         # (the rock is on the other side)
+	car.global_transform.basis = Basis.looking_at(-out, Vector3.UP)
+	car.linear_velocity = out * 15.0
+	sound._prev_vel = car.linear_velocity
+	var y0 := car.global_position.y
+	var far := 0.0
+	var jump := 0.0
+	var was := car.global_position
+	t = 0.0
+	var fell := 0.0
+	while t < 9.0:
+		_mtn_keys(0.0, 0.0, false)
+		await tree.physics_frame
+		t += 1.0 / hz
+		if car == null:
+			break
+		jump = maxf(jump, car.global_position.distance_to(was) - 60.0 / hz)
+		was = car.global_position
+		fell = maxf(fell, y0 - was.y)
+		far = maxf(far, h.ring.at(800.0).distance_to(was))
+	print("SHIRIN at ", m.origin)
+	res.over = [h._post_down.size(), snappedf(fell, 0.1), snappedf(far, 0.1), snappedf(jump, 0.1), snappedf(car.damage, 0.01) if car else -1.0, car != null]
+	return res.up[0] < 100.0 and res.up[1] > -0.4 and res.up[3] < 0.0 and res.up[7] < 0.02 and res.lap[0] > h.ring.length - 25.0 and res.lap[2] < 3.5 \
+		and res.lap[3] > -0.4 and res.lap[8] < 0.02 and res.lap[9] == 0 and fell > 5.0
+
+
 func _mountain_drive() -> void:
 	var tree := get_tree()
 	var hz := float(Engine.physics_ticks_per_second)
@@ -8219,6 +8393,11 @@ func _mountain_drive() -> void:
 		await _mountain_home(res, null)
 		print("MOUNTAINTEST home ", res)
 		tree.quit()
+		return
+	if OS.get_environment("MTN_ONLY") == "ring":
+		var fine := await _mountain_ring(res)
+		print("MOUNTAINTEST ring ", res, " ok=", fine)
+		tree.quit(0 if fine else 1)
 		return
 	var stars0 := police.stars
 	# out of the city and up: straight on along the street, then by the road
@@ -8251,8 +8430,8 @@ func _mountain_drive() -> void:
 				print("MTNTRACE t=", snappedf(t, 0.1), " s=", snappedf(w.s, 1.0), " way=", "climb" if w.way == m.climb else "loop", " off=", snappedf(w.off, 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " p=", car.global_position.snapped(Vector3.ONE * 0.1), " dmg=", snappedf(own.damage, 0.01))
 		await tree.physics_frame
 		t += 1.0 / hz
-	res.up = [snappedf(t, 0.1), snappedf(worst, 0.1), snappedf(edge, 0.1), snappedf(low, 0.01), snappedf(slowest, 0.1), snappedf(own.damage, 0.01), mountain != null, m._post_down.size()]
-	var ok_up: bool = t < up_limit - 5.0 and edge < -1.0 and low > -0.4 and own.damage < 0.02 and mountain != null and m._post_down.is_empty()
+	res.up = [snappedf(t, 0.1), snappedf(worst, 0.1), snappedf(edge, 0.1), snappedf(low, 0.01), snappedf(slowest, 0.1), snappedf(own.damage, 0.01), mountain != null, m.pass_._post_down.size()]
+	var ok_up: bool = t < up_limit - 5.0 and edge < -1.0 and low > -0.4 and own.damage < 0.02 and mountain != null and m.pass_._post_down.is_empty()
 	print("MOUNTAINTEST up ", res.up, " ok=", ok_up)
 	# a lap
 	var s0 := m.here.s
@@ -8275,7 +8454,7 @@ func _mountain_drive() -> void:
 		fast = maxf(fast, car.speed_kmh())
 		if OS.get_environment("MTN_TRACE") == "1" and int(t * hz) % int(5.0 * hz) == 0:
 			print("MTNLAP t=", snappedf(t, 0.1), " s=", snappedf(w.s, 1.0), " way=", "climb" if w.way == m.climb else "loop", " gone=", int(gone), " off=", snappedf(w.off, 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " p=", car.global_position.snapped(Vector3.ONE * 0.1), " dmg=", snappedf(own.damage, 0.01))
-	res.lap = [int(gone), int(t), snappedf(worst, 0.1), snappedf(low, 0.01), int(fast), police.stars, m._post_down.size()]
+	res.lap = [int(gone), int(t), snappedf(worst, 0.1), snappedf(low, 0.01), int(fast), police.stars, m.pass_._post_down.size()]
 	var ok_lap: bool = gone > m.loop.length - 25.0 and worst < 5.5 and low > -0.5 and police.stars == stars0
 	print("MOUNTAINTEST lap ", res.lap, " ok=", ok_lap)
 	# a slide begun with the handbrake and held on the throttle, in the film's bend
@@ -8308,13 +8487,13 @@ func _mountain_drive() -> void:
 		await tree.physics_frame
 		t += 1.0 / hz
 	_mtn_keys(0, 0, false)
-	res.slide = [snappedf(m.best_slide, 0.1), snappedf(rad_to_deg(angle), 1.0), m._dust[1].size()]
+	res.slide = [snappedf(m.best_slide, 0.1), snappedf(rad_to_deg(angle), 1.0), tyres.made, tyres.drawn]
 	# off the road over the field (out of town, on the land along the road up), and back on the road
 	m.put(car, m.climb, 4200.0, 0.0)
 	var out := m.climb.right_at(4200)
 	car.global_transform.basis = Basis.looking_at(-out, Vector3.UP)
 	car.linear_velocity = out * 17.0
-	var before := m._post_down.size()
+	var before := m.pass_._post_down.size()
 	var deep := 0.0
 	t = 0.0
 	while t < 9.0:
@@ -8322,7 +8501,7 @@ func _mountain_drive() -> void:
 		t += 1.0 / hz
 		deep = minf(deep, car.global_position.y - m.land_y(car.global_position.x, car.global_position.z))
 	res.wear = snappedf(car.damage, 0.01)
-	res.fell = [m._post_down.size() - before, snappedf(deep, 0.1), snappedf(car.global_position.y - m.place(car.global_position).at().y, 0.01)]
+	res.fell = [m.pass_._post_down.size() - before, snappedf(deep, 0.1), snappedf(car.global_position.y - m.place(car.global_position).at().y, 0.01)]
 	# the speed camera, and the police cars it brings
 	police.reset()
 	police.cool_down = 0.0
@@ -8405,7 +8584,7 @@ func _map_test(dir: String) -> void:
 		await get_tree().physics_frame
 	var ok := true
 	var here := hero.global_position
-	for q: Array in [["Registon", Vector3(839, 0, -253)], ["vokzal", Vector3(-3166, 0, -3560)], ["tog", hills.loop.at(hills.join + 900.0)], ["bulvar oxiri", Vector3(-616, 0, 1100)],
+	for q: Array in [["Registon", Vector3(839, 0, -253)], ["vokzal", Vector3(-3166, 0, -3560)], ["tog", hills.pass_.ring.at(hills.pass_.join + 600.0)], ["shirin", hills.loop.at(hills.join + 900.0)], ["bulvar oxiri", Vector3(-616, 0, 1100)],
 			["krash", city.gates.crash.origin]]:
 		guide.mark(q[1], q[0])
 		var gap := guide.pts[-1].distance_to(Vector3(q[1].x, guide.pts[-1].y, q[1].z)) if guide.pts.size() > 1 else -1.0

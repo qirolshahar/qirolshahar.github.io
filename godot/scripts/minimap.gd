@@ -133,13 +133,13 @@ func _draw_hills(on: Node2D, bare := false) -> void:
 		return
 	if not bare:
 		on.draw_rect(Rect2(City.NORTH_X - 900.0, City.NORTH_Z - 900.0, City.X1 + 900.0 - City.NORTH_X + 900.0, City.Z0 - City.NORTH_Z + 900.0), LAND)
-	for w: MountainRoad.Way in [m.climb, m.loop]:
+	for w: MountainRoad.Way in m.ways():
 		var pts := PackedVector2Array()
 		for i in range(0, w.line.size(), 4):
 			pts.append(Vector2(w.line[i].x, w.line[i].z))
 		pts.append(pts[0] if w.closed else Vector2(w.line[-1].x, w.line[-1].z))
 		on.draw_polyline(pts, Color(0.16, 0.13, 0.10), 16.0)
-	for w: MountainRoad.Way in [m.climb, m.loop]:
+	for w: MountainRoad.Way in m.ways():
 		var pts := PackedVector2Array()
 		for i in range(0, w.line.size(), 4):
 			pts.append(Vector2(w.line[i].x, w.line[i].z))

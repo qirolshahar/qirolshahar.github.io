@@ -100,7 +100,7 @@ func _build() -> void:
 	_button(row, "Yopish  (M)", close)
 	_bounds = Rect2(City.NORTH_X, City.NORTH_Z, City.X1 - City.NORTH_X, City.Z1 - City.NORTH_Z)
 	if main.hills:
-		for w: MountainRoad.Way in [main.hills.climb, main.hills.loop]:
+		for w: MountainRoad.Way in main.hills.ways():
 			for i in range(0, w.line.size(), 20):
 				_bounds = _bounds.expand(Vector2(w.line[i].x, w.line[i].z))
 	_bounds = _bounds.merge(Rect2(2400.0, -7250.0, 2500.0, 1700.0))
@@ -180,6 +180,7 @@ func _fill_list() -> void:
 		_place(lm[0], lm[1], Color(0.25, 0.72, 0.85))
 	if main.hills:
 		_place("Shirin shaharchasi", main.hills.loop.at(main.hills.join), Color("ff8a3c"))
+		_place("Togʻ yoʻli", main.hills.pass_.ring.at(main.hills.pass_.join), Color("c98a4a"))
 	if main.city.gates.has("crash"):
 		_place("Krash-test", main.city.gates.crash.origin, Color("f0a73d"))
 
@@ -475,7 +476,9 @@ func _draw_over() -> void:
 		doors.append([_screen(Vector2(q.x, q.z)), k[0], k[1], k[2] if _px > 0.55 else ""])
 	if main.hills:
 		var j: Vector3 = main.hills.loop.at(main.hills.join)
-		doors.append([_screen(Vector2(j.x, j.z)), Color("ff8a3c"), "▲", "Togʻ yoʻli"])
+		doors.append([_screen(Vector2(j.x, j.z)), Color("ff8a3c"), "S", "Shirin shaharchasi"])
+		j = main.hills.pass_.ring.at(main.hills.pass_.join)
+		doors.append([_screen(Vector2(j.x, j.z)), Color("c98a4a"), "▲", "Togʻ yoʻli"])
 	if main.city.gates.has("crash"):
 		var q: Vector3 = main.city.gates.crash.origin
 		doors.append([_screen(Vector2(q.x, q.z)), Color("f0a73d"), "T", "Krash-test"])

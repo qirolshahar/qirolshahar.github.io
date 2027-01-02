@@ -1681,6 +1681,13 @@ func adopt(m: ShaderMaterial, under_cars := false) -> void:
 		_grounds.append(m)
 
 
+## those that are put away again
+func forget(of: Array) -> void:
+	for m: ShaderMaterial in of:
+		_all.erase(m)
+		_grounds.erase(m)
+
+
 ## one value for every material of the city
 func tell(what: StringName, v: Variant) -> void:
 	if what != &"near_r":

@@ -149,6 +149,25 @@ func _physics_process(dt: float) -> void:
 	if car.freeze:
 		return
 	var hit := Vector3(dv.x, 0, dv.z).length() - dt * 15.0
+	if hit > 2.2:
+		# a car that runs into something crumples and stays there: it does not fly back like a ball, and nobody is
+		# thrown faster than what hit them was going
+		var was := v - dv
+		var n := Vector3(dv.x, 0, dv.z).normalized()
+		var met := car.closing(was, n)
+		if met.x >= 0.0:
+			var flat := Vector3(v.x, 0, v.z)
+			var back := flat.dot(n)
+			var may := was.dot(n) + met.x * 1.16 + 0.5
+			if back > may:
+				flat -= n * (back - may)
+			flat = flat.limit_length(maxf(Vector2(was.x, was.z).length(), met.y) + 1.0)
+			if flat.distance_to(Vector3(v.x, 0, v.z)) > 0.05:
+				v = Vector3(flat.x, minf(v.y, maxf(was.y, 0.0) + 2.5), flat.z)
+				car.linear_velocity = v
+				_prev_v = v
+				dv = v - was
+			hit = minf(hit, met.x * 1.12)
 	if hit > 2.2 and _cool <= 0.0:
 		_cool = 0.12
 		if _net_run == "":
@@ -890,12 +909,13 @@ func _net_finished(end: String) -> void:
 		for side in [-1.0, 1.0]:
 			# lab left (-z) is the car's +x at the front
 			if net.lamp_broken(side): _lamp_off(-side)
-		if net.radiator_split(): _steam_t = maxf(_steam_t, 25.0 + s * 2.0)
-		if net.engine_struck():
-			car.engine_wear = maxf(car.engine_wear, 0.85)
-			if s >= 24.0:
+		# (at 50 km/h the front folds up and the car drives on; steam comes from 80, smoke from 110, fire from 145)
+		if s >= 22.0 and net.radiator_split(): _steam_t = maxf(_steam_t, 15.0 + s)
+		if s >= 30.0 and net.engine_struck():
+			car.engine_wear = maxf(car.engine_wear, 0.8)
+			if s >= 40.0:
 				car.engine_wear = 1.0
-				_fire_wait = 1.0
+				_fire_wait = 3.0
 
 ## the work item for an end crumpling (mode 1) or a lid buckling (mode 2)
 func _crumple_step(w: Array, budget: int) -> int:
@@ -981,11 +1001,11 @@ func _parts_hit(p: Vector3, s: float) -> void:
 	_glass_hit(p, s, end)
 	_wheel_hit(p, s, end)
 	# the driver's door sprung by a hard side knock on it
-	if (end == "" or absf(p.x) > hw * 0.8) and s >= 11.0 and car._door != null and signf(p.x) == signf(car._hinge.x) \
+	if (end == "" or absf(p.x) > hw * 0.8) and s >= 14.0 and car._door != null and signf(p.x) == signf(car._hinge.x) \
 			and p.z < car._hinge.z + 0.3 and p.z > car._hinge.z - car._door_len - 0.3:
 		car.door_sprung = true
 	# the engine sits in front: a blow there wears it most; the radiator behind the grille splits and steams
-	var k := 1.6 if end == "f" else (0.3 if end == "r" else 0.45)
+	var k := 1.25 if end == "f" else (0.3 if end == "r" else 0.45)
 	car.engine_wear = minf(1.0, car.engine_wear + Car.wear_of(s) * k)
 	# Radiator and engine on a hard end knock: decided by the crash structure
 	# (_net_finished) when it reaches them, never by chance.
@@ -993,7 +1013,7 @@ func _parts_hit(p: Vector3, s: float) -> void:
 
 
 func _wheel_hit(p: Vector3, s: float, end: String) -> void:
-	if s < 9.0:
+	if s < 15.0:
 		return
 	var hw := _box.size.x * 0.5
 	for wi in car._wheels.size():
@@ -1003,7 +1023,7 @@ func _wheel_hit(p: Vector3, s: float, end: String) -> void:
 			continue
 		if absf(wp.z - p.z) > vw.wheel_radius * 1.8 + (0.4 if end != "" else 0.0):
 			continue
-		var cam := clampf(float(_bent.get(wi, 0.0)) + (s - 8.0) * 0.018, 0.05, 0.2)
+		var cam := clampf(float(_bent.get(wi, 0.0)) + (s - 14.0) * 0.014, 0.04, 0.2)
 		_bent[wi] = cam
 		car.bend_wheel(wi, Basis(Vector3(0, 0, 1), cam * signf(wp.x)) * Basis(Vector3(1, 0, 0), cam * 0.5))
 	var pull := 0.0

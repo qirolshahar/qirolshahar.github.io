@@ -29,6 +29,7 @@ var _brakes: Array = []        ## [front wheel, its brake caliper, where that si
 const ACROSS := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))     ## the models' axes in the car's: -90 degrees about up
 const FLIP := Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))      ## the engine turns every rolling wheel into its mirror image (that lit two-sided rims from behind: silver ones looked black); this turns the model back
 const LEANING := {"nissan_350z_2003": 10.0}      ## models whose wheels lean (degrees) in their very shape, not by the turn of the wheel's node
+var pulling_off := false              ## the driven wheels spin: a hard start with all the power
 var braking := 0.0             ## 0..1 how hard the driver is braking (the sounds read it)
 var _drive_force := 0.0
 var _brk_now := 0.0            ## brake pressure as it builds up and lets go
@@ -60,12 +61,16 @@ var _sport := false
 var _utility := false
 var _service_brake_scale := 1.55
 var _handbrake_grip := 0.94
-var drift_k := 0.0                    ## 1 on the mountain road: a slide begun there is held on the throttle
+var drift_k := 0.0                    ## 1 for the player's own car: a slide begun with the handbrake is held on the throttle
 var _hold := 0.0                      ## how much of a held slide is going on
 var _loose := 0.0                     ## how far the tyres have let go sideways
 var _roll_was: Array[float] = []
 var _course_was := 0.0
 var _course_rate := 0.0
+var _let_go := 0.0                    ## seconds the wheel has not been held into the slide
+var _slide_v := 0.0                   ## the speed the slide keeps, m/s
+var _slope := Vector3.UP              ## the slope of the ground last stood on, and how long ago
+var _slope_t := 9.0
 var _rolling_drag_area := 0.65
 var _traction_pressure := 1.0
 var _abs_pressure: Array[float] = []
@@ -131,6 +136,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	mass = 1250.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	can_sleep = true
+	add_to_group(&"car")
 	contact_monitor = true
 	max_contacts_reported = 8
 	continuous_cd = true
@@ -278,18 +284,21 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 	add_child(cs)
 	# Approximate curb-loaded CG above the road: not below the axles for every car.
 	# The real wheelbase/tyre contacts and anti-roll damping now keep the body stable.
-	var cg_height := clampf(box.size.y * 0.34, 0.40, 0.92)
+	var cg_height := clampf(box.size.y * 0.31, 0.38, 0.80)
 	center_of_mass = Vector3(0, ground + cg_height, box.get_center().z * 0.5)
 	angular_damp = 0.6
+	# (the engine's own drag of a tenth of the speed every second kept every car at a hundred: the air does that here)
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	linear_damp = 0.012
 	# vans and SUVs: heavier and slower
 	var vol := box.size.x * box.size.y * box.size.z
 	if vol > 16.0:
 		mass = 2300.0
 		max_engine = 7400.0
-		top_speed = 38.0
+		top_speed = 43.0
 	elif box.size.y < 1.35:
 		max_engine = 6400.0
-		top_speed = 62.0
+		top_speed = 66.0
 	# Use the same mass as the test range for the seven matching vehicles.
 	for spec in preload("res://lab/dynamics.gd").CARS:
 		if spec[1]==model_id:
@@ -299,8 +308,7 @@ func _setup(model: Node3D, paint: int, forced := Color(0, 0, 0, 0)) -> void:
 		mass = 1350.0
 		max_engine = 5100.0
 		top_speed = 50.0
-		max_steer = 0.55
-		center_of_mass = Vector3(0.0, floor_y + 0.52, box.get_center().z * 0.5)
+		center_of_mass = Vector3(0.0, floor_y + 0.50, box.get_center().z * 0.5)
 	# springs strong enough for a lorry's weight as well
 	for w in _wheels:
 		w.suspension_max_force = maxf(w.suspension_max_force, mass * 12.0)
@@ -745,25 +753,25 @@ func _configure_drivetrain(box: AABB) -> void:
 		drive_layout = "AWD"
 	wheelbase = clampf(front_z - rear_z, 1.5, 7.0) if not _wheels.is_empty() else length * 0.6
 	# The prior max_engine was per axle: set sensible total tractive force from curb mass and game class.
-	var pull := 5.3
+	var pull := 5.9
 	var tall := box.size.y > 1.63
 	_utility = tall or _diesel or mass > 2000.0
 	_service_brake_scale = 1.63 if _sport else (1.12 if mass > 4200.0 else (1.40 if _utility else 1.55))
 	_handbrake_grip = 0.83 if _sport else (1.08 if _utility else 0.94)
 	if _sport:
-		pull = 8.7
+		pull = 9.4
 	elif _electric:
-		pull = 7.8
+		pull = 8.8
 	elif mass > 4200.0:
-		pull = 2.5
+		pull = 3.0
 	elif _diesel:
-		pull = 3.5
+		pull = 4.4
 	elif tall:
-		pull = 4.8
+		pull = 5.4
 	if model_id == TRACKER_ID:
-		pull = 4.6
+		pull = 5.8
 	elif model_id == "chevrolet_malibu_2022":
-		pull = 6.2
+		pull = 7.2
 	max_engine = mass * pull
 	_rolling_drag_area = clampf(box.size.x * box.size.y * (0.27 if _sport else 0.32), 0.45, 3.2)
 
@@ -808,39 +816,73 @@ func _update_gearbox(dt: float, pedal: float, v: float, wheel_speed: float, cont
 	drive_load = lerpf(drive_load, desired_load, 1.0 - exp(-12.0 * dt))
 
 
-## the mountain road's drift: the handbrake with the wheel turned swings the tail out, and while the throttle stays in the
-## slide is held at an angle the driver chooses with the wheel (into the bend: wider, against it: back in line), as a good
-## driver's hands would hold it. Returns how far the front wheels may turn.
+## the player's drift: the handbrake with the wheel turned swings the tail out, and while the throttle stays in the slide
+## is held at an angle the driver chooses with the wheel, as a good driver's hands would hold it: into the bend wider,
+## let go and the car comes back in line, held the other way it swings over into a slide to the other side. The engine
+## keeps the car at the speed it came in with. Returns how far the front wheels may turn.
 func _slide(dt: float, v: float, spd: float, throttle: float, steer_in: float, handbrake: bool, contacts: int, lock: float) -> float:
 	var beta := atan2(linear_velocity.dot(global_basis.x), maxf(v, 0.8))       # + : going left of where the nose points
 	var angle := absf(beta)
+	var way := -signf(beta)                                                     # the side the bend goes to
+	var into := steer_in * way
 	var course := atan2(linear_velocity.x, linear_velocity.z)
 	var turning := wrapf(course - _course_was, -PI, PI) / dt if spd > 3.0 else 0.0
 	_course_was = course
-	_course_rate = lerpf(_course_rate, clampf(turning, -1.5, 1.5), 1.0 - exp(-8.0 * dt))
-	var keep := smoothstep(0.10, 0.24, angle) * (1.0 - smoothstep(1.0, 1.4, angle)) * smoothstep(5.0, 8.0, spd) * smoothstep(0.15, 0.6, throttle)
+	_course_rate = lerpf(_course_rate, clampf(turning, -1.8, 1.8), 1.0 - exp(-8.0 * dt))
+	_let_go = _let_go + dt if into < 0.15 else 0.0
+	var keep := smoothstep(0.08, 0.20, angle) * (1.0 - smoothstep(1.25, 1.6, angle)) * smoothstep(4.0, 6.5, spd) * smoothstep(0.15, 0.6, throttle)
 	if handbrake:
 		keep = 0.0
-	_hold = move_toward(_hold, keep * drift_k, dt * (6.0 if keep > _hold else 2.2))
+	elif into > -0.3:
+		keep *= 1.0 - smoothstep(0.25, 0.65, _let_go)
+	_hold = move_toward(_hold, keep * drift_k, dt * (8.0 if keep > _hold else 2.4))
+	if _hold < 0.05 and not handbrake:
+		_slide_v = spd
 	# a tyre going sideways holds about its own load, no more: that is what lets a car slide and not trip over its wheels
-	_loose = move_toward(_loose, drift_k * maxf(smoothstep(0.05, 0.20, angle), 0.6 if handbrake else 0.0) * smoothstep(3.0, 6.0, spd), dt * 7.0)
-	if contacts < 2 or v < 2.0:
+	_loose = move_toward(_loose, drift_k * maxf(smoothstep(0.05, 0.20, angle), 0.7 if handbrake else 0.0) * smoothstep(3.0, 6.0, spd), dt * 8.0)
+	if contacts < 2 or v < -1.0:
 		return lock
 	var spin := angular_velocity.dot(global_basis.y)
 	var weight := mass * (length * length + 4.0 * half_width * half_width) / 12.0
-	if handbrake and spd > 7.0 and absf(steer_in) > 0.25 and angle < 0.75:
+	if handbrake and spd > 6.0 and absf(steer_in) > 0.2 and angle < 0.95:
 		# the tail steps out on the side away from the bend
-		apply_torque(global_basis.y * weight * clampf(steer_in * 1.9 * (1.0 - smoothstep(0.40, 0.75, angle)) - spin, -2.0, 2.0) * 5.0 * drift_k)
+		apply_torque(global_basis.y * weight * clampf(steer_in * 2.5 * (1.0 - smoothstep(0.55, 0.95, angle)) - spin, -2.6, 2.6) * 7.0 * drift_k)
 		return lerpf(lock, max_steer, 0.7 * drift_k)
+	if not handbrake and _let_go > 0.2 and into > -0.3 and angle > 0.04 and angle < 1.4 and _loose > 0.02:
+		# let go: the tail comes back behind the nose
+		apply_torque(global_basis.y * weight * clampf(_course_rate * 0.6 - way * angle * 4.5 - spin, -2.4, 2.4) * 6.0 * (1.0 - _hold) * smoothstep(3.0, 6.0, spd))
 	if _hold > 0.01:
-		var way := -signf(beta)
-		var want := clampf(0.42 + 0.22 * steer_in * way, 0.16, 0.64)
-		var turn := _course_rate + way * (want - angle) * 3.2
-		apply_torque(global_basis.y * weight * clampf(turn - spin, -2.0, 2.0) * 6.0 * _hold)
-		if spd < 25.0 and spd > 1.0:
-			# the sliding tyres' drag, partly made good by the spinning ones
-			apply_central_force(linear_velocity / spd * mass * 4.2 * clampf(throttle, 0.0, 1.0) * _hold)
+		var want := clampf(0.50 + 0.34 * into, 0.12, 0.84)
+		if into < -0.3 and _let_go > 0.22:
+			want = -0.55                                                        # over to the other side
+		var turn := _course_rate + way * (want - angle) * 3.6
+		apply_torque(global_basis.y * weight * clampf(turn - spin, -2.6, 2.6) * 7.0 * _hold)
+		if spd > 1.0:
+			# what the sliding tyres take away the spinning ones give back: the car keeps the speed it came in with, or
+			# gathers some with the foot down; and it is drawn round the bend more tightly than sliding tyres alone could
+			var along := linear_velocity / spd
+			_slide_v = move_toward(_slide_v, maxf(_slide_v, 19.0) if throttle > 0.8 else 9.0, dt * (1.6 if throttle > 0.8 else 2.5))
+			var pull := clampf((_slide_v - spd) * 5.0, 0.0, 9.5) * clampf(throttle, 0.0, 1.0)
+			var round_ := global_basis.y.cross(along) * way
+			apply_central_force((along * pull + round_ * (1.6 + 3.2 * clampf(into, 0.0, 1.0))) * mass * _hold)
 	return lerpf(lock, max_steer, _hold)
+
+
+## A car leans, but it does not go over for a kerb, a heap of earth or a knock in the side: beyond a few degrees more than
+## the ground it stands on a strong hand holds it back. What throws it over all the same is a real crash.
+func _hold_upright(normal: Vector3, spd: float) -> void:
+	if normal.y < 0.5:
+		return
+	var fwd := global_basis.z
+	var roll := atan2(global_basis.x.dot(normal), global_basis.y.dot(normal))      # + : the left side up
+	if absf(roll) > 1.75:
+		return
+	var rate := angular_velocity.dot(fwd)
+	var over := maxf(absf(roll) - 0.07, 0.0) * signf(roll)
+	var going := rate if rate * roll > 0.0 else rate * 0.35
+	var back := clampf(-(over * 60.0 + going * 9.0 * smoothstep(0.04, 0.14, absf(roll))), -46.0, 46.0)
+	var box := mass * (4.0 * half_width * half_width + 2.2) / 12.0
+	apply_torque(fwd * box * back * (1.0 - smoothstep(1.2, 1.75, absf(roll))))
 
 
 ## A wheel that runs up on a kerb finds the ground a hand higher from one moment to the next. A tyre gives way and the
@@ -923,7 +965,7 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 	# Limit road-wheel angle by lateral acceleration and actual wheelbase, rather than just by
 	# a percentage of full lock. Reverse and wet roads also get this speed-sensitive assistance.
 	var fast := smoothstep(3.0, 28.0, spd)
-	var allowed_ay := (9.1 if _sport else 8.2) * grip
+	var allowed_ay := (14.5 if _sport else (11.6 if _utility else 13.0)) * grip
 	var corner_lock := atan(allowed_ay * wheelbase / maxf(spd * spd, 1.0))
 	var lock := minf(max_steer, corner_lock)
 	if handbrake:
@@ -937,7 +979,7 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 			_wheels[k].wheel_roll_influence = _roll_was[k]
 	var command := clampf(steer_in, -1.0, 1.0) * lerpf(0.68, 1.0, absf(steer_in))
 	var returning := absf(command * lock) < absf(_steer) or command * _steer < 0.0
-	var rate := lerpf(2.35, 0.76, fast) * (1.55 if returning else 1.0)
+	var rate := lerpf(3.2, 1.25, fast) * (1.55 if returning else 1.0)
 	_steer = move_toward(_steer, command * lock, dt * rate)
 	steering = _steer + steer_pull * clampf(spd / 8.0, 0.0, 1.0)
 	var eng := 0.0
@@ -961,7 +1003,7 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 		brk = lerpf(max_brake * 0.48, 1.0, smoothstep(0.25, 2.0, spd))
 	_update_gearbox(dt, pedal, v, wheel_speed, ground_contact_ratio)
 	var ew := maxf(engine_wear, damage * 0.6)
-	eng *= lerpf(1.0, 0.4, ew * ew) * (1.0 - wheel_drag)
+	eng *= lerpf(1.0, 0.5, smoothstep(0.4, 1.0, ew)) * (1.0 - wheel_drag)
 	if engine_dead:
 		eng = 0.0
 	# Brief, rounded torque interruption accompanies an actual virtual shift. No full-power
@@ -1016,6 +1058,18 @@ func drive(dt: float, throttle: float, steer_in: float, handbrake: bool) -> void
 			if wh.wheel_friction_slip > wanted_grip:
 				wh.wheel_friction_slip = wanted_grip
 		wh.wheel_friction_slip = move_toward(wh.wheel_friction_slip, wanted_grip, dt * (8.0 if handbrake else 5.0))
+	if contacts > 0:
+		_slope = support.normalized() if support.length_squared() > 0.1 else Vector3.UP
+		_slope_t = 0.0
+	else:
+		_slope_t += dt
+	if _slope_t < 0.6:
+		_hold_upright(_slope, spd)
+	# the nose goes where the front wheels point, at once and all the way, as far as the tyres can carry it
+	if contacts >= 3 and _hold < 0.1 and _loose < 0.1 and not handbrake and absf(v) > 3.0:
+		var wanted := clampf(v * tan(_steer) / wheelbase, -allowed_ay / spd, allowed_ay / spd)
+		var yaw := angular_velocity.dot(global_basis.y)
+		apply_torque(global_basis.y * mass * (length * length + 4.0 * half_width * half_width) / 12.0 * clampf(wanted - yaw, -0.8, 0.8) * 5.0 * grip)
 	if contacts > 0:
 		# Small speed-dependent air load; regular road cars don't gain half their weight at 100 km/h.
 		var normal := support.normalized() if support.length_squared() > 0.1 else Vector3.UP
@@ -1119,13 +1173,45 @@ var engine_dead := false
 var steer_pull := 0.0
 var wheel_drag := 0.0
 var door_sprung := false
+const SMOKES := 0.62
 var _hit_ms := 0
 var _hit_peak := 0.0
 
-## how much a knock of this strength (sudden change of speed, m/s) wears the car: a parking knock does
-## nothing, a 30 km/h crash about a tenth, a 70 km/h one more than half
+## how much a knock of this strength (sudden change of speed, m/s) wears the car: a parking knock does nothing, a crash
+## at 50 km/h a tenth (the sheet metal is bent, the car drives on as before), one at 100 about half
 static func wear_of(strength: float) -> float:
-	return 0.011 * pow(maxf(0.0, strength - 3.5), 1.4)
+	return 0.0042 * pow(maxf(0.0, strength - 5.0), 1.5)
+
+
+## How hard a knock can have been at most: the change of speed (x) that running into the thing it touches gives a car of
+## its weight, along n, the way it was pushed; and how fast that thing was going (y). The solver, finding two things deep
+## in each other, throws them apart much harder than that, and a car of the traffic weighs nothing and everything to it.
+func closing(was: Vector3, n: Vector3) -> Vector2:
+	var out := Vector2(-1.0, 0.0)               # (nothing it touches: it was set going, or set down)
+	var st := PhysicsServer3D.body_get_direct_state(get_rid())
+	if st:
+		var found := -1.0
+		var stood := false
+		for i in st.get_contact_count():
+			var o := st.get_contact_collider_object(i)
+			if o == null or absf(st.get_contact_local_normal(i).y) > 0.7:
+				continue
+			var u := Vector3.ZERO
+			var m := 1400.0
+			if o is TrafficCar:
+				u = (o as TrafficCar).forward() * (o as TrafficCar).speed
+				if (o as Node).has_meta("bus"):
+					m = 9000.0
+			elif o is RigidBody3D:
+				u = (o as RigidBody3D).linear_velocity
+				m = (o as RigidBody3D).mass
+			else:
+				stood = true
+				continue
+			out.y = maxf(out.y, u.length())
+			found = maxf(found, maxf((u - was).dot(n), 0.0) * m / (m + mass))
+		out.x = maxf(found, absf(was.dot(n)) if stood else -1.0)
+	return out
 
 
 func hit(strength: float) -> void:
@@ -1197,15 +1283,15 @@ func _damage_look() -> void:
 	if _far and damage > 0.02:
 		Car.detach_far(_far, _mis)
 		_far = null
-	# smoke from the bonnet from about half way
+	# smoke from the bonnet when the engine is close to its end
 	var ew := maxf(engine_wear, damage * 0.6)
-	if ew >= 0.45:
+	if ew >= SMOKES:
 		if _smoke == null:
 			_smoke = _make_smoke()
 		_smoke.emitting = true
 		# Grey oil smoke at first; it only turns black as the engine nears
 		# burning out.
-		var k := pow(clampf((ew - 0.45) / 0.55, 0.0, 1.0), 2.0)
+		var k := pow(clampf((ew - SMOKES) / (1.0 - SMOKES), 0.0, 1.0), 2.0)
 		var na := 14 if ew < 0.75 else 24
 		if _smoke.amount != na:
 			_smoke.amount = na

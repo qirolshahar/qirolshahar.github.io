@@ -142,17 +142,30 @@ func _tell(k: StringName, v: Variant) -> void:
 		m.set_shader_parameter(k, v)
 
 
+## the light is packed the way a computer's graphics read it as it is (BC6H); phones cannot, and get it unpacked
+static func _fit(im: Image) -> Image:
+	if im.get_format() != Image.FORMAT_BPTC_RGBFU or RenderingServer.has_os_feature("bptc"):
+		return im
+	im = im.duplicate() as Image
+	im.decompress()
+	im.convert(Image.FORMAT_RGBE9995)
+	return im
+
+
 ## a piece a frame, so that nothing stutters on the way to the door
 func _build() -> void:
 	match _step:
 		0:
-			mats[0].set_shader_parameter("light_day", ImageTexture.create_from_image(data.light[0]))
+			mats[0].set_shader_parameter("light_day", ImageTexture.create_from_image(_fit(data.light[0])))
 		1:
-			mats[0].set_shader_parameter("light_lamp", ImageTexture.create_from_image(data.light[1]))
+			mats[0].set_shader_parameter("light_lamp", ImageTexture.create_from_image(_fit(data.light[1])))
 		2:
 			for i in 2:
 				var t := Texture2DArray.new()
-				t.create_from_images(data.refl_day if i == 0 else data.refl_lamp)
+				var of: Array[Image] = []
+				for q in (data.refl_day if i == 0 else data.refl_lamp):
+					of.append(_fit(q))
+				t.create_from_images(of)
 				_tell([&"refl_day", &"refl_lamp"][i], t)
 			data.light.clear()
 			data.refl_day.clear()

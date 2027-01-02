@@ -369,6 +369,10 @@ func car_physics(car: Car, dt: float) -> void:
 		return
 	var hit := Vector3(dvel.x, 0, dvel.z).length() - dt * 15.0     # what normal driving can't do in one step
 	if hit > 2.0:
+		var met := car.closing(vel - dvel, Vector3(dvel.x, 0, dvel.z).normalized()).x
+		if met >= 0.0:
+			hit = minf(hit, met * 1.12)
+	if hit > 2.0:
 		impact(hit, car.global_position)
 		car.hit(hit)
 	elif dvel.y > 2.2 and _impact_t <= 0.0:

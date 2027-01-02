@@ -19,7 +19,6 @@ const LANE := 1.9
 const ROAM := 900.0                             ## how far from the road one may stray over the fields
 const RADARS := [300.0, 1010.0]                 ## the speed cameras on Shirin's ring of streets
 const RADAR_KMH := 70.0
-const PUFFS := 44
 const WEST := -4300.0                           ## the land of this road: x from, x to, z from (north)
 const EAST := 6300.0
 const NORTH := -9000.0
@@ -37,14 +36,15 @@ class Way:
 	var closed := false
 	var first := 0
 	var cells := 1
+	var lanes := PackedFloat32Array()           ## how far from the middle one drives there, where that is not LANE (from the start on)
 
-	func _init(j: Dictionary, round_: bool, f: int, n: int) -> void:
+	func _init(j: Dictionary, round_: bool, f: int, n: int, zero := AT) -> void:
 		length = j.len
 		closed = round_
 		first = f
 		cells = n
 		for i in range(0, j.line.size(), 3):
-			line.append(Vector3(j.line[i], j.line[i + 1], j.line[i + 2]) + AT)
+			line.append(Vector3(j.line[i], j.line[i + 1], j.line[i + 2]) + zero)
 		bend = PackedFloat32Array(j.k)
 		half = PackedFloat32Array(j.half)
 		shade = PackedFloat32Array(j.shade)
@@ -113,9 +113,17 @@ class Way:
 	func gap(a: float, b: float) -> float:
 		return wrapf(b - a, -length * 0.5, length * 0.5) if closed else b - a
 
-	## (no mountain casts its shade here any more: the road lies in the open sun)
-	func sunlit(_s: float, _off: float) -> float:
-		return 1.0
+	## 0 in the shade of the mountain .. 1 in full sun (the roads out on the plain know no shade)
+	func sunlit(s: float, off: float) -> float:
+		if shade.is_empty() or not closed:
+			return 1.0
+		var i := mini(int(on(s) / 2.0), shade.size() / 5 - 1)
+		var x := clampf((off + 4.5) / 2.25, 0.0, 3.999)
+		return lerpf(shade[i * 5 + int(x)], shade[i * 5 + int(x) + 1], x - int(x))
+
+	## how far to the right of the middle one drives
+	func lane_at(s: float) -> float:
+		return lanes[_i(s)] if _i(s) < lanes.size() else LANE
 
 	func cell(s: float) -> int:
 		return first + mini(int(on(s) / length * cells), cells - 1)
@@ -155,14 +163,13 @@ var _lm := 0
 var _ls := 40.0
 var _ground_end := 0
 var _loose: Array = []
-var _dust: Array = []
 var _lost_t := 0.0
-var _flip_t := 0.0
 var _radar_t := 0.0
 var _flee_t := 0.0
+var _been_up := false
 var slide_time := 0.0
 var best_slide := 0.0
-var _post_down := {}                            ## (none any more; the drive test still counts them)
+var pass_: HillPass                             ## the road up the mountain, and the mountain
 
 
 # ---------------------------------------------------------------- building
@@ -181,8 +188,11 @@ static func ground(x: float, z: float) -> float:
 	return hit.position.y if not hit.is_empty() else City.hy(x, z)
 
 
-static func sunlit(_x: float, _z: float) -> float:
-	return 1.0
+static func sunlit(x: float, z: float) -> float:
+	if _here == null or not is_instance_valid(_here) or _here.here == null or _here.here.way != _here.pass_.ring:
+		return 1.0
+	var w := _here.pass_.ring.near(Vector3(x, 0.0, z), int(_here.here.s))
+	return _here.pass_.ring.sunlit(w.x, w.y)
 
 
 func setup(m: Node) -> void:
@@ -209,7 +219,9 @@ func setup(m: Node) -> void:
 	_build_land(floor_)
 	_build_road(floor_, j.get("deck", [0, 0]))
 	_build_shirin(floor_)
-	_build_dust()
+	pass_ = HillPass.new()
+	add_child(pass_)
+	pass_.setup(m, self)
 
 
 func _shader(n: String, args: Dictionary, under_cars := false) -> ShaderMaterial:
@@ -602,39 +614,77 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 	floor_.add_child(cs)
 
 
-# ---------------------------------------------------------------- the two roads as one
-## the nearest place on either road
+# ---------------------------------------------------------------- the roads as one
+## one hangs on the next: Shirin's ring, the way out to it, the road up from the roundabout, the loop on the mountain
+func ways() -> Array[Way]:
+	return [loop, climb, pass_.up, pass_.ring]
+
+
+## where on a's road the next one towards b is reached, and where on that one comes out
+func _gate(i: int, way: int) -> Vector2:
+	var g: Vector2 = [Vector2(join, climb.length), Vector2(HillPass.FORK, 0.0), Vector2(pass_.up.length, pass_.join)][i if way > 0 else i - 1]
+	return g if way > 0 else Vector2(g.y, g.x)
+
+
+## the stretches from a to b: [way, from, to]
+func route(a: Spot, b: Spot) -> Array:
+	var w := ways()
+	var i := w.find(a.way)
+	var k := w.find(b.way)
+	var out := []
+	var s := a.s
+	while i != k:
+		var way := signi(k - i)
+		var g := _gate(i, way)
+		out.append([w[i], s, g.x])
+		s = g.y
+		i += way
+	out.append([w[k], s, b.s])
+	return out
+
+
+## the nearest place on any of them
 func place(p: Vector3, was: Spot = null) -> Spot:
 	var a := loop.near(p, int(was.s) if was and was.way == loop else -1)
 	var b := climb.near(p, int(was.s) if was and was.way == climb else -1)
 	# (where the road passes over the ring on the bridge, the height says which one is meant)
 	var ay := absf(p.y - loop.at(a.x).y)
 	var by_ := absf(p.y - climb.at(b.x).y)
+	var best := Spot.new(loop, a)
 	if a.z - loop.wide(a.x) > b.z - climb.wide(b.x) + 0.2 or (absf(a.z - b.z) < 12.0 and by_ + 3.0 < ay):
-		return Spot.new(climb, b)
-	return Spot.new(loop, a)
+		best = Spot.new(climb, b)
+	if pass_.by(p):
+		for w: Way in [pass_.up, pass_.ring]:
+			var c := w.near(p, int(was.s) if was and was.way == w else -1)
+			if c.z - w.wide(c.x) < best.d - best.way.wide(best.s) - (0.2 if was and was.way != w else -0.2):
+				best = Spot.new(w, c)
+	return best
 
 
 ## metres by road from one place to another, and which way to set off (+1 along the first one's road, -1 back)
 func by_road(a: Spot, b: Spot) -> Vector2:
-	if a.way == b.way:
-		var g := a.way.gap(a.s, b.s)
-		return Vector2(absf(g), signf(g))
-	var g := a.way.gap(a.s, join if a.way == loop else climb.length)
-	return Vector2(absf(g) + absf(b.way.gap(join if b.way == loop else climb.length, b.s)), signf(g))
+	var sum := 0.0
+	var way := 0.0
+	for l: Array in route(a, b):
+		var g: float = (l[0] as Way).gap(l[1], l[2])
+		sum += absf(g)
+		if way == 0.0 and absf(g) > 0.01:
+			way = signf(g)
+	return Vector2(sum, way)
 
 
 ## the place d metres on along the way from a to b: [way, s, direction]
 func toward(a: Spot, b: Spot, d: float) -> Array:
-	if a.way == b.way:
-		var g := a.way.gap(a.s, b.s)
-		return [a.way, a.s + signf(g) * minf(d, absf(g)), signf(g)]
-	var g := a.way.gap(a.s, join if a.way == loop else climb.length)
-	if d < absf(g):
-		return [a.way, a.s + signf(g) * d, signf(g)]
-	var start := join if b.way == loop else climb.length
-	var h := b.way.gap(start, b.s)
-	return [b.way, start + signf(h) * minf(d - absf(g), absf(h)), signf(h)]
+	var l: Array
+	var g := 0.0
+	for q: Array in route(a, b):
+		l = q
+		g = (l[0] as Way).gap(l[1], l[2])
+		if d < absf(g):
+			break
+		if q[0] != b.way:
+			d -= absf(g)
+	return [l[0], float(l[1]) + signf(g) * minf(d, absf(g)), signf(g)]
 
 
 ## set a car on the road, still, facing along it
@@ -670,11 +720,12 @@ func physics(dt: float) -> void:
 			here = null
 			slide_time = 0.0
 		main.on_hills(up)
-	if c:
-		c.drift_k = 0.0
+	pass_.physics(dt, c)
 	if not up:
+		pass_.look(null, p)
 		return
 	here = place(p, here)
+	pass_.look(here, p)
 	_radar_t = maxf(_radar_t - dt, 0.0)
 	if c:
 		_radar(c)
@@ -684,13 +735,6 @@ func physics(dt: float) -> void:
 			best_slide = maxf(best_slide, slide_time)
 		else:
 			slide_time = 0.0
-		if c.global_basis.y.y < 0.2 and v.length() < 2.0:
-			_flip_t += dt
-			if _flip_t > 2.5:
-				_flip_t = 0.0
-				put(c, here.way, here.s, clampf(here.off, -3.0, 3.0))
-		else:
-			_flip_t = 0.0
 	# in the river, under the land, or far out over the fields
 	var wet := p.y < origin.y - 1.2 and p.z < origin.z + 900.0 or shirin.in_water(p)
 	if wet or p.y < land_y(p.x, p.z) - 6.0 or (here.d > ROAM and not shirin.inside(p.x, p.z)):
@@ -699,6 +743,9 @@ func physics(dt: float) -> void:
 			_back_on_road(wet)
 	else:
 		_lost_t = 0.0
+	if here.way == pass_.ring and not _been_up:
+		_been_up = true
+		main.show_msg("Togʻ yoʻli: qoya boʻylab halqa, 1,7 km. Chetida jarlik bor", 5.0)
 	if main.police.stars > 0:
 		_flee(dt, c)
 
@@ -746,89 +793,7 @@ func draw(dt: float) -> void:
 	var lens := get_viewport().get_camera_3d()
 	if lens:
 		_step_bridge(lens.global_position)
-	var up: bool = here != null
-	if up or _dust_on:
-		_tick_dust(dt, main.car if up else null)
-
-var _dust_on := false
-
-
-# ---------------------------------------------------------------- dust
-func _build_dust() -> void:
-	var tex := load(DIR + "dust.webp") as Texture2D
-	var q := QuadMesh.new()
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.use_custom_data = true
-	mm.mesh = q
-	mm.instance_count = PUFFS
-	for i in PUFFS:
-		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3(0, -900, 0)))
-	var mi := MultiMeshInstance3D.new()
-	mi.name = "Dust"
-	mi.multimesh = mm
-	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/hill_dust.gdshader")
-	m.set_shader_parameter("puff", tex)
-	main.city.adopt(m)
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	mi.custom_aabb = AABB(Vector3(WEST, -200, NORTH), Vector3(EAST - WEST, 400, -NORTH))
-	mi.sorting_offset = 5.0
-	add_child(mi)
-	_dust = [mm, [], 0, 0.0]
-
-
-## the tyres throw up the dust of the shoulder: more when they slide, more off the asphalt, and it hangs in the air
-func _tick_dust(dt: float, c: Car) -> void:
-	var mm: MultiMesh = _dust[0]
-	var live: Array = _dust[1]
-	if live.is_empty():
-		for i in PUFFS:
-			live.append({"t": 9.0, "life": 1.0, "p": Vector3.ZERO, "v": Vector3.ZERO, "r": 1.0, "s": 0.0, "a": 0.0, "k": 0.0})
-	if c and c.ground_contact_ratio > 0.2:
-		var v := c.linear_velocity
-		var speed := v.length()
-		var side := absf(v.dot(c.global_basis.x))
-		var loose := smoothstep(-0.3, 0.7, absf(here.off) - here.way.wide(here.s) - 1.0)
-		var rate := clampf(side * 0.10 - 0.3, 0.0, 1.0) * lerpf(0.4, 1.0, loose) + loose * smoothstep(5.0, 18.0, speed) * 0.6
-		if c.handbraking and speed > 6.0:
-			rate = maxf(rate, 0.4)
-		_dust[3] += rate * dt * 48.0
-		while _dust[3] >= 1.0:
-			_dust[3] -= 1.0
-			var i: int = _dust[2]
-			_dust[2] = (i + 1) % PUFFS
-			var d: Dictionary = live[i]
-			var sd := 1.0 if randf() < 0.5 else -1.0
-			d.p = c.get_global_transform_interpolated() * Vector3(sd * (c.half_width - 0.15), 0.12, -c.wheelbase * 0.5 - 0.25)
-			d.v = v * randf_range(0.18, 0.42) + Vector3(randf_range(-0.8, 0.8), randf_range(0.5, 1.5), randf_range(-0.8, 0.8))
-			d.t = 0.0
-			d.life = randf_range(1.6, 2.9)
-			d.r = randf() * TAU
-			d.s = randf_range(0.5, 0.8)
-			d.a = clampf(rate, 0.3, 1.0) * randf_range(0.34, 0.5)
-			d.k = 1.0
-	_dust_on = false
-	for i in PUFFS:
-		var d: Dictionary = live[i]
-		if d.t >= d.life:
-			if d.t < 90.0:
-				d.t = 99.0
-				mm.set_instance_color(i, Color(0, 0, 0, 0))
-				mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3(0, -900, 0)))
-			continue
-		_dust_on = true
-		d.t += dt
-		var u: float = d.t / d.life
-		d.v = d.v.lerp(Vector3(0.5, 0.25, 0.2), 1.0 - exp(-1.9 * dt))
-		d.p += d.v * dt
-		var size: float = d.s + 3.4 * (1.0 - exp(-u * 2.2))
-		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * size), d.p + Vector3.UP * size * 0.36))
-		mm.set_instance_color(i, Color(1, 1, 1, d.a * smoothstep(0.0, 0.08, u) * pow(1.0 - u, 1.3)))
-		mm.set_instance_custom_data(i, Color(d.r, d.k, float(i % 4), u))
+		pass_.step(lens.global_position)
 
 
 # ---------------------------------------------------------------- the police out here
@@ -842,15 +807,16 @@ func police_spawn(po: Police) -> void:
 	var back := randf_range(90.0, 140.0)
 	var w := p.way
 	var s := p.s - way * back
-	if w == climb and s > climb.length:                     # (coming from Shirin's ring)
-		s = join + (s - climb.length)
-		w = loop
+	if not w.closed and s > w.length:                       # (coming from the ring at its end)
+		var ring: Way = loop if w == climb else pass_.ring
+		s = (join if w == climb else pass_.join) + (s - w.length)
+		w = ring
 		way = -1.0
-	elif w == climb and s < 6.0:
+	elif not w.closed and s < 6.0:
 		s = 6.0 if p.s > 60.0 else p.s + back
 		if p.s <= 60.0:
 			way = -1.0
-	po.spawn_unit_at(w.at(s, LANE * way) + Vector3.UP * 0.4, w.along(s) * way, 18.0)
+	po.spawn_unit_at(w.at(s, w.lane_at(s) * way) + Vector3.UP * 0.4, w.along(s) * way, 18.0)
 
 
 ## along the road after the player: aim a little ahead, and brake for what the bend allows
@@ -863,7 +829,7 @@ func police_drive(po: Police, u: Dictionary, dt: float) -> bool:
 		return false                                        # close by it drives as it does in the city
 	var speed := c.linear_velocity.length()
 	var a := toward(me, goal, 7.0 + speed * 0.55)
-	var aim: Vector3 = (a[0] as Way).at(a[1], clampf(goal.off, -2.4, 2.4) if g.x < 40.0 else LANE * float(a[2]))
+	var aim: Vector3 = (a[0] as Way).at(a[1], clampf(goal.off, -2.4, 2.4) if g.x < 40.0 else (a[0] as Way).lane_at(a[1]) * float(a[2]))
 	var l: Vector3 = c.global_transform.affine_inverse() * aim
 	var ang := atan2(l.x, l.z)
 	var top := 60.0
@@ -872,7 +838,7 @@ func police_drive(po: Police, u: Dictionary, dt: float) -> bool:
 		var q := toward(me, goal, d)
 		top = minf(top, sqrt(6.4 / maxf(absf((q[0] as Way).turn(q[1])), 0.0012) + 2.0 * 6.0 * d))
 	if me.way != goal.way:                                  # the turn at the junction is taken slowly
-		top = minf(top, sqrt(36.0 + 2.0 * 6.0 * maxf(absf(me.way.gap(me.s, join if me.way == loop else climb.length)) - 8.0, 0.0)))
+		top = minf(top, sqrt(36.0 + 2.0 * 6.0 * maxf(absf(me.way.gap(me.s, float(route(me, goal)[0][2]))) - 8.0, 0.0)))
 	var th := clampf((top - speed) * 0.5, -1.0, 1.0)
 	if u.reverse > 0.0:
 		u.reverse -= dt

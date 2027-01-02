@@ -21,7 +21,8 @@ void vertex() {
 	vec3 look = normalize(c - eye);
 	float f = max(dot(look, to_sun), 0.0);
 	float phase = 0.34 + 1.5 * pow(f, 6.0);                 // looking into the sun it glows
-	day = vec3(0.50, 0.37, 0.25) * (sun_c * (1.1 * INSTANCE_CUSTOM.y * phase) + sky_c * 0.8);
+	// COLOR.r: dust of the earth (1) or smoke of the tyres (0)
+	day = mix(vec3(0.62, 0.63, 0.66), vec3(0.50, 0.37, 0.25), COLOR.r) * (sun_c * (1.1 * INSTANCE_CUSTOM.y * phase) + sky_c * 0.8);
 	side = vec2(dot(to_sun, rt), dot(to_sun, up)) * INSTANCE_CUSTOM.y;
 	side = mat2(vec2(cos(t), -sin(t)), vec2(sin(t), cos(t))) * side;
 	fade = smoothstep(1.2, 4.0, length(c - eye) - size * 0.25);

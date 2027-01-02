@@ -3,7 +3,7 @@
 #include "res://shaders/sam_air.gdshaderinc"
 vec3 around(vec2 a) {
 	a *= a;
-	return sky_c * a.x + sun_c * vec3(2.33, 1.56, 0.87) * a.y;
+	return sky_c * (0.30 + 0.78 * a.x) * vec3(1.06, 1.0, 0.93) + sun_c * vec3(2.05, 1.56, 1.02) * a.y + thrown();        // (never black: as in the town)
 }
 // the pictures' fourth number never falls to nothing, or the format throws the colour away
 float kept(float a) { return max(a - 0.0196, 0.0) * 1.02; }
