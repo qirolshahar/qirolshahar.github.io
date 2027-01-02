@@ -399,6 +399,9 @@ func _ready() -> void:
 	elif OS.get_cmdline_user_args().has("--entertest"):
 		_test_mode = true
 		_enter_test()
+	elif OS.get_cmdline_user_args().has("--bebiptest"):
+		_test_mode = true
+		_bebip_test()
 	elif OS.get_cmdline_user_args().has("--arresttest"):
 		_test_mode = true
 		_arrest_only("")
@@ -1893,6 +1896,7 @@ const LAB_OLDER := "res://lab/lab.gd"        # where the live solver has no libr
 const LiveSolver := preload("res://lab/live_solver.gd")
 const Gate := preload("res://scripts/crash_gate.gd")
 var crash_gate: Node3D
+var bebip: Node3D                            ## the lift game's house beside it (bebip_gate.gd)
 var jostle: Jostle                    ## people and cars are solid to each other
 var _mend_t := 0.0
 var shade: CityShade                  ## the cars' and people's shade on the city's ground
@@ -1993,6 +1997,9 @@ func _install_crash_gate() -> void:
 	crash_gate.transform = city.gates.crash
 	add_child(crash_gate)
 	crash_gate.call("build_facility")
+	bebip = preload("res://scripts/bebip_gate.gd").new()
+	crash_gate.add_child(bebip)
+	bebip.setup(self)
 	hills = MountainRoad.new()
 	hills.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(hills)
@@ -3296,6 +3303,51 @@ func _show_menu(on: bool) -> void:
 
 
 # ---------------------------------------------------------------- automated check (godot -- --selftest)
+## The lift game: up to its doors on foot, in, a run of it, out again into the same street.
+func _bebip_test() -> void:
+	while _warming or is_instance_valid(_boot_cover):
+		await get_tree().process_frame
+	var g: Node3D = bebip
+	hero.global_position = g.to_global(Vector3(g.DOOR, 0.3, 9.0))
+	hero.velocity = Vector3.ZERO
+	for i in 90:
+		await get_tree().physics_frame
+	var far_shut: bool = g.open < 0.01
+	hero.global_position = g.to_global(Vector3(g.DOOR, 0.3, 3.4))
+	for i in 90:
+		await get_tree().physics_frame
+	var opened: bool = g.open > 0.99
+	# on his own feet through the doorway
+	cam_yaw = atan2(g.global_basis.z.x, g.global_basis.z.z)
+	cam_pitch = 0.0
+	Input.action_press("move_fwd")
+	var t := 0
+	while not is_instance_valid(_lab) and t < 600:
+		t += 1
+		await get_tree().process_frame
+	Input.action_release("move_fwd")
+	for i in 60:
+		await get_tree().process_frame
+	var inside: bool = is_instance_valid(_lab) and is_instance_valid(g.game) and not visible and get_tree().paused and not _lab_transition_busy
+	var ran := ""
+	if inside:
+		g.game.start_run()
+		for i in 240:
+			await get_tree().process_frame
+		ran = "%s floor %d" % [g.game.state, g.game.floor_number]
+		g.game.request_exit()
+	t = 0
+	while (is_instance_valid(_lab) or get_tree().paused or _lab_transition_busy) and t < 600:
+		t += 1
+		await get_tree().process_frame
+	for i in 120:
+		await get_tree().process_frame
+	var p: Vector3 = g.to_local(hero.global_position)
+	var back: bool = visible and hud_layer.visible and not get_tree().paused and not is_instance_valid(_lab) and not get_viewport().disable_3d
+	print("BEBIPTEST ok=", far_shut and opened and inside and back and p.z > 1.5 and absf(p.y) < 0.4 and get_viewport().get_camera_3d() != null, " shut=", far_shut, " opened=", opened, " inside=", inside, " ran=", ran, " back=", back, " at=", p)
+	get_tree().quit()
+
+
 ## The driven crash range as shipped: the solver's library loads, a car meets the wall at 100 km/h and its nose gives way.
 func _live_range_test() -> void:
 	if not LiveSolver.available():

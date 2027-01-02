@@ -183,6 +183,8 @@ func _fill_list() -> void:
 		_place("Togʻ yoʻli", main.hills.pass_.ring.at(main.hills.pass_.join), Color("c98a4a"))
 	if main.city.gates.has("crash"):
 		_place("Krash-test", main.city.gates.crash.origin, Color("f0a73d"))
+	if is_instance_valid(main.bebip):
+		_place("Bebip", main.bebip.to_global(Vector3(-3.6, 0, 3.0)), Color("ff5a3a"))
 
 
 ## before the door, out in the street
@@ -482,6 +484,9 @@ func _draw_over() -> void:
 	if main.city.gates.has("crash"):
 		var q: Vector3 = main.city.gates.crash.origin
 		doors.append([_screen(Vector2(q.x, q.z)), Color("f0a73d"), "T", "Krash-test"])
+	if is_instance_valid(main.bebip):
+		var q: Vector3 = main.bebip.to_global(Vector3(-3.6, 0, 3.0))
+		doors.append([_screen(Vector2(q.x, q.z)), Color("ff5a3a"), "B", "Bebip"])
 	for q: Vector3 in main.missions.starts_for_map():
 		doors.append([_screen(Vector2(q.x, q.z)), Color(1.0, 0.82, 0.2), "!", "Topshiriq" if _px > 0.55 else ""])
 	for q: Array in doors:

@@ -296,11 +296,25 @@ func _read(q: Square) -> void:
 		q.got[what] = m
 		q.faces[what] = [v, i]
 	if q.info.has("trees"):
-		q.trees = _blob(f, _start, q.info.trees.at).to_float32_array()
+		q.trees = _off_the_range(_blob(f, _start, q.info.trees.at).to_float32_array())
 	if q.info.has("poles"):
 		q.poles = _blob(f, _start, q.info.poles.at).to_float32_array()
 	if q.info.has("wires"):
 		q.wires = _blob(f, _start, q.info.wires.at).to_float32_array()
+
+
+## no tree on the paved yard of the crash test centre or where the lift game's house stands
+func _off_the_range(t: PackedFloat32Array) -> PackedFloat32Array:
+	if city == null or not city.gates.has("crash"):
+		return t
+	var back: Transform3D = (city.gates.crash as Transform3D).affine_inverse()
+	var out := PackedFloat32Array()
+	for i in range(0, t.size(), 9):
+		var p := back * Vector3(t[i + 1], t[i + 2], t[i + 3])
+		if absf(p.x) < 43.5 and p.z < 1.0 and p.z > -67.5 or p.x > 16.0 and p.x < 36.0 and p.z > -3.0 and p.z < 12.0:
+			continue
+		out.append_array(t.slice(i, i + 9))
+	return out
 
 
 func _stand(q: Square) -> void:

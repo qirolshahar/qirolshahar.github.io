@@ -374,3 +374,11 @@ signs were made by us, for firms that do not exist. The furniture and things bel
 - `godot/addons/webrtc/`: webrtc-native 1.1.0 by the Godot Engine contributors (MIT), with libdatachannel and libjuice by Paul-Louis Ageneau (MPL 2.0),
   usrsctp (BSD 3-Clause), libsrtp by Cisco (BSD 3-Clause), Mbed TLS (Apache 2.0) and plog (MIT). Their licences lie beside the libraries; the libraries
   are those of https://github.com/godotengine/webrtc-native/releases, unchanged.
+
+## The lift game "BEBIP" and its house (v164)
+
+- `godot/bebip/`: the owner's own game (people, voices, pictures and code as they sent it). `cast.dat` holds its thirty persons, the same numbers
+  packed by `godot/tools/bebip_people.py` so that they load at once.
+- `godot/models/bebip/`: the house beside the crash test centre, made by us in Blender (`godot/tools/bebip_house.py`, `bebip_light.py`, `bebip_art.py`);
+  its posters are made of the game's own pictures. Brick and granite: Poly Haven "Brick Wall 10" (https://polyhaven.com/a/brick_wall_10) and
+  "Granite Tile 03" (https://polyhaven.com/a/granite_tile_03), CC0.

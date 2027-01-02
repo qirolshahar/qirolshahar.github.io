@@ -294,8 +294,8 @@ func _perimeter()->void:
 	_fence(Vector3(-42,0,-65.4),Vector3(42,0,-65.4))
 	# Fence between the office and the active exterior test polygon.
 	_fence(Vector3(19.6,0,-16.0),Vector3(19.6,0,-52.8))
-	_sign("SINOV HUDUDI  |  KIRISH TAQIQLANADI",Vector3(27,1.9,-0.76),8.1,"white")
-	_box(Vector3(27,1.9,-0.85),Vector3(8.5,0.72,0.10),"frame")
+	_sign("SINOV HUDUDI  |  KIRISH TAQIQLANADI",Vector3(38.1,1.9,-0.76),6.6,"white")           # (behind the lift game's house until v164)
+	_box(Vector3(38.1,1.9,-0.85),Vector3(7.0,0.62,0.10),"frame")
 
 func _fence(a:Vector3,b:Vector3)->void:
 	var delta:=b-a
