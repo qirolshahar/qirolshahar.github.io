@@ -8,3 +8,5 @@
 __pycache__/
 # worked out from satellite pictures (reference only): make it again with outmap.py
 /tools/samarkand/blender/outmap.png
+# the phone build cuts the town into tracts (tools/phone_cells.gd)
+/models/*/cells/

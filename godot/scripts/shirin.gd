@@ -56,13 +56,22 @@ func build(r: SamData, city: City, phone: bool) -> void:
 	var m := _m
 	var noise := load("res://models/samarkand/noise.webp")
 	var span := func(a: PackedFloat32Array, k: int) -> Vector4: return Vector4(a[0], a[1], a[2], m.lo[k])
-	var sun := ImageTexture.create_from_image(m.sun)
-	var args := {"noise": noise, "sun_deep": sun, "s_x": span.call(m.rt, 0), "s_y": span.call(m.up, 1), "s_z": span.call(m.to, 2), "s_w": float(m.w)}
+	var deep: Image = m.sun
+	var deep_w := float(m.w)
+	if phone:                                     # (v166: 8 MB of a phone's memory and not 32)
+		deep = deep.duplicate() as Image
+		deep.resize(deep.get_width() / 2, deep.get_height() / 2, Image.INTERPOLATE_NEAREST)
+		deep_w *= 0.5
+	var sun := ImageTexture.create_from_image(deep)
+	var args := {"noise": noise, "sun_deep": sun, "s_x": span.call(m.rt, 0), "s_y": span.call(m.up, 1), "s_z": span.call(m.to, 2), "s_w": deep_w}
 	_args = args.duplicate()
 	args.names = load("res://models/shirin/names.webp")
 	wall = _mat("shr_wall", args)
 	args.tex = load("res://models/samarkand/ground.webp")
 	args.amb = ImageTexture.create_from_image(m.sky)
+	if phone:
+		m.erase("sun")                            # (the chip has its own copies: 40 MB less)
+		m.erase("sky")
 	args.amb_area = Vector4(m.amb[0], m.amb[1], m.amb[2], m.amb[3])
 	args.to_u = Vector3(m.iu[0], m.iu[1], m.iu[2])
 	args.to_v = Vector3(m.iv[0], m.iv[1], m.iv[2])
@@ -72,14 +81,10 @@ func build(r: SamData, city: City, phone: bool) -> void:
 	water.append(lake)
 	for i in r.meshes.size():
 		var k: String = r.kinds[i]
-		var mi := MeshInstance3D.new()
-		mi.mesh = r.meshes[i]
-		mi.material_override = ground if k == "ground" else lake if k == "water" else wall
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-		mi.visibility_range_end = REACH[k][1 if phone else 0]
-		mi.name = "%s_%d" % [k, i]
-		add_child(mi)
+		_piece(r.meshes[i], k, i, ground if k == "ground" else lake if k == "water" else wall, phone)
+	for l: Array in m.get("loose", []):
+		_loose.append({"i": l[0], "kind": l[1], "c": l[2], "node": null, "asked": false})
+	set_process(not _loose.is_empty())
 	if city:
 		for o: ShaderMaterial in [wall, lake]:
 			city.adopt(o)
@@ -91,6 +96,55 @@ func build(r: SamData, city: City, phone: bool) -> void:
 		life = ShirinLife.new()
 		add_child(life)
 		life.setup(self, city, phone)
+
+
+func _piece(mesh: Mesh, k: String, i: int, mat: Material, phone: bool) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	mi.visibility_range_end = REACH[k][1 if phone else 0]
+	mi.name = "%s_%d" % [k, i]
+	add_child(mi)
+	return mi
+
+
+## v166, phones: what is drawn from near by only comes when the eye is nearly there and goes again (tools/phone_cells.gd)
+var _loose: Array[Dictionary] = []
+
+static func file(phone: bool) -> String:
+	var cut := FILE.get_base_dir() + "/cells/core.res"
+	return cut if phone and ResourceLoader.exists(cut) else FILE
+
+
+func _process(_dt: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var eye := to_local(cam.global_position)
+	var busy := 0
+	var placed := false
+	for l in _loose:
+		var d := eye.distance_to(l.c)
+		var end: float = REACH[l.kind][1]
+		if l.node:
+			if d > end + 160.0:
+				(l.node as Node).queue_free()
+				l.node = null
+		elif l.asked or d < end + 70.0:
+			var path := FILE.get_base_dir() + "/cells/%d.res" % l.i
+			if not l.asked:
+				if busy < 3:
+					ResourceLoader.load_threaded_request(path, "", false, ResourceLoader.CACHE_MODE_IGNORE)
+					l.asked = true
+			elif not placed and ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				placed = true
+				l.asked = false
+				var r := ResourceLoader.load_threaded_get(path) as SamData
+				if r:
+					l.node = _piece(r.meshes[0], l.kind, l.i, wall, true)
+			busy += int(l.asked)
 
 
 ## what the light cars and people are painted with
@@ -158,9 +212,7 @@ func _plant(city: City) -> void:
 		for w in ["wood", "leaf"]:
 			var m: Mesh = shapes.get("%s_%s" % [City.TREES[cell.z], w])
 			if m:
-				var mi := city._many(root, m, near[cell], near[cell].size() / 20, o, city.mats.leaf[kind] if w == "leaf" else wood[kind])
-				mi.visible = false
-				c.near.append(mi)
+				c.near.append(city._asleep(root, m, near[cell], near[cell].size() / 20, o, city.mats.leaf[kind] if w == "leaf" else wood[kind]))
 	for fk: Vector2i in far:
 		var mi := city._many(root, city._card, far[fk], far[fk].size() / 20, Vector3((fk.x + 0.5) * 240.0, 0, (fk.y + 0.5) * 240.0), city.mats.far)
 		mi.custom_aabb = AABB(Vector3(-140, -80, -140), Vector3(280, 210, 280))

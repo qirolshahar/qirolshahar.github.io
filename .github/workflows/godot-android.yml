@@ -88,7 +88,12 @@ jobs:
           # v122: every 3D texture GPU-compressed, at most 1024 px (512 for cars, people, props), no shadow meshes, then imported again
           # (v120 kept many lossless and full size: a 1.74 GB APK that phones refused to install)
           python3 -I tools/mobile_textures.py . 1024
+          # v166: a phone with 4 GB closed the game, which took 2.7 GB: sets of pictures at half the size, the town cut into tracts
+          "$GODOT" --headless --path . --script tools/phone_arrays.gd 2>&1 | tee "$RUNNER_TEMP/arrays.log" | grep -E 'PHONE|ERROR: phone' || true
+          grep -q 'PHONE ARRAYS' "$RUNNER_TEMP/arrays.log"
           "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
+          "$GODOT" --headless --path . --script tools/phone_cells.gd 2>&1 | tee "$RUNNER_TEMP/cells.log" | grep -E 'PHONE|ERROR: phone' || true
+          grep -q 'PHONE CELLS shirin' "$RUNNER_TEMP/cells.log"
           df -h /
       - name: Self-test with the phone settings
         timeout-minutes: 20
@@ -97,6 +102,9 @@ jobs:
           "$GODOT" --headless --path godot -- --selftest --phone 2>&1 | tee "$RUNNER_TEMP/selftest.log" | grep -E 'SELFTEST|RENDERTEST|SCRIPT ERROR' || true
           grep -q 'SELFTEST walked' "$RUNNER_TEMP/selftest.log"
           ! grep -q 'SCRIPT ERROR' "$RUNNER_TEMP/selftest.log"
+          # v166: the ground and the streets are always there, however fast one drives
+          "$GODOT" --headless --path godot -- --phone --streamtest 2>&1 | tee "$RUNNER_TEMP/stream.log" | grep -E 'STREAM|SCRIPT ERROR' || true
+          grep -q 'STREAM ok=true' "$RUNNER_TEMP/stream.log"
       - name: Export the APK and the game data
         env:
           GH_TOKEN: ${{ github.token }}

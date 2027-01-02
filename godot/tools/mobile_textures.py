@@ -21,6 +21,8 @@ SMALL = ("assets/vehicles/", "assets/people/", "assets/people_sd/", "assets/prop
 ## v136: the player's own hero is seen up close behind the camera all game: his skin and tattoos keep 2048 px
 ## (two textures, about 6 MB compressed), or the tattoos smear
 HERO = ("assets/people/qahramon_",)
+## v166: the sunlight on the ground and on the walls is a picture of the whole town: at 1024 px a shadow was 2.5 m to the dot
+LIGHT = ("l_sun.webp.import", "l_wall.webp.import")
 scenes = 0
 
 changed = 0
@@ -50,7 +52,7 @@ for dirpath, dirs, files in os.walk(root):
         if 'importer="texture"' not in text:
             continue
         seen += 1
-        lim = LIMIT * 2 if rel.startswith(HERO) else (LIMIT // 2 if rel.startswith(SMALL) else LIMIT)
+        lim = LIMIT * 2 if rel.startswith(HERO) or name in LIGHT else (LIMIT // 2 if rel.startswith(SMALL) else LIMIT)
         new = re.sub(r"^compress/mode=0$", "compress/mode=2", text, flags=re.M)
         new = re.sub(r"^process/size_limit=\d+$", "process/size_limit=%d" % lim, new, flags=re.M)
         if "process/size_limit=" not in new:

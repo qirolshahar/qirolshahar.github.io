@@ -578,7 +578,8 @@ func _make_patches() -> void:
 		_pn = Vector2i(maxi(_pn.x, k.x + 1), maxi(_pn.y, k.y + 1))
 		if _patches.is_empty():
 			var t := _tex("l_sun", NORTH)
-			if absf(t.get_width() * 0.4 - j.size[0]) > 1.0 or absf(t.get_height() * 0.4 - j.size[1]) > 1.0:
+			# (a phone's pictures are smaller, in the same shape)
+			if absf(t.get_width() * j.size[1] / (t.get_height() * j.size[0]) - 1.0) > 0.004 or not Phone.on() and absf(t.get_width() * 0.4 - j.size[0]) > 1.0:
 				push_error("the station road's light and the table of its pieces (patches.json) are not of the same making")
 		_patches[k] = _sheet(NORTH, _patch_area[k])
 		_grounds.append_array([_patches[k].ground, _patches[k].paint])
@@ -672,15 +673,10 @@ static func _group(m: Mesh, buf: PackedFloat32Array, n: int) -> MultiMesh:
 	return mm
 
 
-## many of one shape. `asleep`: only what it takes to make it is kept until its cell comes near (see _show); the whole town has over 70000
-## of these, and a graphics driver gives out a limited number of places (v158: the strong renderer stopped there)
-func _many(parent: Node3D, m: Mesh, buf: PackedFloat32Array, n: int, at: Vector3, mat: Material, asleep := false) -> MultiMeshInstance3D:
+## many of one shape
+func _many(parent: Node3D, m: Mesh, buf: PackedFloat32Array, n: int, at: Vector3, mat: Material) -> MultiMeshInstance3D:
 	var mi := MultiMeshInstance3D.new()
-	if asleep:
-		mi.visible = false
-		_sleeping[mi] = [m, buf, n]
-	else:
-		mi.multimesh = _group(m, buf, n)
+	mi.multimesh = _group(m, buf, n)
 	mi.position = at
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -690,27 +686,56 @@ func _many(parent: Node3D, m: Mesh, buf: PackedFloat32Array, n: int, at: Vector3
 	return mi
 
 
-var _sleeping := {}                              # MultiMeshInstance3D -> [mesh, numbers, how many]
+## Many of one shape that are seen from near by only: no more than what it takes to make them, until their cell comes near
+## (see _set_cell). The whole town has over 70000 of these. A graphics driver gives out a limited number of places (v158: the
+## strong renderer stopped there), and 70000 objects that merely wait took 400 MB (v166: phones closed the game for it).
+class Bunch extends RefCounted:
+	var parent: Node3D
+	var mesh: Mesh
+	var buf: PackedFloat32Array
+	var n := 0
+	var at := Vector3.ZERO
+	var mat: Material
+	var node: MultiMeshInstance3D            ## there only while it can be seen
 
-func _show(n: GeometryInstance3D, on: bool) -> void:
-	if n is MultiMeshInstance3D and _sleeping.has(n):
-		var row: Array = _sleeping[n]
-		(n as MultiMeshInstance3D).multimesh = _group(row[0], row[1], row[2]) if on else null
-	n.visible = on
+
+func _asleep(parent: Node3D, m: Mesh, buf: PackedFloat32Array, n: int, at: Vector3, mat: Material) -> Bunch:
+	var b := Bunch.new()
+	b.parent = parent
+	b.mesh = m
+	b.buf = buf
+	b.n = n
+	b.at = at
+	b.mat = mat
+	return b
+
+
+func _show(o: Object, on: bool) -> void:
+	if o is Bunch:
+		var b := o as Bunch
+		if on == (b.node != null):
+			return
+		if on:
+			b.node = _many(b.parent, b.mesh, b.buf, b.n, b.at, b.mat)
+		else:
+			b.node.queue_free()
+			b.node = null
+	else:
+		(o as Node3D).visible = on
 
 
 ## one of a group somewhere else: now, and when the group wakes the next time
-func _move_one(mi: MultiMeshInstance3D, i: int, to: Transform3D) -> void:
-	if _sleeping.has(mi):
-		var row: Array = _sleeping[mi]
-		var b: PackedFloat32Array = row[1]
+func _move_one(o: Object, i: int, to: Transform3D) -> void:
+	var mi := o as MultiMeshInstance3D
+	if o is Bunch:
+		var b := o as Bunch
 		for k in 3:
-			b[i * 20 + k * 4] = to.basis.x[k]
-			b[i * 20 + k * 4 + 1] = to.basis.y[k]
-			b[i * 20 + k * 4 + 2] = to.basis.z[k]
-			b[i * 20 + k * 4 + 3] = to.origin[k]
-		row[1] = b
-	if mi.multimesh:
+			b.buf[i * 20 + k * 4] = to.basis.x[k]
+			b.buf[i * 20 + k * 4 + 1] = to.basis.y[k]
+			b.buf[i * 20 + k * 4 + 2] = to.basis.z[k]
+			b.buf[i * 20 + k * 4 + 3] = to.origin[k]
+		mi = b.node
+	if mi and mi.multimesh:
 		mi.multimesh.set_instance_transform(i, to)
 
 
@@ -722,35 +747,15 @@ func _cell(d: Dictionary, x: float, z: float, size: float) -> Dictionary:
 
 
 func _build_city(dir: String, on: Dictionary) -> void:
-	var r := _res("city", dir)
+	var cut := Phone.on() and FileAccess.file_exists(dir + "cells/list.json")
+	var r := _res("city", dir + "cells/" if cut else dir)
 	var root := Node3D.new()
 	root.name = "Streets" if dir == DIR else "StreetsSouth" if dir == SOUTH else "StreetsNorth"
 	add_child(root)
-	var pieces: Array = []                    # the fronts as pictures, in cells of 80 m
-	var wide: Array = []                      # and in pieces of 240 m, for the distance
-	for i in r.meshes.size():
-		var k := r.kinds[i]
-		if dir == NORTH:
-			on = _patch_at(r.origins[i].x, r.origins[i].z)
-		var mi := _mesh(root, r.meshes[i], r.origins[i], on.wall if k in ["wall", "street", "streets"] else on.ground if k == "edge" else on[k])
-		if k == "street":
-			var c := _cell(_front_cells, r.origins[i].x, r.origins[i].z, FRONT_CELL)
-			c.far.append(mi)
-			pieces.append([mi, c])
-			mi.visible = false
-		elif k == "streets":
-			mi.visible = false
-			wide.append({"c": Vector2(r.origins[i].x, r.origins[i].z), "mi": mi, "of": [], "away": false})
-		elif k == "edge":
-			mi.visibility_range_end = EDGES
-		elif k == "paint":
-			mi.visibility_range_end = 300.0      # (from the middle of a piece of 240 m: the paint itself fades at 170)
-	for q: Dictionary in wide:
-		for f: Array in pieces:
-			var o: Vector3 = (f[0] as Node3D).position
-			if absf(o.x - q.c.x) < 120.0 and absf(o.z - q.c.y) < 120.0:
-				q.of.append(f)
-	_wide.append_array(wide)
+	if cut:
+		_cut_up(dir, root, on)
+	else:
+		_put(root, r, dir, on)
 	var fronts: Array = []
 	var ids := ImageTexture.create_from_image(r.ids)
 	var glass := _glass()
@@ -775,8 +780,7 @@ func _build_city(dir: String, on: Dictionary) -> void:
 			var m: Mesh = r.shapes.get("%s_%d" % [r.fronts[f], lod], r.shapes.get("%s_0" % r.fronts[f]))
 			if m == null:
 				continue
-			var mi := _many(root, m, r.unit_buffer[i], r.unit_count[i], o, fronts[f], true)
-			(c.near if lod == 0 else c.mid).append(mi)
+			(c.near if lod == 0 else c.mid).append(_asleep(root, m, r.unit_buffer[i], r.unit_count[i], o, fronts[f]))
 
 
 ## what stands in every front: its size in metres, whether it stands on the ground, which rooms lie behind its shop windows
@@ -790,8 +794,162 @@ func _glaze(m: ShaderMaterial) -> void:
 		m.set_shader_parameter(k, _tex(k))
 
 
+## the streets, roofs and fronts themselves: all of them, or those of one tract (t)
+func _put(root: Node3D, r: SamData, dir: String, on: Dictionary, t: Tract = null) -> void:
+	var pieces: Array = []                    # the fronts as pictures, in cells of 80 m
+	var wide: Array = []                      # and in pieces of 240 m, for the distance
+	for i in r.meshes.size():
+		var k := r.kinds[i]
+		var o := r.origins[i]
+		if k == "life":
+			_put_life(root, r.meshes[i], o, t)
+			continue
+		if dir == NORTH:
+			on = _patch_at(o.x, o.z)
+		var mi := _mesh(root, r.meshes[i], o, on.wall if k in ["wall", "street", "streets"] else on.ground if k == "edge" else on[k])
+		if t:
+			t.nodes.append(mi)
+		if k == "street":
+			var c := _cell(_front_cells, o.x, o.z, FRONT_CELL)
+			c.far.append(mi)
+			pieces.append([mi, c])
+			mi.visible = c.is == 2
+			if t:
+				t.links.append([c.far, mi])
+		elif k == "streets":
+			mi.visible = false
+			wide.append({"c": Vector2(o.x, o.z), "mi": mi, "of": [], "away": false})
+		elif k == "edge":
+			mi.visibility_range_end = EDGES
+		elif k == "paint":
+			mi.visibility_range_end = 300.0      # (from the middle of a piece of 240 m: the paint itself fades at 170)
+	for q: Dictionary in wide:
+		for f: Array in pieces:
+			var o: Vector3 = (f[0] as Node3D).position
+			if absf(o.x - q.c.x) < 120.0 and absf(o.z - q.c.y) < 120.0:
+				q.of.append(f)
+	_wide.append_array(wide)
+	if t:
+		t.wide = wide
+
+
+# ---------------------------------------------------------------- phones: the town in tracts
+## v166: a phone closes a game that takes too much memory. It holds the streets, roofs, fronts, kerbs, street life and solid ground
+## of the tracts (240 m) round the eye only, each from a file of its own (tools/phone_cells.gd); the computer holds them all.
+const TRACT_IN := 690.0        ## metres from the eye to the tract's edge at which it is fetched (the phone draws to 650 m)
+const TRACT_OUT := 800.0       ## and at which it is let go
+const SOLID_IN := 420.0        ## the same for what is stood on and run into
+const SOLID_OUT := 560.0
+
+class Tract:
+	var dir := ""
+	var file := ""
+	var box := Rect2()
+	var root: Node3D
+	var on := {}
+	var drawn := 0                 ## 0: not here, 1: asked for, 2: stands
+	var solid := 0
+	var d := 1e9                   ## metres from the eye
+	var nodes: Array[Node] = []
+	var links: Array = []          ## [the list of a cell, what the tract put in it]
+	var wide: Array = []
+	var bodies: Array[Node] = []
+
+var _tracts: Array[Tract] = []
+var stay := false                        ## no tract comes or goes for now
+
+
+func _cut_up(dir: String, root: Node3D, on: Dictionary) -> void:
+	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir + "cells/list.json"))
+	for i in j.tracts.size():
+		var b: Array = j.tracts[i]
+		var t := Tract.new()
+		t.dir = dir
+		t.file = dir + "cells/%d" % i
+		t.box = Rect2(b[0], b[1], b[2] - b[0], b[3] - b[1])
+		t.root = root
+		t.on = on
+		_tracts.append(t)
+
+
+## the tracts round p come, the nearest first, one a frame; far ones go. `now`: all that are wanted at once (the start, a picture)
+func stream(p: Vector2, now := false) -> void:
+	var want: Array[Tract] = []
+	_reading = 0
+	for t in _tracts:
+		t.d = (p - p.clamp(t.box.position, t.box.end)).length()
+		if t.d > TRACT_OUT and t.drawn == 2:
+			_drop_tract(t)
+		if t.d > SOLID_OUT and t.solid == 2:
+			for b in t.bodies:
+				b.queue_free()
+			t.bodies.clear()
+			t.solid = 0
+		_reading += int(t.drawn == 1) + int(t.solid == 1)
+		if t.drawn == 1 or t.solid == 1 or t.drawn == 0 and t.d < TRACT_IN or t.solid == 0 and t.d < SOLID_IN:
+			want.append(t)
+	if want.is_empty():
+		return
+	want.sort_custom(func(a: Tract, b: Tract) -> bool: return a.d < b.d)
+	var put := false
+	for t in want:
+		var here := now or t.d < 60.0          # (the eye is there already: after a jump across the town)
+		if (t.solid == 1 or t.solid == 0 and t.d < SOLID_IN) and (here or not put):
+			var r := _fetch(t, "_solid", here, "solid")
+			if r:
+				t.solid = 2
+				t.bodies = _put_solid(r, t.dir)
+				put = true
+		if (t.drawn == 1 or t.drawn == 0 and t.d < TRACT_IN) and (here or not put):
+			var r := _fetch(t, "", here, "drawn")
+			if r:
+				t.drawn = 2
+				_put(t.root, r, t.dir, t.on, t)
+				_at = Vector2(1e9, 1e9)
+				put = true
+		if put and not now and t.d > 60.0:
+			return
+
+
+## what a tract's file holds, once it is read (beside the game, unless it is needed at once)
+var _reading := 0                         ## how many files are on their way
+
+func _fetch(t: Tract, what: String, here: bool, state: String) -> SamData:
+	var path := t.file + what + ".res"
+	if t.get(state) == 0:
+		if here:
+			return ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as SamData
+		if _reading < 4:
+			_reading += 1
+			ResourceLoader.load_threaded_request(path, "", false, ResourceLoader.CACHE_MODE_IGNORE)
+			t.set(state, 1)
+		return null
+	if not here and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return null
+	return ResourceLoader.load_threaded_get(path) as SamData
+
+
+func _drop_tract(t: Tract) -> void:
+	for l: Array in t.links:
+		(l[0] as Array).erase(l[1])
+	for q: Dictionary in t.wide:
+		_wide.erase(q)
+	for n in t.nodes:
+		n.queue_free()
+	t.links.clear()
+	t.wide.clear()
+	t.nodes.clear()
+	t.drawn = 0
+
+
 func _build_solid(dir: String) -> void:
-	var r := _res("solid", dir)
+	if not _tracts.is_empty():
+		return
+	_put_solid(_res("solid", dir), dir)
+
+
+func _put_solid(r: SamData, dir: String) -> Array[Node]:
+	var out: Array[Node] = []
 	for i in r.faces.size():
 		var b := StaticBody3D.new()
 		b.name = "%s%s%d" % ["" if dir == DIR else "s" if dir == SOUTH else "n", r.kinds[i], i]
@@ -803,6 +961,8 @@ func _build_solid(dir: String) -> void:
 		cs.shape = sh
 		b.add_child(cs)
 		add_child(b)
+		out.append(b)
+	return out
 
 
 ## the two streets that run below the crossroads, the bridges over the canal and the railway, the railway station
@@ -919,8 +1079,7 @@ func _build_trees(nd: Dictionary) -> void:
 			var m: Mesh = r.shapes.get("%s_%s" % [TREES[key.z], w])
 			if m == null:
 				continue
-			var mi := _many(root, m, buf, buf.size() / 20, o, leaf[kind] if w == "leaf" else _wood_at(o.x, o.z)[kind], true)
-			c.near.append(mi)
+			c.near.append(_asleep(root, m, buf, buf.size() / 20, o, leaf[kind] if w == "leaf" else _wood_at(o.x, o.z)[kind]))
 	_card = ArrayMesh.new()
 	var q := []
 	q.resize(Mesh.ARRAY_MAX)
@@ -1126,15 +1285,15 @@ func break_off(b: StaticBody3D, shape: int, v: Vector3, hit: float) -> float:
 	rb.add_child(cs)
 	var hide_ := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -900, 0))
 	for q: Array in t.shown:
-		if not _sleeping.has(q[0]):                  # (a small set that never sleeps: nothing to copy the piece from)
+		var from := q[0] as Bunch
+		if from == null:                             # (a small set that never sleeps: nothing to copy the piece from)
 			_move_one(q[0], q[1], hide_)
 			continue
-		var row: Array = _sleeping[q[0]]
-		var was: PackedFloat32Array = row[1]
+		var was := from.buf
 		var c := Color(was[q[1] * 20 + 16], was[q[1] * 20 + 17], was[q[1] * 20 + 18], was[q[1] * 20 + 19])
 		if rb.get_child_count() < 2:
 			var s := t.size
-			_many(rb, row[0], PackedFloat32Array([s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 1.0, 1.0, 1.0, 1.0, c.r, c.g, c.b, c.a]), 1, Vector3.ZERO, (q[0] as MultiMeshInstance3D).material_override)
+			_many(rb, from.mesh, PackedFloat32Array([s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 1.0, 1.0, 1.0, 1.0, c.r, c.g, c.b, c.a]), 1, Vector3.ZERO, from.mat)
 		_move_one(q[0], q[1], hide_)
 	add_child(rb)
 	rb.global_transform = Transform3D(Basis(Vector3.UP, -t.yaw), t.at + Vector3.UP * 0.12)
@@ -1160,8 +1319,8 @@ func mend(focus: Vector3) -> void:
 		var c := cos(t.yaw) * t.size
 		var s := sin(t.yaw) * t.size
 		for q: Array in t.shown:
-			var mi := q[0] as MultiMeshInstance3D
-			_move_one(mi, q[1], Transform3D(Basis(Vector3(c, 0.0, s), Vector3(0.0, t.size, 0.0), Vector3(-s, 0.0, c)), t.at - mi.position))
+			var o: Vector3 = (q[0] as Bunch).at if q[0] is Bunch else (q[0] as Node3D).position
+			_move_one(q[0], q[1], Transform3D(Basis(Vector3(c, 0.0, s), Vector3(0.0, t.size, 0.0), Vector3(-s, 0.0, c)), t.at - o))
 		_down.remove_at(i)
 	for i in range(_flying.size() - 1, -1, -1):
 		if (_flying[i] as Node3D).global_position.distance_squared_to(focus) > 40000.0:
@@ -1218,7 +1377,7 @@ func _build_props(nd: Dictionary) -> void:
 				var m: Mesh = r.shapes.get("%s_%d" % [n, lod])
 				if m == null:
 					continue
-				var mi := _many(root, m, by[k], by[k].size() / 20, o, mats.pane if n == "stg" else _sheet_at(o.x, o.z).prop, true)
+				var mi := _asleep(root, m, by[k], by[k].size() / 20, o, mats.pane if n == "stg" else _sheet_at(o.x, o.z).prop)
 				for q: Array in held.get(k, []):
 					(q[0] as Thing).shown.append([mi, q[1]])
 				if n.begins_with("fl"):
@@ -1259,19 +1418,26 @@ func _build_props(nd: Dictionary) -> void:
 		mi.visibility_range_end = 150.0
 
 
+func _put_life(root: Node3D, m: Mesh, o: Vector3, t: Tract = null) -> void:
+	var c := _cell(_life_cells, o.x, o.z, 60.0)
+	var mi := _mesh(root, m, o, mats.life)
+	mi.visible = c.is == 0
+	c.near.append(mi)
+	if t:
+		t.nodes.append(mi)
+		t.links.append([c.near, mi])
+
+
 ## gutters, gas pipes, trellises, benches, ditches and number plates (life.py): a mesh for every 60 m, seen from near by
 func _build_life(dir: String, root: Node3D, poles: Dictionary) -> void:
-	if not ResourceLoader.exists(dir + "life.res"):
+	var cut := not _tracts.is_empty()
+	if not cut and not ResourceLoader.exists(dir + "life.res"):
 		return
-	var r := _res("life", dir)
+	var r := _res("life", dir + "cells/" if cut else dir)
 	if not mats.has("life"):
 		mats.life = _mat("life", {"twigs": _tex("twigs"), "plates": _tex("plates")})
 	for i in r.meshes.size():
-		var o: Vector3 = r.origins[i]
-		var c := _cell(_life_cells, o.x, o.z, 60.0)
-		var mi := _mesh(root, r.meshes[i], o, mats.life)
-		mi.visible = false
-		c.near.append(mi)
+		_put_life(root, r.meshes[i], r.origins[i])
 	var foot := CylinderShape3D.new()
 	foot.radius = 0.05
 	foot.height = 2.8
@@ -1624,6 +1790,8 @@ func _process(dt: float) -> void:
 	if cam == null or not is_visible_in_tree():
 		return
 	var p := Vector2(cam.global_position.x, cam.global_position.z)
+	if not _tracts.is_empty() and not stay:
+		stream(p)
 	var below := roofed(cam.global_position)
 	if p.distance_squared_to(_at) > 9.0 or below != _below_deck:
 		_below_deck = below
@@ -1678,9 +1846,9 @@ func _set_cell(c: Dictionary, to: int) -> void:
 	if c.is == to:
 		return
 	c.is = to
-	for n: GeometryInstance3D in c.near:
+	for n: Object in c.near:
 		_show(n, to == 0)
-	for n: GeometryInstance3D in c.mid:
+	for n: Object in c.mid:
 		_show(n, to == 1)
 	for n: GeometryInstance3D in c.far:
 		n.visible = to == 2 and not n.has_meta("away")

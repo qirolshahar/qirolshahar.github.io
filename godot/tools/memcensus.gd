@@ -59,6 +59,10 @@ static func run(tree: SceneTree) -> void:
 	pk.sort_custom(func(a, b): return per[a] > per[b])
 	for k in pk.slice(0, 45):
 		print("   NODES %6d %s" % [per[k], k])
+	var f := FileAccess.open(OS.get_environment("CENSUS") if OS.get_environment("CENSUS") != "" else "user://census.json", FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"tex": tex.values(), "mesh": mesh.values(), "shape": shape.values()}))
+		f.close()
 	_sum("TEX", tex)
 	_sum("MESH", mesh)
 	_sum("SHAPE", shape)

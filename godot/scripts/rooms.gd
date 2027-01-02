@@ -6,6 +6,7 @@ extends Node3D
 const DIR := "res://models/rooms/"
 const NEAR := 75.0             ## metres from the building's middle at which its inside is fetched
 const FAR := 130.0             ## and at which it is let go
+static var hold := false      ## the eye only passes by (a look at every room while loading): nothing is fetched for it
 const SEEN := 60.0             ## it is drawn within this distance (through the windows)
 
 static var all: Array[BakedRoom] = []
@@ -74,10 +75,11 @@ func _process(_dt: float) -> void:
 		return
 	var d := distance(cam.global_position)
 	if data == null:
-		if d < NEAR:
+		# (v166: what was asked for is taken in even when the eye has gone again, and then let go below: 250 MB of it stayed)
+		if _asked or d < (Phone.ROOM_NEAR if Phone.on() else NEAR) and not hold:
 			_fetch()
 		return
-	if d > FAR:
+	if d > (Phone.ROOM_FAR if Phone.on() else FAR):
 		_drop()
 		return
 	visible = d < SEEN

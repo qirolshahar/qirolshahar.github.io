@@ -111,7 +111,7 @@ static func todays(pool: Array, light: bool, always_same: bool) -> Array:
 			rng.randomize()
 		var others: Array = pool.filter(func(id): return not id in USUAL)
 		_today = USUAL.duplicate()
-		for k in mini(12 if light else 20, others.size()):
+		for k in mini(Phone.makes() if Phone.on() else 12 if light else 20, others.size()):
 			_today.append(others.pop_at(rng.randi() % others.size()))
 	return _today
 

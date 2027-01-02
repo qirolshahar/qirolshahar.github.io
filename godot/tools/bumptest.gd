@@ -18,6 +18,12 @@ func run(m: Node) -> void:
 	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
 	for i in 30:
 		await tree.physics_frame
+	if OS.get_environment("CROWD"):
+		for i in 600:
+			await main.get_tree().physics_frame
+		await crowd(main.traffic)
+		main.get_tree().quit()
+		return
 	if OS.get_environment("CARS"):
 		await load("res://tools/cartest.gd").new().run(self, main)
 		print("BUMPTEST ", "PASS" if bad == 0 else "FAILED %d" % bad)
@@ -27,7 +33,7 @@ func run(m: Node) -> void:
 	var kinds := {}
 	var a: Dictionary = city._res("props").more
 	for n: String in a:
-		if n in ["wires", "jets"] or n.begins_with("fl") or n.begins_with("rt") or n.begins_with("sg") and not n.begins_with("sg_"):
+		if n in ["wires", "jets", "stg"] or n.begins_with("fl") or n.begins_with("rt") or n.begins_with("sg") and not n.begins_with("sg_"):
 			continue
 		var l: PackedFloat32Array = a[n]
 		if n.begins_with("sg_"):
@@ -291,6 +297,18 @@ func _people(tree: SceneTree) -> void:
 		say(j.hero_hit > 0 and main.police.health < h0, "a traffic car at %d km/h hits the player: hits %d, flew %.2f m up, health %d -> %d" % [int(t_v * 3.6), j.hero_hit, flew, int(h0), int(main.police.health)])
 	# a minute of the crowd by itself: does anybody walk through posts, benches, trees or each other?
 	hero.global_position += Vector3.UP * 0.1
+	await crowd(tf)
+
+
+func crowd(tf: Traffic) -> void:
+	var hero: Node3D = main.hero
+	var tree := main.get_tree()
+	# (where somebody walks: the street where the traffic car was met may be an empty one)
+	for p in tf.peds:
+		if not p.state in ["knocked", "dead"]:
+			hero.global_position = p.position + Vector3(2.0, 0.3, 0.0)
+			hero.reset_physics_interpolation()
+			break
 	var ticks := 0
 	var in_post := 0
 	var in_folk := 0

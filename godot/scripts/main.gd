@@ -171,6 +171,7 @@ func _ready() -> void:
 		if not _test_mode:
 			Engine.max_fps = Phone.FPS
 		_fine = Phone.FINE
+		Phone.begin()
 		_pace_fine = Phone.PACE
 		_pace_size = Phone.PACE
 	if _pick_renderer():
@@ -196,6 +197,7 @@ func _ready() -> void:
 	hero = Hero.new()
 	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(hero)
+	city.stream(Vector2(city.spawn_point.x, city.spawn_point.z), true)       # (v166, phones: the ground and streets round the start)
 	hero.global_position = city.spawn_point
 	hero.reset_physics_interpolation()
 	Car.draw_range = 130.0 if _light() else 260.0
@@ -333,13 +335,17 @@ func _ready() -> void:
 		if online and _big_t <= 0.0:
 			online.fell()
 		_respawn("O'LDINGIZ"))
+	Phone.mem("missions")
 	_hud()
+	Phone.mem("screens")
 	online = Online.new()
 	add_child(online)
 	online.setup(self)
+	city._tick("online")
 	get_viewport().size_changed.connect(_viewport_resized)
 	_load_settings()
 	_apply_quality()
+	city._tick("quality")
 	daynight = DayNight.new()
 	daynight.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(daynight)
@@ -353,8 +359,10 @@ func _ready() -> void:
 	shade = CityShade.new()
 	add_child(shade)
 	shade.setup(self)
+	city._tick("shade")
 	daynight.mode = time_mode
 	daynight.setup(self)
+	city._tick("day and night")
 	weather = Weather.new()
 	weather.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(weather)
@@ -365,7 +373,9 @@ func _ready() -> void:
 	sound.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(sound)
 	var t_snd := Time.get_ticks_msec()
+	Phone.mem("weather")
 	sound.setup(self)
+	Phone.mem("sound")
 	if not _light() and OS.get_environment("CARPROBE") != "0":
 		car_probe = CarProbe.new()
 		add_child(car_probe)
@@ -395,6 +405,12 @@ func _ready() -> void:
 			var tour: RefCounted = load("res://tools/film_tour.gd").new()
 			set_meta("tour", tour)                    # (kept, or it is gone before its first picture)
 			tour.go(self, a.substr(7))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--streamtest") and ResourceLoader.exists("res://tools/stream_test.gd"):      # (not in the shipped game)
+			_test_mode = true
+			var st: RefCounted = load("res://tools/stream_test.gd").new()
+			set_meta("streamtest", st)
+			st.go(self, a.get_slice("=", 1) if "=" in a else "")
 	if OS.get_cmdline_user_args().has("--tracker-test"):
 		_tracker_test()
 	elif Array(OS.get_cmdline_user_args()).any(func(a): return String(a).begins_with("--mountain=")):
@@ -919,7 +935,12 @@ func _prewarm() -> void:
 	Phone.mem("play")
 	if OS.get_environment("MEMLOG") == "2":
 		load("res://tools/memcensus.gd").run(get_tree())
-	get_tree().create_timer(15.0).timeout.connect(func(): Phone.mem("15 s of play"))
+	get_tree().create_timer(15.0).timeout.connect(func():
+		Phone.mem("15 s of play")
+		if Phone.on():
+			Phone.settled())
+	if Phone.lean:
+		get_tree().create_timer(300.0).timeout.connect(func(): Phone.settled(true))
 	if is_instance_valid(_boot_cover):
 		_boot_cover.call("finish")
 		_boot_cover = null
@@ -960,6 +981,8 @@ func _rooms_warm() -> void:
 	_spinning = true
 	var seen := {}
 	var t0 := Time.get_ticks_msec()
+	BakedRoom.hold = Phone.on()
+	city.stay = true                      # (the eye only looks in: the streets round the player stay)
 	for place in interiors.places:
 		if seen.has(place.kind) or not place.has("room"):
 			continue
@@ -973,6 +996,8 @@ func _rooms_warm() -> void:
 		for f in 2:
 			await get_tree().process_frame
 		place.room.wake(false)
+	BakedRoom.hold = false
+	city.stay = false
 	print("STARTUP %d kinds of rooms in %d ms" % [seen.size(), Time.get_ticks_msec() - t0])
 	cam.far = far
 	cam.fov = fov
@@ -2013,13 +2038,16 @@ func _install_crash_gate() -> void:
 	crash_gate.transform = city.gates.crash
 	add_child(crash_gate)
 	crash_gate.call("build_facility")
+	Phone.mem("crash zone")
 	bebip = preload("res://scripts/bebip_gate.gd").new()
 	crash_gate.add_child(bebip)
 	bebip.setup(self)
+	Phone.mem("bebip")
 	hills = MountainRoad.new()
 	hills.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(hills)
 	hills.setup(self)
+	Phone.mem("mountain road")
 	tyres = Tyres.new()
 	tyres.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(tyres)
@@ -6149,9 +6177,12 @@ func _kerb_test() -> void:
 				break
 	var xf := kerb._xf[hit]
 	c.global_transform = Transform3D(xf.basis, xf * Vector3(0, 0.25, -14.0))
-	c.linear_velocity = xf.basis.z * 14.0
+	c.linear_velocity = Vector3.ZERO
 	c.angular_velocity = Vector3.ZERO
 	c.reset_physics_interpolation()
+	for f in 10:                                   # (it may have been touching another car where it stood)
+		await tree.physics_frame
+	c.linear_velocity = xf.basis.z * 14.0
 	var was: Car = null
 	for f in 200:
 		if kerb._real.has(hit):

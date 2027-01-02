@@ -43,8 +43,8 @@ func setup(is_light: bool) -> void:
 	car_count = 22 if light else 40
 	ped_count = 22 if light else 44
 	if Phone.on():
-		car_count = Phone.CARS
-		ped_count = Phone.PEOPLE
+		car_count = Phone.cars()
+		ped_count = Phone.people()
 	_rng.randomize()
 	net = (get_parent().city as City).net
 	var names: Array = PEOPLE.slice(0, (5 if Phone.on() else 8) if light else PEOPLE.size())

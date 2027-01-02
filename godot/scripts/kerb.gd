@@ -148,7 +148,7 @@ func fill(at: Vector3) -> int:
 		return -1
 	_gone[order[0]] = 1
 	var want := {}
-	var left := STOCK
+	var left := Phone.kerb() if Phone.on() else STOCK
 	for t in 6:
 		for k in kinds.size():
 			var most: int = mini(OFTEN.get(kinds[k], 2), 6)

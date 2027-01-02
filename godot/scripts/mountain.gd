@@ -218,7 +218,9 @@ func setup(m: Node) -> void:
 	add_child(floor_)
 	_build_land(floor_)
 	_build_road(floor_, j.get("deck", [0, 0]))
+	Phone.mem("  hills")
 	_build_shirin(floor_)
+	Phone.mem("  shirin")
 	pass_ = HillPass.new()
 	add_child(pass_)
 	pass_.setup(m, self)
@@ -596,7 +598,7 @@ func _build_shirin(floor_: StaticBody3D) -> void:
 	shirin = Shirin.new()
 	shirin.name = "Core"
 	root.add_child(shirin)
-	shirin.build(load(Shirin.FILE), main.city, phone)
+	shirin.build(load(Shirin.file(phone)), main.city, phone)
 	shirin.solids(floor_)
 	if _ring_mat:
 		shirin.dress_road(_ring_mat)

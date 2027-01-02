@@ -45,45 +45,81 @@ func setup(m: Node) -> void:
 	_lamp.position = Vector3(cx, y + 6.0, fz - front * 8.0)
 	_lamp.visible = false
 	add_child(_lamp)
-	for i in STOCK.size():
-		var st: Array = STOCK[i]
-		var c := Car.create(st[0])
-		if c == null:
-			continue
-		c.process_mode = Node.PROCESS_MODE_PAUSABLE
-		add_child(c)
-		var px := x0 + 3.5 + i * 5.75
-		var pz := fz - front * 9.5
-		# angled a little toward the street, like a showroom row
-		var yaw := (0.0 if front > 0 else PI) + 0.35
-		var at := Vector3(px, y + 0.12, pz)
-		if i == STOCK.size() - 1:
-			# the dearest one stands inside the showroom on its podium, turned toward the glass
-			var rb := Basis(Vector3.UP, 0.0 if front > 0 else PI)
-			at = Vector3(cx, y, bz + front * 6.5) + rb * Interiors.SHOWROOM_CAR
-			yaw = (0.0 if front > 0 else PI) - 0.55
-			px = at.x
-			pz = at.z
-		c.transform = Transform3D(Basis(Vector3.UP, yaw), at)
-		c.reset_physics_interpolation()
-		c.idle()
-		c.freeze = true
-		var l := Label3D.new()
-		l.text = "%s\n$%d" % [st[1], st[2]]
-		l.font_size = 40
-		l.outline_size = 10
-		l.outline_modulate = Color(0.05, 0.05, 0.06, 0.85)
-		l.modulate = Color(1.0, 0.9, 0.5)
-		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		l.pixel_size = 0.0058
-		l.position = Vector3(px, at.y + 2.5, pz)
-		l.visibility_range_end = 60.0
-		add_child(l)
-		if i == STOCK.size() - 1 and BakedRoom.has("showroom"):      # (indoors no sun draws its shadow: a soft one lies under it)
-			l.add_child(_shade(Vector3(px, at.y + 0.012, pz) - l.position, yaw))
-		_display.append([c, i, l])
+	if not Phone.on():
+		for i in STOCK.size():
+			_stand(i)
 	if main._test_mode:
 		print("SELFTEST dealer cars=", _display.size())
+
+
+## car i of the stock on its place, with its price over it
+func _stand(i: int) -> void:
+	var x0 := -15.0
+	var fz := 15.0
+	var bz := -15.0
+	var cx := 0.0
+	var y := 0.0
+	var front := 1
+	var st: Array = STOCK[i]
+	var c := Car.create(st[0])
+	if c == null:
+		return
+	c.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(c)
+	var px := x0 + 3.5 + i * 5.75
+	var pz := fz - front * 9.5
+	# angled a little toward the street, like a showroom row
+	var yaw := (0.0 if front > 0 else PI) + 0.35
+	var at := Vector3(px, y + 0.12, pz)
+	if i == STOCK.size() - 1:
+		# the dearest one stands inside the showroom on its podium, turned toward the glass
+		var rb := Basis(Vector3.UP, 0.0 if front > 0 else PI)
+		at = Vector3(cx, y, bz + front * 6.5) + rb * Interiors.SHOWROOM_CAR
+		yaw = (0.0 if front > 0 else PI) - 0.55
+		px = at.x
+		pz = at.z
+	c.transform = Transform3D(Basis(Vector3.UP, yaw), at)
+	c.reset_physics_interpolation()
+	c.idle()
+	c.freeze = true
+	var l := Label3D.new()
+	l.text = "%s\n$%d" % [st[1], st[2]]
+	l.font_size = 40
+	l.outline_size = 10
+	l.outline_modulate = Color(0.05, 0.05, 0.06, 0.85)
+	l.modulate = Color(1.0, 0.9, 0.5)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.pixel_size = 0.0058
+	l.position = Vector3(px, at.y + 2.5, pz)
+	l.visibility_range_end = 60.0
+	add_child(l)
+	if i == STOCK.size() - 1 and BakedRoom.has("showroom"):      # (indoors no sun draws its shadow: a soft one lies under it)
+		l.add_child(_shade(Vector3(px, at.y + 0.012, pz) - l.position, yaw))
+	_display.append([c, i, l])
+
+
+## v166, phones: the cars on sale come one by one as the player gets near, and go again: five makes more than the street has
+const COME := 90.0
+const GO := 150.0
+var _sold := {}
+var _wait := 0.0
+
+func _stock(dt: float) -> void:
+	_wait -= dt
+	if _wait > 0.0 or not has_room:
+		return
+	_wait = 0.4
+	var d: float = global_position.distance_to(main.hero.global_position)
+	if d > GO:
+		for e: Array in _display:
+			(e[0] as Node).queue_free()
+			(e[2] as Node).queue_free()
+		_display.clear()
+	elif d < COME:
+		for i in STOCK.size():
+			if not _sold.has(i) and not _display.any(func(e): return e[1] == i):
+				_stand(i)
+				return
 
 
 ## the soft shade under a car that stands in a room (goes away with its price tag)
@@ -178,6 +214,8 @@ func _process(dt: float) -> void:
 		_lamp.light_energy = _night * 7.0
 		if _glass:
 			_glass.emission_energy_multiplier = _night * 0.12
+	if Phone.on():
+		_stock(dt)
 	_near = -1
 	if main.car != null or _display.is_empty():
 		return
@@ -208,6 +246,7 @@ func try_buy() -> bool:
 		return false
 	main.money -= int(st[2])
 	(entry[2] as Label3D).queue_free()
+	_sold[entry[1]] = true
 	_display.remove_at(_near)
 	_near = -1
 	# it is an ordinary car now: the player can get in, and it is remembered as theirs

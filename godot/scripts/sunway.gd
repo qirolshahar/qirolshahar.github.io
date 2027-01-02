@@ -38,6 +38,7 @@ var _near_tex: ImageTexture
 var _far_tex: ImageTexture
 var _far_bytes: PackedByteArray
 var _far_n := Vector2i.ZERO
+var _far_m := FAR
 var _land_tex: ImageTexture
 var _steps: Array[SubViewport] = []
 var _sheet: SubViewport
@@ -83,7 +84,13 @@ func setup(c: City, level: int) -> void:
 	at_ += head[4] + head[7]
 	for i in head[1]:
 		_tiles[Vector2i(list[i * 4], list[i * 4 + 1])] = [at_ + list[i * 4 + 2], list[i * 4 + 3]]
-	_far_tex = ImageTexture.create_from_image(Image.create_from_data(head[2], head[3], false, Image.FORMAT_RG8, _far_bytes))
+	var far := Image.create_from_data(head[2], head[3], false, Image.FORMAT_RG8, _far_bytes)
+	if Phone.on():                              # (v166: every five metres will do there: 45 MB less)
+		far.resize(_far_n.x / 2, _far_n.y / 2, Image.INTERPOLATE_NEAREST)
+		_far_m = FAR * 2.0
+		_far_n = far.get_size()
+		_far_bytes = far.get_data()
+	_far_tex = ImageTexture.create_from_image(far)
 	_land_tex = ImageTexture.create_from_image(Image.create_from_data(head[5], head[6], false, Image.FORMAT_RF, land))
 	_near_img = Image.create(1024, 1024, false, Image.FORMAT_RG8)
 	_near_tex = ImageTexture.create_from_image(_near_img)
@@ -208,7 +215,7 @@ func _plan(what: String, corner: Vector2, metres: float) -> void:
 			_gather(corner)
 		var m := _mat_of(_steps[0], 0)
 		m.set_shader_parameter("tops", _far_tex if far else _near_tex)
-		m.set_shader_parameter("tops_box", _box_of(AREA, Vector2(_far_n), FAR) if far else Vector4(corner.x, corner.y, 1.0 / wide, 1.0 / wide))
+		m.set_shader_parameter("tops_box", _box_of(AREA, Vector2(_far_n), _far_m) if far else Vector4(corner.x, corner.y, 1.0 / wide, 1.0 / wide))
 		m.set_shader_parameter("apart", far)
 		m.set_shader_parameter("corner", corner)
 		m.set_shader_parameter("wide", metres)
@@ -308,8 +315,8 @@ func _clear(x: float, y: float, z: float) -> float:
 	for i in 15:
 		var px := x + ux * t
 		var pz := z + uz * t
-		var a := int((px - AREA.position.x) / FAR)
-		var b := int((pz - AREA.position.y) / FAR)
+		var a := int((px - AREA.position.x) / _far_m)
+		var b := int((pz - AREA.position.y) / _far_m)
 		if a < 0 or b < 0 or a >= _far_n.x or b >= _far_n.y:
 			break
 		var k := (b * _far_n.x + a) * 2
