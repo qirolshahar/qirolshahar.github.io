@@ -30,6 +30,10 @@ for t in $(seq 1 90); do
   adb shell pidof uz.qirolshahar.game >/dev/null || break
 done
 grep -E ' godot ' "$L" | grep -vE 'Program linking|shader_gles3|Method/function failed|unable to bind shader|^\S+ \S+ +[0-9]+ +[0-9]+ [IE] godot   : *$' | head -60
+for k in 1 2 3; do adb exec-out screencap -p > "${RUNNER_TEMP:-/tmp}/telefon-$k.png"; sleep 4; done; ls -la "${RUNNER_TEMP:-/tmp}"/telefon-*.png
+echo "--- what the phone's graphics say (v167: until then left out, and with it that the far trees did not compile)"
+grep -E ' godot ' "$L" | grep -E 'SHADER|[Tt]oo many|Program linking|[Ee]rror|ERROR|unable to bind|supported|OpenGL API' | sed -E 's/^.*godot +: *//' | cut -c1-260 | sort | uniq -c | sort -rn | head -40
+grep -qE 'SHADER ERROR|Too many .* in shader' "$L" && echo "APKTEST A SHADER DOES NOT COMPILE"
 echo "--- memory"
 grep -oE 'MEM .*' "$L"
 adb shell dumpsys meminfo uz.qirolshahar.game 2>/dev/null | grep -E 'TOTAL|Native Heap|Graphics|GL mtrack|EGL' | head -8

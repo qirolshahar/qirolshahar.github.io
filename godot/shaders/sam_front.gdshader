@@ -15,20 +15,17 @@ uniform vec2 metres = vec2(8.0, 3.6);                   // how large one picture
 uniform float foot = 0.0;                              // 1: it stands on the ground
 uniform vec2 room = vec2(0.0, 3.0);                    // which of the rooms may be behind its shop windows: the first, how many
 uniform float shop = 2.0;                              // up to this height of the picture (0 the top) the panes are not a shop's; 2: none are, -1: all, without a sign of its own
-varying vec3 wp;
+// (v167: eight of them, a phone may allow fifteen with the engine's own)
 varying vec4 haze;
-varying vec2 lu;
-varying vec3 tw;
-varying vec3 nf;
-varying vec3 nv;
-varying vec2 wall_at;                                   // metres from the left foot of this piece
-varying flat vec2 grown;
-varying flat float dir;
-varying flat float rnd;
-varying flat vec3 paint;
-varying flat float code;                               // 0: a photograph shows this house; else the kind of its window frames
+varying vec4 v_wp;                                      // wp; wall_at: metres from the left foot of this piece
+varying vec4 v_nv;                                      // nv; wall_at.y
+varying vec4 v_tw;                                      // tw; lu: its place in the picture of the light
+varying vec4 v_nf;                                      // nf; lu.y
+varying flat vec4 v_paint;                              // paint; code, 0: a photograph shows this house; else the kind of its window frames
+varying flat vec4 v_grown;                              // grown; dir; rnd
 varying flat float house;
 void vertex() {
+	vec3 wp; vec3 tw; vec3 nf; vec3 nv; vec3 paint; vec2 lu; vec2 wall_at; vec2 grown; float dir; float rnd; float code;
 	vec4 q = texelFetch(ids, ivec2(INSTANCE_CUSTOM.xy + 0.5), 0);
 	lu = vec2(q.x + VERTEX.x * q.y, q.z + VERTEX.y * q.w);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -43,9 +40,19 @@ void vertex() {
 	house = house_no(COLOR.rgb);
 	paint = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));      // (the paint is given as the eye sees it, the light is reckoned as it is)
 	haze = air(wp, CAMERA_POSITION_WORLD);
+	v_wp = vec4(wp, wall_at.x);
+	v_nv = vec4(nv, wall_at.y);
+	v_tw = vec4(tw, lu.x);
+	v_nf = vec4(nf, lu.y);
+	v_paint = vec4(paint, code);
+	v_grown = vec4(grown, dir, rnd);
 }
 vec4 pick4(int k) { k &= 3; return vec4(float(k == 0), float(k == 1), float(k == 2), float(k == 3)); }
 void fragment() {
+	vec3 wp = v_wp.xyz; vec2 wall_at = vec2(v_wp.w, v_nv.w); vec3 nv = v_nv.xyz;
+	vec3 tw = v_tw.xyz; vec3 nf = v_nf.xyz; vec2 lu = vec2(v_tw.w, v_nf.w);
+	vec3 paint = v_paint.xyz; float code = v_paint.w;
+	vec2 grown = v_grown.xy; float dir = v_grown.z; float rnd = v_grown.w;
 	vec3 uv = vec3(UV.x, 1.0 - UV.y, float(tile));
 	vec4 t = texture(front, uv);
 	vec3 li = vec3(texture(wall_light, lu).rg, 0.0);

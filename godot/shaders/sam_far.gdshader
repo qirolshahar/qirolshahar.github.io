@@ -12,23 +12,18 @@ uniform vec2 frame_box[256];                                                    
 // as in sam_leaf: plane, elm, mulberry, pine, poplar, juniper
 const vec3 FRESH[6] = vec3[6](vec3(1.24, 1.42, 1.02), vec3(1.38, 1.58, 1.12), vec3(1.42, 1.60, 1.10), vec3(2.15, 2.28, 2.10), vec3(1.30, 1.48, 1.10), vec3(1.62, 1.84, 1.62));
 const int KIND[16] = int[16](0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 4, 5, 3, 3, 2, 1);
+// (v167: eight of them. A phone may allow fifteen with the engine's own, and with sixteen there was no tree at all)
 varying vec4 haze;
-varying vec3 across;                                                      // in the one picture, in the next, from the top
-varying flat vec3 cell;                                                   // column of the one, of the next, row
-varying flat float mixv;
-varying flat vec3 tone;
-varying flat vec2 turned_to;                                              // cos, sin of the turn against the sun
-varying float crown;                                                      // the sun the houses leave it
-varying flat vec2 trunk;                                                  // the sun there is for the trunk, and under the neighbours' crowns
-varying float wide;
-varying float lamps;
-varying vec3 look;
-varying flat float come;                                                  // 0 the real tree stands here alone, 1 its picture is all there
-varying float up;                                                         // metres of the tree's own above the ground
-varying flat float lime;
-varying flat vec3 trunk_c;
-varying vec2 twig;                                                        // the picture in squares as big as a twig
+varying vec4 v_across;                                                    // across: in the one picture, in the next, from the top; crown: the sun the houses leave it
+varying vec4 v_look;                                                      // look; up: metres of the tree's own above the ground
+varying vec4 v_twig;                                                      // twig: the picture in squares as big as a twig; wide; lamps
+varying flat vec4 v_cell;                                                 // cell: column of the one, of the next, row; mixv
+varying flat vec4 v_tone;                                                 // tone; come: 0 the real tree stands here alone, 1 its picture is all there
+varying flat vec4 v_turn;                                                 // turned_to: cos, sin of the turn against the sun; trunk: the sun there is for it, and under the neighbours' crowns
+varying flat vec4 v_trunk;                                                // trunk_c; lime
 void vertex() {
+	vec3 across; vec3 cell; vec3 tone; vec3 look; vec3 trunk_c; vec2 turned_to; vec2 trunk; vec2 twig;
+	float mixv; float crown; float wide; float lamps; float come; float up; float lime;
 	// INSTANCE_CUSTOM: shape + sun under the crowns, turn of the tree in radians, how much of the sun it gets, lamps (+2: out on Shirin's lawns)
 	// COLOR: the number that gives it its hue, -, how high it is limed
 	vec3 o = MODEL_MATRIX[3].xyz;
@@ -75,8 +70,22 @@ void vertex() {
 	look = p - CAMERA_POSITION_WORLD;
 	haze = air(p, CAMERA_POSITION_WORLD);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(p, 1.0)).xyz;
+	v_across = vec4(across, crown);
+	v_look = vec4(look, up);
+	v_twig = vec4(twig, wide, lamps);
+	v_cell = vec4(cell, mixv);
+	v_tone = vec4(tone, come);
+	v_turn = vec4(turned_to, trunk);
+	v_trunk = vec4(trunk_c, lime);
 }
 void fragment() {
+	vec3 across = v_across.xyz; float crown = v_across.w;
+	vec3 look = v_look.xyz; float up = v_look.w;
+	vec2 twig = v_twig.xy; float wide = v_twig.z; float lamps = v_twig.w;
+	vec3 cell = v_cell.xyz; float mixv = v_cell.w;
+	vec3 tone = v_tone.xyz; float come = v_tone.w;
+	vec2 turned_to = v_turn.xy; vec2 trunk = v_turn.zw;
+	vec3 trunk_c = v_trunk.xyz; float lime = v_trunk.w;
 	vec2 q = floor(twig + 0.3 * sin(twig.yx * 2.3));
 	float h = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453);
 	// from one side to the next twig by twig as well, the trunk at once: two half pictures on top of each other would be a blur

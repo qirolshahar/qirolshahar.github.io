@@ -170,6 +170,16 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash godot/tools/apk_install_test.sh godot/build/QirolShahar-Android.apk
+      - name: What it looked like there
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telefon
+          path: |
+            ${{ runner.temp }}/telefon-*.png
+            ${{ runner.temp }}/logcat.txt
+          retention-days: 5
+          if-no-files-found: ignore
       - name: Publish to the godot-latest release
         env:
           GH_TOKEN: ${{ github.token }}
