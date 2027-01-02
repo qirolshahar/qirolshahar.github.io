@@ -120,3 +120,27 @@ static func edge(yard:Node3D,name_:String,places:Array,shade:bool)->void:
 		o.multimesh=mm
 		_place(yard,o,props(),Vector3.ZERO,900.0)
 		if shade:o.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+## How high the land lies at x, z (for what comes down beside the road); `cells` keeps the triangles near the road between
+## calls, sorted into squares of 20 m.
+static func rise(x:float,z:float,cells:Dictionary)->float:
+	if cells.is_empty():
+		for e in store().get_meta("land"):
+			var f:PackedVector3Array=(e[0] as Mesh).get_faces()
+			for i in range(0,f.size(),3):
+				var lo:=f[i].min(f[i+1]).min(f[i+2])
+				var hi:=f[i].max(f[i+1]).max(f[i+2])
+				if lo.z>80.0 or hi.z<-80.0:continue
+				for a in range(floori(lo.x/20.0),floori(hi.x/20.0)+1):
+					for b in range(floori(maxf(lo.z,-80.0)/20.0),floori(minf(hi.z,80.0)/20.0)+1):
+						var key:=Vector2i(a,b)
+						if not cells.has(key):cells[key]=[]
+						cells[key].append_array([f[i],f[i+1],f[i+2]])
+	var best:=-1.0
+	for over in [0.0,-SPAN]:             # a tile may reach over its end
+		var at:=Vector3(fposmod(x,SPAN)+over,200.0,z)
+		var near:Array=cells.get(Vector2i(floori(at.x/20.0),floori(z/20.0)),[])
+		for i in range(0,near.size(),3):
+			var hit=Geometry3D.ray_intersects_triangle(at,Vector3.DOWN,near[i],near[i+1],near[i+2])
+			if hit!=null:best=maxf(best,hit.y)
+	return best

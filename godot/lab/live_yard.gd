@@ -1164,7 +1164,12 @@ func _test_18()->void:   # the whirlwind
 	finish=600.0
 	walls_high=120.0
 	street(back,finish)
-	fence(back,finish)
+	# (v163: the car used to be beaten to rags against walls nobody sees; now it flies over the rail and comes down in the field)
+	fence(back,finish,-1.0,0.6)
+	for side in [-1,1]:
+		shape(Form.BOX,Kind.FIXED,Vector3((back+finish)*0.5,-1.06,side*(half+26.5)),Vector3((finish-back)*0.5+20.0,1.0,25.5),0.7)
+		_hills(side)
+		shape(Form.BOX,Kind.FIXED,Vector3((back+finish)*0.5,60.0,side*(half+52.0)),Vector3((finish-back)*0.5+20.0,62.0,1.0),0.35)
 	end_wall(back,0.0,"",1.0)
 	far_wall("MARRA")
 	gate(6.0,"TORNADO")
@@ -1176,6 +1181,24 @@ func _test_18()->void:   # the whirlwind
 
 const TRUNK:=57.0                   # m, the whirlwind from the ground to the cloud
 var skins:Array[ShaderMaterial]=[]
+## The slopes beside the road as slabs laid on them, so that what the whirl throws there comes to rest on the grass.
+func _hills(side:float)->void:
+	const L:=14.0
+	const W:=10.0
+	for i in range(-5,10):
+		for j in 5:
+			var c:=Vector2(goal+(i+0.5)*L,side*(half+2.0+(j+0.5)*W))
+			var h:=[]
+			for q in [[-1,-1],[1,-1],[1,1],[-1,1],[0,0]]:h.append(maxf(-0.06,Zone.rise(c.x+q[0]*L*0.5,c.y+q[1]*W*0.5,solids)))
+			if h.max()<0.15:continue
+			var along:=Vector3(L,(h[1]+h[2]-h[0]-h[3])*0.5,0)
+			var over:=Vector3(0,(h[2]+h[3]-h[0]-h[1])*0.5,W)
+			var up:=over.cross(along).normalized()
+			var b:=Basis(along.normalized(),up,along.normalized().cross(up))
+			var mid:float=(h[0]+h[1]+h[2]+h[3])*0.125+h[4]*0.5
+			shape(Form.BOX,Kind.FIXED,Vector3(c.x,mid,c.y)-up*1.5,Vector3(along.length()*0.5+0.4,1.5,over.length()*0.5+0.4),0.7,{q=b.get_rotation_quaternion()})
+var solids:={}
+
 ## The whirlwind: three skins of dust one inside the other, each turning at its own pace, and the dust it lifts off the road.
 func _whirl()->void:
 	rig=node()
@@ -1562,7 +1585,7 @@ func act(s:PackedFloat32Array,dt:float,t:float)->void:
 			var z:=1.6*sin(t*0.41)
 			eye_of=Vector3(x,0,z)
 			if phase==0 and p.x>goal-30.0:next(1)
-			var blow:=1.0 if phase==0 else clampf((26.0-clock)/5.0,0.0,1.0)      # it takes the car, tosses it about and blows itself out
+			var blow:=1.0 if phase==0 else clampf((17.0-clock)/4.0,0.0,1.0)      # it takes the car, tosses it about and blows itself out
 			field=PackedFloat32Array([2,x,z,GALE*blow,11.0,0])
 			if t<1.0:level=p.y
 			result=maxf(result,p.y-level)
