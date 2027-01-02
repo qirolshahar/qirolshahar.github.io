@@ -1,0 +1,52 @@
+# The released APK on an Android phone emulator whose graphics follow the rules of real phones (ANGLE), with pictures of it.
+# Only by hand: gh workflow run telefon-sinov.yml -f gpu=swangle_indirect
+name: Qirol Shahar telefon sinovi
+on:
+  workflow_dispatch:
+    inputs:
+      gpu:
+        description: how the emulator draws
+        default: swangle_indirect
+      memory:
+        description: the phone's memory in MB
+        default: "4096"
+permissions:
+  contents: read
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: godot/tools
+      - name: The released APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download godot-latest -R "${{ github.repository }}" -p QirolShahar-Android.apk
+          ls -la QirolShahar-Android.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start it on the phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disk-size: 8G
+          ram-size: ${{ inputs.memory }}M
+          emulator-options: -no-window -gpu ${{ inputs.gpu }} -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash godot/tools/apk_install_test.sh QirolShahar-Android.apk
+      - name: What it looked like there
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telefon
+          path: |
+            ${{ runner.temp }}/telefon-*.png
+            ${{ runner.temp }}/logcat.txt
+          retention-days: 5
+          if-no-files-found: ignore
