@@ -8249,6 +8249,8 @@ func _mtn_pilot(top: float, goal: MountainRoad.Spot = null, off := MountainRoad.
 		if r.z > 0.5 and r.z < 60.0 and absf(r.x) < 1.9 + r.z * 0.02 and absf(r.y) < 3.0:
 			var on: float = maxf(o.speed * o.global_transform.basis.z.dot(car.global_transform.basis.z), 0.0) if o is TrafficCar else 0.0
 			want = minf(want, on + sqrt(2.0 * 4.0 * maxf(r.z - 8.5, 0.0)))
+			if want < 0.5 and OS.get_environment("MTN_TRACE") == "1" and Engine.get_physics_frames() % 300 == 0:
+				print("MTNWAIT behind ", o.name, " ", o.get_class(), " at ", r.snappedf(0.1), " speed ", o.speed if o is TrafficCar else -1.0, " asleep ", o.asleep if o is TrafficCar else false, " waits for ", o.behind if o is TrafficCar else "-", " gap ", o.gap if o is TrafficCar else 0.0, " hold ", o.hold if o is TrafficCar else 0.0, " stuck ", o.stuck if o is TrafficCar else 0.0, " over ", o._over if o is TrafficCar else false, " visible ", o.visible, " there ", (o.global_position).snappedf(0.1))
 	# caught against a car it has run into: back a little, then on, as anybody would
 	_mtn_stood = _mtn_stood + get_physics_process_delta_time() if speed < 0.7 and want > 1.0 or _mtn_stood > 3.0 else 0.0
 	if _mtn_stood > 3.0:
@@ -8401,6 +8403,11 @@ func _mountain_drive() -> void:
 		return
 	var stars0 := police.stars
 	# out of the city and up: straight on along the street, then by the road
+	var felt := func() -> String:
+		var l := ""
+		for o: Node3D in car.get_colliding_bodies():
+			l += " %s@%s" % [str(o.get_path()).trim_prefix("/root/Main/"), o.global_position.snappedf(0.1)]
+		return l + " keys %.1f %.1f" % [Input.get_axis("move_back", "move_fwd"), Input.get_axis("move_right", "move_left")]
 	var t := 0.0
 	var worst := 0.0
 	var edge := -99.0
@@ -8428,6 +8435,8 @@ func _mountain_drive() -> void:
 				break
 			if OS.get_environment("MTN_TRACE") == "1" and int(t * hz) % int(5.0 * hz) == 0:
 				print("MTNTRACE t=", snappedf(t, 0.1), " s=", snappedf(w.s, 1.0), " way=", "climb" if w.way == m.climb else "loop", " off=", snappedf(w.off, 0.1), " v=", snappedf(car.linear_velocity.length(), 0.1), " p=", car.global_position.snapped(Vector3.ONE * 0.1), " dmg=", snappedf(own.damage, 0.01))
+		if OS.get_environment("MTN_TRACE") == "1" and int(t * hz) % int(hz) == 0 and t < 60.0:
+			print("MTNFELT ", snappedf(t, 0.1), " ", car.global_position.snappedf(0.1), " v ", snappedf(car.linear_velocity.length(), 0.1), felt.call())
 		await tree.physics_frame
 		t += 1.0 / hz
 	res.up = [snappedf(t, 0.1), snappedf(worst, 0.1), snappedf(edge, 0.1), snappedf(low, 0.01), snappedf(slowest, 0.1), snappedf(own.damage, 0.01), mountain != null, m.pass_._post_down.size()]

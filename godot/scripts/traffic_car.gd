@@ -369,7 +369,7 @@ func way_at(at: float) -> Vector2:
 
 ## what the street and the bends ahead allow
 func _limit() -> float:
-	var v := net.edges[edge].speed * keen
+	var v := net.edges[edge].speed * keen * 1.12          # (v162: the town's traffic gets along a little quicker)
 	var i := _index(d)
 	var reach := d + speed * speed / 5.0 + 6.0
 	while i < cum.size() and cum[i] < reach:

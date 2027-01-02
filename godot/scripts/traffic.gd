@@ -170,6 +170,11 @@ func _spawn_car(focus: Vector3, look: Vector3, near_ok: bool) -> TrafficCar:
 			if Vector2(o.where.x - pos.x, o.where.z - pos.z).length_squared() < 200.0:
 				clear = false
 				break
+		# (nor on top of any other car there, or right before one that is under way: it would be thrown across the town)
+		for c: Car in (get_tree().get_nodes_in_group(&"car") if clear else []):
+			if Vector2(c.global_position.x - pos.x, c.global_position.z - pos.z).length_squared() < (150.0 if c.freeze or c.linear_velocity.length_squared() < 1.0 else 2500.0):
+				clear = false
+				break
 		if not clear:
 			continue
 		var t: TrafficCar = _car_pool.pop_at(_rng.randi() % _car_pool.size())

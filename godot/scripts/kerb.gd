@@ -408,6 +408,11 @@ func _stow(c: Car) -> void:
 
 func _set_out(i: int) -> bool:
 	var k := _kind[i]
+	for o: Car in get_tree().get_nodes_in_group(&"car"):          # (somebody else's car has come to stand there)
+		if o.visible and o.global_position.distance_squared_to(_xf[i].origin) < 12.0:
+			_gone[i] = 1
+			_dirty = true
+			return false
 	var wait: Array = _stock.get(k, [])
 	if wait.is_empty():
 		return false

@@ -277,6 +277,8 @@ Qirol Shahar uses the following genuine, downloadable 3D assets. The models are 
   game with its light baked (`godot/tools/mountain/`). Made from Poly Haven assets, all CC0 1.0 (https://polyhaven.com): models
   namaqualand_cliff_02, mountainside, namaqualand_boulder_02, namaqualand_boulder_03, searsia_lucida, grass_medium_01, wild_rooibos_bush;
   textures marble_cliff_05, aerial_rocks_02, rocky_trail, gravel_floor_03, asphalt_02; sky kiara_8_sunset.
+  v162: the same mountain again (`godot/models/pass/`, made by `tools/pass/make.py` and `godot/tools/pass/build.gd`), joined to the end of the town's
+  northern road; its slopes wear Poly Haven's dry_ground_rocks, rocky_trail and rock_face_03 (CC0 1.0).
 - The city of Samarkand (v125, `godot/models/samarkand/`, built by `godot/tools/samarkand/`): laid out, textured and lit by us in Blender.
   - Streets, buildings, crossings, trees along the streets: © OpenStreetMap contributors (https://www.openstreetmap.org/copyright), Open Database Licence (ODbL) 1.0.
   - Heights of the ground: Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/; Tilezen, Mapzen; made from SRTM and other open height data). v158: the same tiles give the mountains on the horizon (tools/samarkand/mountains).
