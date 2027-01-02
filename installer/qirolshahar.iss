@@ -49,6 +49,10 @@ DiskSpaceMBLabel=Kamida [mb] MB bo'sh joy kerak.
 DiskSpaceWarningTitle=Diskda joy yetmaydi
 DiskSpaceWarning=Kamida %1 KB bo'sh joy kerak, tanlangan diskda esa %2 KB bor.%n%nShunday ham davom etilsinmi?
 DiskSpaceGBLabel=Kamida [gb] GB bo'sh joy kerak.
+WizardReady=O'rnatishga tayyor
+ReadyLabel1=Qirol Shahar o'rnatiladi yoki yangilanadi.
+ReadyLabel2a="O'rnatish"ni bosing, qolganini dastur o'zi qiladi.
+ReadyLabel2b="O'rnatish"ni bosing, qolganini dastur o'zi qiladi.
 WizardPreparing=O'yin yuklanmoqda
 PreparingDesc=Kompyuterga yuklab o'rnatilyapti.
 WizardInstalling=O'rnatilmoqda
@@ -119,10 +123,26 @@ begin
   Result := IntToStr(N div 1048576);
 end;
 
+{ the size of a file that is just being written: the folder's own list is behind by minutes }
+function OpenIt(F: String; Access, Share, Sec, How, Flags, Like: LongWord): LongWord;
+external 'CreateFileW@kernel32.dll stdcall';
+function SizeOfIt(H: LongWord; var N: Int64): Boolean;
+external 'GetFileSizeEx@kernel32.dll stdcall';
+function CloseIt(H: LongWord): Boolean;
+external 'CloseHandle@kernel32.dll stdcall';
+
 function Bytes(const F: String): Int64;
+var
+  H: LongWord;
 begin
-  if not FileSize64(F, Result) then
-    Result := 0;
+  Result := 0;
+  H := OpenIt(F, 0, 7, 0, 3, 128, 0);
+  if H <> $FFFFFFFF then
+  begin
+    if not SizeOfIt(H, Result) then
+      Result := 0;
+    CloseIt(H);
+  end;
 end;
 
 { runs a program in the background; Flag appears when it has ended }
@@ -257,7 +277,7 @@ begin
     while not FileExists(Flag) do
     begin
       Sleep(250);
-      Got := Bytes(Dir + '\QirolShahar.exe');
+      Got := (Bytes(Dir + '\QirolShahar.exe') * 2) div 3;      { unpacked it is about half as big again }
       if Got > Size then Got := Size;
       Page.SetText('O''yin ochilyapti:  ' + IntToStr((Got * 100) div Size) + '%', 'Oxirgi qadam.');
       Page.SetProgress(900 + (Got * 100) div Size, 1000);
