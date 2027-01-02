@@ -11,6 +11,7 @@ const NEW := "user://yangi"            ## what updates brought: one pack, holat.
 var base := ""                         ## the game's own files: the program itself, or the phone's data
 
 func _ready() -> void:
+	get_tree().quit_on_go_back = false      # v169: the phone's Back does not end the game
 	_begin.call_deferred()
 
 func _begin() -> void:

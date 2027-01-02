@@ -10,6 +10,9 @@ on:
       memory:
         description: the phone's memory in MB
         default: "4096"
+      patch:
+        description: try the manifest step on the released APK first (yes/no)
+        default: "no"
 permissions:
   contents: read
 jobs:
@@ -25,6 +28,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download godot-latest -R "${{ github.repository }}" -p QirolShahar-Android.apk
+          if [ "${{ inputs.patch }}" = yes ]; then
+            python3 -I godot/tools/apk_manifest.py QirolShahar-Android.apk a.apk
+            BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+            "$BT/zipalign" -p -f 4 a.apk QirolShahar-Android.apk
+            keytool -genkeypair -keystore t.jks -storepass sinovsinov -alias t -keyalg RSA -validity 30 -dname CN=sinov
+            "$BT/apksigner" sign --ks t.jks --ks-pass pass:sinovsinov --min-sdk-version 24 QirolShahar-Android.apk
+          fi
           ls -la QirolShahar-Android.apk
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -39,7 +49,9 @@ jobs:
           ram-size: ${{ inputs.memory }}M
           emulator-options: -no-window -gpu ${{ inputs.gpu }} -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash godot/tools/apk_install_test.sh QirolShahar-Android.apk
+          script: |
+            bash godot/tools/apk_install_test.sh QirolShahar-Android.apk
+            bash godot/tools/phone_life_test.sh
       - name: What it looked like there
         if: always()
         uses: actions/upload-artifact@v4

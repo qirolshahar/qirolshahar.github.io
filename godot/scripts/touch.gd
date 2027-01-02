@@ -9,6 +9,7 @@ var main: Node
 var looking := false              ## a finger is turning the camera (main keeps the car camera from easing back)
 
 var _pad: Control
+var _busy_ms := -10000
 var _stick_id := -1
 var _stick_from := Vector2.ZERO
 var _stick_at := Vector2.ZERO
@@ -132,7 +133,13 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## v169: a thumb played just now: what Android takes for a Back swipe was meant for the stick or the look
+func busy_lately() -> bool:
+	return Time.get_ticks_msec() - _busy_ms < 700
+
+
 func _touch_down(i: int, p: Vector2) -> void:
+	_busy_ms = Time.get_ticks_msec()
 	var u := _unit()
 	var best: Array = []
 	var best_d := INF
@@ -160,6 +167,7 @@ func _touch_down(i: int, p: Vector2) -> void:
 
 
 func _touch_drag(i: int, p: Vector2, rel: Vector2) -> void:
+	_busy_ms = Time.get_ticks_msec()
 	if i == _stick_id:
 		var r := _unit() * 1.1
 		var d := p - _stick_from
@@ -173,6 +181,7 @@ func _touch_drag(i: int, p: Vector2, rel: Vector2) -> void:
 
 
 func _touch_up(i: int) -> void:
+	_busy_ms = Time.get_ticks_msec()
 	if i == _stick_id:
 		_stick_id = -1
 		_stick = Vector2.ZERO
@@ -334,9 +343,25 @@ func _shot_test(dir: String) -> void:
 	_fake_touch(2, jump, false)
 	for f in 4:
 		await get_tree().process_frame
-	print("TOUCHTEST walked=%.1f turned=%.2f jump_button=%s released=%s size=%s" % [walked, turned, held,
-			_pressed.is_empty(), s])
-	get_tree().quit(0 if walked > 1.0 and turned > 0.05 and held and _pressed.is_empty() else 1)
+	var let_go := _pressed.is_empty()
+	# v169: the phone's Back right after a thumb does nothing; later it opens the menu, closes it, closes the map
+	var back: Array[bool] = [await _fake_back() and not main.menu.visible]
+	await get_tree().create_timer(0.9).timeout
+	back.append(await _fake_back() and main.menu.visible)
+	back.append(await _fake_back() and not main.menu.visible)
+	main.citymap.open()
+	await get_tree().process_frame
+	back.append(main.citymap.visible)
+	back.append(await _fake_back() and not main.citymap.visible and not main.menu.visible)
+	print("TOUCHTEST walked=%.1f turned=%.2f jump_button=%s released=%s back=%s size=%s" % [walked, turned, held, let_go, back, s])
+	get_tree().quit(0 if walked > 1.0 and turned > 0.05 and held and let_go and not back.has(false) else 1)
+
+
+func _fake_back() -> bool:
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	for f in 4:
+		await get_tree().process_frame
+	return true
 
 
 func _fake_touch(i: int, p: Vector2, on: bool) -> void:

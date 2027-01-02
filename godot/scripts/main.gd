@@ -160,6 +160,7 @@ func _pt(key: String, t0: int) -> int:
 
 
 func _ready() -> void:
+	get_tree().quit_on_go_back = false
 	_test_mode = OS.get_cmdline_user_args().has("--selftest") or OS.get_cmdline_user_args().has("--measure") \
 		or OS.get_cmdline_user_args().has("--hitch") or OS.get_cmdline_user_args().has("--tracker-test")
 	for a in OS.get_cmdline_user_args():
@@ -765,10 +766,29 @@ func _save_test() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_go_back()
+	elif what == NOTIFICATION_APPLICATION_PAUSED and _played:
+		_save_progress()      # put away on a phone: Android may close it there without asking
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_progress()
 		if not _played:
 			_boot_done()      # closed during loading on purpose: not a crash
+
+
+## v169: the phone's Back (a swipe from the edge of the screen) threw the player out of the game at once. It is Esc now:
+## closes the map or the menu, opens the menu. Thumbs that walk and look around touch those same edges: that is no Back
+func _go_back() -> void:
+	if not _played or (touch != null and touch.busy_lately()):
+		print("BACK not meant")
+		return
+	print("BACK as Esc")
+	for on in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = KEY_ESCAPE
+		e.physical_keycode = KEY_ESCAPE
+		e.pressed = on
+		Input.parse_input_event(e)
 
 
 func _startup_stage(message: String, progress: float) -> void:

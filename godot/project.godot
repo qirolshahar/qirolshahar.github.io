@@ -5,6 +5,7 @@ config_version=5
 
 config/name="Qirol Shahar"
 config/description="Ochiq dunyo shahar o'yini"
+config/quit_on_go_back=false
 run/main_scene="res://boot.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 boot_splash/bg_color=Color(0.05, 0.06, 0.08, 1)
