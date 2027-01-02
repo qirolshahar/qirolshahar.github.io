@@ -50,11 +50,13 @@ jobs:
           $s = ((Get-Date) - $t).TotalSeconds
           "second run $([int]$s) s"
           if ($s -gt 60) { exit 1 }
-          # the installed game starts
-          $g = Start-Process "$dir\QirolShahar.exe" -ArgumentList '--headless','--quit-after','120','--log-file',"$env:RUNNER_TEMP\game.log" -PassThru
-          if (-not $g.WaitForExit(300000)) { $g.Kill(); "the game did not end by itself" }
+          # the installed game starts and passes the same self-test as the Linux one
+          $g = Start-Process "$dir\QirolShahar.exe" -ArgumentList '--headless','--log-file',"$env:RUNNER_TEMP\game.log",'--','--selftest' -PassThru
+          if (-not $g.WaitForExit(600000)) { $g.Kill(); "the game did not end by itself" }
           "game exit $($g.ExitCode)"
-          Get-Content "$env:RUNNER_TEMP\game.log" -TotalCount 15 -ErrorAction SilentlyContinue
+          $log = Get-Content "$env:RUNNER_TEMP\game.log" -Raw
+          $log -split "`n" | Select-String 'SELFTEST|RENDERTEST|SCRIPT ERROR' | Select-Object -First 25
+          if ($log -notmatch 'RENDERTEST ok=true' -or $log -notmatch 'SELFTEST walked' -or $log -match 'SCRIPT ERROR') { exit 1 }
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
           Start-Sleep 5
           if (Test-Path "$dir\QirolShahar.exe") { "still there after taking it off"; exit 1 }
@@ -70,6 +72,33 @@ jobs:
           $p.WaitForExit()
           "exit $($p.ExitCode)"
           if ($p.ExitCode -ne 0 -or (Get-Item "$dir\QirolShahar.exe").Length -lt 1000000000) { exit 1 }
+      - name: Pictures of what people see
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory pics | Out-Null
+          function Shot($n) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$PWD\pics\$n.png")
+          }
+          Remove-Item -Recurse -Force "$env:RUNNER_TEMP\oyin2" -ErrorAction SilentlyContinue
+          $p = Start-Process installer\out\QirolShahar-Setup.exe -ArgumentList "/DIR=$env:RUNNER_TEMP\oyin3" -PassThru
+          Start-Sleep 6; Shot '1_papka'
+          (New-Object -ComObject WScript.Shell).AppActivate('Qirol Shahar') | Out-Null
+          [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          Start-Sleep 9; Shot '2_yuklanyapti'
+          for ($i = 0; $i -lt 200; $i++) { Start-Sleep 1; $z = Test-Path "$env:RUNNER_TEMP\oyin3\QirolShahar.exe"; if ($z) { break } }
+          Start-Sleep 2; Shot '3_ochilyapti'
+          for ($i = 0; $i -lt 200; $i++) { Start-Sleep 1; if (Test-Path "$env:RUNNER_TEMP\oyin3\unins000.exe") { break } }
+          Start-Sleep 4; Shot '4_tayyor'
+          if (-not $p.HasExited) { $p.Kill() }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ornatuvchi-rasmlari
+          path: pics
+          retention-days: 5
       - name: Put it on the release
         shell: pwsh
         env:
