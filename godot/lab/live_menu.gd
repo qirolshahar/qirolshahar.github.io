@@ -105,7 +105,9 @@ func refresh()->void:
 	elif step==1:
 		vehicle_bar(bar)
 	else:
-		text(bar,"%s   •   %s"%[mode_name(lab.selected),D.CARS[lab.car][0]],19,ACCENT)
+		var what:=text(bar,"%s   •   %s"%[mode_name(lab.selected),"Bellashuv: "+", ".join(lab.contest.chosen.map(func(i):return D.CARS[i][0])) if lab.picking and lab.contest.chosen.size()>1 else D.CARS[lab.car][0]],19,ACCENT)
+		what.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		what.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroller=ScrollContainer.new()
 	scroller.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroller.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED

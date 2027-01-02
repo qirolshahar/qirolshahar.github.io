@@ -1603,9 +1603,10 @@ func _magnet(p:Vector3,v:Vector3,dt:float)->void:
 		0,1:
 			if p.x>goal-120.0 and phase==0:next(1)
 			# caught: off the road and hanging, or held on the spot
-			held_for=held_for+dt if near_ and (p.y>1.9 or v.length()<1.0) and v.length()<6.0 else 0.0
+			held_for=held_for+dt if near_ and p.y>1.9 and v.length()<6.0 else held_for+dt*0.5 if p.x>goal-12.0 and absf(away)<18.0 and v.length()<0.8 else 0.0
 			if held_for>0.7:
 				held_by=k
+				result=k      # as many as it had behind it
 				next(2)
 			elif p.x>goal+5.0:result=maxf(result,clampi(floori((p.x-goal-5.0)/APART)+1,0,ROW_OF))
 			if p.x<goal-8.0:note="Gaz bering! Birinchi magnit  %d m"%roundi(goal-p.x)

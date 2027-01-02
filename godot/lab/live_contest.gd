@@ -175,7 +175,7 @@ func watch(t:float)->void:         # once a picture while a car is driven
 	if on:
 		if ran>4.5 and turn<chosen.size():
 			bill.text=""
-			bill_low.text="%d / %d   %s"%[turn+1,chosen.size(),D.CARS[lab.car][0]]
+			bill_low.text="%d / %d   %s"%[turn+(0 if wrote else 1),chosen.size(),D.CARS[lab.car][0]]
 			_place()
 	if wrote or not over(s):return
 	since+=t

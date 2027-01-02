@@ -8575,11 +8575,11 @@ func _mountain_drive() -> void:
 	police.reset()
 	police.cool_down = 0.0
 	await _mountain_home(res, goal)
-	# (asphalt all the way now: no slide is asked for, the handbrake run only shows the tail does not hang out wildly)
-	var ok: bool = ok_up and ok_lap and res.slide[1] < 40.0 and res.fell[1] > -1.5 \
+	# (v162: the player's car slides everywhere, so the handbrake run must hang the tail out, but not turn the car round)
+	var ok: bool = ok_up and ok_lap and res.slide[1] > 20.0 and res.slide[1] < 70.0 and res.fell[1] > -1.5 \
 		and absf(res.fell[2]) < 0.6 and res.radar == 1 and res.police[0] >= 1 and res.police[1] < 30.0 and not res.sky_at_4 \
 		and res.apache[0] and res.apache[1] > 10.0 and res.apache[2] < 60.0 and res.apache[3] > 3.0 and res.apache[3] < 40.0 \
-		and t < 105.0 and res.down[1] < 4.5 and res.down[2] and absf(res.down[3]) < 0.4 and res.down[4] == 0.0
+		and t < 105.0 and res.down[1] < 4.5 and res.down[2] and absf(res.down[3]) < 0.4 and res.down[4] == 1.0
 	print("MOUNTAINTEST ", res, " ok=", ok)
 	tree.quit(0 if ok else 1)
 
