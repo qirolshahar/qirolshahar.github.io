@@ -122,8 +122,9 @@ func tell_v(id:int,what:int,v:Vector3)->void:tell(id,what,v.x,v.y,v.z)
 func road_look(frozen:=false)->ShaderMaterial:
 	var m:=ShaderMaterial.new()
 	m.shader=Track
-	for row in [["stone","ph_asphalt_c.jpg"],["relief","ph_asphalt_n.jpg"],["grain","track_grain.png"],["skyline","sky_env.jpg"]]:
+	for row in [["stone","ph_asphalt_c.jpg"],["relief","ph_asphalt_n.jpg"],["grain","track_grain.png"]]:
 		m.set_shader_parameter(row[0],load("res://assets/tex/"+row[1]))
+	m.set_shader_parameter("skyline",Zone.tex("sky"))
 	m.set_shader_parameter("frozen",frozen)
 	m.set_shader_parameter("wetness",1.0 if frozen or mode==10 else 0.13)
 	m.set_shader_parameter("paint",D.CARS[test.car][7])
@@ -284,6 +285,8 @@ func make(with:RefCounted,t:Dictionary)->bool:
 ## Engine of a car: watts, top speed, driven axle, and the push of the rockets that bring a slow car to a high speed on this road.
 const POWER:=[79,78,80,122,261,430,224,90,132,84,56,147,290,169,375,270,96,450,239,239,500,745,110,110,76,110,294,82,412,60,177,243,74,52,155,136,210,160,252,94,28,180]      # kW
 const AXLE:=[0,0,0,0,1,2,1,0,2,2,2,2,2,2,1,2,0,2,1,2,1,2,1,0,1,1,1,1,1,1,0,0,1,0,0,0,1,0,0,2,0,1]          # driven: 0 front, 1 rear, 2 all
+const OWN:=[12,17]                 # tests where a contest is driven without rockets: ring, jump
+const GALE:=112.0                  # m/s, the wind of the whirl
 ## What a car reaches by itself, m/s.
 static func own_top(id:int)->float:
 	return clampf(pow(POWER[id]*880.0/(0.6*D.CARS[id][6]),1.0/3.0)*0.95,33.0,112.0)
@@ -292,6 +295,7 @@ func drive_set(id:int)->Array:
 	var p:float=POWER[id]*1000.0*0.88
 	if mode in [2,7,10,16]:return [p,own_top(id),AXLE[id],0.0]      # there the chosen speed is the machine's
 	if mode==19:return [p,top,AXLE[id],0.0]                        # and here the plate's
+	if mode==5 or test.get("own",false) and mode in OWN:return [p,top,AXLE[id],0.0]                     # what the car can do by itself is what is tried
 	var run:=maxf(60.0,goal-6.0-seats[0][1].x)
 	var need:=top*top/(1.45*run)
 	var has:float=minf(1.5*p/(D.CARS[id][2]*maxf(top,8.0)),7.5)
@@ -377,7 +381,7 @@ func plate_speed(v:float)->void:
 
 ## Puts the plate on the road before the car. False where there is no room for it.
 func lay_ahead()->bool:
-	if mode in [3,11] or held or cars.is_empty() or cars[0].last.is_empty():return false
+	if mode==3 or held or cars.is_empty() or cars[0].last.is_empty():return false
 	var done:=false
 	for k in (2 if pair else 1):
 		var o:=cars[k].last
@@ -415,7 +419,7 @@ func _launch(s:PackedFloat32Array,dt:float)->void:
 
 ## A car the plate has thrown keeps that speed while its driver stays on the gas, until something hits it: [gas, push].
 func cruise(k:int,o:PackedFloat32Array,gas:float,brake:float,boost:float,hits:int)->Array:
-	if not thrown[k]:return [gas,pushes[k]]
+	if not thrown[k]:return [gas,pushes[k] if o[1]<goal-3.0 or mode in [13,14] else 0.0]      # the rockets bring it to the test, not through it
 	if hits>0 or brake>0.05 or boost>0.05 or o[24]>0.5:
 		thrown[k]=false
 		return [gas,pushes[k]]
@@ -442,7 +446,7 @@ func _test_0()->void:   # a hundred light walls
 	piece_.size=Vector3(0.11,2.9,wide-0.04)
 	chunks.mesh=piece_
 	chunks.instance_count=500
-	var look:=surface("ph_pave","c9c4b6",2.4,0.86)
+	var look:=surface("landscape_concrete","c9c4b6",2.4,0.86)
 	look.vertex_color_use_as_albedo=true
 	for i in 100:
 		var x:=goal+i*D.SPACING
@@ -670,7 +674,7 @@ func _tower(p:Vector3,h:float,r:Vector2)->void:
 
 func _test_5()->void:   # the bridge falls behind the driver, and ahead of him
 	back=-24.0
-	goal=run_up(-150.0)
+	goal=clampf(40.0+0.9*top*3.6,90.0,700.0)
 	var n:=39
 	var far:=goal+n*6.0
 	far_end=far
@@ -828,46 +832,85 @@ func _test_9()->void:   # hammers across the road
 static func _swing(i:int,t:float)->float:return -1.02*sin(2.45*t+i*1.92)
 static func _bob(x:float,a:float)->Vector3:return Vector3(x,7.2-6.25*cos(a),-6.25*sin(a))
 
-func _test_10()->void:   # the wave behind
+func _test_10()->void:   # the wave behind: its speed is the one that was set, and it does not wait for anybody
 	back=-50.0
-	goal=900.0
-	finish=1050.0
+	goal=600.0
+	finish=760.0
 	street(back,finish)
 	fence(back,finish)
-	end_wall(back,0.0,"",1.0)
 	far_wall("MARRA")
 	gate(6.0,"SUNAMI")
-	gate(goal,"MARRA")
+	gate(goal,"QUTQARUV  CHIZIG‘I")
+	for k in range(1,int(goal/100.0)):
+		for side in [-1,1]:
+			box(Vector3(k*100.0,2.1,side*(half+0.16)),Vector3(0.08,1.0,1.9),steel)
+			letters(Vector3(k*100.0-0.06,2.1,side*(half+0.16)),"%d m"%(k*100),0.5,-PI/2)
 	seat()
-	fx=FX.new()
-	add_child(fx)
 	_sea()
 	unit="m"
 
-const SEA:=9.5                      # m, how high the water stands behind its front
+const SEA:=8.0                      # m, how high the water stands behind its front
+const LEAD:=95.0                    # m, how far behind the car the wave is when it drives off
+var drowned:=false                  # water in the engine: it has stopped
+var wet_for:=0.0
+var drown_at:=-1.0
+var rescued:=-1.0                   # s the car took to the line, below zero: has not reached it
+var set_off:=-1.0
 ## The wave: its outline is laid out by the shader the way the solver lifts things.
 func _sea()->void:
 	rig=node()
 	storm=ShaderMaterial.new()
 	storm.shader=preload("res://lab/live_wave.gdshader")
-	storm.set_shader_parameter("grain",load("res://assets/tex/track_grain.png"))
+	storm.set_shader_parameter("slopes",Zone.tex("sea_slope"))
+	storm.set_shader_parameter("lace",Zone.tex("sea_foam"))
+	storm.set_shader_parameter("pano",Zone.tex("sky"))
 	storm.set_shader_parameter("tall",SEA)
+	storm.set_shader_parameter("to_sun",Zone.TO_SUN.normalized())
 	var sheet:=PlaneMesh.new()
-	sheet.subdivide_width=119
-	sheet.subdivide_depth=139
+	sheet.subdivide_width=149
+	sheet.subdivide_depth=109
 	var wave:=piece(sheet,Vector3.ZERO,storm,rig)
-	wave.custom_aabb=AABB(Vector3(-170,-3,-64),Vector3(178,20,128))
+	wave.custom_aabb=AABB(Vector3(-170,-3,-106),Vector3(184,20,212))
 	wave.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	foam=fx.plume(Color("8fa5a4"),Color("e6eeec"))
-	foam.set_shader_parameter("alpha_scale",0.8)
-	foam.set_shader_parameter("floor_y",0.0)
+	foam=ShaderMaterial.new()
+	foam.shader=preload("res://lab/live_spray.gdshader")
+	foam.set_shader_parameter("lace",Zone.tex("sea_foam"))
+	foam.set_shader_parameter("tall",SEA)
+	var drops:=MultiMesh.new()
+	drops.transform_format=MultiMesh.TRANSFORM_3D
+	drops.mesh=QuadMesh.new()
+	drops.instance_count=700
+	for j in drops.instance_count:drops.set_instance_transform(j,Transform3D.IDENTITY)
+	var spray:=MultiMeshInstance3D.new()
+	spray.multimesh=drops
+	spray.material_override=foam
+	spray.custom_aabb=wave.custom_aabb
+	spray.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rig.add_child(spray)
+	# what it has torn along with it
 	dust_rng.seed=4172
-	var quad:=QuadMesh.new()
-	for j in 78:
-		var spray:=piece(quad,Vector3.ZERO,foam,rig)
-		spray.scale=Vector3.ONE*dust_rng.randf_range(1.6,4.4)
-		spray.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		dust.append(spray)
+	var wood:=mat("7a5b3c",0.0,0.85)
+	var bark:=mat("4d3a29",0.0,0.95)
+	for j in 15:
+		var thing:=node(Vector3.ZERO,rig)
+		match j%5:
+			0,1:box(Vector3.ZERO,Vector3(dust_rng.randf_range(2.0,4.2),0.06,0.24),wood,thing)
+			2:drum(Vector3.ZERO,0.30,0.9,red if j%2 else industrial("2f5f8a",0.3,0.5),thing)
+			3:
+				var log_:=drum(Vector3.ZERO,0.17,dust_rng.randf_range(3.0,5.5),bark,thing)
+				log_.rotation.z=PI/2
+			4:box(Vector3.ZERO,Vector3(1.2,0.15,0.8),wood,thing)
+		thing.set_meta("at",Vector3(-dust_rng.randf_range(3.0,42.0),dust_rng.randf_range(0.0,TAU),dust_rng.randf_range(-15.0,15.0)))
+		wreck.append(thing)
+var wreck:=[]                      # planks and barrels on the water
+
+func _float_wreck(t:float)->void:
+	for i in wreck.size():
+		var o:Vector3=wreck[i].get_meta("at")
+		var x:=-fposmod(-o.x+t*(0.35+0.05*(i%4)),46.0)-2.0
+		var h:=SEA*clampf(-x/2.5,0.0,1.0)*clampf(1.05+x/90.0,0.25,1.0)
+		wreck[i].position=Vector3(x,h-0.12+0.42*sin(t*1.7+o.y),o.z+1.2*sin(t*0.3+o.y))
+		wreck[i].rotation=Vector3(0.35*sin(t*1.3+o.y*2.0),o.y+0.4*sin(t*0.4+i),0.45*sin(t*1.1+o.y))
 
 ## Something at p is being carried round the ring.
 func riding(p:Vector3)->bool:
@@ -896,27 +939,78 @@ func _through_water()->void:
 		murk.fog_aerial_perspective=0.0
 	cam.environment=murk if deep else null
 
-func _test_11()->void:   # the magnet
-	goal=70.0
-	finish=goal+60.0
+const ROW_OF:=8                     # magnets over the road, and how much stronger each is than the one before (meet.cpp has the same)
+const ROW_UP:=1.40
+const APART:=40.0                   # m
+const PULL:=62.0                    # kN the first one holds what hangs on it with
+const FACE_Y:=5.3                   # m over the road
+var held_by:=-1                     # the magnet that has caught the car
+var held_for:=0.0
+var lamps:=[]                       # per magnet: its ring of light
+func _test_11()->void:   # a row of magnets, each stronger than the last: the light car is lifted off the road, the heavy and the fast one gets through
+	goal=clampf(70.0+0.9*top*3.6,110.0,900.0)
+	finish=goal+ROW_OF*APART+45.0
 	street(back,finish)
 	fence(back,finish)
-	end_wall(back,0.0,"",1.0)
-	far_wall()
+	far_wall("8   /   8")
 	gate(6.0,"ELEKTROMAGNIT")
+	boards(goal)
 	seat()
 	arrows(14,goal-8)
-	_portal(goal,12.0,"MAGNIT   12")
-	drum(Vector3(goal,11.44,0),0.39,1.12,bright)
-	for n in 6:drum(Vector3(goal,10.13+n*0.154,0),2.04,0.082,steel)
-	for n in 24:drum(Vector3(goal+1.92*cos(n*TAU/24.0),9.95,1.92*sin(n*TAU/24.0)),0.065,0.09,bright)
-	drum(Vector3(goal,10.5,0),2.0,1.0,red)
-	drum(Vector3(goal,10.03,0),2.14,0.12,steel)
-	shape(Form.CYL,Kind.FIXED,Vector3(goal,10.5,0),Vector3(2.14,0.53,2.14),0.7)
-	unit="km/soat"
+	for k in ROW_OF:_hanger(goal+k*APART,k)
+	unit="ta magnit"
+
+func _hanger(x:float,k:int)->void:   # a beam across the road with a lifting magnet under it
+	var tall:=8.6
+	for side in [-1,1]:
+		var z:float=side*(half-0.9)
+		box(Vector3(x,0.16,z),Vector3(2.2,0.32,1.4),concrete)
+		for dx in [-0.62,0.62]:
+			box(Vector3(x+dx,tall*0.5,z),Vector3(0.24,tall,0.34),steel)
+		for n in 6:beam(Vector3(x,0.95+n*1.4,z),Vector3(1.75,0.10,0.10),bright,0.0 if n%2 else 0.0)
+		for n in 5:box(Vector3(x-0.64,0.5+n*0.30,z-side*0.18),Vector3(0.26,0.15,0.36),orange if n%2 else rubber)
+		shape(Form.BOX,Kind.FIXED,Vector3(x,tall*0.5,z),Vector3(0.75,tall*0.5,0.30),0.4)
+	box(Vector3(x-0.5,tall,0),Vector3(0.28,0.75,half*2-1.4),steel)
+	box(Vector3(x+0.5,tall,0),Vector3(0.28,0.75,half*2-1.4),steel)
+	box(Vector3(x,tall+0.1,0),Vector3(1.5,0.5,1.5),orange)
+	# the magnet itself: a wound pot with a bright face, on four chains
+	var body:=industrial(["4b6a4c","4f6b57","54646e","5b6472","7a6a3c","86562f","8c3f2c","7d2a28"][k],0.5,0.55)
+	for dx in [-0.9,0.9]:
+		for dz in [-0.9,0.9]:box(Vector3(x+dx*0.8,(tall+FACE_Y+0.9)*0.5,dz*0.8),Vector3(0.07,tall-FACE_Y-0.9,0.07),bright)
+	drum(Vector3(x,FACE_Y+0.55,0),1.75,0.75,body)
+	drum(Vector3(x,FACE_Y+0.98,0),1.25,0.16,steel)
+	drum(Vector3(x,FACE_Y+0.10,0),1.92,0.20,steel)
+	drum(Vector3(x,FACE_Y-0.015,0),1.62,0.05,bright)
+	for n in 10:drum(Vector3(x+1.80*cos(n*TAU/10.0),FACE_Y+0.24,1.80*sin(n*TAU/10.0)),0.07,0.12,bright)
+	var ring:=TorusMesh.new()
+	ring.inner_radius=1.70
+	ring.outer_radius=1.84
+	ring.rings=40
+	ring.ring_segments=8
+	var glow:=mat("54c8ff",0.0,0.4,2.6).duplicate() as StandardMaterial3D
+	var lamp:=piece(ring,Vector3(x,FACE_Y-0.03,0),glow)
+	lamp.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lamps.append(glow)
+	shape(Form.CYL,Kind.FIXED,Vector3(x,FACE_Y+0.5,0),Vector3(1.9,0.5,1.9),0.8)
+	# the board: number and pull
+	var tons:=PULL*pow(ROW_UP,k)/9.80665
+	box(Vector3(x-0.72,tall+1.05,0),Vector3(0.12,1.5,5.6),steel)
+	letters(Vector3(x-0.80,tall+1.30,0),"%d-MAGNIT"%(k+1),0.66,-PI/2,GOLD_PAINT)
+	letters(Vector3(x-0.80,tall+0.66,0),"%.0f TONNA"%tons,0.50,-PI/2)
+	# scrap that hangs on it already
+	dust_rng.seed=900+k
+	for n in 5+k:
+		var a:=dust_rng.randf()*TAU
+		var r:=dust_rng.randf_range(0.3,1.5)
+		var lath:=BoxMesh.new()
+		lath.size=Vector3(dust_rng.randf_range(0.10,0.55),dust_rng.randf_range(0.03,0.10),dust_rng.randf_range(0.05,0.16))
+		var bit:=piece(lath,Vector3(x+r*cos(a),FACE_Y-0.10-dust_rng.randf()*0.10,r*sin(a)),bright if n%3==0 else steel)
+		bit.rotation=Vector3(dust_rng.randf_range(-0.5,0.5),a,dust_rng.randf_range(-0.7,0.7))
+	for n in 4:box(Vector3(x-1.5+n*1.0,0.011,0),Vector3(0.34,0.012,3.4),yellow)
+	stands.append(Vector3(x-9.0,1.7,6.3))
 
 func _test_12()->void:   # once around
-	goal=run_up()
+	goal=run_up() if not test.get("own",false) else clampf(40.0+1.25*top*3.6,120.0,900.0)
 	finish=goal+190.0
 	street(back,finish)
 	fence(back,finish)
@@ -1317,7 +1411,13 @@ func restart(serial:int)->void:
 			f[0].visible=true
 	if bellows:bellows.scale.x=1.0
 	belt_way=0.0
-	eye_of=Vector3(-190.0 if mode==10 else goal,0,0)
+	eye_of=Vector3(-LEAD if mode==10 else goal,0,0)
+	drowned=false
+	wet_for=0.0
+	rescued=-1.0
+	set_off=-1.0
+	held_by=-1
+	held_for=0.0
 
 func next(p:int)->void:
 	phase=p
@@ -1361,7 +1461,9 @@ func act(s:PackedFloat32Array,dt:float,t:float)->void:
 			if on:result=maxf(result,(v.x+level)*3.6)
 			note="Gazni qo‘yib yubormang — lenta orqaga tortyapti" if on else ("Lentaga chiqing" if p.x<goal and result<1.0 else "")
 			gauge_text="Lenta  %d km/soat"%roundi(level*3.6)
-		3:_press(p,going)
+		3:
+			_press(p,going)
+			if phase in [1,2]:result=maxf(result,s[15]/1000.0)      # what the body stood up to
 		4:
 			if held:
 				var direction:="Kran ko‘taryapti" if hoist_travel>=0.0 else "Kran tushiryapti"
@@ -1373,7 +1475,7 @@ func act(s:PackedFloat32Array,dt:float,t:float)->void:
 			if phase==0 and p.x>goal-4.0:next(1)
 			if phase==1:
 				for i in ids.n:
-					var a:float=clock-0.9-i*0.21
+					var a:float=clock-1.0-i*6.0/maxf(0.95*top,8.0)      # it falls as fast as the chosen speed
 					if a>0.0 and a<4.5:
 						tell_v(ids.first+i,Set.V,Vector3(0,-gravity*a,0))
 						if a<dt*2.0:tell_v(ids.first+i,Set.W,Vector3(rng.randf_range(-0.2,0.2),0,-0.5))
@@ -1401,18 +1503,29 @@ func act(s:PackedFloat32Array,dt:float,t:float)->void:
 				tell_v(ids.first+i,Set.W,Vector3((b-a)/maxf(dt,1e-4),0,0))
 				if p.x>x+3.0:result=maxf(result,i+1)
 		10:
-			if phase==0 and (going>1.0 or clock>4.0):next(1)
+			if phase==0 and (going>0.6 or clock>4.0):
+				next(1)
+				set_off=t
 			var front:=eye_of.x
-			level=0.0
-			if phase==1:      # it hunts: close behind a fast car, over a slow one
-				level=clampf(v.x+(p.x-front-30.0)*0.35,0.6*top,top)
-				if p.x<goal:result=maxf(result,p.x)
-			front=minf(front+level*dt,finish-30.0)
+			level=top if phase>0 else 0.0
+			front=minf(front+level*dt,finish-14.0)
+			if front>=finish-14.0:level=0.0
 			eye_of.x=front
 			field=PackedFloat32Array([1,front,maxf(level,3.0),SEA,0,0])
-			note="Qoching! To‘lqin orqangizda  %d m"%roundi(maxf(0,p.x-front)) if p.x>front and phase==1 and p.x<goal else ("Gaz bering — to‘lqin kelyapti" if phase==0 else "")
-			gauge_text="To‘lqin  %d km/soat"%roundi(level*3.6)
-		11:_magnet(p,v)
+			var deep:=under(p+Vector3(0,0.55,0))
+			wet_for=wet_for+dt if deep>0.1 else 0.0
+			if wet_for>0.35 and not drowned:
+				drowned=true
+				drown_at=t
+			if not drowned:
+				result=maxf(result,minf(p.x,goal))
+				if p.x>=goal and rescued<0.0:rescued=t-set_off
+			if phase==0:note="Gaz bering — to‘lqin kelyapti!"
+			elif rescued>=0.0:note="QUTULDI!   %.1f s"%rescued
+			elif drowned:note="To‘lqin yetib oldi:  %d m"%roundi(result)
+			else:note="Qoching!  To‘lqin orqangizda  %d m"%roundi(maxf(0.0,p.x-front-1.5))
+			gauge_text="To‘lqin  %d km/soat"%roundi(top*3.6)
+		11:_magnet(p,v,dt)
 		12:
 			# the ring winds sideways, and what rides in it goes with it. level: the angle gone round so far
 			var a:=atan2(p.x-goal,RING-p.y)
@@ -1440,17 +1553,20 @@ func act(s:PackedFloat32Array,dt:float,t:float)->void:
 			if phase==1:
 				result=p.x-goal
 				note="S — tormoz! Muz ustida rul bilan ushlang"
-				if going<0.2:next(2)
+				if going<0.25 or v.x<0.05:next(2)
 			elif phase==2:note="To‘xtash yo‘li  %.1f m"%result
 			else:note="Chiziqdan keyin tormoz bering"
 		16:_giant(p,going,dt)
 		18:
-			var x:=goal+34.0*sin(t*0.23)
-			var z:=2.5*sin(t*0.41)
+			var x:=goal+7.0*sin(t*0.23)
+			var z:=1.6*sin(t*0.41)
 			eye_of=Vector3(x,0,z)
-			field=PackedFloat32Array([2,x,z,112.0,11.0,0])
-			result=maxf(result,p.y)
-			note="Girdob markazidan uzoqroq o‘ting" if p.x<x-40.0 else ""
+			if phase==0 and p.x>goal-30.0:next(1)
+			var blow:=1.0 if phase==0 else clampf((26.0-clock)/5.0,0.0,1.0)      # it takes the car, tosses it about and blows itself out
+			field=PackedFloat32Array([2,x,z,GALE*blow,11.0,0])
+			if t<1.0:level=p.y
+			result=maxf(result,p.y-level)
+			note="Girdob markazidan uzoqroq o‘ting" if p.x<x-40.0 else "Girdob so‘ndi" if blow<=0.0 else ""
 	if mode==19:_motorway(p,v,dt,t)
 	if mode in [6]:
 		for side in [-1,1]:tell_v(ids["drum%d"%side],Set.W,Vector3(0,-side*minf(1.3,t*0.4),0))
@@ -1478,28 +1594,34 @@ func _press(p:Vector3,going:float)->void:
 			note="Yana ezish uchun press ostida turing" if clock>3.0 else ""
 			if not under or clock>9.0:next(0)
 
-func _magnet(p:Vector3,v:Vector3)->void:
-	var under:=absf(p.x-goal)<1.9 and absf(p.z)<2.6
+func _magnet(p:Vector3,v:Vector3,dt:float)->void:
+	var k:=clampi(roundi((p.x-goal)/APART),0,ROW_OF-1)
+	var away:=p.x-goal-k*APART
+	var near_:=p.x>goal-8.0 and absf(away)<3.6
+	var off:=0
 	match phase:
-		0:
-			note="Magnit ostida to‘xtang" if not under or v.length()>CALM else ""
-			field=PackedFloat32Array([3,goal,0,9.9,30,0])
-			if under and v.length()<CALM and clock>0.6:next(1)
-			elif not under or v.length()>CALM:clock=0.0
-		1:
-			note="Magnit yoqildi"
-			field=PackedFloat32Array([3,goal,0,9.9,34,1])
-			if p.y>6.0 and v.length()<1.0 and clock>1.6 or clock>7.0:next(2)
+		0,1:
+			if p.x>goal-120.0 and phase==0:next(1)
+			# caught: off the road and hanging, or held on the spot
+			held_for=held_for+dt if near_ and (p.y>1.9 or v.length()<1.0) and v.length()<6.0 else 0.0
+			if held_for>0.7:
+				held_by=k
+				next(2)
+			elif p.x>goal+5.0:result=maxf(result,clampi(floori((p.x-goal-5.0)/APART)+1,0,ROW_OF))
+			if p.x<goal-8.0:note="Gaz bering! Birinchi magnit  %d m"%roundi(goal-p.x)
+			elif result>=ROW_OF:note="Hamma magnitdan o‘tdi!"
+			else:note="%d / %d"%[int(result),ROW_OF]
 		2:
-			if clock>1.2:next(3)
+			note="%d-magnit tutib oldi!"%(held_by+1)
+			if clock>2.6:next(3)
 		3:
-			note="Magnit o‘chdi!"
-			field=PackedFloat32Array([3,goal,0,9.9,30,0])
-			result=maxf(result,-v.y*3.6)
-			if clock>5.0:next(4)
-		4:
-			note=""
-			if not under:next(0)
+			off=held_by+1
+			note="%d-magnit tutib oldi!"%(held_by+1)
+	for i in lamps.size():
+		var on:=i+1!=off
+		var busy:=held_by==i and on
+		(lamps[i] as StandardMaterial3D).emission_energy_multiplier=(5.5 if busy else 2.6) if on else 0.0
+	field=PackedFloat32Array([5,goal,APART,FACE_Y,PULL,off])
 
 ## Count only measured hard-impact events at the locomotive's native collider
 ## while it is bearing collision force. An unrelated car/car crash scores
@@ -1541,8 +1663,8 @@ func _giant(p:Vector3,going:float,dt:float)->void:
 		return
 	var x:=rig.position.x
 	var want:=0.0
-	if x<finish-14.0:want=clampf(going+(p.x-x-25.0)*0.4,0.55*top,top) if p.x>x else top
-	level=move_toward(level,want,(4.0 if want>0.0 else 9.0)*dt)
+	if x<finish-14.0:want=top      # it rolls as fast as was asked for and waits for nobody
+	level=move_toward(level,want,(7.0 if want>0.0 else 9.0)*dt)
 	if x>finish-7.0:level=0.0
 	var aside:=clampf((p.z-rig.position.z)*0.6,-1.8,1.8) if p.x>x and level>1.0 else 0.0
 	if absf(rig.position.z+aside)>half-2.6:aside=0.0
@@ -1710,10 +1832,8 @@ func show_scene(t:float,scene:PackedFloat32Array)->void:
 		foam.set_shader_parameter("phase",t)
 		if mode==10:
 			_through_water()
-			for i in dust.size():      # spray: torn off the lip, and boiling where the front meets the road
-				var across:=i*0.73-28.0
-				var beat:=fposmod(t*(0.9+0.13*(i%5))+i*0.37,1.0)
-				dust[i].position=Vector3(1.0+beat*2.6,SEA+2.2-beat*beat*3.4,across) if i%2 else Vector3(0.6+1.5*beat+0.5*sin(i*3.2),0.5+0.9*sin(beat*PI),across)
+			foam.set_shader_parameter("clock",t)
+			_float_wreck(t)
 		else:
 			for skin in skins:skin.set_shader_parameter("clock",t)
 			for i in dust.size():      # every other puff runs along the ground into the foot, the rest climb the trunk

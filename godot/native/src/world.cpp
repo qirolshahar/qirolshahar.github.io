@@ -113,10 +113,15 @@ void Car::stepSoft(World &W, float dt) {
 	if (inEng.size() != (size_t)nn) {   // members that pass the engine at rest are not pushed out of it
 		inEng.assign(nn, 0); if (engOn) { M3 R = mat(eng.q); V3 h = engHalf() + v3(0.01f, 0.01f, 0.01f); for (int i = 0; i < nn; i++) { V3 l = tmul(R, xyz(X[i]) - eng.x); inEng[i] = std::fabs(l.x) < h.x && std::fabs(l.y) < h.y && std::fabs(l.z) < h.z; } }
 	}
-	if (stepNo % 8 == 1 || near.empty()) { float vm = 0; for (int i = 0; i < nn; i += 7) vm = std::max(vm, len2(xyz(V[i]))); vm = std::sqrt(vm); float sv = 0; for (auto &s : W.shapes) if (s.on && s.kind) sv = std::max(sv, len(s.v) + std::fabs(s.speed) + len(s.w) * std::min(s.radius, 8.0f)); nearby(W, 0.02f + 8 * dt * (vm + sv) * 1.2f); }
-	if (stepNo % 24 == 3) pairs();
-	std::memset(F.data(), 0, sizeof(N4) * nn);
-	edges(dt); if (stepNo % T.fold == 0 && !(T.off & 1)) hinges(dt, T.fold); if (!(T.off & 2)) rods(dt);
+	// what lies close by is looked up every few steps, beside the forces when there is a thread to spare
+	struct Look { Car *c; World *w; float dt; } look{this, &W, dt};
+	auto search = [](void *a, int k) {
+		Look &q = *(Look *)a; Car &c = *q.c; if (k == 0) { c.members(*q.w, true); return; }
+		if (c.stepNo % 8 == 1 || c.near.empty()) { float vm = 0; for (int i = 0; i < c.nn; i += 7) vm = std::max(vm, len2(xyz(c.V[i]))); vm = std::sqrt(vm); float sv = 0; for (auto &s : q.w->shapes) if (s.on && s.kind) sv = std::max(sv, len(s.v) + std::fabs(s.speed) + len(s.w) * std::min(s.radius, 8.0f)); c.nearby(*q.w, 0.02f + 8 * q.dt * (vm + sv) * 1.2f); }
+		if (c.stepNo % 24 == 3) c.pairs();
+	};
+	bool due = stepNo % 8 == 1 || stepNo % 24 == 3 || near.empty();
+	if (due && W.crew && W.solo && W.threads > 1 && W.crew->up) W.crew->run(2, search, &look); else { if (due) search(&look, 1); members(W, false); }
 	eng.f = v3(0, -W.gravity * eng.m, 0); eng.t = v3(0, 0, 0);
 	if (engOn) {
 		M3 R = mat(eng.q); int left = 0; float slip = 0;
@@ -130,6 +135,10 @@ void Car::stepSoft(World &W, float dt) {
 	{   // speeds
 		__m128 h = _mm_set1_ps(dt), g = _mm_set_ps(0, 0, -W.gravity * dt, 0); const __m128 mask = _mm_castsi128_ps(_mm_set_epi32(0, -1, -1, -1));
 		for (int i = 0; i < nn; i++) { __m128 x = _mm_load_ps(&X[i].x), w = _mm_shuffle_ps(x, x, 0xff), v = _mm_load_ps(&V[i].x); v = _mm_add_ps(_mm_add_ps(v, g), _mm_mul_ps(_mm_mul_ps(_mm_load_ps(&F[i].x), w), h)); _mm_store_ps(&V[i].x, _mm_and_ps(v, mask)); }
+		if (stepNo % 4 == 0) {   // no scrap of metal leaves the car faster than the blow itself could throw it: a part crushed to nothing would otherwise shoot off and take the car with it
+			fastest = std::max(fastest * (1 - 2 * dt), len(H.v)); float most = 110 + 1.6f * fastest; __m128 mid = _mm_set_ps(0, H.v.z, H.v.y, H.v.x), cap = _mm_set1_ps(most * most);
+			for (int i = 0; i < nn; i++) { __m128 v = _mm_load_ps(&V[i].x), d = _mm_sub_ps(v, mid), l = _mm_dp_ps(d, d, 0x7f); if (_mm_comigt_ss(_mm_sub_ss(l, cap), _mm_setzero_ps()) || _mm_comineq_ss(l, l)) { float q = _mm_cvtss_f32(l); if (std::isfinite(q)) v = _mm_add_ps(mid, _mm_mul_ps(d, _mm_set1_ps(most / std::sqrt(q)))); else { v = mid; const __m128 x = _mm_load_ps(&X[i].x); if (!std::isfinite(X[i].x + X[i].y + X[i].z)) _mm_store_ps(&X[i].x, _mm_blend_ps(_mm_set_ps(0, H.x.z, H.x.y, H.x.x), x, 8)); } _mm_store_ps(&V[i].x, _mm_and_ps(v, mask)); } }
+		}
 	}
 	if (engOn) eng.push(dt);
 	if (stepNo % 16 == 1 || engN.empty()) bodiesNear(dt);
@@ -214,7 +223,7 @@ void World::tick(float h) {
 		float v = 0; bool any = false; for (Car &c : cars) { v = std::max(v, len(c.H.v) + len(c.H.w) * 1.5f); any |= c.soft; } if (!any || beat++ % 12 == 0) meet(0.02f + (any ? 12 : 1) * h * 2.2f * v); between(h);
 	}
 	for (Car &c : cars) if (!c.asleep) { c.pushed.assign(shapes.size(), v3(0, 0, 0)); c.pushWork.assign(shapes.size(), 0); if (c.soft) softSteps++; }
-	int melted = 0; for (Car &c : cars) melted += c.soft && !c.asleep;
+	int melted = 0; for (Car &c : cars) melted += c.soft && !c.asleep; solo = melted == 1; if (melted && crew && !crew->up) crew->wake();
 	if (melted > 1 && crew) { struct Job { World *w; float h; std::vector<int> id; }; static thread_local Job j; j.w = this; j.h = h; j.id.clear(); for (Car &c : cars) if (!c.asleep) { if (c.soft) j.id.push_back(c.index); else c.step(*this, h); } crew->run((int)j.id.size(), [](void *a, int k) { Job *q = (Job *)a; q->w->cars[q->id[k]].step(*q->w, q->h); }, &j); }
 	else for (Car &c : cars) if (!c.asleep) c.step(*this, h);
 	for (Car &c : cars) if (c.ctl.carry != 0 && !c.asleep) c.slide(c.ctl.carry * h);
@@ -233,9 +242,9 @@ void World::tick(float h) {
 }
 
 void World::advance(float dt, float budget, float &done) {
-	auto t0 = std::chrono::steady_clock::now(); done = 0; int n = 0; bool team = cars.size() > 1 && threads > 1;
-	if (team) { int k = std::min({threads, (int)cars.size(), std::max(1, (int)std::thread::hardware_concurrency() - 1)}) - 1; if (k > 0) { if (!crew) crew = std::make_shared<::Crew>(); crew->start(k); crew->wake(); } }
+	auto t0 = std::chrono::steady_clock::now(); done = 0; int n = 0; 
+	{ int k = std::min(threads, std::max(1, (int)std::thread::hardware_concurrency() - 1)) - 1; if (k > 0) { if (!crew) crew = std::make_shared<::Crew>(); crew->start(k); } else crew.reset(); }
 	while (done < dt - 1e-7f) { float h = std::min(pickStep(), dt - done); h = std::max(h, 2e-5f); tick(h); done += h; if (budget > 0 && (++n & 7) == 0 && std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() > budget) break; }
-	if (crew) crew->rest();
+	if (crew && crew->up) crew->rest();
 }
 }   // namespace crash

@@ -13,6 +13,6 @@ struct Crew {
 	void start(int k) { while ((int)men.size() < k) men.emplace_back([this] { loop(); }); }
 	void wake() { { std::lock_guard<std::mutex> l(m); up = true; } cv.notify_all(); }
 	void rest() { up = false; }
-	void run(int count, void (*f)(void *, int), void *a) { if (men.empty() || count < 2 || !up) { for (int i = 0; i < count; i++) f(a, i); return; } ticket.store(((uint64_t)++round << 32) | 0xffffffffu, std::memory_order_release); job = f; arg = a; n = count; left.store(count, std::memory_order_relaxed); ticket.store((uint64_t)++round << 32, std::memory_order_release); for (;;) { uint64_t t = ticket.load(std::memory_order_acquire); if ((int64_t)(t & 0xffffffffu) >= count) break; take(t); } while (left.load(std::memory_order_acquire) > 0) _mm_pause(); }
+	void run(int count, void (*f)(void *, int), void *a) { if (men.empty() || count < 2 || !up) { for (int i = 0; i < count; i++) f(a, i); return; } ticket.store(((uint64_t)++round << 32) | 0xffffffffu, std::memory_order_release); job = f; arg = a; n = count; left.store(count, std::memory_order_relaxed); ticket.store((uint64_t)++round << 32, std::memory_order_release); for (;;) { uint64_t t = ticket.load(std::memory_order_acquire); if ((int64_t)(t & 0xffffffffu) >= count) break; take(t); } for (int k = 0; left.load(std::memory_order_acquire) > 0;) { _mm_pause(); if (++k > 4000) { k = 0; std::this_thread::yield(); } } }
 	~Crew() { { std::lock_guard<std::mutex> l(m); quit = true; } cv.notify_all(); for (auto &t : men) t.join(); }
 };

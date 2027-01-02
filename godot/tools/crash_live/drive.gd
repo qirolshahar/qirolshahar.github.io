@@ -42,7 +42,7 @@ func go():
 		var left:float=lab.place.goal-m[36]
 		lab.session.gas=1.0
 		lab.session.brake=0.0
-		if lab.selected in [3,11]:
+		if lab.selected==3:
 			lab.session.gas=float(left>0.4 and vx*vx/11.0<left-0.6)
 			lab.session.brake=float(lab.session.gas<0.5 and vx>0.2)
 		if lab.selected==15 and left<0.0:

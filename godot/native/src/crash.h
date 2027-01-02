@@ -104,7 +104,7 @@ struct Car {
 	std::vector<uint8_t> moved, inEng, isPane;
 	V3 lo, hi; float R0 = 3;
 	Setup set; Controls ctl; float steer = 0, rpm = 0, gearRatio = 0; bool reverse = false; float driveT = 0, drift = 0, grip_ = 1, aimYaw = 0, lastHit = -9; bool aimed = false;
-	float force = 0, peak = 0, g = 0, peakG = 0, work = 0; V3 Jsum{0, 0, 0}, vPrev{0, 0, 0}, wallJ{0, 0, 0}, wallM{0, 0, 0}; bool topo = false; float firstHit = -1, hitSpeed = 0; int brokenBeams = 0; bool glassGone[G_COUNT] = {}; float glassCrack[G_COUNT] = {}; int glassEdges[G_COUNT] = {};
+	float force = 0, peak = 0, g = 0, peakG = 0, work = 0; V3 Jsum{0, 0, 0}, vPrev{0, 0, 0}, wallJ{0, 0, 0}, wallM{0, 0, 0}; bool topo = false; float firstHit = -1, hitSpeed = 0, fastest = 0; int brokenBeams = 0; bool glassGone[G_COUNT] = {}; float glassCrack[G_COUNT] = {}; int glassEdges[G_COUNT] = {};
 	V3 engL{0, 0, 0}; Q engQ = qid(); Q fitQ = qid(); V3 fitC{0, 0, 0}; std::vector<uint8_t> hullNear; float pieces = 0, residual = 0; int islands = 1; V3 cabRest{0, 0, 0}; float cabM = 0; float doorOpen = 0; int partsOff = 0;
 
 	std::vector<V3> pushed; std::vector<float> pushWork; std::vector<struct Event> said; std::vector<float> h0r; std::vector<Q> nq; V3 seatC{0, 0, 0}; float payload = 0;   // reactions on the obstacles; turned nodes for the display; the car frame's origin in hull axes
@@ -117,7 +117,7 @@ struct Car {
 	void step(World &W, float dt);
 	void stepSoft(World &W, float dt);
 	void stepRigid(World &W, float dt);
-	void edges(float dt); void hinges(float dt, int every); void rods(float dt);
+	std::vector<N4> G[3]; void members(World &W, bool alone); void edges(int from, int to, N4 *f, float &flowed); void edges8(int from, int to, N4 *f, float &flowed); void hinges(int from, int to, int every, N4 *f, float &flowed); void rods(int from, int to, N4 *f, float &flowed);
 	void breaks(World &W); void split(World &W); void nearby(World &W, float reach); void pairs(); void selfContact(float dt);
 	void nodeShapes(World &W, float dt); void rigidShapes(World &W, Rigid &b, V3 half, float gap, float dt); void nodeBodies(World &W, float dt); void bodiesNear(float dt);
 	void wheelOff(World &W, int k); void wheels(World &W, float dt); void drive(World &W, float dt); void anchorOf(int k, Anchor &A); void anchorForce(int k, const Anchor &A, V3 F, V3 at, V3 tq);
@@ -131,10 +131,10 @@ struct Car {
 	V3 frameV() const;
 	void slide(float d) { H.x.z += d; eng.x.z += d; for (Wheel &w : wh) if (w.on) w.b.x.z += d; if (soft) for (int i = 0; i < nn; i++) if (island[i] == 0) X[i].z += d; }
 };
-struct Field { int kind = 0; float a = 0, b = 0, c = 0, d = 0, e = 0; };    // 1 wave (front x, speed, height), 2 whirl (x, z, wind speed, radius), 3 magnet (x, z, height, force)
+struct Field { int kind = 0; float a = 0, b = 0, c = 0, d = 0, e = 0; };    // 1 wave (front x, speed, height), 2 whirl (x, z, wind speed, radius), 3 magnet (x, z, height, force), 5 a row of magnets (first x, apart, height, kN, off)
 struct Touch { int a, b; std::vector<int> i, j, wa[5], wb[5]; };          // two cars close to each other: pairs of nodes, and nodes near the other one's wheels and engine
 struct World {
-	std::shared_ptr<::Crew> crew; int threads = 3;
+	static constexpr int LANES = 4; std::shared_ptr<::Crew> crew; int threads = 3, best = 2, laneBeat = 0; float took[LANES] = {}; bool solo = false; int lanesNow(bool fold); void lanesTook(int lanes, bool fold, float s);      // threads that share the body of one car
 	std::vector<Shape> shapes; std::vector<Car> cars; std::vector<Event> events; float gravity = 9.80665f; double t = 0; Field field;
 	float steps = 0; int softSteps = 0, seed = 0; std::vector<Touch> touches; int beat = 0;
 	void advance(float dt, float budget, float &done);

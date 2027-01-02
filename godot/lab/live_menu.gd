@@ -149,7 +149,15 @@ func vehicle_bar(bar:HBoxContainer)->void:
 		bar.add_child(count)
 		count.value_changed.connect(func(v):lab.number=int(v);slot=mini(slot,lab.number-1);refresh())
 		slot_picker(bar,lab.number)
-	else:text(bar,"Bitta avtomobil",15,ACCENT)
+	if not (lab.selected==1 and lab.compare_enabled):
+		var many:=CheckButton.new()
+		many.text="Bellashuv · bir nechta mashina navbat bilan"
+		many.button_pressed=lab.picking
+		bar.add_child(many)
+		many.toggled.connect(func(v):
+			lab.picking=v
+			if v and lab.contest.chosen.is_empty():lab.contest.chosen.append(lab.car)
+			refresh())
 	search=LineEdit.new()
 	search.placeholder_text="Model qidirish…"
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -172,7 +180,14 @@ func active_car()->int:
 	return lab.rail_models[slot] if lab.rail_models[slot]>=0 else lab.car
 
 func choose(i:int)->void:
-	if step==0:
+	if step==1 and lab.picking and not (lab.selected==1 and lab.compare_enabled):
+		var all:Array=lab.contest.chosen
+		if all.has(i):all.erase(i)
+		elif all.size()<lab.Contest.MOST:all.append(i)
+		if not all.is_empty():lab.car=int(all[0])
+		for b in cards:card_style(b,all.has(int(b.get_meta("id"))))
+		update_status()
+	elif step==0:
 		if lab.selected!=i:
 			lab.selected=i
 			lab.speed=lab._first_speed(i)
@@ -227,7 +242,7 @@ func fill_grid(query:String)->void:
 		title_l.clip_text=true
 		var sub:=text(col,subtitle,12,MUTED)
 		sub.clip_text=true
-		card_style(b,i==(lab.selected if step==0 else active_car()))
+		card_style(b,lab.contest.chosen.has(i) if step==1 and lab.picking and not (lab.selected==1 and lab.compare_enabled) else i==(lab.selected if step==0 else active_car()))
 		b.pressed.connect(choose.bind(i))
 
 func card_style(b:Button,on:bool)->void:
@@ -240,7 +255,9 @@ func update_status()->void:
 	if not is_instance_valid(status):return
 	status.text=("%s tanlandi"%D.CARS[active_car()][0] if step==1 else mode_name(lab.selected))
 	if step==1 and lab.selected==1 and lab.compare_enabled:status.text="A: %s  /  B: %s"%[D.CARS[lab.car][0],D.CARS[lab.compare_car][0]]
-	if step==1 and lab.selected==7:status.text="%d ta avtomobil • belgilang"%lab.number
+	if step>0 and lab.picking and not (lab.selected==1 and lab.compare_enabled):
+		status.text="Bellashuv: %d ta mashina (2 dan %d tagacha)   ·   %s"%[lab.contest.chosen.size(),lab.Contest.MOST,lab.Contest.JUDGED[lab.selected]]
+	elif step==1 and lab.selected==7:status.text="%d ta avtomobil • belgilang"%lab.number
 
 func advance()->void:
 	if step<2:
@@ -306,7 +323,7 @@ func settings()->void:
 	if m==4:
 		options(p,"Tushirish usuli","Kran yoki baland yo‘ldan haydash.",["Haydab sakrash","Kran · g‘ildiraklar","Kran · tom"],lab.fall,func(i):lab.fall=i;refresh())
 		number_setting(p,"Balandlik","Aniq metrni yozing. 1–500 m.",lab.height_m,1,500,"m",func(v):lab.height_m=v)
-	if m not in [3,11] and not (m==4 and lab.fall>0):
+	if m!=3 and not (m==4 and lab.fall>0):
 		var max_speed:=300 if m in [7,10,16] else (60 if m==6 else (400 if m==4 else 1000))
 		lab.speed=clampi(lab.speed,20,max_speed)
 		number_setting(p,"Tezlik" if m!=19 else "Plita tezligi","W / S orqali boshqarish." if m!=19 else "Plita mashinani shu tezlikda uchiradi. Yo‘lda Z / X bilan o‘zgaradi.",lab.speed,20,max_speed,"km/soat",func(v):lab.speed=v)

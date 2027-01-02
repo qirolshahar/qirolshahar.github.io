@@ -51,8 +51,8 @@ void fragment(){
 	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
 	float fres=pow(1.0-clamp(dot(n,view_dir),0.0,1.0),3.0);
 	vec3 ray=reflect(-view_dir,n);
-	vec2 env_uv=vec2(atan(ray.x,-ray.z)/6.2831853+0.5,0.5-asin(clamp(ray.y,-1.0,1.0))/3.141593);
-	vec3 sky=textureLod(skyline,env_uv,3.8-2.3*wet).rgb;
+	vec2 env_uv=vec2(atan(ray.x,-ray.z)/6.2831853+0.5,clamp(1.0-asin(clamp(abs(ray.y),0.0,1.0))/1.570796,0.002,0.995));      // the zone's sky: its upper half, half as bright
+	vec3 sky=textureLod(skyline,env_uv,3.8-2.3*wet).rgb*1.5;
 	// A blurred contact reflection. Fade out when the vehicle leaves the surface.
 	vec3 q=car_center-wp;
 	float c=cos(car_yaw),sn=sin(car_yaw);

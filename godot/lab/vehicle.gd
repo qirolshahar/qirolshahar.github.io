@@ -63,7 +63,7 @@ var roof := 1.0
 var length_m := 4.5
 var pivot: Node3D
 var wall_face := INF
-var panorama: Texture2D = load("res://assets/tex/sky_env.jpg")
+var panorama: Texture2D = load("res://models/zone/sky.webp")
 var grain: Texture2D = load("res://assets/tex/track_grain.png")
 
 # Uzbek plates where this model carries its plates (scripts/plate_mounts.gd); a car without mounts keeps its own. A

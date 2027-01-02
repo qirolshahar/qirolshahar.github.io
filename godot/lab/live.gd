@@ -125,6 +125,7 @@ func _begin(dt:float,budget:float)->void:
 			var held_:Array=yard.cruise(k,p if k==0 else yard.cars[k].last,gas,brake,boost,hits)
 			controls[0]=held_[0]
 			controls[5]=held_[1]
+		if mine and k==0 and yard.drowned:controls=PackedFloat32Array([0.0,brake,steer,hand,0.0,0.0])      # water in the engine
 		if mine and yard.kick[k]>0.0:controls=PackedFloat32Array([1.0,0.0,steer,0.0,0.0,yard.kick[k]])      # the plate throws it
 		# An engaged stationary press holds the specimen's controls, not
 		# a powered burnout under the plate. Free driving before/after
@@ -148,7 +149,7 @@ func frame(t:float,dreamy:bool)->Dictionary:
 	slow=maxf(0.0,slow-t)
 	rest+=t
 	var k:=0.14 if dreamy else (0.30 if slow>0.0 else 1.0)
-	_begin(minf(t,0.05)*k*pace,clampf(t*0.80,0.008,0.024))
+	_begin(minf(t,0.05)*k*pace,clampf(t*0.92,0.010,0.040))
 	if _ask.size()>0:_task=WorkerThreadPool.add_task(_work,true,"crash")
 	elif yard.held:got=_keep([],0.0)
 	return got
@@ -177,7 +178,7 @@ func _take(t:float)->Dictionary:
 		var share:=done/_ask[0]
 		lag=lerpf(lag,share*pace,0.2)
 		# a chip that cannot keep up is asked for less, not for a step that comes out different every time
-		pace=clampf(pace*lerpf(1.0,share,0.5),0.08,1.0) if share<0.97 else minf(1.0,pace+0.006)
+		pace=clampf(pace*lerpf(1.0,share,0.5),0.08,1.0) if share<0.97 else minf(1.0,pace+0.02)
 	for k in _nets.size():
 		if _nets[k]!=null:
 			stamp+=1
@@ -195,7 +196,6 @@ func _events()->Array:
 		var kind:=int(e[0])
 		if kind==1 and int(e[9])<yard.cars.size():
 			if yard.mode==7:yard.train_impact(e,state)
-			if e[8]>5.0 and rest>1.5:slow=0.5
 			if e[8]>2.0:
 				rest=0.0
 				hits+=1

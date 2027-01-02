@@ -7,6 +7,7 @@
 #include <vector>
 #include <xmmintrin.h>
 #include <emmintrin.h>
+#include <smmintrin.h>
 
 struct V3 { float x, y, z; };
 static inline V3 v3(float x, float y, float z) { return {x, y, z}; }

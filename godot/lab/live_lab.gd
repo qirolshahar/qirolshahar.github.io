@@ -4,6 +4,7 @@ extends "res://lab/lab.gd"
 ## one plays (native/, live.gd). Without the solver's library the game opens lab.gd, the older range.
 const Solver:=preload("res://lab/live_solver.gd")
 const LiveYard:=preload("res://lab/live_yard.gd")
+const Contest:=preload("res://lab/live_contest.gd")
 const Session:=preload("res://lab/live.gd")
 const Eye:=preload("res://lab/live_eye.gd")
 const Menu:=preload("res://lab/live_menu.gd")
@@ -17,13 +18,13 @@ const HINTS:=[
 	"Teskari yuradigan lenta. Ustiga chiqing va gazni qo‘yib yubormang, aks holda orqaga uloqtiradi.",
 	"Press ostiga kirib to‘xtang: plita o‘zi tushadi. Keyin haydab chiqishga urinib ko‘ring.",
 	"Balandlikdan tashlash: o‘zingiz haydab sakraysiz yoki kran g‘ildirak / tom bilan tashlaydi.",
-	"Ko‘prikka kirganingizdan keyin plitalar birma-bir qulaydi. Ulgurib o‘ting.",
+	"Ko‘prikka kirganingizdan keyin plitalar siz aytgan tezlikda birma-bir qulaydi. Mashinaning o‘z kuchi bilan ulgurib o‘ting.",
 	"Ikki val mashinani o‘ziga tortadi. Sekin kiring.",
 	"Poyezd ro‘paradan keladi. Qochib ulgurasizmi yoki to‘qnashasizmi — o‘zingiz hal qilasiz.",
 	"180 metr balandlikdan 1 000 ta zina. Haydab tushing.",
 	"Olti bolg‘a yo‘lni kesib tebranadi. Oralig‘idan o‘ting — yonboshdan ursa, eshigi va tomi eziladi.",
-	"Orqangizdan suv devori keladi. Marragacha qoching.",
-	"Magnit ostida to‘xtang: ko‘taradi va 7 metrdan tashlab yuboradi.",
+	"Orqangizdan sunami keladi: tezligi siz aytganday, hech kimni kutmaydi. Qaysi mashina qutqaruv chizig‘igacha qocha oladi?",
+	"Yo‘l ustida 8 ta magnit, har biri oldingisidan kuchliroq (6 dan 67 tonnagacha). Yengil mashinani ko‘tarib oladi, og‘ir va tezi o‘tib ketadi.",
 	"Chap yo‘lakdan tekis kiring. Tezlik yetmasa, tepadan yiqilasiz.",
 	"Tramplin va raketa. Shift — qo‘shimcha kuch.",
 	"Muzli dovon: 210 m qiyalik. Gazni sekin bering, drift qiling.",
@@ -34,7 +35,9 @@ const HINTS:=[
 	"Sariq plita mashinani siz aytgan tezlikda uchirib yuboradi: to‘lov darvozasi, ulkan bolg‘a va ikki aylanma maydalagich. Z / X — tezlik, B — plitani mashina oldiga qo‘yish."]
 const COURSES:=["Bolg‘a va maydalagich · tasodifiy","Bolg‘a va maydalagich · aniq uradi","Faqat bolg‘a · aniq uradi","Faqat maydalagich","Bo‘sh yo‘l"]
 const KEYS:="W / S  Gaz va tormoz (orqaga ham)   ·   A / D  Rul\nSpace  Qo‘l tormozi, drift   ·   Shift  Nitro\nB  Tezlatish plitasi (mashina oldiga)\nQ  Sekin harakat   ·   C  Kamera   ·   R  Qaytadan\nSichqoncha bosib torting — kamera aylanadi,\ng‘ildirakchasi — yaqin / uzoq. T  Takror ko‘rish\nNatijalar hisoblangan, zavod sinovi emas."
-const PACE:=[300,110,250,100,120,120,30,120,60,100,140,60,130,200,110,80,110,110,110,300]      # what a test starts with, km/h
+const PACE:=[300,110,250,100,120,120,30,120,60,100,100,100,130,200,110,80,110,110,110,300]      # what a test starts with, km/h
+var contest:=Contest.new()          # several cars through the same test, and the table of who did how well
+var picking:=false                 # the menu collects cars for it
 var session:=Session.new()
 var eye:=Eye.new()
 var solver:RefCounted
@@ -88,6 +91,8 @@ func _ui()->void:
 	wait_text.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	wait_text.grow_horizontal=Control.GROW_DIRECTION_BOTH
 	cover.hide()
+	root.add_child(contest)
+	contest.build(self)
 	if not shot_mode:
 		card_menu=Menu.new()
 		root.add_child(card_menu)
@@ -114,10 +119,10 @@ var _hoist_support:=0.0
 func _reset_sim()->void:
 	var other:=compare_car if _is_comparison() else -1
 	var pace:=speed
-	if selected in [3,4,11]:pace=120 if selected!=4 else clampi(speed,40,400)
+	if selected in [3,4]:pace=120 if selected!=4 else clampi(speed,40,400)
 	if selected in [2,7,10,16]:pace=maxi(speed,60)
 	if selected==19:pace=1020               # the plate gives the speed, the road is the same
-	var want:=str([selected,car,pace,height_m if selected==4 else 0,fall if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,rail_models if selected==7 else 0,grip if selected in [14,15] else 0,payload,padded if selected==1 else false,pole if selected==1 else 0,other,course if selected==19 else 0])
+	var want:=str([selected,car,pace,height_m if selected==4 else 0,fall if selected==4 else 0,world if selected==17 else 1,number if selected==7 else 0,rail_models if selected==7 else 0,grip if selected in [14,15] else 0,payload,padded if selected==1 else false,pole if selected==1 else 0,other,course if selected==19 else 0,contest.on])
 	history=[{}]
 	cursor=0
 	if want!=built or not is_instance_valid(place):
@@ -127,7 +132,7 @@ func _reset_sim()->void:
 		place=LiveYard.new()
 		yard=place
 		view.add_child(place)
-		var ok:=place.make(solver,{car=car,mode=selected,top=pace/3.6,height=height_m,fall=fall,world=world,number=number,row=rail_models,ice=grip/1000.0,payload=payload,padded=padded and other<0,pole=0 if other>=0 else pole,other=other,course=course,hoist_support=_hoist_support})
+		var ok:=place.make(solver,{car=car,mode=selected,top=pace/3.6,height=height_m,fall=fall,world=world,number=number,row=rail_models,ice=grip/1000.0,payload=payload,padded=padded and other<0,pole=0 if other>=0 else pole,other=other,course=course,own=contest.on,hoist_support=_hoist_support})
 		if not ok:push_error("live range: a car would not load")
 		session.open(solver,place)
 		if is_instance_valid(lift_control) and selected==4 and fall>0:lift_control.install(place)
@@ -145,10 +150,11 @@ func _reset_sim()->void:
 func _setup()->void:
 	if exporting:return
 	_store()
+	contest.off()
 	super._setup()
 	info.text=("%s  ·  %.2f m  ·  %d kg\n"%[{"ds8":"Dizel","ev":"Elektr"}.get(D.ENGINES[car],"Benzin"),D.CARS[car][4],roundi(D.CARS[car][2])])+HINTS[selected]
 	drop_side.select(fall)
-	slider.visible=selected not in [3,11] and not (selected==4 and fall>0)
+	slider.visible=selected!=3 and not (selected==4 and fall>0)
 	speed_title.visible=slider.visible
 	compare_lock.visible=false
 	compare_speed_row.visible=false
@@ -162,7 +168,10 @@ func _setup()->void:
 
 func launch_from_cards()->void:
 	launching_cards=true
-	_run()
+	if picking and contest.chosen.size()>1:contest.start()
+	else:
+		contest.off()
+		_run()
 	launching_cards=false
 
 func _run()->void:
@@ -176,6 +185,7 @@ func _run()->void:
 	compare_same=true
 	if not shot_mode:await _fetch()
 	super._run()
+	contest.fresh()
 	await warm()
 	cover.hide()
 	if is_instance_valid(lift_control):
@@ -386,14 +396,16 @@ func _process(dt:float)->void:
 	session.steer=float(pressed(KEY_D,KEY_RIGHT))-float(pressed(KEY_A,KEY_LEFT))
 	session.hand=float(pressed(KEY_SPACE))
 	session.boost=float(pressed(KEY_SHIFT))
+	if contest.on:contest.drive(session)
 	var got:=session.frame(t,dreamy)
 	if not got.is_empty():_draw_frame(got)
 	var hit:bool=session.rest<t*1.5
 	if hit:eye.jolt=minf(1.0,eye.jolt+0.35+float(session.worst.get("v",0.0))*0.02)
-	eye.follow(place.cars[0],t*clampf(session.lag,0.1,1.0)*(0.14 if dreamy else (0.30 if session.slow>0.0 else 1.0)),session.hits>0,session.moved)
+	eye.follow(place.cars[0],t*clampf(session.lag,0.1,1.0)*(0.14 if dreamy else 1.0),session.hits>0,session.moved)
 	if is_instance_valid(lift_control):lift_control.frame_camera()
 	calm_for=calm_for+t if session.calm() and session.hits>0 else 0.0
-	if calm_for>0.5:report.text=session.verdict()+"\nKamerani aylantirib ko‘ring   ·   T  Takror   ·   R  Qaytadan"
+	contest.watch(t)
+	if calm_for>0.5 and not contest.on:report.text=session.verdict()+"\nKamerani aylantirib ko‘ring   ·   T  Takror   ·   R  Qaytadan"
 	elif not session.calm():report.text=""
 	said_for=maxf(0.0,said_for-dt)
 	notice.text=said if said_for>0.0 else place.note
@@ -471,6 +483,7 @@ func _replay()->void:
 		return
 	session._wait()
 	audio.stop()
+	contest.hide()
 	state=State.REPLAY
 	report.text=""
 	notice.text="Space  To‘xtatish     ← →  Kadrlar     Q  Sekin     T  Davom etish"
@@ -536,7 +549,9 @@ func _input(e:InputEvent)->void:
 		KEY_ESCAPE:
 			if state==State.SETUP:_quit()
 			else:_setup()
-		KEY_ENTER,KEY_KP_ENTER,KEY_R:_run()
+		KEY_ENTER,KEY_KP_ENTER,KEY_R:
+			if contest.on:contest.start()
+			else:_run()
 		KEY_SPACE:
 			if state==State.REPLAY:
 				paused=not paused

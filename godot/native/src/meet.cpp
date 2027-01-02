@@ -77,6 +77,7 @@ void World::gather() {
 }
 
 // ---------------------------------------------------------------- water, wind, magnet
+static const int ROW_OF = 8; static const float ROW_UP = 1.40f;      // the same in lab/live_yard.gd
 static V3 fieldAt(const Field &f, D3 p, V3 v, float &lift) {   // acceleration of a piece of metal at p moving with v
 	lift = 0;
 	if (f.kind == 1) {   // the wave: front at a, moving at b, c high
@@ -85,18 +86,25 @@ static V3 fieldAt(const Field &f, D3 p, V3 v, float &lift) {   // acceleration o
 	}
 	if (f.kind == 2) {   // the whirl: centre a, b; wind speed c; radius d
 		V3 r = v3((float)(p.x - f.a), 0, (float)(p.z - f.b)); float l = len(r) + 0.01f, k = l < f.d ? l / f.d : std::pow(f.d / l, 0.62f), up = std::exp(-l * l / (f.d * f.d * 2.6f)) * clampf((46 - (float)p.y) / 12, 0, 1); r = r * (1 / l);
-		V3 u = (v3(-r.z, 0, r.x) * k - r * (0.42f * std::min(1.0f, k * 1.2f))) * f.c + v3(0, 0.62f * f.c * up, 0), q = u - v; float s = len(q); return q * (s * 0.0016f);
+		V3 u = (v3(-r.z, 0, r.x) * k - r * (0.42f * std::min(1.0f, k * 1.2f))) * f.c + v3(0, 0.62f * f.c * up, 0), q = u - v; float s = len(q); return q * (s * f.e);
 	}
 	if (f.kind == 3 && f.e > 0) {   // the magnet: face at (a, c, b), pull d (m/s2 close to the face)
 		V3 r = v3((float)(f.a - p.x), (float)(f.c - p.y), (float)(f.b - p.z)); float l = len(r) + 0.3f; return r * (f.d / l * clampf(1.6f - l / 9.0f, 0, 1)) - v * 0.5f;
 	}
+	if (f.kind == 5) {   // a row of magnets over the road: the first at a, b apart, faces c high, the first one's pull d (m/s2 on this car, held to its face), each next a third stronger; e: 1 + the one that is switched off
+		int k = (int)std::lround((p.x - f.a) / f.b); if (k < 0 || k >= ROW_OF || k + 1 == (int)f.e) return v3(0, 0, 0);
+		V3 r = v3((float)(f.a + k * f.b - p.x), (float)(f.c - p.y), (float)-p.z); float l = len(r) + 0.05f, q = l / 3.2f, near_ = 1 / ((1 + q * q) * std::sqrt(1 + q * q)), pull = f.d * std::pow(ROW_UP, (float)k) * near_;
+		float hang = clampf(r.y / 1.2f, 0, 1);      // what has reached the face is no longer driven through it
+		return v3(r.x / l, r.y / l * hang, r.z / l) * pull - v3(v.x, v.y * 0.6f, v.z) * std::min(6.0f, 0.045f * pull);      // the currents in the sheet metal brake what flies past
+	}
 	return v3(0, 0, 0);
 }
 void Car::field(World &W, float dt) {
-	(void)dt; if (!W.field.kind) return; float up;
-	if (soft) { for (int i = 0; i < nn; i++) if (nodeOn[i]) { V3 a = fieldAt(W.field, O + xyz(X[i]), xyz(V[i]), up); a.y += up; add(F[i], a * mass[i]); } if (engOn) { V3 a = fieldAt(W.field, O + eng.x, eng.v, up); a.y += up * 0.2f; eng.f += a * eng.m; } }
-	else { M3 R = mat(H.q); for (int k = 0; k < 8; k++) { V3 p = H.x + mul(R, v3(k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z)); V3 a = fieldAt(W.field, O + p, H.at(p), up); a.y += up; H.force(a * (H.m * 0.125f), p); } }
-	for (int k = 0; k < 4; k++) { V3 a = fieldAt(W.field, O + wh[k].b.x, wh[k].b.v, up); a.y += up; wh[k].b.v += a * dt; }
+	(void)dt; if (!W.field.kind) return; float up; Field f = W.field; if (f.kind == 5) { float m = H.m; for (Wheel &w : wh) m += w.b.m; f.d *= 1000 / m; }      // the magnet has one pull for every car, in kN: the heavy one feels it less
+	if (f.kind == 2) f.e = 0.67f * 0.82f * M->length * M->roof / H.m;      // the wind has hold of a car's side: the tall and light one flies first
+	if (soft) { for (int i = 0; i < nn; i++) if (nodeOn[i]) { V3 a = fieldAt(f, O + xyz(X[i]), xyz(V[i]), up); a.y += up; add(F[i], a * mass[i]); } if (engOn) { V3 a = fieldAt(f, O + eng.x, eng.v, up); a.y += up * 0.2f; eng.f += a * eng.m; } }
+	else { M3 R = mat(H.q); for (int k = 0; k < 8; k++) { V3 p = H.x + mul(R, v3(k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z)); V3 a = fieldAt(f, O + p, H.at(p), up); a.y += up; H.force(a * (H.m * 0.125f), p); } }
+	for (int k = 0; k < 4; k++) { V3 a = fieldAt(f, O + wh[k].b.x, wh[k].b.v, up); a.y += up; wh[k].b.v += a * dt; }
 }
 
 // ---------------------------------------------------------------- for the display

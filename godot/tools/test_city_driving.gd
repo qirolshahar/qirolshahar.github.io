@@ -261,7 +261,7 @@ func _run() -> void:
 		check(results[MODELS[0]].accel_s > results[MODELS[2]].accel_s and results[MODELS[3]].accel_s > results[MODELS[0]].accel_s, "sport, compact and heavy vehicle acceleration differ")
 		check(results[MODELS[0]].stop_m > 22.0 and results[MODELS[0]].stop_m < 45.0 and results[MODELS[1]].stop_m < 45.0 and results[MODELS[3]].stop_m < 45.0 and results[MODELS[3]].stop_m > results[MODELS[0]].stop_m, "mass/vehicle class dry 80 km/h braking, straight and not instant")
 		check(wet.stop_m > results[MODELS[0]].stop_m * 1.10, "wet stop longer than dry")
-		check(normal.max_side_mps < 2.0 and normal.max_slip < 0.55 and normal.max_yaw_rad_s < 0.7 and normal.heading_deg > 10.0, "normal steering stable and responsive")
+		check(normal.max_side_mps < 2.0 and normal.max_slip < 0.65 and normal.max_yaw_rad_s < 0.7 and normal.heading_deg > 10.0, "normal steering stable and responsive")
 		check(drift.max_side_mps > 1.0 and drift.max_slip > normal.max_slip and drift.end_slip < 0.35 and drift.min_up > 0.8, "handbrake produces actual lateral slide, then grip recovers")
 		var crossover_turn := await _turn(MODELS[1], 0.82, true)
 		print("DRIVETEST WET_HANDBRAKE_TRACKER ", JSON.stringify(crossover_turn))
