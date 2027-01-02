@@ -1,0 +1,78 @@
+name: Qirol Shahar o'rnatuvchi (Windows Setup)
+
+# QirolShahar-Setup.exe: a small program that downloads, unpacks and updates the game (installer/qirolshahar.iss).
+# It always fetches the newest zip of the "godot-latest" release, so it is only built anew when it itself changes.
+
+on:
+  push:
+    branches: [main]
+    paths: ['installer/**', '.github/workflows/godot-setup.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: godot-setup
+  cancel-in-progress: true
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: installer
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          & $iscc installer\qirolshahar.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Item installer\out\QirolShahar-Setup.exe | Format-List Name, Length
+      - name: Install the real game with it, start it, and take it off again
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\oyin"
+          $t = Get-Date
+          $p = Start-Process installer\out\QirolShahar-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES',"/DIR=$dir","/LOG=$env:RUNNER_TEMP\setup.log" -PassThru -Wait
+          "exit $($p.ExitCode) after $([int]((Get-Date) - $t).TotalSeconds) s"
+          Get-ChildItem $dir | Format-Table Name, Length
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 60; exit 1 }
+          if ((Get-Item "$dir\QirolShahar.exe").Length -lt 1000000000) { exit 1 }
+          if (Test-Path "$dir\yuklanyapti.zip") { "the zip was left behind"; exit 1 }
+          if (-not (Test-Path ([Environment]::GetFolderPath('Desktop') + '\Qirol Shahar.lnk'))) { "no shortcut"; exit 1 }
+          # a second run finds the game up to date and does not download it again
+          $t = Get-Date
+          Start-Process installer\out\QirolShahar-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES',"/DIR=$dir" -Wait
+          $s = ((Get-Date) - $t).TotalSeconds
+          "second run $([int]$s) s"
+          if ($s -gt 60) { exit 1 }
+          # the installed game starts
+          $g = Start-Process "$dir\QirolShahar.exe" -ArgumentList '--headless','--quit-after','120','--log-file',"$env:RUNNER_TEMP\game.log" -PassThru
+          if (-not $g.WaitForExit(300000)) { $g.Kill(); "the game did not end by itself" }
+          "game exit $($g.ExitCode)"
+          Get-Content "$env:RUNNER_TEMP\game.log" -TotalCount 15 -ErrorAction SilentlyContinue
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5
+          if (Test-Path "$dir\QirolShahar.exe") { "still there after taking it off"; exit 1 }
+      - name: Breaking off and going on
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\oyin2"
+          $p = Start-Process installer\out\QirolShahar-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES',"/DIR=$dir" -PassThru
+          $zip = "$dir\yuklanyapti.zip"
+          for ($i = 0; $i -lt 600; $i++) { Start-Sleep -Milliseconds 200; if ((Test-Path $zip) -and (Get-Item $zip).Length -gt 50000000) { break } }
+          Get-Process curl -ErrorAction SilentlyContinue | Stop-Process -Force
+          "curl stopped at $((Get-Item $zip -ErrorAction SilentlyContinue).Length)"
+          $p.WaitForExit()
+          "exit $($p.ExitCode)"
+          if ($p.ExitCode -ne 0 -or (Get-Item "$dir\QirolShahar.exe").Length -lt 1000000000) { exit 1 }
+      - name: Put it on the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload godot-latest installer/out/QirolShahar-Setup.exe --clobber --repo $env:GITHUB_REPOSITORY
