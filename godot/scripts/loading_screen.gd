@@ -11,6 +11,8 @@ var _status: Label
 var _rail: ColorRect
 var _bar: ColorRect
 var _mark: Label
+var _pct: Label                 ## how much is done, in figures
+var _own := -1.0                ## a download counts its own 0..1 on the same bar
 var _target := 0.06
 var _shown := 0.06
 var _clock := 0.0
@@ -59,6 +61,8 @@ func _ready() -> void:
 	_label("location", "Mashinalar va sinov maydoni tayyorlanmoqda" if gate_mode else "Yo‘lni o‘zingiz tanlang", MUTED)
 	_status = _label("status", "O‘yin yuklanmoqda", WHITE)
 	_mark = _label("marker", "●", GOLD)
+	_pct = _label("percent", "0 %", WHITE)
+	_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var signature := _label("signature", "SINOV REJIMI" if gate_mode else "SHAHAR REJIMI", MUTED)
 	signature.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_rail = ColorRect.new()
@@ -112,22 +116,32 @@ func _layout() -> void:
 	_put("location", Vector2(x + scale_factor * 3.0, top + 123.0 * scale_factor), roundi(22.0 * scale_factor), wide)
 	_put("status", Vector2(x + 20.0 * scale_factor, base), roundi(21.0 * scale_factor), wide)
 	_put("marker", Vector2(x, base + 3.0 * scale_factor), roundi(14.0 * scale_factor), 18.0 * scale_factor)
+	_put("percent", Vector2(x, base - 34.0 * scale_factor), roundi(46.0 * scale_factor), wide)
 	_put("signature", Vector2(x, base + 43.0 * scale_factor), roundi(12.0 * scale_factor), wide)
 	_rail.position = Vector2(x, base + 36.0 * scale_factor)
 	_rail.size = Vector2(wide, maxf(2.0, scale_factor * 3.0))
 	_bar.size = Vector2(wide * _shown, _rail.size.y)
 
-func set_stage(message: String, amount: float) -> void:
+func set_stage(message: String, amount: float, own := -1.0) -> void:
+	if own < 0.0 and _own >= 0.0:
+		_shown = 0.0                 # (the download is over: now the game itself loads)
+	_own = own
 	_target = maxf(_target, clampf(amount, 0.0, 1.0))
 	if _status != null:
 		_status.text = message
 
 func _process(dt: float) -> void:
 	_clock += dt
-	_shown = lerpf(_shown, _target, 1.0 - exp(-9.0 * dt))
+	if _own >= 0.0:
+		_shown = _own
+	elif _shown < _target - 0.002:
+		_shown = lerpf(_shown, _target, 1.0 - exp(-9.0 * dt))
+	elif not _done:
+		_shown = move_toward(_shown, minf(_target + 0.03, 0.99), dt * 0.004)     # a long stage: still going
 	if _bar == null:
 		return
 	_bar.size.x = _rail.size.x * _shown
+	_pct.text = "%d %%" % floori(clampf(_shown, 0.0, 1.0) * 100.0 + 0.001)
 	var sz := _ui.size
 	var drift := Vector2(0.32 * sin(_clock * 0.21), 0.37 * cos(_clock * 0.18))
 	var edge := sz * 0.025
@@ -150,7 +164,10 @@ func finish() -> void:
 	if _ui == null:
 		queue_free()
 		return
+	_own = -1.0
 	_shown = 1.0
+	_bar.size.x = _rail.size.x
+	_pct.text = "100 %"
 	set_stage("Sinov maydoni tayyor" if gate_mode else "Qirol Shaharga xush kelibsiz", 1.0)
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tween := create_tween()

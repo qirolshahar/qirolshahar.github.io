@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bkk4ceh8xgghf"
-path.bptc="res://.godot/imported/granite_n.webp-73e7eb5917abbe426c545fd9e9e9fcac.bptc.ctex"
+path.s3tc="res://.godot/imported/granite_n.webp-73e7eb5917abbe426c545fd9e9e9fcac.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,12 +12,12 @@ metadata={
 [deps]
 
 source_file="res://models/bebip/granite_n.webp"
-dest_files=["res://.godot/imported/granite_n.webp-73e7eb5917abbe426c545fd9e9e9fcac.bptc.ctex"]
+dest_files=["res://.godot/imported/granite_n.webp-73e7eb5917abbe426c545fd9e9e9fcac.s3tc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0

@@ -1,9 +1,12 @@
 class_name Online
 extends Node3D
-## Playing with friends: a room with a short code, up to ten in it. Everybody runs their own city; what goes between them is
+## Playing together (v164: no codes, no rooms to pick): whoever starts the game is among those who play it now. The server
+## fills a line of ten; who comes when it is full begins the next one. Everybody runs their own city; what goes between them is
 ## where they are, what they drive, what they shout and say. Voices carry five metres, as in life (online_voice.gd).
 
 const CFG := "user://online.cfg"
+const HALL := "umumiy"                            ## where everybody meets: the server counts it off in lines (umumiy, umumiy2, …)
+const LINE := 10                                  ## players in a line
 const COLS := [Color("4fc3f7"), Color("ffb74d"), Color("81c784"), Color("f06292"), Color("ba68c8"), Color("fff176"), Color("4db6ac"), Color("ff8a65"), Color("90a4ae")]
 const HURTS := [12.0, 20.0, 15.0]                 ## bare hands, pistol, rifle: what a hit takes
 
@@ -12,7 +15,7 @@ var link: OnlineLink
 var voice: OnlineVoice
 var friends := {}                                 ## id -> Friend
 var nick := ""
-var code := ""
+var live := true                                  ## among the others; the switch in the panel turns it off
 var fights := true                                ## friends' bullets hurt me
 var typing := false
 var riding: Friend = null                         ## whose car I sit in
@@ -32,8 +35,13 @@ var panel: PanelContainer
 var _list: VBoxContainer
 var _say: Label
 var _in_nick: LineEdit
-var _in_code: LineEdit
-var _go: Button
+var _live_sw: CheckButton
+var _rows: HBoxContainer                          ## the lines and how many play in each
+var _lines := {}                                  ## line -> players, as the server told last
+var _was_line := 0
+var _wait_t := 2.0
+var _alone := 0.0
+var _lines_t := 0.0
 var _mic_sw: CheckButton
 var _log: VBoxContainer
 var _write: LineEdit
@@ -64,9 +72,7 @@ func setup(m: Node) -> void:
 	nick = _clean_nick(String(c.get_value("me", "nick", "")))
 	if nick == "":
 		nick = "Oʻyinchi %d" % randi_range(10, 99)
-	code = OnlineLink.clean(String(c.get_value("me", "code", "")))
-	if code == "":
-		code = OnlineLink.new_code()
+	live = bool(c.get_value("me", "live", true))
 	fights = bool(c.get_value("me", "fights", true))
 	voice.loudness = clampf(float(c.get_value("me", "loud", 1.0)), 0.0, 2.0)
 	_screen()
@@ -75,7 +81,7 @@ func setup(m: Node) -> void:
 func _keep() -> void:
 	var c := ConfigFile.new()
 	c.set_value("me", "nick", nick)
-	c.set_value("me", "code", code)
+	c.set_value("me", "live", live)
 	c.set_value("me", "fights", fights)
 	c.set_value("me", "loud", voice.loudness)
 	c.save(CFG)
@@ -91,6 +97,50 @@ static func _clean_nick(s: String) -> String:
 
 func on() -> bool:
 	return link != null and link.room != ""
+
+
+## the line the player is in: 1, 2, 3 … (0: not there yet)
+func line() -> int:
+	return line_of(link.room) if on() else 0
+
+
+static func line_of(room: String) -> int:
+	if not room.begins_with("gd" + HALL):
+		return 0
+	var n := room.trim_prefix("gd" + HALL)
+	return maxi(n.to_int(), 1) if n == "" or n.is_valid_int() else 0
+
+
+## the game itself is running (not a test, nor a picture being taken): then it goes among the others by itself
+func _by_itself() -> bool:
+	if OS.get_environment("QS_SERVER") != "":
+		return OS.get_environment("QS_AUTO") != ""
+	return OS.has_feature("template") and not OS.has_environment("CI") and OS.get_cmdline_user_args().is_empty()
+
+
+func _join_in(dt: float) -> void:
+	if not live or main._warming or is_instance_valid(main._boot_cover) or not OnlineLink.possible() or not _by_itself():
+		return
+	if not on():
+		_was_line = 0
+		if not link.busy():
+			_wait_t -= dt
+			if _wait_t <= 0.0:
+				_wait_t = 10.0
+				enter(HALL)
+		return
+	var n := line()
+	if n != _was_line:
+		if n > 1 and _was_line == 0:
+			_note("Oldingi liniya toʻla, siz %d-liniyadasiz" % n, Hud.ACCENT)
+		elif n > 0:
+			_note("Onlayn: %d-liniya" % n, Hud.ACCENT)
+		_was_line = n
+	# who is left alone in a later line goes back to where the others are
+	_alone = _alone + dt if friends.is_empty() and n > 1 else 0.0
+	if _alone > 60.0:
+		_alone = 0.0
+		enter(HALL)
 
 
 func enter(room: String) -> void:
@@ -263,6 +313,17 @@ func _where() -> Vector3:
 func _process(dt: float) -> void:
 	_since += dt
 	_hit_t -= dt
+	_join_in(dt)
+	if panel.visible and link.possible():
+		_lines_t -= dt
+		if _lines_t <= 0.0:
+			_lines_t = 5.0
+			link.lines("gd" + HALL, func(o: Dictionary) -> void:
+				_lines = {}
+				for k: String in o:
+					if line_of(k) > 0:
+						_lines[line_of(k)] = int(o[k])
+				_refresh())
 	if _mic_ask > 0.0:
 		_mic_ask -= dt
 		if OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
@@ -545,10 +606,10 @@ func _fill_panel() -> void:
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 	var head := Hud.label(26, Hud.ACCENT)
-	head.text = "Doʻstlar bilan oʻynash"
+	head.text = "Onlayn oʻyin"
 	box.add_child(head)
 	var tip := Hud.label(15, Hud.MUTED)
-	tip.text = "Hammangiz bitta xona kodini yozib kiring. Bir xonaga 10 kishigacha sigʻadi.\nYaqin turganlar bir-birini 5 metrgacha eshitadi."
+	tip.text = "Oʻyinga kirgan hamma birga oʻynaydi, kod kerak emas. Bir liniyaga %d kishi sigʻadi,\ntoʻlsa keyingi liniya ochiladi. Yaqin turganlar bir-birini 5 metrgacha eshitadi." % LINE
 	box.add_child(tip)
 	var r := _row(box, "Ismingiz")
 	_in_nick = LineEdit.new()
@@ -560,34 +621,24 @@ func _fill_panel() -> void:
 			nick = _clean_nick(s)
 			_keep())
 	r.add_child(_in_nick)
-	r = _row(box, "Xona kodi")
-	_in_code = LineEdit.new()
-	_in_code.text = code
-	_in_code.max_length = 12
-	_in_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_in_code.add_theme_font_size_override("font_size", 24)
-	_in_code.text_changed.connect(func(s: String) -> void:
-		code = OnlineLink.clean(s)
-		_keep())
-	r.add_child(_in_code)
-	_button(r, "Nusxa olish", func() -> void:
-		DisplayServer.clipboard_set(code)
-		_say.text = "Kod nusxalandi, doʻstingizga yuboring")
-	_button(r, "Yangi kod", func() -> void:
-		code = OnlineLink.new_code()
-		_in_code.text = code
-		_keep())
-	r = HBoxContainer.new()
-	r.add_theme_constant_override("separation", 10)
-	box.add_child(r)
-	_go = _button(r, "Xonaga kirish", func() -> void:
-		if on() or link.busy():
-			quit_room()
+	_live_sw = CheckButton.new()
+	_live_sw.text = "Onlayn oʻynash"
+	_live_sw.button_pressed = live
+	_live_sw.toggled.connect(func(v: bool) -> void:
+		live = v
+		_keep()
+		if v:
+			_wait_t = 0.0
+			if not on() and not link.busy():
+				enter(HALL)
 		else:
-			enter(code))
-	_go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var open_ := _button(r, "Ochiq xona (hamma bilan)", func() -> void: enter("umumiy"))
-	open_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			quit_room()
+			_was_line = 0
+		_refresh())
+	box.add_child(_live_sw)
+	_rows = HBoxContainer.new()
+	_rows.add_theme_constant_override("separation", 10)
+	box.add_child(_rows)
 	_say = Hud.label(16, Hud.TILE)
 	_say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_say)
@@ -627,6 +678,7 @@ func show_panel(v: bool) -> void:
 	if v:
 		main.menu.visible = false
 		_list_was = "?"
+		_lines_t = 0.0
 		_refresh()
 		if not get_tree().process_frame.is_connected(_middle):
 			get_tree().process_frame.connect(_middle, CONNECT_ONE_SHOT)
@@ -643,15 +695,21 @@ func _middle() -> void:
 func _refresh() -> void:
 	if not panel or not panel.visible:
 		return
-	_go.text = "Xonadan chiqish" if on() else ("Bekor qilish" if link.busy() else "Xonaga kirish")
+	_live_sw.set_pressed_no_signal(live)
 	var t := link.say
-	if on():
-		var r := link.room.trim_prefix("gd")
-		t = "%s  ·  xona: %s  ·  oʻyinchilar: %d" % [link.say if link.on else "Server bilan aloqa uzildi, qayta ulanmoqda…", r, friends.size() + 1]
-		if friends.is_empty():
-			t += "\nDoʻstingiz shu kodni yozib kirishini kuting"
+	if not live:
+		t = "Onlayn oʻchirilgan: faqat oʻzingiz oʻynayapsiz"
+	elif on():
+		t = "%d-liniya  ·  oʻyinchilar: %d" % [maxi(line(), 1), friends.size() + 1]
+		if not link.on:
+			t += "\nServer bilan aloqa uzildi, qayta ulanmoqda…"
+		elif friends.is_empty():
+			t += "\nHozircha boshqa oʻyinchi yoʻq. Kim kirsa, shu yerda chiqadi"
+	elif t == "":
+		t = "Ulanmoqda…"
 	_say.text = t
 	_mic_sw.set_pressed_no_signal(voice.mic_on)
+	_show_lines()
 	var key := ",".join(friends.values().map(func(f: Friend) -> String: return f.nick))
 	if key != _list_was:
 		_list_was = key
@@ -738,3 +796,28 @@ func _draw_mic() -> void:
 	_sign.draw_line(c + Vector2(-5, 15), c + Vector2(5, 15), col, 2.0)
 	if not voice.mic_on:
 		_sign.draw_line(Vector2(11, 11), Vector2(35, 35), Color(0.95, 0.35, 0.32), 2.5, true)
+
+
+## a button for every line that somebody plays in, to go where a friend is
+func _show_lines() -> void:
+	var mine := line()
+	var want := PackedStringArray()
+	for n in range(1, 31):
+		if _lines.has(n) or n == mine:
+			want.append("%d:%d:%d" % [n, maxi(int(_lines.get(n, 0)), friends.size() + 1 if n == mine else 0), int(n == mine)])
+	if not live or want.size() < 2:
+		want.clear()
+	if _rows.get_meta("was", "") == ",".join(want):
+		return
+	_rows.set_meta("was", ",".join(want))
+	for c in _rows.get_children():
+		c.queue_free()
+	for w in want.slice(0, 5):
+		var v := w.split(":")
+		var b := _button(_rows, "%s-liniya  %s/%d" % [v[0], v[1], LINE], func() -> void:
+			_was_line = v[0].to_int()
+			enter(HALL + ("" if v[0] == "1" else v[0])))
+		b.disabled = v[2] == "1" or v[1].to_int() >= LINE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not get_tree().process_frame.is_connected(_middle):
+		get_tree().process_frame.connect(_middle, CONNECT_ONE_SHOT)

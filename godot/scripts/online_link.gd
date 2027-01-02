@@ -54,18 +54,11 @@ static func _base() -> Array:
 	return ["http://" + own, "ws://" + own] if own != "" else ["https://" + HOST, "wss://" + HOST]
 
 
-## a code friends can tell each other: letters only, no ones that look alike
-static func new_code() -> String:
-	var s := ""
-	for i in 5:
-		s += "abdefhkmnorstuxyz"[randi() % 17]
-	return s
-
-
+## the name of a room: small letters and figures
 static func clean(code: String) -> String:
 	var s := ""
 	for c in code.to_lower():
-		if c >= "a" and c <= "z":
+		if c >= "a" and c <= "z" or c >= "0" and c <= "9":
 			s += c
 	return s.left(12)
 
@@ -74,7 +67,7 @@ func join(code: String) -> void:
 	leave()
 	_want = clean(code)
 	if _want == "" or not possible():
-		_tell("Bu qurilmada onlayn oʻynab boʻlmaydi" if _want != "" else "Xona kodini yozing")
+		_tell("Bu qurilmada onlayn oʻynab boʻlmaydi")
 		return
 	_tell("Ulanmoqda…")
 	_boot()
@@ -121,6 +114,17 @@ func _http(path: String, body: Variant, done: Callable) -> void:
 		h.queue_free()
 		if done.is_valid():
 			done.call({})
+
+
+## how many play in every room whose name begins so: done.call({room: players})
+func lines(start: String, done: Callable) -> void:
+	_http("/rooms", null, func(o: Dictionary) -> void:
+		var out := {}
+		if o.get("rooms") is Dictionary:
+			for k: String in o.rooms:
+				if k.begins_with(start) and (o.rooms[k] is float or o.rooms[k] is int):
+					out[k] = int(o.rooms[k])
+		done.call(out))
 
 
 func _boot() -> void:

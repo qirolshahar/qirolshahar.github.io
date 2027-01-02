@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d23esfqtononp"
-path.bptc="res://.godot/imported/drop.webp-4a71a72165a3894bbbe961096f8fb131.bptc.ctex"
+path.s3tc="res://.godot/imported/drop.webp-4a71a72165a3894bbbe961096f8fb131.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,12 +12,12 @@ metadata={
 [deps]
 
 source_file="res://models/pass/drop.webp"
-dest_files=["res://.godot/imported/drop.webp-4a71a72165a3894bbbe961096f8fb131.bptc.ctex"]
+dest_files=["res://.godot/imported/drop.webp-4a71a72165a3894bbbe961096f8fb131.s3tc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=2

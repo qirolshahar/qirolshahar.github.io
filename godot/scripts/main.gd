@@ -3017,7 +3017,7 @@ func _hud() -> void:
 	resume.pressed.connect(func(): _show_menu(false))
 	box.add_child(resume)
 	var mates := Button.new()
-	mates.text = "Doʻstlar bilan oʻynash"
+	mates.text = "Onlayn oʻyinchilar"
 	mates.pressed.connect(func():
 		_show_menu(false)
 		online.show_panel(true)

@@ -28,6 +28,7 @@ var _rain: AudioStreamPlayer                 ## rain (and the storm's thunder), 
 var _storm: AudioStreamPlayer
 var _cafe: AudioStreamPlayer3D               ## people talking at the nearest pavement cafe
 var _cafe_t := 0.0
+var _out := 0.0                              ## 1: out of town
 var _gust: AudioStreamPlayer               ## the open-air wind out on the hills, louder the higher you stand
 var _horn: AudioStreamPlayer3D
 var _bird: AudioStreamPlayer3D
@@ -386,7 +387,9 @@ func _tick_city(dt: float, car: Car) -> void:
 	var inside: bool = car != null
 	# out past the ring the city's hum and horns fall away, and up on the hills the wind takes over
 	var at0: Vector3 = main.cam.global_position if main.cam else Vector3.ZERO
-	var out := smoothstep(560.0, 950.0, maxf(absf(at0.x), absf(at0.z)))
+	# (v164: the town is where its map says, not only round the first square)
+	_out = move_toward(_out, 0.0 if City.inside(at0.x, at0.z) else 1.0, dt * 0.25)
+	var out := _out
 	var high := clampf((at0.y - 15.0) / 70.0, 0.0, 1.0)
 	# (a car's cabin muffles the street)
 	var wx = main.weather

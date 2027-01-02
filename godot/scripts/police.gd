@@ -118,7 +118,10 @@ func prebuild() -> void:
 			Sitter.put(c, c.model_id, c.floor_y, _officer_scenes[(i + k) % _officer_scenes.size()], "drive" if k == 0 else "ride")
 		var sp := AudioStreamPlayer3D.new()
 		sp.stream = _siren
-		sp.unit_size = 18.0
+		sp.unit_size = 16.0
+		sp.max_distance = 380.0                           # (v164: far away only the dull low part of it is heard, then nothing)
+		sp.attenuation_filter_cutoff_hz = 2600.0
+		sp.attenuation_filter_db = -20.0
 		sp.max_db = -4.0
 		c.add_child(sp)
 		_park_car({"car": c, "bar": bar, "siren": sp})

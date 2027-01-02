@@ -3,7 +3,7 @@
 importer="2d_array_texture"
 type="CompressedTexture2DArray"
 uid="uid://c2p2g2uvq6ldk"
-path.bptc="res://.godot/imported/stone_n.webp-731d7a5f7d317ecdb5bbdc8d3436fb6e.bptc.ctexarray"
+path.s3tc="res://.godot/imported/stone_n.webp-731d7a5f7d317ecdb5bbdc8d3436fb6e.s3tc.ctexarray"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,12 +12,12 @@ metadata={
 [deps]
 
 source_file="res://models/pass/stone_n.webp"
-dest_files=["res://.godot/imported/stone_n.webp-731d7a5f7d317ecdb5bbdc8d3436fb6e.bptc.ctexarray"]
+dest_files=["res://.godot/imported/stone_n.webp-731d7a5f7d317ecdb5bbdc8d3436fb6e.s3tc.ctexarray"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/channel_pack=0

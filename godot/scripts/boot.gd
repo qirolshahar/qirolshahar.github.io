@@ -112,7 +112,7 @@ func _fetch(cover: CanvasLayer, url: String, to: String, want: int) -> bool:
 	while done.is_empty():
 		var got := float(maxi(http.get_downloaded_bytes(), 0)) / 1e6
 		cover.set_stage("Birinchi ochilish: o‘yin fayllari yuklab olinmoqda, %d / %d MB" % [int(got), int(mb)],
-				0.05 * got / maxf(mb, 1.0))
+				0.05 * got / maxf(mb, 1.0), clampf(got / maxf(mb, 1.0), 0.0, 1.0))
 		await get_tree().create_timer(0.25).timeout
 	http.queue_free()
 	print("BOOT pack download result=", done[0][0], " code=", done[0][1])

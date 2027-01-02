@@ -630,7 +630,7 @@ func _sheet(dir: String, area: Vector4) -> Dictionary:
 	o.wall.set_shader_parameter("tile_m", sizes)
 	o.wall.set_shader_parameter("tile_room", behind)
 	_trim(o.wall)
-	o.prop = _mat("prop", {"sun_map": sun, "amb_map": amb, "signs": _tex("signs"), "goods": _tex("goods"), "area": area})
+	o.prop = _mat("prop", {"sun_map": sun, "amb_map": amb, "signs": _tex("signs"), "goods": _tex("goods"), "stop_art": load("res://models/bekat/bekat.png"), "area": area})
 	return o
 
 
@@ -1002,10 +1002,13 @@ const FURNITURE := {
 	"fc": [Vector3(2.05, 1.3, 0.16), Vector3(-0.02, 0.64, 0.0), 9.0, 190.0],
 	"ra": [Vector3(2.05, 1.13, 0.10), Vector3(0.98, 0.56, 0.0), 6.5, 70.0],
 	"pf": [Vector3(2.0, 1.7, 0.24), Vector3(0.0, 0.75, 0.0), 10.0, 170.0],
-	"st": [Vector3(4.0, 2.5, 0.5), Vector3(0.0, 1.25, -0.25), 0.0, 900.0],
+	"st": [Vector3(7.0, 2.6, 0.16), Vector3(0.0, 1.3, -0.73), 0.0, 1900.0],
 	"sg_": [Vector3(0.12, 3.0, 0.12), Vector3(0.0, 1.5, 0.0), 3.6, 45.0],
 	"bz": [Vector3(2.9, 2.2, 1.9), Vector3(0.0, 1.1, 0.0), 0.0, 500.0],
 	"bc": [Vector3(2.9, 2.2, 1.9), Vector3(0.0, 1.1, 0.0), 0.0, 500.0]}
+## the rest of a bus shelter: its lit case, its bench, its bin and the post of its glass end
+const SHELTER := [[Vector3(0.22, 2.4, 1.4), Vector3(-3.42, 1.2, 0.08)], [Vector3(3.8, 0.47, 0.44), Vector3(0.0, 0.24, -0.42)],
+	[Vector3(0.38, 0.8, 0.38), Vector3(2.95, 0.4, 0.18)], [Vector3(0.1, 2.3, 1.3), Vector3(3.42, 1.15, -0.08)]]
 const POLES := {"lr": 0.17, "ls": 0.13, "lp": 0.11, "mu": 0.16, "bd": 0.13}      ## lamp posts and boards: how thick
 
 
@@ -1061,6 +1064,16 @@ func hard(bodies: Dictionary, n: String, at: Vector3, yaw: float, size: float) -
 		return null
 	if not FURNITURE.has(kind):
 		return null
+	if kind == "st":
+		for i in SHELTER.size():
+			var key_ := "st%d" % i
+			if not _shapes_of.has(key_):
+				var part := BoxShape3D.new()
+				part.size = SHELTER[i][0]
+				_shapes_of[key_] = part
+			var w: Vector3 = at + turn * SHELTER[i][1]
+			_solid_at(bodies, _shapes_of[key_], w, turn)
+			_post(w.x, w.z, 0.3)
 	var f: Array = FURNITURE[kind]
 	var key := "%s%.2f" % [kind, size]
 	if not _shapes_of.has(key):
@@ -1163,6 +1176,7 @@ func _build_props(nd: Dictionary) -> void:
 	var thin := CylinderShape3D.new()
 	thin.radius = 0.14
 	thin.height = 3.0
+	mats.pane = _mat("bebip_glass", {"ring": _tex("ring"), "noise": _tex("noise")})      # (the glass of the bus shelters)
 	signals = Signals.new()
 	root.add_child(signals)
 	print("SIGNALS ", signals.setup(self, net, func(at: Vector3):
@@ -1202,7 +1216,7 @@ func _build_props(nd: Dictionary) -> void:
 				var m: Mesh = r.shapes.get("%s_%d" % [n, lod])
 				if m == null:
 					continue
-				var mi := _many(root, m, by[k], by[k].size() / 20, o, _sheet_at(o.x, o.z).prop, true)
+				var mi := _many(root, m, by[k], by[k].size() / 20, o, mats.pane if n == "stg" else _sheet_at(o.x, o.z).prop, true)
 				for q: Array in held.get(k, []):
 					(q[0] as Thing).shown.append([mi, q[1]])
 				if n.begins_with("fl"):
@@ -1399,12 +1413,7 @@ func _places(nd: Dictionary) -> void:
 		if lp[i + 3] != 0.0:                      # the park's globes are too many and too weak to light a car
 			lamp_heads.append(Vector3(lp[i], lp[i + 1] - 0.25, lp[i + 2]))
 	for q: Array in nd.stops:
-		var e := net.nearest_edge(Vector3(q[0], 0, q[2]), 30.0)
-		if e.is_empty():
-			continue
-		var to := net.at(int(e[0]), float(e[1])) - Vector2(q[0], q[2])
-		to = to.normalized()
-		var z := Vector3(to.x, 0, to.y)
+		var z := Vector3(-sin(q[3]), 0, cos(q[3]))              # (its open side, to the road)
 		bus_stops.append(Transform3D(Basis(Vector3.UP.cross(z), Vector3.UP, z), Vector3(q[0], q[1], q[2])))
 	landmarks = [["Amir Temur haykali", Vector3(-94, 0, 281)], ["Registon", Vector3(839, 0, -253)], ["Go‘ri Amir", Vector3(263, 0, 485)],
 		["Bibixonim", Vector3(1152, 0, -851)], ["Siyob bozori", Vector3(1206, 0, -921)], ["Ruhobod", Vector3(188, 0, 239)], ["Oqsaroy", Vector3(342, 0, 559)], ["Temir yo‘l vokzali", Vector3(-3166, 0, -3560)]]

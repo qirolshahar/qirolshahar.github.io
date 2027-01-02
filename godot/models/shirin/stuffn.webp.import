@@ -3,7 +3,7 @@
 importer="2d_array_texture"
 type="CompressedTexture2DArray"
 uid="uid://dfta34mktlujp"
-path.bptc="res://.godot/imported/stuffn.webp-4c9661f247b185010c2df5e667047eea.bptc.ctexarray"
+path.s3tc="res://.godot/imported/stuffn.webp-4c9661f247b185010c2df5e667047eea.s3tc.ctexarray"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,12 +12,12 @@ metadata={
 [deps]
 
 source_file="res://models/shirin/stuffn.webp"
-dest_files=["res://.godot/imported/stuffn.webp-4c9661f247b185010c2df5e667047eea.bptc.ctexarray"]
+dest_files=["res://.godot/imported/stuffn.webp-4c9661f247b185010c2df5e667047eea.s3tc.ctexarray"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/channel_pack=0

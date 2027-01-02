@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://lrya11s6cp0f"
-path.bptc="res://.godot/imported/ekran_12.jpg-1d9e507dbc0ef5d4c0dab009cb8d3c3f.bptc.ctex"
+path.s3tc="res://.godot/imported/ekran_12.jpg-1d9e507dbc0ef5d4c0dab009cb8d3c3f.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,12 +12,12 @@ metadata={
 [deps]
 
 source_file="res://reklama/ekran_12.jpg"
-dest_files=["res://.godot/imported/ekran_12.jpg-1d9e507dbc0ef5d4c0dab009cb8d3c3f.bptc.ctex"]
+dest_files=["res://.godot/imported/ekran_12.jpg-1d9e507dbc0ef5d4c0dab009cb8d3c3f.s3tc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=2

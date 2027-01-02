@@ -7,6 +7,7 @@ uniform sampler2D sun_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D amb_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D signs : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D goods : filter_linear_mipmap_anisotropic, repeat_disable;       // what lies on the stalls of the bazaar
+uniform sampler2D stop_art : source_color, filter_linear_mipmap_anisotropic, repeat_disable;  // the map, the timetable and the name on a bus shelter
 uniform vec4 area = vec4(-1200.0, -980.0, 2540.0, 2180.0);
 uniform float clock = 0.0;                            // the signals' own time, the same as the cars go by
 varying vec3 wp;
@@ -46,6 +47,10 @@ void fragment() {
 		base = FRONT_FACING ? dec(t.rgb) : vec3(0.20, 0.205, 0.21);        // the back of a sign is bare tin
 	} else if (c == 17) {
 		base = dec(texture(goods, vec2(UV.x, 1.0 - UV.y)).rgb) * 1.08;
+	} else if (c == 18) {                                // behind glass, and lit at night
+		base = texture(stop_art, UV).rgb;
+		glow = base * night * 1.15;
+		shine = UV.y > 0.77 ? 0.0 : 0.04;                // (the board over the front is painted tin)
 	} else if (c == 240) {
 		base *= 0.95;
 	} else if (c == 230) {
