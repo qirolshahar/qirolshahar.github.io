@@ -21,6 +21,9 @@ void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	lay = COLOR.r * 255.0;
 	nw = NORMAL;
+	// The picture lies by the map's own metres; the upright side of a slab has it upright. (The rounded edges of the slabs
+	// kept the coordinates of their old corner and were drawn out in stripes.)
+	if (!roof && lay < 8.5) UV = abs(NORMAL.y) > 0.35 ? wp.xz : vec2(abs(NORMAL.x) > abs(NORMAL.z) ? wp.z : wp.x, wp.y);
 	haze = air(wp, CAMERA_POSITION_WORLD);
 }
 

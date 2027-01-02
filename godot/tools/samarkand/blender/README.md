@@ -258,10 +258,14 @@ to both sides of the road to Shirin. What lies further out is left open country.
   `seats.py` + `seatcut.gd` take away benches that stood at walls now gone. They need `WORK` (a folder for their own files).
   A mesh made again with `add_surface_from_arrays` has to keep its CUSTOM0 format flags, or wires and pipes lose their place.
 * `roadbuild.py GROUND SOLID OUT [plan.png]` lays a street by its real width on the land that is there: kerbs, pavement, lawn
-  between the carriageways, zebra, lanes, dust. Under the old streets there is no land at all: it is filled first, lowered from the
-  street that lay there, each piece 4 mm over its neighbour (or the sky shines through the joints). `roadbuild_things.py` moves
+  between the carriageways, zebra, lanes, dust. Under the old streets there is no land at all: it is filled first (see below). `roadbuild_things.py` moves
   lanes, paths, lamps, signs, wires and trees; `roadbuild_in.gd` puts all of it into the game. Streets so far: Bo'stonsaroy
   (to Gur-e Amir), Qo'qsaroy. `holes.py` then looks down on every 20 cm of them: anything to see, anything to stand on, the same height?
 * `relight.py` and `reheight.py` correct the baked light and the heights for the moving sun only where a wall or a tree went or
   came; the old light is their input, so put the old pictures back before running them twice. `relight_trees.gd` gives the trees' real leaves.
 * Asphalt: what is broader than a hand in its picture is evened out in `sam_ground.gdshader` (it looked like a leopard's skin).
+* `roadbuild.py` also closes the holes left where the old street had no land below it: one smooth height field (the land's own
+  height at the edges, the street's height further in), cut along one 2 m lattice so that neighbours share corners, with a dark
+  sheet 12 cm lower for the hairlines. Odd ends of old paving at the edge of the new street (under 15 m²) go with it.
+* `roadbuild_life.gd` (MODE=dump, then cut) and `roadbuild_life.py` take out the old street's water channels that lie on the new one.
+* Slabs' rounded edges kept the picture coordinates of their old corners (stripes); `sam_ground.gdshader` lays layers 0–8 by the map's metres itself.
