@@ -45,6 +45,8 @@ jobs:
           cd godot
           (cd tools && npm ci --no-audit --no-fund >/dev/null 2>&1 || npm i --no-audit --no-fund >/dev/null)
           node tools/prep.mjs
+          python3 -I tools/steady_uids.py .
+          python3 -I tools/mkupdate.py --stamp . linux "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
           mkdir -p build
           "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
           "$GODOT" --headless --path . -- --selftest | grep SELFTEST
@@ -70,6 +72,8 @@ jobs:
           timeout 300 xvfb-run -a ./QirolShahar.x86_64 --audio-driver Dummy --windowed --resolution 1280x720 --quit-after 240 2>&1 | tee start.log
           grep -q 'gl_compatibility\|OpenGL' start.log
           ! grep -Ei 'SHADER ERROR|SCRIPT ERROR|shader compilation failed|forward_plus' start.log
+          # v165: and renews itself when a newer one is out
+          python3 -I "$GITHUB_WORKSPACE/godot/tools/update_trial.py" ./QirolShahar.x86_64 "$RUNNER_TEMP/trial"
       - name: Publish to the godot-latest release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,3 +86,5 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 20
           done
+          # v165: the installed games renew themselves from this
+          godot/tools/publish_update.sh build/QirolShahar.x86_64 linux "$GITHUB_RUN_NUMBER"

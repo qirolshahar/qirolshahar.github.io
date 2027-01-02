@@ -82,6 +82,8 @@ jobs:
           grep -q 'import_etc2_astc=true' project.godot
           (cd tools && npm ci --no-audit --no-fund >/dev/null 2>&1 || npm i --no-audit --no-fund >/dev/null)
           node tools/prep.mjs
+          python3 -I tools/steady_uids.py .
+          python3 -I tools/mkupdate.py --stamp . android "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
           "$GODOT" --headless --import --path . >/dev/null 2>&1 || true
           # v122: every 3D texture GPU-compressed, at most 1024 px (512 for cars, people, props), no shadow meshes, then imported again
           # (v120 kept many lossless and full size: a 1.74 GB APK that phones refused to install)
@@ -170,6 +172,8 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 20
           done
+          # v165: the installed games renew themselves from this
+          ../tools/publish_update.sh "build/$PACK" android "$GITHUB_RUN_NUMBER" --data "build/$PACK"
           # game data of older versions: only the newest two stay
           gh api "repos/${{ github.repository }}/releases/tags/godot-latest" --jq '.assets[] | select(.name|startswith("QirolShahar-Data-")) | "\(.id) \(.name)"' \
             | sort -t- -k3 -n | head -n -2 | while read -r id nm; do

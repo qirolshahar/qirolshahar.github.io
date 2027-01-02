@@ -18,6 +18,9 @@ var _shown := 0.06
 var _clock := 0.0
 var _done := false
 var gate_mode := false
+var later := false              ## the player would rather play now: the update waits (updater.gd)
+var _later: Button
+var _news: Label
 
 func _ready() -> void:
 	layer = 120 if gate_mode else 80
@@ -121,6 +124,14 @@ func _layout() -> void:
 	_rail.position = Vector2(x, base + 36.0 * scale_factor)
 	_rail.size = Vector2(wide, maxf(2.0, scale_factor * 3.0))
 	_bar.size = Vector2(wide * _shown, _rail.size.y)
+	if _news != null:
+		_news.position = Vector2(x, top + 176.0 * scale_factor)
+		_news.add_theme_font_size_override("font_size", maxi(14, roundi(24.0 * scale_factor)))
+		_news.size = Vector2(minf(wide, sz.x * 0.6), 0.0)
+	if _later != null:
+		_later.add_theme_font_size_override("font_size", maxi(13, roundi(19.0 * scale_factor)))
+		_later.reset_size()
+		_later.position = Vector2(x, base + 62.0 * scale_factor)
 
 func set_stage(message: String, amount: float, own := -1.0) -> void:
 	if own < 0.0 and _own >= 0.0:
@@ -150,6 +161,43 @@ func _process(dt: float) -> void:
 	_photo.offset_top = -edge.y + edge.y * drift.y
 	_photo.offset_bottom = edge.y + edge.y * drift.y
 	_mark.modulate.a = 0.68 + 0.30 * sin(_clock * 2.2)
+
+## v165: an update is being fetched: what is new in it, and a button for those who want to play at once
+func tell(text: String) -> void:
+	if _ui == null:
+		return
+	if _news == null:
+		_news = _label("news", "", GOLD)
+		_news.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_news.text = "Yangilik: " + text
+	_layout()
+
+func offer_later(on: bool) -> void:
+	if _ui == null:
+		return
+	if _later == null and on:
+		_later = Button.new()
+		_later.text = "Hozir o‘ynash, keyinroq yangilash"
+		_later.focus_mode = Control.FOCUS_NONE
+		for state: String in ["normal", "hover", "pressed"]:
+			var box := StyleBoxFlat.new()
+			box.bg_color = Color(0.05, 0.08, 0.13, 0.9 if state == "hover" else 0.66)
+			box.border_color = GOLD
+			box.set_border_width_all(1)
+			box.set_corner_radius_all(8)
+			box.content_margin_left = 16
+			box.content_margin_right = 16
+			box.content_margin_top = 8
+			box.content_margin_bottom = 8
+			_later.add_theme_stylebox_override(state, box)
+		_later.add_theme_color_override("font_color", WHITE)
+		_later.pressed.connect(func() -> void: later = true)
+		_ui.add_child(_later)
+	if _later != null:
+		_later.visible = on
+	if _news != null:
+		_news.visible = on
+	_layout()
 
 func show_error(message: String) -> void:
 	if _status != null:

@@ -8,6 +8,7 @@ var guns: Arsenal
 var cam: Camera3D
 
 class Stub extends Node:
+	func mouse_plays() -> bool: return true
 	pass
 
 func _initialize() -> void:

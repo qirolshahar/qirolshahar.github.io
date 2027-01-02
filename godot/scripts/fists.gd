@@ -81,8 +81,8 @@ func _process(dt: float) -> void:
 		_was_down = false
 		w = 0.0
 		return
-	var down := force_punch or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
-			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not Phone.on())
+	var down: bool = force_punch or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
+			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and main.mouse_plays())
 	if down and not _was_down and (t < 0.0 or t > float(clip.peak) / 30.0 / SPEED + 0.05):
 		_start()
 	_was_down = down

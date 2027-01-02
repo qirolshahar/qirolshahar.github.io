@@ -23,7 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: installer
+          sparse-checkout: |
+            installer
+            godot/tools
       - name: Build the installer
         shell: pwsh
         run: |
@@ -57,6 +59,9 @@ jobs:
           $log = Get-Content "$env:RUNNER_TEMP\game.log" -Raw
           $log -split "`n" | Select-String 'SELFTEST|RENDERTEST|SCRIPT ERROR' | Select-Object -First 25
           if ($log -notmatch 'RENDERTEST ok=true' -or $log -notmatch 'SELFTEST walked' -or $log -match 'SCRIPT ERROR') { exit 1 }
+          # v165: and renews itself when a newer one is out
+          python -I godot\tools\update_trial.py "$dir\QirolShahar.exe" "$env:RUNNER_TEMP\trial"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
           Start-Sleep 5
           if (Test-Path "$dir\QirolShahar.exe") { "still there after taking it off"; exit 1 }

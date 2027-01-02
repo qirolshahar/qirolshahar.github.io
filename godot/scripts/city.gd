@@ -520,6 +520,8 @@ var _clock := Time.get_ticks_msec()
 
 
 func _tick(what: String) -> void:
+	if OS.get_environment("MEMLOG") == "2":
+		Phone.mem("  " + what)
 	if OS.get_environment("SAM_TIME") != "":
 		print("CITY ", what, " ", Time.get_ticks_msec() - _clock, " ms")
 	_clock = Time.get_ticks_msec()

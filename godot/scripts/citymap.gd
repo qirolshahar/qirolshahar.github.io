@@ -81,10 +81,9 @@ func _build() -> void:
 	# bottom: what a tap does, and the buttons
 	var foot := PanelContainer.new()
 	foot.theme = th
-	foot.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	foot.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	foot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)          # (v165: left, clear of the list of places on the right)
 	foot.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	foot.position.y = -14
+	foot.position = Vector2(16, -14)
 	_root.add_child(foot)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -127,13 +126,19 @@ func _me() -> Vector2:
 
 
 func open() -> void:
-	if visible or main.city == null or main.city.net == null or main.arrested or main.menu.visible or is_instance_valid(main._lab) or get_tree().paused:
+	if visible or main.city == null or main.city.net == null or main.arrested or is_instance_valid(main._lab):
+		return
+	if main.menu.visible:
+		main._show_menu(false)
+	if get_tree().paused:
 		return
 	if _root == null:
 		_build()
 	_fill_list()
 	visible = true
-	_was_mouse = Input.mouse_mode
+	# (v165: the arrow goes again with the map, also when Tab had brought it out to click the small map)
+	_was_mouse = Input.MOUSE_MODE_VISIBLE if Phone.on() else Input.MOUSE_MODE_CAPTURED
+	main.mouse_out = false
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_touch.clear()

@@ -190,6 +190,7 @@ func _ready() -> void:
 		traffic.prefetch_people()
 	city.build()
 	city.process_mode = Node.PROCESS_MODE_PAUSABLE
+	Phone.mem("city built")
 	_install_crash_gate()
 	await _startup_stage("Ko‘chalar va transport tayyorlanmoqda", 0.75)
 	hero = Hero.new()
@@ -202,7 +203,9 @@ func _ready() -> void:
 	if Phone.on():
 		Car.draw_range = Phone.DRAW
 		Car.lod = 0.3
+	Phone.mem("hero")
 	_spawn_cars()
+	Phone.mem("cars")
 	dealer = preload("res://scripts/dealer.gd").new()
 	dealer.name = "Dealer"
 	dealer.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -211,6 +214,7 @@ func _ready() -> void:
 	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(traffic)
 	traffic.setup(_light())
+	Phone.mem("traffic")
 	traffic.ped_hit.connect(func(at): sound.body_hit(at))
 	traffic.ped_struck.connect(func(at): sound.body_hit(at))
 	jostle = Jostle.new()
@@ -280,6 +284,7 @@ func _ready() -> void:
 		_kills += 1
 		police.crime(clampi(1 + _kills, 2, 5)))
 	traffic.ped_hit.connect(func(_at): police.crime(1))
+	Phone.mem("police, voices")
 	interiors = Interiors.new()
 	interiors.process_mode = Node.PROCESS_MODE_PAUSABLE
 	interiors.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -310,6 +315,7 @@ func _ready() -> void:
 			police.crime(4)
 		if missions:
 			missions.on_heist(step))
+	Phone.mem("rooms")
 	missions = Missions.new()
 	missions.process_mode = Node.PROCESS_MODE_PAUSABLE
 	missions.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -750,6 +756,7 @@ func _notification(what: int) -> void:
 
 
 func _startup_stage(message: String, progress: float) -> void:
+	Phone.mem(message)
 	if not is_instance_valid(_boot_cover):
 		return
 	_boot_cover.call("set_stage", message, progress)
@@ -776,6 +783,7 @@ func _prewarm() -> void:
 		add_child(_boot_cover)
 	if is_instance_valid(_boot_cover):
 		_boot_cover.call("set_stage", "Grafika va ovoz tayyorlanmoqda", 0.90)
+	Phone.mem("all made")
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var items := traffic.pooled()
@@ -865,9 +873,12 @@ func _prewarm() -> void:
 			b.collision_mask = solid[b][1]
 	# turn the camera round where the player stands: every material in view compiles its shaders (for the sun's
 	# shadow pass too) now, behind the loading screen, not later when the player first moves the mouse
+	Phone.mem("people and cars drawn")
 	await _spin_warm()
+	Phone.mem("city drawn")
 	if _light():
 		await _rooms_warm()
+	Phone.mem("rooms drawn")
 	if is_instance_valid(_boot_cover):
 		_boot_cover.call("set_stage", "So‘nggi tekshiruvlar", 0.96)
 	# a slow PC: decide on shadows now, behind the loading screen. Switching them later, in play, makes the
@@ -904,6 +915,11 @@ func _prewarm() -> void:
 		_note = _heal_note
 		_note_t = 9.0
 	_gov_hold = 25.0
+	preload("res://scripts/updater.gd").settled()
+	Phone.mem("play")
+	if OS.get_environment("MEMLOG") == "2":
+		load("res://tools/memcensus.gd").run(get_tree())
+	get_tree().create_timer(15.0).timeout.connect(func(): Phone.mem("15 s of play"))
 	if is_instance_valid(_boot_cover):
 		_boot_cover.call("finish")
 		_boot_cover = null
@@ -2113,12 +2129,56 @@ func touch_look(rel: Vector2) -> void:
 	_car_cam_yaw -= rel.x * sx
 
 
+## v165: the pointer in the middle of the game. The mouse turns the camera, so there is nothing to click the small map with:
+## Tab brings the arrow out (and puts it away), a click on the small map then opens the big one, a click elsewhere goes on
+## playing. While the arrow is out, and until that click is let go, the mouse neither shoots nor strikes (mouse_plays).
+var mouse_out := false
+var _mouse_held := false
+
+
+func mouse_plays() -> bool:
+	if _mouse_held and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		_mouse_held = false
+	return not mouse_out and not _mouse_held and not Phone.on()
+
+
+func _pointer(e: InputEvent) -> bool:
+	if Phone.on() or menu == null or menu.visible or _warming or (online and online.panel.visible):
+		mouse_out = false
+		return false
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_TAB and not e.alt_pressed and not get_tree().paused:
+		_mouse_out(not mouse_out)
+		return true
+	if mouse_out and e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		var on_map: bool = Rect2(minimap.global_position, Vector2.ONE * Minimap.R * 1.52).grow(6.0).has_point(e.position)
+		_mouse_held = true
+		_mouse_out(false)
+		if on_map:
+			citymap.open.call_deferred()
+		return true
+	return false
+
+
+func _mouse_out(on: bool) -> void:
+	mouse_out = on
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+	_note = "Kichik xaritani bosing: katta xarita ochiladi    Tab  Yopish"
+	_note_t = 8.0 if on else 0.0
+	if on:
+		Input.warp_mouse(minimap.global_position + Vector2(Minimap.R * 1.52 + 70.0, Minimap.R * 0.5))
+
+
 func _unhandled_input(e: InputEvent) -> void:
 	if _boot_building or _lab_transition_busy:
 		return
 	if is_instance_valid(_lab):
 		return
 	if online and online.typing:
+		return
+	if citymap and citymap.visible:
+		return
+	if _pointer(e):
+		get_viewport().set_input_as_handled()
 		return
 	if online and online.on() and e is InputEventKey and e.pressed and not e.echo and not menu.visible and not online.panel.visible and not _warming:
 		if e.physical_keycode == KEY_V:
@@ -2494,7 +2554,7 @@ func _process(dt: float) -> void:
 		_pt("arsenal+interiors", ait)
 		hud_ammo.text = ""
 		hud_cross.visible = false
-		hud_hint.text = "F  Tushish    N  Tun    B  Bo‘yoq    C  Kamera    R  Radio"
+		hud_hint.text = "F  Tushish    M  Xarita    N  Tun    B  Bo‘yoq    C  Kamera    R  Radio"
 	else:
 		arsenal.aim_dir = -Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 		arsenal.aim_from = cam.global_position if not test_cam else hero.global_position + Vector3(0, 1.6, 0) - arsenal.aim_dir * 1.7
@@ -2592,7 +2652,7 @@ func _process(dt: float) -> void:
 		if arrested:
 			hud_hint.text = ""
 		else:
-			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD  Yurish    Shift  Yugurish    N  Yomg‘irli tun    Esc  Menyu")
+			hud_hint.text = "F — mashinaga o'tirish" if near or traffic.near_car(hero.global_position, 4.0) else ("O'ng sichqoncha — nishon   ·   Chap — otish   ·   R — o'qlash   ·   1/2/3 — qurol" if arsenal.kind != 0 else "WASD  Yurish    Shift  Yugurish    M  Xarita    N  Yomg‘irli tun    Esc  Menyu")
 		if online and online.riding:
 			hud_hint.text = "F — tushish"
 		elif online and online.lift_near():
@@ -2846,11 +2906,35 @@ func _hud() -> void:
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	minimap.position = Vector2(22, -51 - Minimap.R * 1.52)
 	layer.add_child(minimap)
-	var mk := Hud.label(13, Hud.MUTED, 4)
-	mk.text = "XARITA" if Phone.on() else "M — xarita"
-	mk.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	mk.position = Vector2(24 + Minimap.R * 1.52 + 4, -72)
-	layer.add_child(mk)
+	if Phone.on():
+		var mk := Hud.label(13, Hud.MUTED, 4)
+		mk.text = "XARITA"
+		mk.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		mk.position = Vector2(24 + Minimap.R * 1.52 + 4, -72)
+		layer.add_child(mk)
+	else:
+		# v165: the keys as keys, large enough to be seen on a laptop
+		for k: Array in [["M", "Xarita", -108], ["Tab", "Sichqoncha", -78]]:
+			var line := HBoxContainer.new()
+			line.add_theme_constant_override("separation", 7)
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+			line.position = Vector2(22 + Minimap.R * 1.52 + 6, k[2])
+			var cap := PanelContainer.new()
+			var face := Hud.panel_box(6, 7)
+			face.bg_color = Hud.ACCENT
+			face.content_margin_top = 0
+			face.content_margin_bottom = 0
+			cap.add_theme_stylebox_override("panel", face)
+			cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var kt := Hud.label(15, Color(0.08, 0.08, 0.1))
+			kt.text = k[0]
+			cap.add_child(kt)
+			line.add_child(cap)
+			var what := Hud.label(15, Hud.TEXT, 5)
+			what.text = k[1]
+			line.add_child(what)
+			layer.add_child(line)
 	guide = Guide.new()
 	add_child(guide)
 	guide.setup(self, layer)
@@ -3016,13 +3100,22 @@ func _hud() -> void:
 	resume.text = "Davom etish"
 	resume.pressed.connect(func(): _show_menu(false))
 	box.add_child(resume)
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 10)
+	box.add_child(pair)
+	var big_map := Button.new()
+	big_map.text = "Xarita  (M)"
+	big_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	big_map.pressed.connect(func(): citymap.open())
+	pair.add_child(big_map)
 	var mates := Button.new()
 	mates.text = "Onlayn oʻyinchilar"
+	mates.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mates.pressed.connect(func():
 		_show_menu(false)
 		online.show_panel(true)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
-	box.add_child(mates)
+	pair.add_child(mates)
 	# v125: the test ground, as a picture one cannot miss
 	var places := HBoxContainer.new()
 	places.add_theme_constant_override("separation", 10)
@@ -3295,6 +3388,7 @@ func _show_menu(on: bool) -> void:
 	if on:
 		_refresh_menu()
 	menu.visible = on
+	mouse_out = false
 	if on:
 		_fit_menu()
 		get_tree().process_frame.connect(_fit_menu, CONNECT_ONE_SHOT)      # once more when its lines are laid out
@@ -8636,6 +8730,67 @@ func _mountain_drive() -> void:
 	tree.quit(0 if ok else 1)
 
 
+## v165: the same done with a keyboard and a mouse (it needs a screen): Tab, a click on the small map, a click on a street,
+## M to go back; then M alone; then the button of the menu
+func _map_hands(shot: Callable) -> bool:
+	var key := func(k: Key):
+		for down: bool in [true, false]:
+			var e := InputEventKey.new()
+			e.physical_keycode = k
+			e.keycode = k
+			e.pressed = down
+			Input.parse_input_event(e)
+			await get_tree().process_frame
+			await get_tree().process_frame
+	var click := func(p: Vector2):
+		for down: bool in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+			e.pressed = down
+			e.position = get_viewport().get_screen_transform() * p
+			e.global_position = e.position
+			Input.parse_input_event(e)
+			await get_tree().process_frame
+			await get_tree().process_frame
+	var res := {}
+	var gone := Input.MOUSE_MODE_CAPTURED
+	var out := Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode = gone
+	await shot.call("hand0")
+	var mid := minimap.global_position + Vector2.ONE * Minimap.R * 0.76
+	await key.call(KEY_TAB)
+	res.tab = Input.mouse_mode == out and not citymap.visible
+	await shot.call("hand1")
+	await click.call(Vector2(900, 300))
+	res.elsewhere = Input.mouse_mode == gone and not citymap.visible and fists.thrown == 0
+	await key.call(KEY_TAB)
+	await click.call(mid)
+	res.small = citymap.visible and Input.mouse_mode == out
+	await click.call(Vector2(500, 300))
+	res.mark = guide.own != null and citymap.visible and Input.mouse_mode == out
+	await shot.call("hand2")
+	await key.call(KEY_M)
+	res.back = not citymap.visible and Input.mouse_mode == gone and not get_tree().paused and guide.own != null
+	await shot.call("hand3")
+	guide.mark(null)
+	await key.call(KEY_M)
+	await click.call(Vector2(620, 420))
+	res.m = citymap.visible and Input.mouse_mode == out and guide.own != null
+	await key.call(KEY_ESCAPE)
+	res.esc = not citymap.visible and not menu.visible and Input.mouse_mode == gone
+	guide.mark(null)
+	_show_menu(true)
+	await shot.call("hand4")
+	var b: Button = menu.find_children("*", "Button", true, false).filter(func(x): return x.text.begins_with("Xarita"))[0]
+	await click.call(b.get_global_rect().get_center())
+	res.menu = citymap.visible and not menu.visible and Input.mouse_mode == out
+	await key.call(KEY_M)
+	res.end = not citymap.visible and not get_tree().paused and Input.mouse_mode == gone and fists.thrown == 0
+	print("MAPHANDS ", res)
+	return not res.values().has(false)
+
+
 ## v139: pictures of the big map and of the way it shows (godot -- --maptest=DIR), and checks that a way is found to every
 ## place on its list
 func _map_test(dir: String) -> void:
@@ -8664,6 +8819,8 @@ func _map_test(dir: String) -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_jpg(dir + "/%s.jpg" % n, 0.9)
 			print("SHOT ", n)
+		ok = await _map_hands(shot) and ok
+		print("MAPTEST hands ok=", ok)
 		citymap.open()
 		await shot.call("map0")
 		citymap._tap(citymap._screen(Vector2(842, -200)))

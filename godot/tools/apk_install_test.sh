@@ -22,19 +22,25 @@ adb logcat -c
 adb shell monkey -p uz.qirolshahar.game -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 # v124: the first start fetches the game data from the release page, then builds the city
 L="${RUNNER_TEMP:-/tmp}/logcat.txt"
-for t in $(seq 1 60); do
+# (v165: on to the city itself, for a while: until then nobody knew whether a phone has the memory for it)
+for t in $(seq 1 90); do
   sleep 10
   adb logcat -d > "$L" 2>/dev/null
-  grep -q 'BOOT guard' "$L" && break
+  grep -q 'MEM 15 s of play' "$L" && break
   adb shell pidof uz.qirolshahar.game >/dev/null || break
 done
 grep -E ' godot ' "$L" | grep -vE 'Program linking|shader_gles3|Method/function failed|unable to bind shader|^\S+ \S+ +[0-9]+ +[0-9]+ [IE] godot   : *$' | head -60
+echo "--- memory"
+grep -oE 'MEM .*' "$L"
+adb shell dumpsys meminfo uz.qirolshahar.game 2>/dev/null | grep -E 'TOTAL|Native Heap|Graphics|GL mtrack|EGL' | head -8
+grep -iE 'lowmemorykiller|lmkd|am_kill|has died' "$L" | grep -i qirol | head -5
 echo "--- around a crash, if any"
 grep -nE 'Fatal signal|FATAL EXCEPTION' "$L" | head -3
 n=$(grep -nE 'Fatal signal|FATAL EXCEPTION' "$L" | head -1 | cut -d: -f1)
 if [ -n "$n" ]; then sed -n "$((n>80 ? n-80 : 1)),$((n+40))p" "$L" | grep -E 'ActivityTaskManager|ActivityManager|WindowManager|DEBUG|libc|AndroidRuntime|godot|lowmemory|Godot' | head -80; fi
 grep -q 'BOOT pack ready' "$L" && echo "APKTEST game data fetched"
 grep -q 'BOOT guard' "$L" && echo "APKTEST game started"
+grep -q 'MEM play' "$L" && echo "APKTEST the city stands"
 adb shell pidof uz.qirolshahar.game >/dev/null && echo "APKTEST still running" || echo "APKTEST not running"
 grep -q 'BOOT pack ready' "$L" || exit 1
 exit 0

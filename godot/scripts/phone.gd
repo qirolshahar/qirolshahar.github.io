@@ -17,3 +17,27 @@ const DRAW := 90.0            ## parked cars drawn this far (PC light renderer: 
 
 static func on() -> bool:
 	return OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--phone")
+
+
+## v165: what the game takes of the phone's memory, in MB, for the log: a phone closes a game that takes too much without
+## a word. rss = all of it in memory now, swap = pushed out, tex/buf = pictures and shapes at the graphics chip, free = what
+## the phone could still give. Also on a PC with MEMLOG=1.
+static func mem(tag: String) -> void:
+	if not (OS.has_feature("mobile") or OS.get_environment("MEMLOG") != ""):
+		return
+	var got := {}
+	for file: String in ["/proc/self/status", "/proc/meminfo"]:
+		var f := FileAccess.open(file, FileAccess.READ)
+		if f == null:
+			continue
+		for _i in 80:
+			var l := f.get_line()
+			if l == "":
+				break
+			var k := l.get_slice(":", 0)
+			if k in ["VmRSS", "RssAnon", "VmSwap", "VmHWM", "MemAvailable", "MemTotal"]:
+				got[k] = int(l.get_slice(":", 1).strip_edges().get_slice(" ", 0)) >> 10
+	print("MEM %-26s %5.1f s rss=%d anon=%d swap=%d peak=%d static=%d tex=%d buf=%d free=%d of %d" % [tag, Time.get_ticks_msec() / 1000.0,
+		got.get("VmRSS", 0), got.get("RssAnon", 0), got.get("VmSwap", 0), got.get("VmHWM", 0), int(Performance.get_monitor(Performance.MEMORY_STATIC)) >> 20,
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) >> 20,
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) >> 20, got.get("MemAvailable", 0), got.get("MemTotal", 0)])
