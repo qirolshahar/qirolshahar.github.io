@@ -537,6 +537,7 @@ func _ready() -> void:
 ## the money the player has earned stays between games: read at the start of normal play, written a few
 ## seconds after it changes and when the window closes. Tests and screenshots never read or write it.
 const PROGRESS := "user://progress.cfg"
+const LOOK_V := 160                 ## saves older than this hold the hero as he was before he was made anew
 var _progress_on := false
 var _saved_money := -1
 var _saved_engine := -1
@@ -557,8 +558,9 @@ func _load_progress() -> void:
 			_place_owned_car(interiors.home_owned)
 		_been_up = bool(cf.get_value("player", "been_up", false))
 		var lk := str(cf.get_value("player", "look", ""))
-		# v102: the starting outfit is now the red track jacket; a save still in the old free one gets the new one
-		if lk == "rb_m07" and int(cf.get_value("player", "look_v", 0)) < 102:
+		# v160: the hero was made anew (v130, v151), but a save from before kept bringing back the man of that time: every
+		# older save gets the new hero once; clothes bought from now on stay on him
+		if int(cf.get_value("player", "look_v", 0)) < LOOK_V:
 			lk = ""
 		if lk != "" and lk != hero.look and _outfit_ok(lk):
 			set_look(lk)
@@ -599,7 +601,7 @@ func _save_progress() -> void:
 		cf.set_value("player", "owned_model", owned_model)
 		cf.set_value("player", "owned_color", owned_color)
 	cf.set_value("player", "look", hero.look)
-	cf.set_value("player", "look_v", 102)
+	cf.set_value("player", "look_v", LOOK_V)
 	cf.set_value("player", "home", interiors.home_owned)
 	if cf.save(PROGRESS) == OK:
 		_saved_money = money
