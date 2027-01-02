@@ -71,7 +71,12 @@ void fragment() {
 	}
 	// asphalt as the photographs have it: a cool, even grey, whatever the picture of its stones was like
 	// (the old asphalt's cracks are there to be seen underfoot, not to rule the street)
-	if (l == 1 && !roof) base = mix(base, dec(textureLod(tex, vec3(UV / size[l], float(l)), 7.0).rgb), 0.55);
+	// (v164: nor are there clouds of dark in it: what is broader than a hand is evened out, the grains and the cracks stay)
+	if (l < 2 && !roof) {
+		vec3 even = dec(textureLod(tex, vec3(UV / size[l], float(l)), 9.0).rgb);
+		base *= mix(vec3(1.0), even / max(dec(texture(tex, vec3(UV / size[l], float(l)), 5.0).rgb), vec3(0.004)), 0.85);
+		if (l == 1) base = mix(base, even, 0.45);
+	}
 	if (l < 4 && !roof) base = mix(base, vec3(dot(base, vec3(0.30, 0.59, 0.11))) * vec3(0.90, 0.99, 1.13), 0.85) * 0.84;
 	if (roof) {
 		base = rusted(base, v);
@@ -93,6 +98,8 @@ void fragment() {
 	if (!roof) {
 		// the edges of the leaves' shade are finer than the map
 		float edge = flat_ ? 4.0 * sun * (1.0 - sun) * clamp(1.6 - d / 45.0, 0.0, 1.0) : 0.0;
+		// (v164: a slope the sun strikes at a slant is evenly less bright: there are no leaves there, and no spots)
+		if (edge > 0.02 && turned <= 0.0) edge *= smoothstep(0.06, 0.24, max(abs(texture(sun_map, m + vec2(0.9, 0.5) / area.zw).r - sun), abs(texture(sun_map, m - vec2(0.9, 0.5) / area.zw).r - sun)));
 		if (edge > 0.02) {
 			// (round soft spots, as the sun makes through leaves, not the ragged edge of the noise itself)
 			float f = textureLod(noise, wp.xz * 0.61 + 0.37, 3.0).r * 0.65 + textureLod(noise, wp.zx * 1.37 + 0.11, 2.5).r * 0.35;

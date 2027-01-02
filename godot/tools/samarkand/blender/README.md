@@ -248,3 +248,20 @@ to both sides of the road to Shirin. What lies further out is left open country.
 - Traffic lights and signs look for a place no car comes by, on the way or while turning (`signals.gd`, `RoadNet.in_lane`); where there is none the post is left out.
 - Tests (`tools/bumptest.gd`): `CROSS=1` drives every street across the old border (obstacles, steps, holes), `OUTER=1` a car's body along every lane of the quarters,
   `LANES=1` and `TURNS=1` now cover the whole net.
+
+## v164: gates that close something, a road to Gur-e Amir, closed ground
+
+* `gates/`: every free-standing wall and gate must close something. `soldump.gd`/`wdump.gd` write out what the game bumps
+  into and the walls one sees; `g1.py` finds the gates and how far it is to walk round each, `close.py` carries the ends on to the
+  houses beside them, `round.py` and `close2.py` judge again until nothing changes (what closes nothing goes), `nofront.py`,
+  `lifenear.py`, `why.py` look at single cases, `gatecut.py` + `gatecut.gd` put it into city/solid/life of all three sheets,
+  `seats.py` + `seatcut.gd` take away benches that stood at walls now gone. They need `WORK` (a folder for their own files).
+  A mesh made again with `add_surface_from_arrays` has to keep its CUSTOM0 format flags, or wires and pipes lose their place.
+* `roadbuild.py GROUND SOLID OUT [plan.png]` lays a street by its real width on the land that is there: kerbs, pavement, lawn
+  between the carriageways, zebra, lanes, dust. Under the old streets there is no land at all: it is filled first, lowered from the
+  street that lay there, each piece 4 mm over its neighbour (or the sky shines through the joints). `roadbuild_things.py` moves
+  lanes, paths, lamps, signs, wires and trees; `roadbuild_in.gd` puts all of it into the game. Streets so far: Bo'stonsaroy
+  (to Gur-e Amir), Qo'qsaroy. `holes.py` then looks down on every 20 cm of them: anything to see, anything to stand on, the same height?
+* `relight.py` and `reheight.py` correct the baked light and the heights for the moving sun only where a wall or a tree went or
+  came; the old light is their input, so put the old pictures back before running them twice. `relight_trees.gd` gives the trees' real leaves.
+* Asphalt: what is broader than a hand in its picture is evened out in `sam_ground.gdshader` (it looked like a leopard's skin).
