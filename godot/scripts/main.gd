@@ -8239,7 +8239,7 @@ func _mtn_pilot(top: float, goal: MountainRoad.Spot = null, off := MountainRoad.
 	var want := top
 	for k in 8:
 		var q: Array = step.call(k * 7.0)
-		want = minf(want, sqrt(6.0 / maxf(absf((q[0] as MountainRoad.Way).turn(q[1])), 0.001) + 2.0 * 5.0 * k * 7.0) * 0.9)
+		want = minf(want, sqrt(5.0 / maxf(absf((q[0] as MountainRoad.Way).turn(q[1])), 0.001) + 2.0 * 5.0 * k * 7.0) * 0.9)
 	if goal and goal.way != me.way:             # the turn at the junction
 		want = minf(want, sqrt(25.0 + 2.0 * 4.0 * maxf(absf(me.way.gap(me.s, hills.join if me.way == hills.loop else me.way.length)) - 10.0, 0.0)))
 	# behind whoever stands or drives in front (Shirin's streets have lights, and queues before them)

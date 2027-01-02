@@ -1111,6 +1111,9 @@ func break_off(b: StaticBody3D, shape: int, v: Vector3, hit: float) -> float:
 	rb.add_child(cs)
 	var hide_ := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -900, 0))
 	for q: Array in t.shown:
+		if not _sleeping.has(q[0]):                  # (a small set that never sleeps: nothing to copy the piece from)
+			_move_one(q[0], q[1], hide_)
+			continue
 		var row: Array = _sleeping[q[0]]
 		var was: PackedFloat32Array = row[1]
 		var c := Color(was[q[1] * 20 + 16], was[q[1] * 20 + 17], was[q[1] * 20 + 18], was[q[1] * 20 + 19])

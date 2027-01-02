@@ -31,7 +31,7 @@ func run() -> void:
 		for i in int(hz / 10):
 			car.drive(dt, 0, 1, false)
 		var early := car._steer
-		check(early > 0.17 and early < 0.32, "progressive keyboard response at 0.1s")
+		check(early > 0.17 and early < 0.40, "progressive keyboard response at 0.1s")
 		for i in hz:
 			car.drive(dt, 0, 1, false)
 		var low := car._steer
@@ -45,19 +45,20 @@ func run() -> void:
 		var high := car._steer
 		# The old hard 0.10..0.15-radian requirement at 35 m/s implied 4.8..7.3g
 		# for this 2.6m wheelbase. Under the new speed-dependent road-wheel lock,
+		# (v162: the player asked for cars that turn in fully; the tyres carry 13 m/s2 and no car tips, see tools/cartest.gd)
 		# check the physically meaningful bicycle-model lateral demand a=v²*tan(delta)/L.
 		# Full low-speed lock remains available; highway steering remains nonzero but <1g.
 		var medium_ay := 225.0 * tan(medium) / car.wheelbase
 		var dry_ay := 1225.0 * tan(high) / car.wheelbase
 		check(low > 0.5 and low <= car.max_steer + 0.001, "full low-speed steering lock")
-		check(medium > 0.06 and medium < 0.14 and medium < low and medium_ay > 7.3 and medium_ay < 9.0, "responsive medium-speed steering")
-		check(high > 0.012 and high < 0.024 and high < medium and dry_ay > 7.3 and dry_ay < 9.0, "nonzero, traction-safe highway steering")
+		check(medium > 0.06 and medium < 0.17 and medium < low and medium_ay > 10.5 and medium_ay < 14.0, "responsive medium-speed steering")
+		check(high > 0.012 and high < 0.032 and high < medium and dry_ay > 10.5 and dry_ay < 14.0, "nonzero, traction-safe highway steering")
 		Car.grip_k = 0.82
 		for i in hz:
 			car.drive(dt, 0, 1, false)
 		var wet := car._steer
 		var wet_ay := 1225.0 * tan(wet) / car.wheelbase
-		check(wet > 0.009 and wet < high and wet_ay > 5.5 and wet_ay < 7.5, "wet highway steering reduces lateral demand")
+		check(wet > 0.009 and wet < high and wet_ay > 8.5 and wet_ay < 11.5, "wet highway steering reduces lateral demand")
 		var observed := Vector4(low, medium, high, wet)
 		if hz == 30:
 			steering_reference = observed
